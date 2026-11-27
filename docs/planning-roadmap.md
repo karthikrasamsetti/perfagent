@@ -15,7 +15,7 @@ Principle: **AI proposes, code decides, the user approves.** AI output is a revi
 | **B2** | AI suggestions with Accept / Reject, and “Changes from the AI draft”. | Planned |
 | **B3** | “Ask AI to change the plan” → `POST /api/plan/{id}/refine` returns a plan diff to accept or reject. | Planned |
 | **C** | Describe: intent first (target, “what do you want to test?”, requests); load presets (Smoke, Average, Stress, Spike, Soak) in plain language with executors under Customize; import chooser (OpenAPI, Postman, HAR, k6, Git); request editor (Params, Headers, Body, Expect); staged drafting progress. | Planned |
-| **D1** | k6 output: per-endpoint thresholds, request timeouts, `setup()` login once per test, `handleSummary`, per-journey Trends, form bodies, optional abort on failure. | Planned |
+| **D1** | k6 output: per-endpoint thresholds, request timeouts, `setup()` login once per test, `handleSummary`, per-journey Trends, form bodies, optional abort on failure. | Backend done (`feat/d1-k6-output`); Review UI for the new fields pending |
 | **D2** | AI script assistant: explain an imported script, extract a draft plan from an imported k6 script (so verify, smoke and Git export work), explain validation errors with a suggested fix. | Planned |
 | **E1** | Framework: shared `lib/` helpers, per-environment config (target, budgets, load), `k6 inspect` stage in CI, smoke/load tiers, regenerated README. | Planned |
 | **E2** | Locust, JMeter and Gatling: label experimental, fix Locust journey order, document gaps. | Planned |

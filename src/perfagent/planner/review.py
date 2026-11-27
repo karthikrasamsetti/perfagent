@@ -167,6 +167,15 @@ def review_plan(model: LoadModel) -> list[Finding]:
                 "back to back. Real users pause; add think time unless you are measuring raw capacity.",
                 si, None, "think_time"))
 
+    for si, scenario in enumerate(model.scenarios):
+        once = scenario.setup_steps
+        if once and not any(step.extract for step in once):
+            findings.append(Finding(
+                "info", "run_once_without_capture",
+                f"“{scenario.name}” runs its first {len(once)} request(s) once before the test, but they "
+                "capture nothing for later requests. Run them every iteration unless that is intended.",
+                si, 0, "run_once"))
+
     for name, (si, sti) in captured_anywhere.items():
         if name not in used:
             findings.append(Finding(
@@ -174,18 +183,34 @@ def review_plan(model: LoadModel) -> list[Finding]:
                 f"${{{name}}} is captured but never used. Remove it, or use it in a later request.",
                 si, sti, "captures"))
 
-    metrics = {threshold.metric for threshold in model.thresholds}
+    whole_test = [threshold for threshold in model.thresholds
+                  if not threshold.step and not threshold.journey]
+    metrics = {threshold.metric for threshold in whole_test}
+    step_names = {step.name for scenario in model.scenarios for step in scenario.steps}
+    journey_names = {scenario.name for scenario in model.scenarios}
+    for threshold in model.thresholds:
+        if threshold.step and threshold.step not in step_names:
+            findings.append(Finding(
+                "error", "rule_unknown_request",
+                f"A pass rule is for the request “{threshold.step}”, but no request has that name. "
+                "Pick an existing request or remove the rule.", field="thresholds"))
+        if threshold.journey and threshold.journey not in journey_names:
+            findings.append(Finding(
+                "error", "rule_unknown_journey",
+                f"A pass rule is for the journey “{threshold.journey}”, but no journey has that name. "
+                "Pick an existing journey or remove the rule.", field="thresholds"))
     if not model.thresholds:
         findings.append(Finding(
             "warning", "no_pass_rules",
             "There are no pass rules, so the run can never fail. Add at least a p95 latency and an "
             "error-rate limit.", field="thresholds"))
     else:
-        if not any(metric.startswith("p") and metric.endswith("_ms") for metric in metrics):
+        if not any(metric.startswith("p") and metric.endswith("_ms")
+                   for metric in {threshold.metric for threshold in model.thresholds}):
             findings.append(Finding("info", "no_latency_rule",
                                     "No latency pass rule. Add a p95 limit to judge response time.",
                                     field="thresholds"))
-        if "error_rate" not in metrics:
+        if "error_rate" not in {threshold.metric for threshold in model.thresholds}:
             findings.append(Finding("info", "no_error_rule",
                                     "No error-rate pass rule. Add one so failing requests fail the run.",
                                     field="thresholds"))

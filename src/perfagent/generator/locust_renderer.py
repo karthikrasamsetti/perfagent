@@ -86,6 +86,7 @@ def _prepare_scenarios(model: LoadModel) -> list[dict]:
                 "method": st.method.value,
                 "path": st.path,
                 "body": st.body,
+                "body_format": st.body_format,
                 "graphql": st.graphql_query or "",
                 "extract": [{"var": e.var, "source": e.source, "path": e.path} for e in st.extract],
                 "checks": [{"kind": a.kind, "op": a.op, "path": a.path, "value": a.value}

@@ -165,7 +165,8 @@ def _overview(query, role: Role, session) -> dict:
         latency = snapshot.get("latency") or {}
         version = execution.get("workload_version")
         p95_limit = next((rule.get("target") for rule in (report.get("verdict") or {}).get("checks", [])
-                          if rule.get("metric") == "p95_ms" and rule.get("op") in ("<", "<=")), None)
+                          if rule.get("metric") == "p95_ms" and rule.get("op") in ("<", "<=")
+                          and not rule.get("step") and not rule.get("journey")), None)
         group = [row.plan_id, row.target_base_url, execution.get("environment"),
                  execution.get("mode", "full"), version] if version else [row.id]
         trend.append({

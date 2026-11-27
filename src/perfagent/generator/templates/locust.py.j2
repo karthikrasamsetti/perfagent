@@ -245,7 +245,7 @@ class Journey(SequentialTaskSet):
         if step["graphql"]:
             kwargs["json"] = {"query": step["graphql"], "variables": fill(step["body"] or {}, variables, self.user)}
         elif step["method"] not in ("GET", "DELETE"):
-            kwargs["json"] = fill(step["body"] or {}, variables, self.user)
+            kwargs["data" if step["body_format"] == "form" else "json"] = fill(step["body"] or {}, variables, self.user)
         path = fill(step["path"], variables, self.user)
         started = time.perf_counter()
         with self.client.request(step["method"], str(path), **kwargs) as response:

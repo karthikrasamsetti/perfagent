@@ -116,10 +116,10 @@ class PlanRequest(BaseModel):
     def known_thresholds(cls, values: list[Threshold] | None) -> list[Threshold] | None:
         for threshold in values or []:
             metric, value = threshold.metric, threshold.value
-            if metric not in {"error_rate", "p50_ms", "p90_ms", "p95_ms", "p99_ms",
+            if metric not in {"error_rate", "checks_rate", "p50_ms", "p90_ms", "p95_ms", "p99_ms",
                               "avg_ms", "median_ms", "max_ms"} or not isfinite(value):
                 raise ValueError("Choose a supported threshold metric and a finite limit.")
-            if value < 0 or (metric == "error_rate" and value > 1):
+            if value < 0 or (metric in ("error_rate", "checks_rate") and value > 1):
                 raise ValueError("Latency limits must be nonnegative and error rate must be between 0 and 1.")
         return values
 

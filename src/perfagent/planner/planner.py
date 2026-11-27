@@ -67,11 +67,16 @@ _LATENCY_METRICS = {"p50_ms", "p90_ms", "p95_ms", "p99_ms", "avg_ms", "median_ms
 def _sanitize_thresholds(model: LoadModel) -> LoadModel:
     """Fix or drop nonsensical thresholds so the pass/fail criteria are meaningful."""
     fixed: list[Threshold] = []
-    seen_metrics: set[str] = set()
+    seen_metrics: set[tuple[str, str, str]] = set()
+    step_names = {step.name for scenario in model.scenarios for step in scenario.steps}
+    journey_names = {scenario.name for scenario in model.scenarios}
     for th in model.thresholds:
-        if th.metric in seen_metrics:
-            continue  # drop duplicate metric
-        seen_metrics.add(th.metric)
+        key = (th.metric, th.step, th.journey)
+        if key in seen_metrics:
+            continue  # drop duplicate metric for the same scope
+        if (th.step and th.step not in step_names) or (th.journey and th.journey not in journey_names):
+            continue  # a rule for a request or journey that is not in the plan
+        seen_metrics.add(key)
 
         if th.metric == "error_rate":
             # error_rate is a fraction 0..1. "< 1" (100%) or "< 0" is meaningless.
@@ -85,14 +90,18 @@ def _sanitize_thresholds(model: LoadModel) -> LoadModel:
             if th.value <= 0:
                 th.value = 500.0
             fixed.append(th)
+        elif th.metric == "checks_rate":
+            # share of checks that must pass, 0..1, as a lower bound
+            if th.op in (">", ">="):
+                fixed.append(th)
         else:
             # unknown metric — drop it (the verdict would be INCONCLUSIVE otherwise)
             continue
 
     # ensure at least a basic, meaningful pass criterion exists
-    if not any(t.metric == "error_rate" for t in fixed):
+    if not any(t.metric == "error_rate" and not t.step and not t.journey for t in fixed):
         fixed.append(Threshold(metric="error_rate", op="<", value=0.05))
-    if not any(t.metric in _LATENCY_METRICS for t in fixed):
+    if not any(t.metric in _LATENCY_METRICS and not t.step and not t.journey for t in fixed):
         fixed.append(Threshold(metric="p95_ms", op="<=", value=500))
 
     model.thresholds = fixed
