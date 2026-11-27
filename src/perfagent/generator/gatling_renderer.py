@@ -15,6 +15,7 @@ import json
 import re
 
 from perfagent.contracts.load_model import LoadModel
+from perfagent.generator.catalog import experimental_header
 
 
 def _ident(text: str, fallback: str) -> str:
@@ -100,7 +101,8 @@ def render_gatling(model: LoadModel, filename: str = "LoadSimulation.scala") -> 
     scenarios = "\n\n".join(scenario_defs)
     injects = ",\n".join(inject_lines)
 
-    return f'''import io.gatling.core.Predef._
+    note = experimental_header("gatling", "//")
+    return note + f'''import io.gatling.core.Predef._
 import io.gatling.http.Predef._
 import scala.concurrent.duration._
 

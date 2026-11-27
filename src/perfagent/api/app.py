@@ -81,6 +81,7 @@ from perfagent.db import DataFileRow, PlanRow, RunResultRow, ScriptRow, SlaProfi
 from perfagent.dynamize import DYNAMIZE_SYSTEM_PROMPT, DynamizedBody, build_dynamize_user_prompt
 from perfagent.evaluation import evaluate_plan, evaluate_report
 from perfagent.generator import generate_script, supported_tools
+from perfagent.generator.catalog import tool_details, tool_info
 from perfagent.importers import ImportError_, import_endpoints
 from perfagent.logging_config import configure as _configure_logging
 from perfagent.logging_config import get_logger
@@ -242,7 +243,8 @@ def workspace_session(request: Request) -> WorkspaceSession:
 
 @app.get("/api/tools", **doc("GET", "/api/tools"))
 def tools() -> dict:
-    return {"tools": supported_tools()}
+    names = supported_tools()
+    return {"tools": names, "details": tool_details(names)}
 
 
 
@@ -820,6 +822,7 @@ def generate(plan_id: str, body: GenerateBody) -> dict:
                          target=model.target_base_url,
                          summary=f"Generated {script.tool} script {script.filename}")
 
+        info = tool_info(script.tool)
         return {
             "script_id": latest["script_id"] if reused else script.id,
             "plan_id": plan_id,
@@ -828,6 +831,8 @@ def generate(plan_id: str, body: GenerateBody) -> dict:
             "content": script.content,
             "reused": reused,
             "review_sources": review_sources,
+            "experimental": bool(info and info.experimental),
+            "known_gaps": list(info.known_gaps) if info else [],
         }
 
 

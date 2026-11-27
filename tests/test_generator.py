@@ -76,9 +76,12 @@ def test_generated_script_contains_expected_pieces():
     assert "class BrowseProducts(HttpUser):" in content
     assert "class CheckoutFlow(HttpUser):" in content
     # steps rendered
-    assert 'self.client.get("/products"' in content
-    assert 'self.client.post(' in content
-    assert '"/checkout"' in content
+    assert "'path': '/products'" in content
+    assert "'method': 'POST'" in content
+    assert "'path': '/checkout'" in content
+    # steps of a journey run in order (SequentialTaskSet), login before checkout
+    assert "class CheckoutFlowJourney(Journey):" in content
+    assert content.index("def step_1_login") < content.index("def step_2_checkout")
     # the load shape is present with cumulative timing
     assert "class GeneratedLoadShape(LoadTestShape):" in content
     assert '"duration": 60' in content

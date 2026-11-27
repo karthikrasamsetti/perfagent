@@ -8,32 +8,284 @@ Run with:
 Headless (uses the shape below):
     locust -f {{ filename }} --host {{ target_base_url }} --headless \
         -u {{ peak_users }} -r {{ spawn_rate }} -t {{ total_seconds }}s
+
+{{ experimental_note }}
+
+Each journey is a SequentialTaskSet: its steps run in order, values captured
+from one response are available to later steps as ${name}, and think time is
+applied after each step.
 """
 
-from locust import HttpUser, LoadTestShape, between, task
+import csv
+import json
+import random
+import re
+import string
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from locust import HttpUser, LoadTestShape, SequentialTaskSet, between, events, task
+from locust.exception import StopUser
+
+HEADERS = {{ headers_literal }}
+DATA_FILE = {{ data_file_literal }}
+DATA_FORMAT = {{ data_format_literal }}
+ROW_MODE = {{ row_mode_literal }}
+THRESHOLDS = {{ thresholds_literal }}
+INSECURE_TLS = {{ insecure_tls }}
+
+_TOKEN = re.compile(r"\$\{([^}]+)\}")
+_FIRST = ["James", "Mary", "John", "Patricia", "Robert", "Jennifer", "Maria", "Wei", "Omar", "Priya"]
+_LAST = ["Smith", "Johnson", "Garcia", "Lee", "Kim", "Patel", "Nguyen", "Khan", "Silva", "Costa"]
+_CITIES = ["Phoenix", "Austin", "Denver", "Seattle", "Miami", "Boston", "Chicago", "Dallas"]
+_STATES = ["AZ", "TX", "CO", "WA", "FL", "MA", "IL", "CA"]
+_STREETS = ["Main St", "Oak Ave", "Pine Rd", "Maple Dr", "Cedar Ln", "Elm St"]
+_COMPANIES = ["Acme", "Globex", "Initech", "Umbrella", "Hooli", "Vandelay"]
+
+
+def _random_text(length):
+    return "".join(random.choice(string.ascii_lowercase + string.digits) for _ in range(length))
+
+
+def _generated(token, user):
+    """Value for a generator such as ${uuid} or ${randomInt(1,10)}, or None."""
+    name = token.strip()
+    simple = {
+        "uuid": lambda: str(uuid.uuid4()),
+        "timestamp": lambda: int(time.time() * 1000),
+        "randomEmail": lambda: f"user_{_random_text(8)}@loadtest.test",
+        "sequential": lambda: user.user_number * 1000000 + user.iteration,
+        "vu": lambda: user.user_number,
+        "iter": lambda: user.iteration,
+        "randomFirstName": lambda: random.choice(_FIRST),
+        "randomLastName": lambda: random.choice(_LAST),
+        "randomFullName": lambda: f"{random.choice(_FIRST)} {random.choice(_LAST)}",
+        "randomCompanyName": lambda: f"{random.choice(_COMPANIES)} Inc",
+        "randomCatchPhrase": lambda: "Scalable realtime interface",
+        "randomCity": lambda: random.choice(_CITIES),
+        "randomState": lambda: random.choice(_STATES),
+        "randomStreetAddress": lambda: f"{random.randint(100, 9999)} {random.choice(_STREETS)}",
+        "randomZipCode": lambda: str(random.randint(10000, 99999)),
+        "randomPhone": lambda: f"({random.randint(200, 999)}) {random.randint(200, 999)}-{random.randint(0, 9999):04d}",
+        "randomBic": lambda: "".join(random.choice(string.ascii_uppercase) for _ in range(8)),
+        "randomBankAccountBic": lambda: "".join(random.choice(string.ascii_uppercase) for _ in range(8)),
+    }
+    if name in simple:
+        return simple[name]()
+    match = re.fullmatch(r"randomInt\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)", name)
+    if match:
+        return random.randint(int(match[1]), int(match[2]))
+    match = re.fullmatch(r"randomString\(\s*(\d+)\s*\)", name)
+    if match:
+        return _random_text(int(match[1]))
+    match = re.fullmatch(r"randomFrom\((.+)\)", name)
+    if match:
+        choice = random.choice([part.strip().strip("\"'") for part in match[1].split(",")])
+        return int(choice) if re.fullmatch(r"-?\d+", choice) else choice
+    match = re.fullmatch(r"dateOffset\(\s*(-?\d+)\s*,\s*['\"]?(day|days|hour|hours|minute|minutes)['\"]?\s*\)", name)
+    if match:
+        seconds = {"day": 86400, "hour": 3600, "minute": 60}[match[2].rstrip("s")]
+        return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() + int(match[1]) * seconds))
+    return None
+
+
+def _lookup(token, variables, user):
+    name = token.strip()
+    if name in variables:
+        return variables[name]
+    value = _generated(name, user)
+    return "${" + token + "}" if value is None else value
+
+
+def fill(value, variables, user):
+    """Replace ${name} placeholders with captured values, data-file fields or generated values."""
+    if isinstance(value, str):
+        whole = _TOKEN.fullmatch(value)
+        if whole:  # keep numbers and booleans as they are when the whole value is one placeholder
+            return _lookup(whole[1], variables, user)
+        return _TOKEN.sub(lambda m: str(_lookup(m[1], variables, user)), value)
+    if isinstance(value, dict):
+        return {key: fill(item, variables, user) for key, item in value.items()}
+    if isinstance(value, list):
+        return [fill(item, variables, user) for item in value]
+    return value
+
+
+def json_field(response, path):
+    """Read a dotted JSON path such as data.items[0].id; None when it is missing."""
+    try:
+        current = response.json()
+    except ValueError:
+        return None
+    for part in re.findall(r"[^.\[\]]+", path or ""):
+        if isinstance(current, list) and part.lstrip("-").isdigit():
+            index = int(part)
+            current = current[index] if -len(current) <= index < len(current) else None
+        elif isinstance(current, dict):
+            current = current.get(part)
+        else:
+            return None
+        if current is None:
+            return None
+    return current
+
+
+def capture(response, rule):
+    source, path = rule["source"], rule["path"]
+    if source == "header":
+        return response.headers.get(path, "")
+    if source == "cookie":
+        return response.cookies.get(path, "")
+    if source == "regex":
+        try:
+            match = re.search(path, response.text or "")
+        except re.error:
+            return ""
+        return match.group(1) if match and match.groups() else ""
+    value = json_field(response, path)
+    return "" if value is None else value
+
+
+def _number(text):
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def failed_check(response, rule, elapsed_ms):
+    """Plain-language reason a check failed, or None when it passed."""
+    kind, op, expected = rule["kind"], rule["op"], rule["value"]
+    if kind == "status":
+        actual, wanted = response.status_code, int(_number(expected))
+        ok = {"eq": actual == wanted, "ne": actual != wanted, "gt": actual > wanted,
+              "lt": actual < wanted}.get(op, actual == wanted)
+        return None if ok else f"status {actual}, expected {op} {expected}"
+    if kind == "json_path":
+        field = json_field(response, rule["path"])
+        if field is None:
+            return f"{rule['path']} is missing"
+        ok = {"exists": True, "contains": expected in str(field),
+              "gt": _number(field) > _number(expected), "lt": _number(field) < _number(expected),
+              "ne": str(field) != expected}.get(op, str(field) == expected)
+        return None if ok else f"{rule['path']} is {field!r}, expected {op} {expected!r}"
+    if kind == "body_contains":
+        return None if expected in (response.text or "") else f"body does not contain {expected!r}"
+    if kind == "not_contains":
+        return None if expected not in (response.text or "") else f"body contains {expected!r}"
+    if kind == "response_time":
+        return None if elapsed_ms < _number(expected) else f"took {elapsed_ms:.0f} ms, limit {expected} ms"
+    return None
+
+
+class _Rows:
+    """Data-file rows, handed out as the plan's row mode says."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.rows = None
+        self.next = 0
+
+    def load(self):
+        path = Path(__file__).with_name(DATA_FILE)
+        text = path.read_text(encoding="utf-8")
+        if DATA_FORMAT in ("csv", "tsv"):
+            return list(csv.DictReader(text.splitlines(), delimiter="\t" if DATA_FORMAT == "tsv" else ","))
+        if DATA_FORMAT == "txt":
+            return [{"value": line.strip()} for line in text.splitlines() if line.strip()]
+        if DATA_FORMAT == "jsonl":
+            return [json.loads(line) for line in text.splitlines() if line.strip()]
+        return json.loads(text)
+
+    def pick(self):
+        if not DATA_FILE:
+            return {}
+        with self.lock:
+            if self.rows is None:
+                self.rows = self.load()
+            if not self.rows:
+                raise StopUser()
+            if ROW_MODE == "random":
+                return dict(random.choice(self.rows))
+            index = self.next
+            self.next += 1
+            if ROW_MODE == "unique" and index >= len(self.rows):
+                raise StopUser()  # every row has been used once
+            return dict(self.rows[index % len(self.rows)])
+
+
+ROWS = _Rows()
+_user_numbers = iter(range(1, 10**9))
+
+
+class Journey(SequentialTaskSet):
+    """Runs one journey's steps in order. Subclasses set STEPS."""
+
+    STEPS = []
+
+    def on_start(self):
+        if INSECURE_TLS:
+            self.client.verify = False
+        self.user.user_number = getattr(self.user, "user_number", None) or next(_user_numbers)
+        self.user.iteration = -1
+        self.variables = {}
+
+    def begin_iteration(self):
+        self.user.iteration += 1
+        self.variables = ROWS.pick()
+
+    def send(self, step):
+        variables = self.variables
+        headers = {key: str(fill(value, variables, self.user)) for key, value in HEADERS.items()}
+        # A header whose value is not captured yet (for example a token before login) is left out.
+        headers = {key: value for key, value in headers.items() if not _TOKEN.search(value)}
+        kwargs = {"name": step["name"], "headers": headers, "catch_response": True}
+        if step["graphql"]:
+            kwargs["json"] = {"query": step["graphql"], "variables": fill(step["body"] or {}, variables, self.user)}
+        elif step["method"] not in ("GET", "DELETE"):
+            kwargs["json"] = fill(step["body"] or {}, variables, self.user)
+        path = fill(step["path"], variables, self.user)
+        started = time.perf_counter()
+        with self.client.request(step["method"], str(path), **kwargs) as response:
+            elapsed_ms = (time.perf_counter() - started) * 1000
+            for rule in step["extract"]:
+                variables[rule["var"]] = capture(response, rule)
+            problems = [reason for rule in step["checks"]
+                        if (reason := failed_check(response, rule, elapsed_ms))]
+            if problems:
+                response.failure("; ".join(problems))
+            elif any(rule["kind"] == "status" for rule in step["checks"]):
+                response.success()  # an expected non-2xx status (for example 404) is a pass
+            elif not 200 <= response.status_code < 400:
+                response.failure(f"status {response.status_code}")
 {% for scenario in scenarios %}
 
-class {{ scenario.class_name }}(HttpUser):
-    """Scenario: {{ scenario.name }} (weight {{ scenario.weight }})."""
 
-    weight = {{ scenario.weight_int }}
+class {{ scenario.class_name }}Journey(Journey):
+    """Journey: {{ scenario.doc_name }} ({{ scenario.steps|length }} step{{ "" if scenario.steps|length == 1 else "s" }}, in order)."""
+
     wait_time = between({{ scenario.min_think }}, {{ scenario.max_think }})
+    STEPS = {{ scenario.steps_literal }}
 {% for step in scenario.steps %}
+
     @task
     def {{ step.func_name }}(self):
-{% if step.method == "GET" %}
-        self.client.get("{{ step.path }}", name="{{ step.name }}")
-{% elif step.method == "DELETE" %}
-        self.client.delete("{{ step.path }}", name="{{ step.name }}")
-{% else %}
-        self.client.{{ step.method_lower }}(
-            "{{ step.path }}",
-            name="{{ step.name }}",
-            json={{ step.body_literal }},
-        )
+{% if loop.first %}
+        self.begin_iteration()
 {% endif %}
+        self.send(self.STEPS[{{ loop.index0 }}])
 {% endfor %}
+
+
+class {{ scenario.class_name }}(HttpUser):
+    """Scenario: {{ scenario.doc_name }} (weight {{ scenario.weight }})."""
+
+    weight = {{ scenario.weight_int }}
+    tasks = [{{ scenario.class_name }}Journey]
 {% endfor %}
+
 
 class GeneratedLoadShape(LoadTestShape):
     """Drives the ramp/spike/soak stages defined in the LoadModel."""
@@ -50,3 +302,30 @@ class GeneratedLoadShape(LoadTestShape):
             if run_time < stage["duration"]:
                 return (stage["users"], stage["spawn_rate"])
         return None
+
+
+@events.quitting.add_listener
+def check_thresholds(environment, **_kwargs):
+    """Fail the run (exit code 1) when a pass/fail rule from the plan is broken."""
+    total = environment.stats.total
+    if not THRESHOLDS or not total.num_requests:
+        return
+    measured = {
+        "p50_ms": total.get_response_time_percentile(0.50),
+        "median_ms": total.get_response_time_percentile(0.50),
+        "p90_ms": total.get_response_time_percentile(0.90),
+        "p95_ms": total.get_response_time_percentile(0.95),
+        "p99_ms": total.get_response_time_percentile(0.99),
+        "avg_ms": total.avg_response_time,
+        "max_ms": total.max_response_time,
+        "error_rate": total.fail_ratio,
+    }
+    compare = {"<": lambda a, b: a < b, "<=": lambda a, b: a <= b,
+               ">": lambda a, b: a > b, ">=": lambda a, b: a >= b}
+    for metric, op, limit in THRESHOLDS:
+        value = measured.get(metric)
+        if value is None or op not in compare:
+            continue
+        if not compare[op](value, limit):
+            print(f"FAIL {metric} = {value} breaks the rule {metric} {op} {limit}")
+            environment.process_exit_code = 1
