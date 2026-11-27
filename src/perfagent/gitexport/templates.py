@@ -199,6 +199,10 @@ on:
         description: "Optional release or commit label"
         required: false
         type: string
+      commit:
+        description: "Optional commit SHA to test instead of the branch head (PerfAgent sends the reviewed commit)"
+        required: false
+        type: string
   # Uncomment to run on every pull request that touches the framework:
   # pull_request:
   #   paths: ["@@FW@@/**"]
@@ -216,9 +220,11 @@ jobs:
     env:
       TEST: ${{ inputs.test || 'all' }}
       PERF_ENV: ${{ inputs.environment || 'dev' }}
-      CI_RELEASE: ${{ inputs.release || github.sha }}
+      CI_RELEASE: ${{ inputs.release || inputs.commit || github.sha }}
 @@SECRETS@@    steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit || github.ref }}
 
       - name: Install k6 @@K6_VERSION@@ (pinned, checksum-verified)
         run: |
@@ -257,7 +263,7 @@ jobs:
           digest.update(subprocess.check_output(["k6", "version"]))
           summary.with_name(f"{test}-workload.json").write_text(json.dumps({
               "version": digest.hexdigest(), "test": test, "environment": environment,
-              "commit": os.environ["GITHUB_SHA"],
+              "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
           }))
           PYCODE
 

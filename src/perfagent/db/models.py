@@ -63,6 +63,11 @@ class ExternalRunRow(Base):
     detail: Mapped[str] = mapped_column(Text, default="")
     failures: Mapped[int] = mapped_column(Integer, default=0)
     next_check: Mapped[float | None] = mapped_column(Float, index=True)
+    # First observed provider execution and last recorded state change (not every poll).
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Commit the provider actually tested, when known; compared with the reviewed commit.
+    run_commit: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 
 class CiPublisherRow(Base):

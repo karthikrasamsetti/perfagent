@@ -20,6 +20,7 @@ from perfagent.api.github_connection import CONNECTION, _deployment, connection_
 from perfagent.api.external_runs import record_dispatch, update_run
 from perfagent.api.github_prelaunch import inspect_workload
 from perfagent.api.projects import _import_ci_result
+from perfagent.api.provider_errors import UpstreamError, rate_limited, retry_after
 from perfagent.config import get_settings
 from perfagent.db import PlanRow, get_session
 from perfagent.db.models import ProjectRow
@@ -112,11 +113,17 @@ def _github_request(method: str, path: str, *, allowed=(200, 204), token=None, *
                                  headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
                                           "X-GitHub-Api-Version": "2026-03-10"}, **kwargs)
     except httpx.RequestError as error:
-        raise HTTPException(502, "GitHub could not be reached. Check Actions before retrying a dispatch.") from error
+        raise UpstreamError(502, "GitHub could not be reached. Check Actions before retrying a dispatch.",
+                            upstream=None) from error
     if response.status_code not in allowed:
-        if response.status_code == 404:
-            raise HTTPException(404, "GitHub could not find this repository, workflow, run, or artifact, or access is unavailable.")
-        raise HTTPException(502, f"GitHub returned HTTP {response.status_code}. Check the workflow and token permissions.")
+        code = response.status_code
+        if code == 404:
+            raise UpstreamError(404, "GitHub could not find this repository, workflow, run, or artifact, or access is unavailable.",
+                                upstream=404)
+        if rate_limited(response):
+            raise UpstreamError(502, "GitHub rate limited PerfAgent. Wait before retrying.",
+                                upstream=429, retry_after=retry_after(response))
+        raise UpstreamError(502, f"GitHub returned HTTP {code}. Check the workflow and token permissions.", upstream=code)
     return response
 
 
@@ -211,8 +218,11 @@ def dispatch_github_run(plan_id: str, body: LaunchBody):
     inputs = {"test": config["test"], "environment": config["environment"]}
     if body.release.strip():
         inputs["release"] = body.release.strip()
-    tracking_id = record_dispatch(plan_id, {**config, "reviewed_commit": checked["commit"],
-                                         "uses_saved_connection": bool(connection)}, body.release.strip())
+    tracked = {**config, "reviewed_commit": checked["commit"], "uses_saved_connection": bool(connection)}
+    if checked.get("pins_commit"):
+        # The workflow checks out this exact commit, so a later push to the ref cannot change the workload.
+        inputs["commit"] = tracked["pinned_commit"] = checked["commit"]
+    tracking_id = record_dispatch(plan_id, tracked, body.release.strip())
     try:
         response = _github_request("POST", f"{repo}/actions/workflows/{workflow}/dispatches",
                                    json={"ref": config["ref"], "inputs": inputs}, token=_token(config, connection))
@@ -308,7 +318,10 @@ def _download_summary(repo: str, artifact_id: int, filename: str, token=None) ->
                 except (ValueError, UnicodeError):
                     pass
             return zipped.read(entries[0]), workload
-    except (httpx.HTTPError, zipfile.BadZipFile, RuntimeError, NotImplementedError) as error:
+    except httpx.HTTPError as error:
+        raise UpstreamError(502, "The GitHub artifact could not be downloaded or read.",
+                            upstream=getattr(getattr(error, "response", None), "status_code", None)) from error
+    except (zipfile.BadZipFile, RuntimeError, NotImplementedError) as error:
         raise HTTPException(502, "The GitHub artifact could not be downloaded or read.") from error
 
 
@@ -369,10 +382,11 @@ async def _import_run(plan_id, run_id, config, connection, release, status):
         and workload.get("environment") == config["environment"]
         and re.fullmatch(r"[0-9a-f]{64}", str(workload.get("version", "")))
         and re.fullmatch(r"[0-9a-f]{40}", str(workload.get("commit", "")))
-        and workload["commit"] == status.get("commit")
+        # A pinned run checks out the reviewed commit, which can differ from the dispatch ref's head.
+        and workload["commit"] in {status.get("commit"), config.get("pinned_commit")} - {None}
     ):
         workload = None
     result = await _import_ci_result(project_id, UploadFile(io.BytesIO(raw), filename=filename), plan_id,
                                      config["target"], config["environment"],
                                      release or f"GitHub run {run_id}", status["url"], workload=workload)
-    return {**result, "project_id": project_id}
+    return {**result, "project_id": project_id, "commit": workload["commit"] if workload else None}

@@ -327,12 +327,20 @@ class TelemetryBody(BaseModel):
 def publish_telemetry(publisher_id: str, body: TelemetryBody, authorization: str = Header(default="", max_length=128)):
     scheme, _, token = authorization.partition(" ")
     github = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+)/actions/runs/([1-9]\d{0,19})", body.pipeline_url)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+
+    def authenticated(publisher):
+        return (scheme.lower() == "bearer" and bool(token) and publisher is not None
+                and secrets.compare_digest(publisher.token_hash, digest))
+
+    # Authenticate before taking the SQLite write lock so unauthenticated callers cannot hold it.
+    with get_session() as session:
+        if not authenticated(session.get(CiPublisherRow, publisher_id)):
+            raise HTTPException(401, "Invalid publisher token.")
     with get_session() as session:
         begin_name_write(session)
         publisher = session.get(CiPublisherRow, publisher_id)
-        if scheme.lower() != "bearer" or not token or not publisher or not secrets.compare_digest(
-            publisher.token_hash, hashlib.sha256(token.encode()).hexdigest()
-        ):
+        if not authenticated(publisher):  # revoked or rotated while waiting for the lock
             raise HTTPException(401, "Invalid publisher token.")
         config = json.loads(publisher.configuration_json)
         azure = azure_urls.run_key(body.pipeline_url)
@@ -344,7 +352,9 @@ def publish_telemetry(publisher_id: str, body: TelemetryBody, authorization: str
         job = next((row for row in jobs if (azure_urls.run_key(row.configuration.get("pipeline_url", "")) == azure if azure else row.configuration.get("repository", "").casefold() == github[1].casefold())
                     and row.configuration.get("test") == body.test and row.configuration.get("target") == config["target"]
                     and row.configuration.get("environment") == body.environment), None)
-        if job is None or job.phase not in {"queued", "in_progress", "waiting", "requested", "pending"}:
+        if job is None:
+            raise HTTPException(404, "No matching pipeline run for this publisher.")
+        if job.phase not in {"queued", "in_progress", "waiting", "requested", "pending"}:
             raise HTTPException(409, "The tracked run is unavailable or already complete.")
         previous = job.latest_telemetry or {}
         now = time.time()

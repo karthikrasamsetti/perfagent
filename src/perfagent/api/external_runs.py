@@ -4,19 +4,25 @@ import json
 import logging
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select, update
 from starlette.concurrency import run_in_threadpool
 
 from perfagent.api.docs import doc
 from perfagent.api.access import require_local_execution
+from perfagent.api.provider_errors import UpstreamError
 from perfagent.config import get_settings
 from perfagent.db import PlanRow, get_session
 from perfagent.db.models import ExternalRunRow, ProjectRow
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+
+
+def _now():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def record_dispatch(plan_id, config, release):
@@ -26,7 +32,8 @@ def record_dispatch(plan_id, config, release):
             return None
         row = ExternalRunRow(project_id=plan.project_id, plan_id=plan_id,
                              configuration=dict(config), release=release, phase="dispatching",
-                             detail="Awaiting the provider run ID. Check the pipeline before relaunching.")
+                             detail="Awaiting the provider run ID. Check the pipeline before relaunching.",
+                             updated_at=_now())
         session.add(row)
         session.commit()
         return row.id
@@ -36,8 +43,32 @@ def update_run(tracking_id, **changes):
     if not tracking_id:
         return
     with get_session() as session:
-        session.execute(update(ExternalRunRow).where(ExternalRunRow.id == tracking_id).values(**changes))
+        session.execute(update(ExternalRunRow).where(ExternalRunRow.id == tracking_id)
+                        .values(updated_at=_now(), **changes))
         session.commit()
+
+
+# Provider phases (GitHub run status, Azure ``in_progress``) and PerfAgent's own phases,
+# collapsed into the stages a UI can show without knowing which provider ran the job.
+STAGES = {
+    "dispatching": "dispatching",
+    "requested": "queued", "queued": "queued", "pending": "queued", "waiting": "queued",
+    "in_progress": "running",
+    "completed": "collecting", "importing": "collecting",
+    "report_ready": "ready",
+    "accepted": "attention", "dispatch_error": "attention",
+    "tracking_failed": "attention", "import_failed": "attention",
+}
+RUNNING_PHASES = {"in_progress", "completed", "importing", "report_ready"}
+
+
+def stage_of(phase: str | None) -> str:
+    # An unknown provider phase is still being polled; show it as running rather than failed.
+    return STAGES.get(phase or "", "running")
+
+
+def _iso(value):
+    return value.isoformat() if value else None
 
 
 def _public(row):
@@ -51,17 +82,38 @@ def _public(row):
     return {
         "id": row.id, "project_id": row.project_id, "plan_id": row.plan_id, "provider": provider,
         "created_at": row.created_at.isoformat(), "configuration": config, "release": row.release, "latest_telemetry": row.latest_telemetry,
-        "status": row.phase, "conclusion": row.conclusion, "report_id": row.report_id,
+        "status": row.phase, "stage": stage_of(row.phase), "conclusion": row.conclusion, "report_id": row.report_id,
         "detail": row.detail, "url": url, "run_id": row.provider_run,
+        "started_at": _iso(row.started_at), "updated_at": _iso(row.updated_at or row.created_at),
+        "reviewed_commit": config.get("reviewed_commit"), "commit": row.run_commit,
+        "pins_commit": bool(config.get("pinned_commit")),
+        "commit_mismatch": bool(config.get("reviewed_commit") and row.run_commit
+                                and row.run_commit != config["reviewed_commit"]),
     }
 
 
+def _list(project_id=None, limit=100):
+    query = select(ExternalRunRow)
+    if project_id is not None:
+        query = query.where(ExternalRunRow.project_id == project_id)
+    with get_session() as session:
+        rows = session.scalars(query.order_by(ExternalRunRow.created_at.desc(), ExternalRunRow.id.desc()).limit(limit))
+        return {"runs": [_public(row) for row in rows]}
+
+
 @router.get("/api/external-runs", **doc("GET", "/api/external-runs"))
-def recent_external_runs():
+def recent_external_runs(project_id: str | None = Query(default=None, max_length=32)):
+    require_local_execution()
+    return _list(project_id)
+
+
+@router.get("/api/projects/{project_id}/external-runs", **doc("GET", "/api/projects/{project_id}/external-runs"))
+def project_external_runs(project_id: str, limit: int = Query(default=50, ge=1, le=200)):
     require_local_execution()
     with get_session() as session:
-        return {"runs": [_public(row) for row in session.scalars(select(ExternalRunRow)
-            .order_by(ExternalRunRow.created_at.desc()).limit(100))]}
+        if session.get(ProjectRow, project_id) is None:
+            raise HTTPException(404, "Project not found.")
+    return _list(project_id, limit)
 
 
 def _scoped(session, project_id, job_id):
@@ -89,6 +141,7 @@ def retry_external_run(project_id: str, job_id: str):
         row.next_check = time.time()
         row.failures = 0
         row.detail = ""
+        row.updated_at = _now()
         session.commit()
         return _public(row)
 
@@ -114,7 +167,14 @@ def _claim():
         return data
 
 
+_STATE = {"phase": "status", "conclusion": "conclusion", "report_id": "report_id", "detail": "detail"}
+
+
 def _finish(job, **changes):
+    if any(column in changes and changes[column] != job.get(key) for column, key in _STATE.items()):
+        changes["updated_at"] = _now()
+    if changes.get("phase") in RUNNING_PHASES and not job.get("started_at"):
+        changes["started_at"] = _now()
     with get_session() as session:
         session.execute(update(ExternalRunRow).where(ExternalRunRow.id == job["id"],
             ExternalRunRow.next_check == job["lease"]).values(**changes))
@@ -143,7 +203,8 @@ async def reconcile_one():
         if connection and connection["repository"].casefold() != config["repository"].casefold():
             raise HTTPException(409, "Reconnect the repository used to start this run.")
         status = await run_in_threadpool(github._run_status, config, connection, int(job["run_id"]))
-        changes.update(phase=status["status"], conclusion=status.get("conclusion"), detail="")
+        tested = config.get("pinned_commit") or status.get("commit")
+        changes.update(phase=status["status"], conclusion=status.get("conclusion"), detail="", run_commit=tested)
         if status["status"] == "completed":
             changes["phase"] = "importing"
             result = await github._import_run(job["plan_id"], int(job["run_id"]), config,
@@ -151,10 +212,12 @@ async def reconcile_one():
             if job["release"].startswith("scheduled-"):
                 from perfagent.api.schedules import notify_regression
                 await run_in_threadpool(notify_regression, result["run_id"])
+            # The runner's workload manifest, when present, records the commit it checked out.
+            changes["run_commit"] = tested = result.get("commit") or tested
             changes.update(phase="report_ready", report_id=result["run_id"], next_check=None, failures=0)
-            if config.get("reviewed_commit") and status.get("commit") != config["reviewed_commit"]:
-                changes["detail"] = "The runner commit differs from the commit reviewed at launch."
-        else:
+        if config.get("reviewed_commit") and tested and tested != config["reviewed_commit"]:
+            changes["detail"] = "The runner commit differs from the commit reviewed at launch."
+        if status["status"] != "completed":
             changes.update(next_check=time.time()+5, failures=0)
     except Exception as error:
         failures = job["failures"] + 1
@@ -162,11 +225,50 @@ async def reconcile_one():
             logger.exception("external_run.poll_failed", extra={"external_run": job["id"]})
         detail = str(error.detail) if isinstance(error, HTTPException) else "Could not retrieve the external run."
         importing = changes.get("phase") == "importing" or job.get("conclusion")
-        changes.update(detail=detail[:500], failures=failures, next_check=time.time()+min(60, 2**failures))
-        if failures >= 5:
+        delay = retry_delay(error, failures)
+        if delay is None:
+            detail += f" Stopped after {failures} attempts. Fix the cause, then retry tracking."
             changes.update(phase="import_failed" if importing else "tracking_failed", next_check=None)
+        else:
+            detail += f" Retrying automatically in {round(delay)} s (attempt {failures})."
+            changes.update(next_check=time.time() + delay)
+        changes.update(detail=detail[:500], failures=failures)
     await run_in_threadpool(_finish, job, **changes)
     return True
+
+
+# Transient provider failures (unreachable, rate limited, 5xx) retry with capped exponential
+# backoff for about ten minutes. Authorization, not-found and configuration problems will not
+# fix themselves, so they stop after a few attempts.
+BACKOFF_CAP = 60
+TRANSIENT_BUDGET = 600
+PERMANENT_ATTEMPTS = 3
+
+
+def backoff(failures: int) -> float:
+    return min(BACKOFF_CAP, 2 ** failures)
+
+
+# The failing attempt that stops tracking comes after the waits scheduled by earlier failures.
+TRANSIENT_ATTEMPTS = next(n for n in range(2, 100) if sum(backoff(k) for k in range(1, n)) >= TRANSIENT_BUDGET)
+
+
+def is_transient(error: Exception) -> bool:
+    if isinstance(error, UpstreamError):
+        return error.upstream is None or error.upstream in (408, 429) or error.upstream >= 500
+    # PerfAgent's own HTTP errors describe configuration or content problems; anything else
+    # (a database hiccup, an unexpected payload) is retried within the transient budget.
+    return not isinstance(error, HTTPException)
+
+
+def retry_delay(error: Exception, failures: int) -> float | None:
+    """Seconds until the next attempt, or None when the job should stop retrying."""
+    if not is_transient(error):
+        return None if failures >= PERMANENT_ATTEMPTS else backoff(failures)
+    if failures >= TRANSIENT_ATTEMPTS:
+        return None
+    wait = getattr(error, "retry_after", None)
+    return min(BACKOFF_CAP, max(backoff(failures), wait)) if wait else backoff(failures)
 
 
 async def _wait_for_stop(stop, seconds):
