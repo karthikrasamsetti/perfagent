@@ -7,6 +7,7 @@ import { applyTrafficRate, chooseProjectRunner, downloadReportJson, drawChart, h
 import { initializeDisabled } from '../components/initializeDisabled'
 
 import { TrafficImport } from '../components/TrafficImport'
+import { ApprovalBlocked, ReviewFindings, ReviewJourneys } from '../components/review/ReviewJourneys'
 
 export function TestWorkspacePage() {
 const localDrafts = document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed'
@@ -419,7 +420,7 @@ return <>
       <h3 id="reviewGuideTitle">Before you approve</h3>
       <p id="reviewDraftExplanation" hidden />
       <p>Check the target and traffic first. Then confirm the request data, checks, and captured values for each step.</p>
-      <ul id="reviewFindings" />
+      <ReviewFindings />
     </section>
     {localDrafts && <div className="btnrow">
       <button className="btn ghost sm" type="button" onClick={event => void saveWorkspaceDraft('review', event.currentTarget)}>Save Review draft</button>
@@ -529,22 +530,31 @@ return <>
         </section>
         <section className="review-section" aria-labelledby="reviewRequestsTitle">
           <h3 id="reviewRequestsTitle">Journeys &amp; response checks</h3>
+          <p className="hint">Pick a step on the left to see and edit everything it sends, checks and saves. The dot shows its review status.</p>
           <details className="review-help">
             <summary>How do checks and changing values work?</summary>
             <dl>
               <dt>Response check</dt>
-              <dd>Open a request and choose Add check. For JSON, select JSON field compares and enter a path such as <code>order.id</code>. Use a sample response if you need help choosing a check.</dd>
+              <dd>Under Checks on the response, choose Add check. For JSON, choose JSON field and enter a path such as <code>order.id</code>. Use Suggest checks from a response if you have a sample response.</dd>
               <dt>Dataset value</dt>
-              <dd>Upload a file under Test data. In the request body, choose From data file and select a column. In a path, use a placeholder such as <code>{'/accounts/${account_id}'}</code>.</dd>
+              <dd>Upload a file under Test data. In What it sends, choose From data file and pick a column. In a path, use a placeholder such as <code>{'/accounts/${account_id}'}</code>.</dd>
               <dt>Generated value</dt>
-              <dd>In the request body, choose Generated for a value the script should create at runtime, such as a random ID.</dd>
+              <dd>In What it sends, choose Generated for a value the script creates at runtime, such as a unique ID.</dd>
               <dt>Value from an earlier response</dt>
-              <dd>Open the request that returns the value and add a capture, such as <code>order.id</code> saved as <code>order_id</code>. In a later request in the same journey, choose From an earlier response for a body field or use <code>{'${order_id}'}</code> in its path.</dd>
+              <dd>On the step that returns the value, choose Save a value from this response, for example the JSON field <code>order.id</code> saved as <code>order_id</code>. A later step in the same journey can choose From an earlier response for a body field or use <code>{'${order_id}'}</code> in its path. The chips show where each saved value is used.</dd>
             </dl>
           </details>
           <nav className="review-flow-links" aria-label="Journey setup">
             <button type="button" className="btn ghost sm" onClick={() => openReviewEditor('dataFile', 'dz')}>Attach test data</button>
           </nav>
+          <ReviewJourneys />
+          <aside className="review-request-preview" aria-label="Sample request preview">
+          <div className="btnrow">
+            <button className="btn ghost sm" id="previewBtn" onClick={handlers.h51}>Preview sample requests</button>
+            <span className="hint">Refresh the sample after editing. Verify sends the requests.</span>
+          </div>
+          <div id="previewBox" style={{display: 'none'}} />
+          </aside>
           <details className="review-advanced journey-weighting">
             <summary>Suggest journey weights from traffic</summary>
             <p className="hint">Use the aggregate CSV from Describe. Choose a route unique to each journey to estimate how often that journey starts. Shared routes cannot identify a journey.</p>
@@ -554,27 +564,6 @@ return <>
             </div>
             <p id="journeyWeightStatus" role="status" />
             <div id="journeyWeightPreview" />
-          </details>
-          <div id="reviewRequestsOverview" />
-          <aside className="review-request-preview" aria-label="Sample request preview">
-          <div className="btnrow">
-            <button className="btn ghost sm" id="previewBtn" onClick={handlers.h51}>Preview sample requests</button>
-            <span className="hint">Refresh the sample after editing. Verify sends the requests.</span>
-          </div>
-          <div id="previewBox" style={{display: 'none'}} />
-          </aside>
-          <details className="review-editor" name="review-editors">
-            <summary className="edit-toggle"><span className="sr-only">Edit journeys and requests</span></summary>
-            <div className="review-editor-content">
-<div id={"scenarios"}>
-
-</div>
-<div className={"btnrow"} style={{"marginTop": "4px"} as CSSProperties}>
-<button className={"btn ghost sm"} onClick={handlers.h50}>
-{"+ Add journey"}
-</button>
-</div>
-            </div>
           </details>
 
         </section>
@@ -748,7 +737,7 @@ return <>
 <div className={"spacer"}>
 
 </div>
-<p className="gen-blocked" id="genBlocked" role="status" hidden />
+<ApprovalBlocked />
 <button className={"btn amber"} id={"genBtn"} onClick={handlers.h57}>
 {"Approve & continue to Verify"}
 </button>

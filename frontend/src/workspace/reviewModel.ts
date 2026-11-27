@@ -1,0 +1,223 @@
+/* Plain functions behind the Review step: where each request value comes from,
+   which values a step saves for later, readable check labels, and step status. */
+
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
+export type Assertion = { kind: string, op?: string, path?: string, value?: string }
+export type Capture = { var: string, source?: string, path?: string }
+export type PlanStep = {
+  name?: string, method?: string, path?: string, body?: Record<string, Json> | null,
+  assertions?: Assertion[], extract?: Capture[], graphql_query?: string,
+}
+export type Journey = {
+  name?: string, weight?: number, steps: PlanStep[],
+  think_time?: { min_seconds: number, max_seconds: number },
+}
+export type Plan = {
+  test_name?: string, target_base_url?: string, scenarios: Journey[],
+  load_profile?: unknown, thresholds?: unknown[], headers?: Record<string, string>,
+  data_file?: { fields?: string[] } | null,
+}
+export type Severity = 'error' | 'warning' | 'info'
+export type Finding = {
+  severity: Severity, code?: string, message: string,
+  scenario?: number | null, step?: number | null, field?: string | null, label?: string,
+}
+export type StepStatus = 'error' | 'warning' | 'ok'
+
+export const GEN_KINDS: [string, string][] = [
+  ['uuid', 'Unique ID'], ['randomEmail', 'Unique email'], ['sequential', 'Unique number'],
+  ['randomInt', 'Random number between…'], ['randomString', 'Random text of length…'],
+  ['randomFrom', 'Random pick from a list…'], ['timestamp', 'Current time (ms)'],
+  ['dateOffset', 'Date some days from now…'],
+  ['randomFullName', 'Random full name'], ['randomFirstName', 'Random first name'], ['randomLastName', 'Random last name'],
+  ['randomCompanyName', 'Random company'], ['randomStreetAddress', 'Random street address'], ['randomCity', 'Random city'],
+  ['randomState', 'Random state'], ['randomZipCode', 'Random zip code'], ['randomPhone', 'Random phone'],
+  ['randomCatchPhrase', 'Random phrase'], ['randomBic', 'Random code (BIC-like)'],
+]
+export const GEN_NAMES = new Set(GEN_KINDS.map(kind => kind[0]).concat(['vu', 'iter', 'randomBankAccountBic']))
+export const GEN_DEFAULT_ARGS: Record<string, string> = { randomInt: '1,100', randomString: '8', randomFrom: 'a,b,c', dateOffset: "3,'days'" }
+
+export const CHECK_TYPES = [
+  { kind: 'status', label: 'Status code is', placeholder: 'e.g. 200' },
+  { kind: 'json_path', label: 'JSON field', placeholder: 'expected value', path: true },
+  { kind: 'body_contains', label: 'Response body contains', placeholder: 'text e.g. <Rate>' },
+  { kind: 'not_contains', label: 'Response body does not contain', placeholder: 'text e.g. <Error>' },
+  { kind: 'response_time', label: 'Response time under (ms)', placeholder: 'e.g. 2000' },
+]
+export const CHECK_OPS: [string, string][] = [
+  ['exists', 'exists'], ['eq', 'equals'], ['ne', 'does not equal'], ['contains', 'contains'], ['gt', 'is greater than'], ['lt', 'is less than'],
+]
+export const CAPTURE_SOURCES: [string, string, string][] = [
+  ['json', 'JSON field', 'e.g. order.id or data[0].id'],
+  ['header', 'Response header', 'e.g. X-Auth-Token'],
+  ['cookie', 'Cookie', 'e.g. session'],
+  ['regex', 'Text pattern', 'e.g. token=([A-Za-z0-9]+)'],
+]
+
+export type BodyField = { path: (string | number)[], value: Json }
+export function flattenBody(value: Json | undefined, path: (string | number)[] = []): BodyField[] {
+  const out: BodyField[] = []
+  if (Array.isArray(value)) {
+    if (!value.length && path.length) out.push({ path, value })
+    value.forEach((item, index) => out.push(...flattenBody(item, path.concat(index))))
+  } else if (value && typeof value === 'object') {
+    const keys = Object.keys(value)
+    if (!keys.length && path.length) out.push({ path, value })
+    keys.forEach(key => out.push(...flattenBody(value[key], path.concat(key))))
+  } else out.push({ path, value: value ?? null })
+  return out
+}
+export function pathLabel(path: (string | number)[]) {
+  return path.map((part, index) => typeof part === 'number' ? '[' + part + ']' : (index ? '.' : '') + part).join('')
+}
+type Container = { [key: string]: Json } | Json[]
+export function getAt(target: Json | undefined, path: (string | number)[]): Json | undefined {
+  return path.reduce<Json | undefined>((node, key) => node == null ? node : (node as Record<string | number, Json>)[key], target)
+}
+export function setAt(target: Container, path: (string | number)[], value: Json) {
+  let node = target as Record<string | number, Json>
+  for (let i = 0; i < path.length - 1; i++) node = node[path[i]] as Record<string | number, Json>
+  node[path[path.length - 1]] = value
+}
+export function deleteAt(target: Container, path: (string | number)[]) {
+  let node = target as Record<string | number, Json>
+  for (let i = 0; i < path.length - 1; i++) node = node[path[i]] as Record<string | number, Json>
+  const key = path[path.length - 1]
+  if (Array.isArray(node)) node.splice(key as number, 1)
+  else delete node[key]
+}
+
+export function capturedNames(plan: Plan) {
+  return new Set(plan.scenarios.flatMap(journey => journey.steps.flatMap(step => (step.extract || []).map(capture => capture.var).filter(Boolean))))
+}
+/** Values saved by earlier steps of the same journey, in order. */
+export function earlierCaptures(plan: Plan, si: number, sti: number) {
+  return [...new Set(plan.scenarios[si].steps.slice(0, sti).flatMap(step => (step.extract || []).map(capture => capture.var)).filter(Boolean))]
+}
+
+export type ValueSource = { source: 'fixed' | 'mixed' | 'generated' | 'captured' | 'file', token: string, base?: string, args?: string }
+export function classifyValue(value: Json | undefined, captured: Set<string>, columns: string[]): ValueSource {
+  if (typeof value !== 'string') return { source: 'fixed', token: '' }
+  const match = value.trim().match(/^\$\{([^}]+)\}$/)
+  if (!match) return { source: /\$\{[^}]+\}/.test(value) ? 'mixed' : 'fixed', token: '' }
+  const token = match[1].trim(), base = token.split('(')[0]
+  if (GEN_NAMES.has(base)) return { source: 'generated', token, base, args: (token.match(/\((.*)\)$/) || [, ''])[1] }
+  if (captured.has(token)) return { source: 'captured', token }
+  if (columns.includes(token)) return { source: 'file', token }
+  return { source: 'captured', token }
+}
+
+const opWords: Record<string, string> = { eq: '=', ne: '≠', gt: '>', lt: '<', contains: 'contains' }
+/** A check in words, e.g. “Expects 201” or “order.status exists”. */
+export function checkChip(check: Assertion) {
+  const value = check.value ?? ''
+  if (check.kind === 'status') return 'Expects ' + (value || 'a status')
+  if (check.kind === 'json_path') return (check.path || 'field') + (check.op === 'exists' ? ' exists' : ' ' + (opWords[check.op || 'eq'] || check.op) + ' ' + value)
+  if (check.kind === 'body_contains') return 'Body contains “' + value + '”'
+  if (check.kind === 'not_contains') return 'Body never contains “' + value + '”'
+  if (check.kind === 'response_time') return 'Faster than ' + value + ' ms'
+  return check.kind
+}
+
+export type ValueUse = {
+  token: string, destination: string,
+  kind: 'dataset' | 'generated' | 'captured' | 'later' | 'unresolved',
+  fromStep?: number,
+}
+export type CaptureUse = { name: string, from: string, usedIn: number[] }
+export type StepInsight = { uses: ValueUse[], captures: CaptureUse[], checks: string[] }
+
+function stepInputs(step: PlanStep, headers: [string, string][]): [string, string][] {
+  return [
+    ['request path', step.path || ''],
+    ...headers.map(([name, value]): [string, string] => ['header ' + name, value]),
+    ...flattenBody(step.body || {}).filter(field => typeof field.value === 'string')
+      .map((field): [string, string] => ['body field ' + pathLabel(field.path), field.value as string]),
+  ]
+}
+const tokensIn = (text: string) => [...text.matchAll(/\$\{([^}]+)\}/g)].map(match => match[1].trim())
+
+/** Per step: what it reads, what it saves (and where that is used), and its checks. Also
+    the problems that can be found without the server (a value with no source, a value
+    saved too late). The server review replaces these when it answers. */
+export function analyzePlan(plan: Plan, options: { dataColumns?: string[], headers?: Record<string, string> } = {}) {
+  const columns = new Set(options.dataColumns || [])
+  const headers = Object.entries(options.headers || {}).filter(([, value]) => value)
+  const everywhere = capturedNames(plan)
+  const findings: Finding[] = []
+  const steps = plan.scenarios.map((journey, si) => {
+    const savedAt = new Map<string, number>()
+    const insights: StepInsight[] = journey.steps.map((step, sti) => {
+      const uses: ValueUse[] = []
+      const problems: string[] = []
+      for (const [destination, text] of stepInputs(step, headers)) {
+        for (const token of tokensIn(text)) {
+          const generator = token.split('(')[0]
+          if (GEN_NAMES.has(generator)) uses.push({ token, destination, kind: 'generated' })
+          else if (savedAt.has(token)) uses.push({ token, destination, kind: 'captured', fromStep: savedAt.get(token)! + 1 })
+          else if (everywhere.has(token)) {
+            uses.push({ token, destination, kind: 'later' })
+            problems.push(token + ' in the ' + destination + ' is only saved by a later step or another journey, so it would be sent empty here.')
+          } else if (columns.has(token)) uses.push({ token, destination, kind: 'dataset' })
+          else {
+            uses.push({ token, destination, kind: 'unresolved' })
+            problems.push(token + ' in the ' + destination + ' has no source, so it would be sent empty.')
+          }
+        }
+      }
+      if (problems.length) findings.push({ severity: 'error', code: 'unresolved_value', scenario: si, step: sti,
+        label: step.name || step.path || 'Request', message: problems.join(' ') })
+      const captures = (step.extract || []).filter(capture => capture.var).map(capture => {
+        savedAt.set(capture.var, sti)
+        return { name: capture.var, from: capture.path || '', usedIn: [] as number[] }
+      })
+      return { uses, captures, checks: (step.assertions || []).map(checkChip) }
+    })
+    insights.forEach((insight, sti) => {
+      for (const use of insight.uses) {
+        if (use.kind !== 'captured' || use.fromStep === undefined) continue
+        const capture = insights[use.fromStep - 1].captures.find(item => item.name === use.token)
+        if (capture && !capture.usedIn.includes(sti + 1)) capture.usedIn.push(sti + 1)
+      }
+    })
+    return insights
+  })
+  return { steps, findings }
+}
+
+const list = (numbers: number[]) => numbers.length === 1 ? 'step ' + numbers[0] :
+  'steps ' + numbers.slice(0, -1).join(', ') + ' and ' + numbers[numbers.length - 1]
+export function captureChip(capture: CaptureUse) {
+  return 'Saves ' + capture.name + (capture.usedIn.length ? ' → used in ' + list(capture.usedIn) : ' · not used yet')
+}
+export function useChip(use: ValueUse) {
+  if (use.kind === 'captured') return 'Uses ' + use.token + ' from step ' + use.fromStep
+  if (use.kind === 'dataset') return use.token + ' from the data file'
+  if (use.kind === 'generated') {
+    const base = use.token.split('(')[0]
+    return 'Generated ' + (GEN_KINDS.find(kind => kind[0] === base)?.[1].replace(/…$/, '').toLowerCase() || base)
+  }
+  if (use.kind === 'later') return use.token + ' is not saved before this step'
+  return 'No source for ' + use.token
+}
+
+export const SEVERITY_ORDER: Record<string, number> = { error: 0, warning: 1, info: 2 }
+export function sortFindings(findings: Finding[]) {
+  return [...findings].sort((a, b) => (SEVERITY_ORDER[a.severity] ?? 3) - (SEVERITY_ORDER[b.severity] ?? 3))
+}
+export function stepStatus(findings: Finding[], si: number, sti: number): StepStatus {
+  const own = findings.filter(item => item.scenario === si && item.step === sti)
+  if (own.some(item => item.severity === 'error')) return 'error'
+  if (own.some(item => item.severity === 'warning')) return 'warning'
+  return 'ok'
+}
+export const STATUS_LABEL: Record<StepStatus, string> = { error: 'Must fix', warning: 'Check', ok: 'Ready' }
+export const FINDING_LABEL: Record<string, string> = { error: 'Must fix', warning: 'Check', info: 'Suggestion' }
+
+/** Where a reviewed value came from, if the server sent source labels for this plan. */
+export function provenance(source: string | null | undefined, previous: unknown, current: unknown) {
+  if (!source) return ''
+  const key = JSON.stringify(previous) === JSON.stringify(current) ? source : 'edited'
+  return ({ user: 'From you', suggested: 'Suggested by PerfAgent', profile: 'Load shape uses profile defaults',
+    traffic: 'From an aggregate traffic sample', edited: 'Edited in Review' } as Record<string, string>)[key] || ''
+}

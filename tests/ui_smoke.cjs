@@ -23,7 +23,7 @@ const releaseComparison={baseline:releaseSeries,candidate:candidateSeries,phases
  endpoints:[{name:'<img src=x onerror=alert(1)>',baseline_ms:100,candidate_ms:120}],
  baseline_metrics:{p95_ms:100,rps:20,error_percent:0},candidate_metrics:{p95_ms:120,rps:21,error_percent:0}};
 let savedReleasePolicy, fixtureRunStarts=0;
-const profiles={},slaProfiles=[],workspaceDrafts=new Map();let lastPlanRequest,browser,ws,server,send;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],pending=new Map();let sequence=0;
+const profiles={},slaProfiles=[],workspaceDrafts=new Map();let lastPlanRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],pending=new Map();let sequence=0;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 let showScriptHistoryFixture=false;
 let dashboardRequests=0, dashboardDelay=0;
@@ -89,9 +89,14 @@ async function main(){
    if(req.method==='PUT'){workspaceDrafts.set(key,body.payload);data={saved:true};}
    else data={draft:workspaceDrafts.get(key)||null};
   }else if(p==='/api/plan-review'){
+    lastReviewRequest=body;
     const text=JSON.stringify(body.load_model||{});
     const findings=text.includes('${missing}')?[{severity:'error',code:'unresolved_value',message:'${missing} in path has no source, so it would be sent empty.',scenario:0,step:0,field:'path'}]:[];
     data={findings,errors:findings.length};
+  }else if(p==='/api/request-preview'){
+   data={steps:[]};
+  }else if(p==='/api/plan/named-plan/generate'){
+   lastGenerateRequest=body;res.statusCode=409;data={detail:'Fixture: generation request recorded.'};
   }else if(p==='/api/plan'){
    const arrival=body.target_request_rate||body.target_iteration_rate;
    lastPlanRequest=body;data={plan_id:'named-plan',provider:'fixture',load_model:{test_name:body.test_name,target_base_url:body.target_base_url,scenarios:[{name:'Browse',weight:1,steps:[{name:'Products',method:'GET',path:'/products'}],think_time:{min_seconds:1,max_seconds:2}}],load_profile:arrival?{type:'ramp',arrival_rate:arrival,target_request_rate:body.target_request_rate,pre_allocated_vus:body.max_users,stages:[{duration_seconds:body.duration_seconds,target_users:body.max_users}]}:{type:'ramp',stages:[{duration_seconds:30,target_users:3}]},thresholds:[]}};
@@ -561,30 +566,61 @@ async function main(){
  await check('Review shows exact target, requests, load, and pass rules', "document.getElementById('reviewTargetOverview').textContent.includes('http://fixture.test')&&document.getElementById('reviewRequestsOverview').textContent.includes('/products')&&document.getElementById('planSummary').textContent.includes('3 peak VUs')&&document.getElementById('planSummary').textContent.includes('< 1%')");
  await check('Review masks header values', "document.getElementById('reviewTargetOverview').textContent.includes('Authentication configured')&&!document.querySelector('.review-layout').textContent.includes('fixture-review-secret')&&document.querySelector('#headersList input[type=password]').value.includes('fixture-review-secret')");
  await check('Review plots planned traffic and keeps stage values readable', "document.querySelector('.review-load-plot > div').style.clipPath.startsWith('polygon(')&&document.querySelector('[aria-label=\"Load stages\"]').textContent.includes('3 VUs')");
- await check('Review explains dataset and response values in journey order', `(()=>{
+ await evaluate("window.reviewTick=()=>new Promise(resolve=>setTimeout(resolve,60));window.reviewWait=async test=>{for(let i=0;i<30&&!test();i++)await new Promise(resolve=>setTimeout(resolve,100));return test();};window.reviewType=(element,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(element,value);element.dispatchEvent(new Event('input',{bubbles:true}));};");
+ await check('Review outline lists every step with a status dot and selects the first step', `(()=>{
+   const steps=[...document.querySelectorAll('#reviewRequestsOverview .review-outline-step')];
+   return steps.length===planModel.scenarios.reduce((total,journey)=>total+journey.steps.length,0)&&
+     steps.every(step=>step.querySelector('.status-dot')&&['ok','warning','error'].includes(step.dataset.status))&&
+     document.getElementById('review-step-0:0').getAttribute('aria-current')==='true'&&
+     document.querySelector('.review-step-editor').offsetWidth>0&&document.querySelectorAll('.review-editor #reviewStepName').length===0;
+ })()`);
+ await check('Review explains dataset and response values as chips in journey order', `(async()=>{
    const steps=planModel.scenarios[0].steps;
-   const original=[...steps], columns=dataColumns;
+   const original=structuredClone(steps), columns=dataColumns;
    try {
      dataColumns=['account_id'];
      steps.splice(0,steps.length,
-       {method:'POST',path:'/orders',body:{account:'\${account_id}'},extract:[{var:'order_id'}]},
-       {method:'POST',path:'/orders/\${order_id}',body:{reference:'fixed'},assertions:[{kind:'json_path',path:'order.status',op:'exists'}]});
-     renderSummary();
-     const rows=document.querySelectorAll('.review-request');
-     const correct=rows.length===2&&rows[0].textContent.includes('Dataset · account_id → Body field account')&&rows[0].textContent.includes('Captures order_id')&&rows[1].textContent.includes('Earlier response · order_id → Request path')&&rows[1].textContent.includes('order.status exists');
-     rows[1].querySelector('button').click();
+       {name:'Create order',method:'POST',path:'/orders',body:{account:'\${account_id}',reference:'fixed'},extract:[{var:'order_id',source:'json',path:'order.id'}],assertions:[{kind:'status',op:'eq',value:'201'}]},
+       {name:'Read order',method:'GET',path:'/orders/\${order_id}',assertions:[{kind:'json_path',path:'order.status',op:'exists'}]},
+       {name:'Pay',method:'POST',path:'/orders/\${order_id}/pay',body:{reference:'fixed'}});
+     renderPlanForm();await reviewTick();
+     const outline=document.getElementById('review-step-0:0').textContent.includes('saves order_id → used in steps 2 and 3');
+     document.getElementById('review-step-0:0').click();await reviewTick();
+     const chips=()=>[...document.querySelectorAll('.review-step-editor .plan-chip')].map(chip=>chip.textContent);
+     const create=chips().includes('Saves order_id → used in steps 2 and 3')&&chips().includes('account_id from the data file')&&chips().includes('Expects 201');
+     document.getElementById('review-step-0:1').click();await reviewTick();
+     const read=document.getElementById('review-step-0:1').getAttribute('aria-current')==='true'&&document.getElementById('reviewStepName').value==='Read order'&&
+       document.getElementById('reviewStepPath').value==='/orders/\${order_id}'&&chips().includes('Uses order_id from step 1')&&chips().includes('order.status exists');
+     document.getElementById('review-step-0:2').click();await reviewTick();
      const source=document.querySelector('[aria-label="Where reference comes from"]');
      source.value='captured';
-     source.dispatchEvent(new Event('change'));
-     return correct&&steps[1].body.reference==='\${order_id}'&&document.querySelector('[aria-label="Captured response value"]').value==='order_id';
+     source.dispatchEvent(new Event('change',{bubbles:true}));await reviewTick();
+     return outline&&create&&read&&steps[2].body.reference==='\${order_id}'&&document.querySelector('[aria-label="Captured response value"]').value==='order_id';
    } finally {
      steps.splice(0,steps.length,...original);
      dataColumns=columns;
-     openSteps.clear();
-     document.getElementById('scenarios').closest('details').open=false;
      renderPlanForm();
    }
  })()`);
+ await evaluate(`window.reviewOriginal=structuredClone(planModel);
+   planModel.scenarios[0].steps=[
+     {name:'Log in',method:'POST',path:'/login',body:{user:'\${username}',password:'\${password}'},extract:[{var:'token',source:'json',path:'token'}],assertions:[{kind:'status',op:'eq',value:'200'}]},
+     {name:'Create order',method:'POST',path:'/orders',body:{product_id:'\${randomInt(1,20)}',quantity:1},extract:[{var:'order_id',source:'json',path:'order.id'}],assertions:[{kind:'status',op:'eq',value:'201'},{kind:'json_path',path:'order.id',op:'exists'}]},
+     {name:'Check order',method:'GET',path:'/orders/\${order_id}',assertions:[{kind:'json_path',path:'order.status',op:'eq',value:'paid'}]}];
+   dataColumns=['username','password'];renderPlanForm();`);
+ await pause(150);
+ await evaluate("document.getElementById('review-step-0:1').click()");
+ await pause(100);
+ await evaluate("document.getElementById('reviewRequestsTitle').scrollIntoView({block:'start'})");
+ await capture('review-step-editor');
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ await pause(150);
+ await check('Step editor stacks under the outline and fits a narrow screen', "document.documentElement.scrollWidth<=390&&document.querySelector('.review-step-editor').getBoundingClientRect().top>=document.querySelector('.review-outline').getBoundingClientRect().bottom-1");
+ await evaluate("document.querySelector('.review-step-editor').scrollIntoView({block:'start'})");
+ await capture('review-step-editor-mobile');
+ await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+ await evaluate("planModel=window.reviewOriginal;delete window.reviewOriginal;dataColumns=[];renderPlanForm();window.scrollTo(0,0)");
+ await pause(100);
  await evaluate(`window.weightingOriginal=structuredClone(planModel);
    planModel.scenarios=[
      {name:'Browse',weight:1,steps:[{method:'GET',path:'/products'}]},
@@ -606,9 +642,10 @@ async function main(){
    "document.getElementById('journeyWeightPreview').textContent.includes('80% suggested share')&&document.getElementById('journeyWeightPreview').textContent.includes('12 req/s')&&planModel.scenarios[0].weight===1");
  await evaluate("document.getElementById('journeyWeightPreview').scrollIntoView({block:'center'})");
  await capture('journey-weighting');
- await check('Applying sampled weights updates the editable plan', `(()=>{
+ await check('Applying sampled weights updates the editable plan', `(async()=>{
    try {
      document.querySelector('#journeyWeightPreview button').click();
+     await reviewTick();
      const weights=planModel.scenarios.map(journey=>journey.weight);
      return weights[0]===.8&&weights[1]===.2&&document.getElementById('reviewRequestsOverview').textContent.includes('80%');
    } finally {
@@ -616,23 +653,39 @@ async function main(){
      document.querySelector('.journey-weighting').open=false;renderPlanForm();window.scrollTo(0,0);
    }
  })()`);
- await check('Review links missing values to the request editor', `(()=>{
-   const step=planModel.scenarios[0].steps[0];
-   const path=step.path;
+ await check('Review marks a Must fix step and a finding opens that step in the editor', `(async()=>{
+   const steps=planModel.scenarios[0].steps;
+   const original=structuredClone(steps);
    try {
-     step.path='/products/\${missing_fixture}';
-     renderSummary();
-     const findings=document.getElementById('reviewFindings');
-     const found=!findings.hidden&&findings.textContent.includes('missing_fixture');
-     findings.querySelector('button').click();
-     return found&&document.activeElement.id==='review-step-0:0'&&document.activeElement.getAttribute('aria-expanded')==='true';
+     steps.splice(0,steps.length,{name:'List items',method:'GET',path:'/items/\${missing}'},{name:'Item detail',method:'GET',path:'/detail'});
+     renderPlanForm();
+     await reviewTick();
+     const local=document.getElementById('reviewFindings').textContent.includes('missing');
+     await reviewWait(()=>document.getElementById('review-step-0:0')?.dataset.status==='error'&&document.getElementById('reviewFindings').textContent.includes('\${missing} in path'));
+     document.getElementById('review-step-0:1').click();
+     await reviewWait(()=>document.getElementById('reviewStepName')?.value==='Item detail');
+     const dots=document.getElementById('review-step-0:0').dataset.status==='error'&&document.getElementById('review-step-0:1').dataset.status==='ok'&&
+       document.querySelector('.review-step-editor').dataset.status==='ok';
+     [...document.querySelectorAll('#reviewFindings button')].find(button=>button.textContent.startsWith('Step 1'))?.click();
+     await reviewWait(()=>document.activeElement?.id==='reviewStepPath');
+     return local&&dots&&document.getElementById('review-step-0:0').getAttribute('aria-current')==='true'&&
+       document.getElementById('reviewStepName').value==='List items'&&document.activeElement.id==='reviewStepPath'&&
+       document.querySelector('.review-step-editor .review-step-findings').textContent.includes('Must fix');
    } finally {
-     step.path=path;
-     openSteps.clear();
-     document.getElementById('scenarios').closest('details').open=false;
+     steps.splice(0,steps.length,...original);
      renderPlanForm();
    }
  })()`);
+ await pause(400);
+ await evaluate("document.getElementById('review-step-0:0').click();reviewType(document.getElementById('reviewStepName'),'Browse the catalogue')");
+ for(let i=0;i<40&&lastReviewRequest?.load_model?.scenarios?.[0]?.steps?.[0]?.name!=='Browse the catalogue';i++)await pause(100);
+ checks.push({name:'Renaming a step in the editor updates the plan sent to the review check',result:lastReviewRequest?.load_model?.scenarios?.[0]?.steps?.[0]?.name==='Browse the catalogue'});
+ await check('Renamed step shows in the outline and editor heading', "document.getElementById('review-step-0:0').textContent.includes('Browse the catalogue')&&document.getElementById('reviewStepEditorTitle').textContent.includes('Browse the catalogue')&&planModel.scenarios[0].steps[0].name==='Browse the catalogue'");
+ await evaluate("doGenerate()");
+ for(let i=0;i<40&&!lastGenerateRequest;i++)await pause(100);
+ checks.push({name:'Approving sends the renamed step to script generation',result:lastGenerateRequest?.load_model?.scenarios?.[0]?.steps?.[0]?.name==='Browse the catalogue'});
+ await evaluate("reviewType(document.getElementById('reviewStepName'),'Products');document.getElementById('genStatus').textContent='';document.getElementById('genStatus').className='statusline'");
+ await pause(400);
  await check('Dataset shortcut opens the upload control and moves focus', `(()=>{
     const button=document.querySelector('.review-flow-links button');
     button.click();

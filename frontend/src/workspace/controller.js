@@ -8,6 +8,7 @@ import { ApiError, requestJson } from '../api/client'
 import { resolveRoute } from '../routing/routes'
 import { maxTrafficBytes, summarizeTraffic } from './trafficSummary'
 import { journeyRouteOptions, normalizedJourneyWeights } from './journeyWeights'
+import { analyzePlan, sortFindings } from './reviewModel'
 
 let projects=[],currentProject=null,editingProjectId=null,newTestName='',importAfterProject=false,savedWorkloads=[];
 let currentPlanId=null, currentScriptId=null, currentDataFileId=null, currentRunId=null, pollTimer=null;
@@ -751,7 +752,7 @@ function showPlanEval(e){
 }
 
 /* ---------- session token usage (top bar) ---------- */
-async function refreshUsage(){
+export async function refreshUsage(){
   try{
     const j=await (await fetch('/api/usage/total')).json();
     const t=document.getElementById('sessionTokens'); const c=document.getElementById('sessionCost');
@@ -776,7 +777,7 @@ function showUsage(u){
 
 /* ---------- suggest checks from a response (Option B) ---------- */
 let _suggestTarget=null; let _suggested=[];
-function openSuggestChecks(si,sti){
+export function openSuggestChecks(si,sti){
   _suggestTarget={si,sti};
   document.getElementById('suggestSample').value='';
   document.getElementById('suggestNote').style.display='none';
@@ -961,68 +962,10 @@ function renderSummary(){
     (planModel.insecure_tls?' · TLS verification off':'')+'</p>'+
     sourceLabel(inputs?.sources.target,inputs?targetValues(inputs.snapshot):null,targetValues(planModel));
 
-  const columns=new Set(dataColumns);
-  const allCaptures=capturedVars();
-  const findings=[];
-  const requests=document.getElementById('reviewRequestsOverview');
-  requests.innerHTML=scenarios.map((scenario,si)=>{
-    const capturedHere=new Set();
-    const originalJourney=inputs?.snapshot.scenarios[si];
-    const journeySources=inputs?.sources.journeys[si];
-    const journeyFields=value=>value&&[value.name,value.weight,value.think_time];
-    const rows=scenario.steps.map((step,sti)=>{
-      const requestInputs=[
-        ['Request path',step.path],
-        ...headers.map(([name,value])=>['Header '+name,value]),
-        ...flattenBody(step.body||{}).map(field=>['Body field '+pathLabel(field.path),field.value]),
-      ];
-      const sources=new Set();
-      const unavailable=new Set();
-      for(const [destination,input] of requestInputs){
-        if(typeof input!=='string') continue;
-        for(const match of input.matchAll(/\$\{([^}]+)\}/g)){
-          const token=match[1].trim();
-          const generator=token.split('(')[0];
-          if(GEN_NAMES.has(generator)) sources.add('Generated · '+generator+' → '+destination);
-          else if(capturedHere.has(token)) sources.add('Earlier response · '+token+' → '+destination);
-          else if(allCaptures.has(token)) unavailable.add('Check capture order · '+token+' → '+destination);
-          else if(columns.has(token)) sources.add('Dataset · '+token+' → '+destination);
-          else unavailable.add('Unresolved · '+token+' → '+destination);
-        }
-      }
-      if(unavailable.size) findings.push({si,sti,label:step.name||step.path||'Request',messages:[...unavailable]});
-      const captures=[];
-      for(const capture of step.extract||[]){
-        if(capture.var){
-          capturedHere.add(capture.var);
-          captures.push('Captures '+capture.var+(capture.path?' from '+capture.path:''));
-        }
-      }
-      const group=(label,values)=>values.length?'<div><strong>'+label+'</strong> '+values.map(esc).join(' · ')+'</div>':'';
-      const checks=(step.assertions||[]).map(checkLabel);
-      const originalStep=originalJourney?.steps[sti];
-      const stepSources=journeySources?.steps[sti];
-      const endpoint=value=>value&&[value.method||'GET',value.path];
-      return '<li class="review-request"><span class="review-method">'+esc(step.method||'GET')+'</span>'+
-        '<div class="review-request-path"><code>'+esc(step.path||'Path required')+'</code>'+
-        '<button type="button" class="btn ghost sm" data-review-step="'+si+':'+sti+
-        '" aria-label="Edit '+esc((step.method||'GET')+' '+(step.path||'request'))+'">Edit</button></div>'+
-        '<div class="review-request-tags">'+sourceLabel(stepSources?.endpoint,endpoint(originalStep),endpoint(step),'Endpoint')+
-        sourceLabel(stepSources?.body,originalStep?.body??null,step.body??null,'Request body')+
-        group('Checks',checks.length?checks:['Default HTTP status check'])+
-        sourceLabel(stepSources?.checks,originalStep?.assertions||[],step.assertions||[],'Checks')+
-        group('Data sources',[...sources,...unavailable])+group('Capture for later requests',captures)+'</div></li>';
-    }).join('');
-    return '<div class="review-journey"><div class="review-journey-title"><strong>'+esc(scenario.name||'Journey')+
-      '</strong><span>'+Math.round((scenario.weight||0)/totalWeight*100)+'% of traffic</span>'+
-      sourceLabel(journeySources?.source,journeyFields(originalJourney),journeyFields(scenario))+'</div><ol>'+rows+'</ol></div>';
-  }).join('')||'<p class="hint">Add a journey to define the requests.</p>';
-  const reviewFindings=document.getElementById('reviewFindings');
   // Local findings show at once; the server's (the same checks approval runs) replace them.
-  localReviewFindings=findings.map(({si,sti,label,messages})=>({severity:'error',scenario:si,step:sti,label,message:messages.join(' · ')}));
-  if(reviewFindings)renderReviewFindings(localReviewFindings.concat((serverReviewFindings||[]).filter(item=>item.severity!=='error')));
+  localReviewFindings=analyzePlan(planModel,{dataColumns,headers:readHeaders()}).findings;
+  setReviewFindings(localReviewFindings.concat((serverReviewFindings||[]).filter(item=>item.severity!=='error')));
   scheduleServerReview();
-  bindReviewStepButtons(requests);
 
   const modes={random:'Random rows',sequential:'Read in order',unique:'Use each row once'};
   document.getElementById('reviewDataOverview').textContent=dataFileInfo
@@ -1036,41 +979,30 @@ function renderSummary(){
   }
 }
 
-/* ---------- review findings (server-checked, the same checks approval runs) ---------- */
-let localReviewFindings=[], serverReviewFindings=null, reviewBlocking=0, reviewRequestSeq=0, reviewTimer=null;
-const FINDING_LABEL={error:'Must fix',warning:'Check',info:'Suggestion'};
-function bindReviewStepButtons(container){
-  container?.querySelectorAll('[data-review-step]').forEach(button=>{
-    button.onclick=()=>{
-      const key=button.dataset.reviewStep;
-      const editor=document.getElementById('scenarios').closest('details');
-      if(editor) editor.open=true;
-      openSteps.add(key);
-      renderPlanForm();
-      document.getElementById('review-step-'+key)?.focus();
-    };
-  });
+/* ---------- review findings (server-checked, the same checks approval runs) ----------
+   React renders the findings, the per-step status and the step editor from reviewSnapshot(). */
+let localReviewFindings=[], serverReviewFindings=null, reviewFindings=[], reviewBlocking=0, reviewRequestSeq=0, reviewTimer=null, planVersion=0;
+function setReviewFindings(findings){
+  reviewFindings=sortFindings(findings);
+  reviewBlocking=reviewFindings.filter(item=>item.severity==='error').length;
+  publishPlan();
 }
-function renderReviewFindings(findings){
-  const list=document.getElementById('reviewFindings');
-  if(!list)return;
-  const order={error:0,warning:1,info:2};
-  const sorted=[...findings].sort((a,b)=>(order[a.severity]??3)-(order[b.severity]??3));
-  reviewBlocking=sorted.filter(item=>item.severity==='error').length;
-  list.innerHTML=sorted.map(item=>{
-    const step=item.scenario!=null&&item.step!=null?planModel?.scenarios?.[item.scenario]?.steps?.[item.step]:null;
-    const target=step?'<button type="button" class="btn ghost sm" data-review-step="'+item.scenario+':'+item.step+'">'+
-      esc(item.label||step.name||step.path||'Request')+'</button> ':'';
-    return '<li class="review-finding" data-severity="'+esc(item.severity)+'"><span class="finding-badge">'+
-      esc(FINDING_LABEL[item.severity]||item.severity)+'</span> '+target+'<span>'+esc(item.message)+'</span></li>';
-  }).join('');
-  list.hidden=!sorted.length;
-  bindReviewStepButtons(list);
-  const blocked=document.getElementById('genBlocked');
-  if(blocked){
-    blocked.hidden=!reviewBlocking;
-    blocked.textContent=reviewBlocking?reviewBlocking+' problem'+(reviewBlocking>1?'s':'')+' marked Must fix would send wrong requests. Fix them to approve.':'';
-  }
+function publishPlan(){
+  planVersion++;
+  window.dispatchEvent(new CustomEvent('perfagent:plan-changed',{detail:{version:planVersion}}));
+}
+/** What the React Review components read. The plan object is the live, mutable planModel. */
+export function reviewSnapshot(){
+  const inputs=reviewDraftInputs?.planId===currentPlanId?reviewDraftInputs:null;
+  return {version:planVersion,planId:currentPlanId,plan:planModel,findings:reviewFindings,blocking:reviewBlocking,
+    dataColumns:[...(dataColumns||[])],dataFileId:currentDataFileId,headers:planModel?readHeaders():{},
+    sources:inputs?{snapshot:inputs.snapshot,sources:inputs.sources}:null};
+}
+/** React edits go through here so the summary, findings and server review stay in step. */
+export function editPlan(mutate,{form=false}={}){
+  if(!planModel)return;
+  mutate(planModel);
+  if(form)renderPlanForm(); else renderSummary();
 }
 function scheduleServerReview(){
   clearTimeout(reviewTimer);
@@ -1082,36 +1014,30 @@ function scheduleServerReview(){
         body:JSON.stringify({load_model:planModel})});
       if(sequence!==reviewRequestSeq||!Array.isArray(result?.findings))return;
       serverReviewFindings=result.findings;
-      renderReviewFindings(serverReviewFindings);
+      setReviewFindings(serverReviewFindings);
     }catch{
       if(sequence!==reviewRequestSeq)return;
       serverReviewFindings=null;
-      renderReviewFindings(localReviewFindings);
+      setReviewFindings(localReviewFindings);
     }
   },250);
 }
 
 /* ---------- editable plan form (review step) ----------
-   Summary first, details on demand: each journey lists its steps as one line each;
-   clicking a step opens its request data, checks and advanced options. */
-const METHODS=["GET","POST","PUT","PATCH","DELETE"];
+   Target, load, pass rules and data are edited here; journeys and steps are edited
+   by the React outline and step editor (components/review), through editPlan(). */
 let _reviewPlanId=null;                 // which plan the review state below belongs to
-let openSteps=new Set();                // "si:sti" of steps whose details are open
-let jsonSteps=new Set();                // steps whose body is being edited as raw JSON
-let advSteps=new Set();                 // steps whose "Advanced" block is open
-let dynUndo={};                         // "si:sti" -> body before the last AI suggestion
 let dataFileInfo=null;                  // {filename,row_count,sample_rows} of the attached file
 let dataRowMode='random';               // random | sequential | unique
 let _loadAsked=null;                    // {users,duration} as typed on this page, if changed
 
-function stepKey(si,sti){ return si+':'+sti; }
 
 /* A different plan was opened: start its review from a clean slate. */
 function resetReviewState(){
-  serverReviewFindings=null;localReviewFindings=[];reviewBlocking=0;
+  serverReviewFindings=null;localReviewFindings=[];reviewFindings=[];reviewBlocking=0;
   // A raw-JSON session belongs to the plan it was opened on; a new plan starts in the review sections.
   if(document.getElementById('rawToggle')?.checked) setRawMode(false);
-  openSteps=new Set(); jsonSteps=new Set(); advSteps=new Set(); dynUndo={}; _loadAsked=null;
+  _loadAsked=null;
   document.getElementById('previewBox').style.display='none';
   document.getElementById('journeyWeightCsv').value='';
   document.getElementById('journeyWeightStatus').textContent='';
@@ -1137,7 +1063,6 @@ export function openReviewEditor(contentId, focusId){
 }
 
 function renderPlanForm(){
-  _rdPaths=[];
   if(_reviewPlanId!==currentPlanId){ _reviewPlanId=currentPlanId; resetReviewState(); }
   document.getElementById('pfTarget').value=planModel.target_base_url||'';
   document.getElementById('pfTestName').value=planModel.test_name||'';
@@ -1149,14 +1074,11 @@ function renderPlanForm(){
   document.getElementById("pfArrival").value=planModel.load_profile.arrival_rate||"";
   document.getElementById("pfArrivalVus").value=planModel.load_profile.pre_allocated_vus||10;
   renderEnvironmentPresets();
-  const host=document.getElementById('scenarios'); host.innerHTML='';
-  (planModel.scenarios||[]).forEach((sc,si)=>host.appendChild(scenarioCard(sc,si)));
   const th=document.getElementById('thresholds'); th.innerHTML='';
   (planModel.thresholds||[]).forEach((t,ti)=>th.appendChild(thresholdRow(t,ti)));
   if(!(planModel.thresholds||[]).length){
     th.innerHTML='<div class="note warn">No rules yet — without at least one, the result cannot be judged pass or fail.</div>';
   }
-  updateWeightBadges();
   renderSummary();
 }
 
@@ -1331,329 +1253,6 @@ function removeDataFile(){
   renderPlanForm();
 }
 
-/* ----- 3 · journeys ----- */
-function scenarioCard(sc,si){
-  const el=document.createElement('div'); el.className='scn'; el.dataset.si=si;
-  const tt=sc.think_time||{min_seconds:1,max_seconds:3};
-  el.innerHTML=`
-    <div class="scn-head">
-      <input class="name" value="${esc(sc.name||'')}" oninput="planModel.scenarios[${si}].name=this.value;renderSummary()" placeholder="Journey name" aria-label="Journey name"/>
-      <div class="weightwrap">
-        <span class="muted" style="font-size:11px;white-space:nowrap">Traffic share<i class="infohint" data-tip="How much of the scheduled workload this journey receives. With several journeys, relative weights are normalized into shares. With one journey it is always 100%.">i</i></span>
-        ${(planModel.scenarios||[]).length>1
-          ? `<input type="number" min="0" max="1000000" step="any" value="${esc(sc.weight)}" onchange="if(!setWeight(${si},this.value)) this.value=planModel.scenarios[${si}].weight" aria-label="Relative journey weight"/>`
-          : ''}
-        <span class="wbadge" id="wb${si}">—</span>
-      </div>
-      <button class="iconbtn" title="Remove this journey" onclick="delScenario(${si})">×</button>
-    </div>
-    <div id="steps${si}"></div>
-    <div class="btnrow" style="margin-top:6px;flex-wrap:wrap">
-      <button class="btn ghost sm" onclick="addStep(${si})">+ Add step</button>
-      <div class="spacer"></div>
-      <span class="muted" style="font-size:12px">Pause between steps<i class="infohint" data-tip="Real users pause between actions. Each virtual user waits a random time in this range after every step.">i</i></span>
-      <input type="number" min="0" step="0.5" value="${tt.min_seconds}" style="width:64px;margin:0;padding:5px 7px;font-size:12.5px" aria-label="Shortest pause (seconds)" onchange="setThink(${si},'min_seconds',this.value)"/>
-      <span class="muted" style="font-size:12px">to</span>
-      <input type="number" min="0" step="0.5" value="${tt.max_seconds}" style="width:64px;margin:0;padding:5px 7px;font-size:12.5px" aria-label="Longest pause (seconds)" onchange="setThink(${si},'max_seconds',this.value)"/>
-      <span class="muted" style="font-size:12px">seconds</span>
-    </div>`;
-  const sh=el.querySelector('#steps'+si);
-  (sc.steps||[]).forEach((st,sti)=>sh.appendChild(stepRow(si,sti,st)));
-  return el;
-}
-function setThink(si,key,v){
-  const sc=planModel.scenarios[si]; sc.think_time=sc.think_time||{min_seconds:1,max_seconds:3};
-  sc.think_time[key]=Math.max(0,parseFloat(v)||0);
-  if(sc.think_time.max_seconds<sc.think_time.min_seconds){
-    if(key==='min_seconds') sc.think_time.max_seconds=sc.think_time.min_seconds;
-    else sc.think_time.min_seconds=sc.think_time.max_seconds;
-  }
-  renderPlanForm();
-}
-function toggleStep(si,sti){ const k=stepKey(si,sti); if(openSteps.has(k)) openSteps.delete(k); else openSteps.add(k); renderPlanForm(); }
-
-/* one line per step; details only when open */
-function stepRow(si,sti,st){
-  const k=stepKey(si,sti), open=openSteps.has(k);
-  const el=document.createElement('div'); el.className='stp'+(open?' open':'');
-  const fields=st.body?flattenBody(st.body):[];
-  const kinds=fields.map(f=>classifyValue(f.value).source);
-  const nDyn=kinds.filter(s=>s==='file'||s==='generated'||s==='mixed').length;
-  const missing=fields.filter(f=>{ const c=classifyValue(f.value); return c.source==='captured' && !capturedVars().has(c.token); }).length;
-  const tags=[];
-  if(st.body) tags.push(nDyn ? `<span class="stp-tag dyn">${nDyn} changing value${nDyn===1?'':'s'}</span>` : '<span class="stp-tag">fixed body</span>');
-  if(missing) tags.push(`<span class="stp-tag warn">${missing} value${missing===1?'':'s'} with no source</span>`);
-  const nChk=(st.assertions||[]).length; if(nChk) tags.push(`<span class="stp-tag">${nChk} check${nChk===1?'':'s'}</span>`);
-  const ex=(st.extract&&st.extract[0])||null; if(ex&&ex.var) tags.push(`<span class="stp-tag">captures ${esc(ex.var)}</span>`);
-  if(st.graphql_query) tags.push('<span class="stp-tag">GraphQL</span>');
-  const head=document.createElement('div'); head.className='stp-head';
-  head.id='review-step-'+k;
-  head.setAttribute('role','button'); head.setAttribute('tabindex','0'); head.setAttribute('aria-expanded',open?'true':'false');
-  head.onclick=()=>toggleStep(si,sti);
-  head.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); toggleStep(si,sti); } };
-  head.innerHTML=`<span class="stp-chev">▶</span><span class="stp-m ${esc(st.method||'GET')}">${esc(st.method||'GET')}</span>`+
-    `<span class="stp-path">${esc(st.path||'/')}</span><span class="stp-tags">${tags.join('')}</span>`;
-  const del=document.createElement('button'); del.className='iconbtn'; del.title='Remove this step'; del.textContent='×';
-  del.onclick=e=>{ e.stopPropagation(); delStep(si,sti); };
-  head.appendChild(del);
-  el.appendChild(head);
-  if(!open) return el;
-
-  const body=document.createElement('div'); body.className='stp-body';
-  let h=`<div class="stp-req">
-      <select aria-label="Method" onchange="planModel.scenarios[${si}].steps[${sti}].method=this.value;renderPlanForm()">
-        ${METHODS.map(m=>`<option ${m===(st.method||'GET')?'selected':''}>${m}</option>`).join('')}</select>
-      <input aria-label="Path" value="${esc(st.path||'')}" placeholder="/path" oninput="planModel.scenarios[${si}].steps[${sti}].path=this.value" onchange="renderPlanForm()"/>
-    </div>`;
-  h+=requestDataHtml(si,sti,st);
-  // checks
-  h+=`<div class="stp-h">Checks on the response<i class="infohint" data-tip="Beyond a successful status: confirm the response really is right (contains a value, a field equals something, answers fast enough).">i</i></div>`;
-  (st.assertions||[]).forEach((a,ai)=>{ h+=assertRowHtml(si,sti,ai,a); });
-  if(!(st.assertions||[]).length) h+='<div class="rd-empty">None yet — only the status code is checked.</div>';
-  h+=`<button class="btn ghost sm" style="padding:4px 10px" onclick="addAssertion(${si},${sti})">✔ Add check</button> `+
-     `<button class="btn ghost sm" style="padding:4px 10px" onclick="openSuggestChecks(${si},${sti})">✨ Suggest checks from a response</button>`;
-  // advanced: capture + GraphQL
-  const advOpen=advSteps.has(k)||!!ex||!!st.graphql_query;
-  h+=`<details class="rv-more" ${advOpen?'open':''} ontoggle="this.open?advSteps.add('${k}'):advSteps.delete('${k}')">
-        <summary>Advanced — reuse a value from this response, GraphQL</summary><div style="margin-top:10px">`;
-  if(ex){
-    const src=ex.source||'json';
-    const srcOpts=['json','header','cookie','regex'].map(o=>`<option ${o===src?'selected':''}>${o}</option>`).join('');
-    const ph=src==='header'?'header name e.g. X-Auth-Token':src==='cookie'?'cookie name e.g. session':src==='regex'?'pattern e.g. token=([A-Za-z0-9]+)':'json path e.g. token or data[0].id';
-    h+=`<div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--muted)">🔗 Capture
-        <input style="width:110px;margin:0;padding:5px 8px" value="${esc(ex.var)}" placeholder="name" oninput="setExtract(${si},${sti},'var',this.value)" onchange="renderPlanForm()"/> from the
-        <select style="width:auto;margin:0;padding:5px 8px" onchange="setExtract(${si},${sti},'source',this.value);renderPlanForm()">${srcOpts}</select>
-        <input style="width:170px;margin:0;padding:5px 8px" value="${esc(ex.path)}" placeholder="${ph}" oninput="setExtract(${si},${sti},'path',this.value)" onchange="renderSummary()"/>
-        then use it in later steps as <code class="k">\${${esc(ex.var||'name')}}</code>
-        <button class="iconbtn" onclick="removeExtract(${si},${sti})" style="padding:2px 7px">×</button></div>`;
-  } else {
-    h+=`<button class="btn ghost sm" style="padding:4px 10px" onclick="addExtract(${si},${sti})">🔗 Capture a value from this response to reuse later</button>`;
-  }
-  h+='<div style="margin-top:8px">';
-  if(st.graphql_query){
-    h+=`<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:12.5px;color:var(--muted)">⬡ GraphQL query<i class="infohint" data-tip="This step sends a GraphQL request: body = {query, variables}. The request data above becomes the variables.">i</i><button class="iconbtn" style="padding:2px 7px" onclick="removeGql(${si},${sti})">×</button></div>`+
-       `<textarea style="width:100%;min-height:60px;font-family:ui-monospace,monospace;font-size:11.5px" oninput="setGql(${si},${sti},this.value)" placeholder="query { ... }">${esc(st.graphql_query)}</textarea>`;
-  } else {
-    h+=`<button class="btn ghost sm" style="padding:4px 10px" onclick="addGql(${si},${sti})">⬡ Make this a GraphQL query</button>`;
-  }
-  h+='</div></div></details>';
-  body.innerHTML=h;
-  el.appendChild(body);
-  return el;
-}
-
-/* ----- request data: where each value of the body comes from -----
-   A value is one of:  fixed text/number · a column of the data file (${column}) ·
-   generated fresh for every request (${uuid}, ${randomEmail} …) · captured from an
-   earlier response (${token}).  No ${...} has to be typed by hand. */
-const GEN_KINDS=[
-  ['uuid','Unique ID'],['randomEmail','Unique email'],['sequential','Unique number'],
-  ['randomInt','Random number between…'],['randomString','Random text of length…'],
-  ['randomFrom','Random pick from a list…'],['timestamp','Current time (ms)'],
-  ['dateOffset','Date some days from now…'],
-  ['randomFullName','Random full name'],['randomFirstName','Random first name'],['randomLastName','Random last name'],
-  ['randomCompanyName','Random company'],['randomStreetAddress','Random street address'],['randomCity','Random city'],
-  ['randomState','Random state'],['randomZipCode','Random zip code'],['randomPhone','Random phone'],
-  ['randomCatchPhrase','Random phrase'],['randomBic','Random code (BIC-like)'],
-];
-const GEN_NAMES=new Set(GEN_KINDS.map(g=>g[0]).concat(['vu','iter','randomBankAccountBic']));
-const GEN_DEFAULT_ARGS={randomInt:'1,100',randomString:'8',randomFrom:'a,b,c',dateOffset:"3,'days'"};
-
-function flattenBody(v,path){
-  path=path||[]; const out=[];
-  if(Array.isArray(v)){ if(!v.length&&path.length) out.push({path,value:v}); v.forEach((x,i)=>out.push(...flattenBody(x,path.concat(i)))); }
-  else if(v&&typeof v==='object'){ const ks=Object.keys(v); if(!ks.length&&path.length) out.push({path,value:v}); ks.forEach(k=>out.push(...flattenBody(v[k],path.concat(k)))); }
-  else out.push({path,value:v});
-  return out;
-}
-function pathLabel(path){ return path.map((p,i)=>typeof p==='number'?'['+p+']':(i?'.':'')+p).join(''); }
-function getAt(obj,path){ return path.reduce((o,k)=>(o==null?o:o[k]),obj); }
-function setAt(obj,path,val){ let o=obj; for(let i=0;i<path.length-1;i++) o=o[path[i]]; o[path[path.length-1]]=val; }
-function delAt(obj,path){ let o=obj; for(let i=0;i<path.length-1;i++) o=o[path[i]]; const k=path[path.length-1]; if(Array.isArray(o)) o.splice(k,1); else delete o[k]; }
-function capturedVars(){
-  const s=new Set(); (planModel.scenarios||[]).forEach(sc=>(sc.steps||[]).forEach(st=>(st.extract||[]).forEach(e=>{ if(e.var) s.add(e.var); })));
-  return s;
-}
-function classifyValue(v){
-  if(typeof v!=='string') return {source:'fixed',token:''};
-  const m=v.trim().match(/^\$\{([^}]+)\}$/);
-  if(!m) return {source:/\$\{[^}]+\}/.test(v)?'mixed':'fixed',token:''};
-  const token=m[1].trim(), base=token.split('(')[0];
-  if(GEN_NAMES.has(base)) return {source:'generated',token,base,args:(token.match(/\((.*)\)$/)||[,''])[1]};
-  if(capturedVars().has(token)) return {source:'captured',token};
-  if((dataColumns||[]).includes(token)) return {source:'file',token};
-  return {source:'captured',token};
-}
-let _rdPaths=[];        // field paths of the open tables, addressed by index from the handlers
-function requestDataHtml(si,sti,st){
-  const k=stepKey(si,sti);
-  let h=`<div class="stp-h">Request data<i class="infohint" data-tip="What this step sends. For each value choose: Fixed (always the same), From data file (a column of your uploaded file), or Generated (new for every request, so requests are unique).">i</i></div>`;
-  if(!st.body){
-    return h+`<div class="rd-empty">This request sends no body.</div>`+
-      `<button class="btn ghost sm" style="padding:4px 10px" onclick="planModel.scenarios[${si}].steps[${sti}].body={};renderPlanForm()">+ Add a body</button>`;
-  }
-  if(jsonSteps.has(k)){
-    h+=`<textarea id="bodyJson_${si}_${sti}" style="width:100%;min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:12px" oninput="setBodyJson(${si},${sti},this.value)">${esc(JSON.stringify(st.body,null,2))}</textarea>`+
-       `<div class="statusline" id="bodyJsonMsg_${si}_${sti}"></div>`+
-       `<button class="btn ghost sm" style="padding:4px 10px" onclick="jsonSteps.delete('${k}');renderPlanForm()">← Back to the field list</button>`;
-    return h;
-  }
-  const fields=flattenBody(st.body);
-  if(!fields.length) h+='<div class="rd-empty">The body is empty — add a field.</div>';
-  else{
-    h+='<table class="rd"><thead><tr><th>Field</th><th>Comes from</th><th>Value</th><th></th></tr></thead><tbody>';
-    fields.forEach(f=>{ const fi=_rdPaths.push({si,sti,path:f.path})-1; h+=fieldRowHtml(fi,f); });
-    h+='</tbody></table>';
-  }
-  h+=`<div class="btnrow" style="margin-top:8px;flex-wrap:wrap">
-        <input id="newField_${si}_${sti}" placeholder="new field name" style="width:170px;margin:0;padding:6px 8px;font-size:12.5px" aria-label="New field name"
-               onkeydown="if(event.key==='Enter'){event.preventDefault();addBodyField(${si},${sti})}"/>
-        <button class="btn ghost sm" style="padding:4px 10px" onclick="addBodyField(${si},${sti})">+ Add field</button>
-        <div class="spacer"></div>
-        <button class="btn ghost sm" style="padding:4px 10px" id="dynBtn_${si}_${sti}" onclick="suggestSources(${si},${sti})">✨ Suggest with AI</button>
-        <button class="btn ghost sm" style="padding:4px 10px" onclick="jsonSteps.add('${k}');renderPlanForm()">Edit as JSON</button>
-      </div>
-      <div class="note" id="dynNote_${si}_${sti}" style="display:none;margin-top:8px"></div>`;
-  if(dynUndo[k]){
-    h+=`<div class="note ok" style="margin-top:8px"><span>✨ The AI filled in the sources above. Check them — nothing is final until you approve.</span>
-        <button class="btn ghost sm" style="padding:3px 9px;margin-left:auto" onclick="undoSuggest(${si},${sti})">Undo</button></div>`;
-  }
-  return h;
-}
-function fieldRowHtml(fi,f){
-  const c=classifyValue(f.value);
-  const {si,sti}=_rdPaths[fi];
-  const earlier=earlierResponseValues(si,sti);
-  const opts=[['fixed','Fixed value'],['file','From data file'],['generated','Generated']];
-  if(earlier.length||c.source==='captured') opts.push(['captured','From an earlier response']);
-  if(c.source==='mixed') opts.push(['mixed','Text with values in it']);
-  const srcSel=`<select aria-label="Where ${esc(pathLabel(f.path))} comes from" onchange="setFieldSource(${fi},this.value)">`+
-    opts.map(o=>`<option value="${o[0]}" ${o[0]===c.source?'selected':''}>${o[1]}</option>`).join('')+'</select>';
-  let val='';
-  if(c.source==='fixed'){
-    const t = f.value===null?'null':typeof f.value==='boolean'?'bool':typeof f.value==='number'?'number':typeof f.value==='object'?'json':'text';
-    const shown = t==='text'?f.value:(t==='null'?'':JSON.stringify(f.value));
-    val=`<div class="rd-val"><input value="${esc(shown)}" ${t==='null'?'disabled placeholder="(empty)"':''} aria-label="Value" oninput="setFieldFixed(${fi},this.value)"/>`+
-        `<select class="sm" aria-label="Kind of value" onchange="setFieldType(${fi},this.value)">`+
-        [['text','text'],['number','number'],['bool','true / false'],['null','empty (null)']].concat(t==='json'?[['json','list / object']]:[])
-          .map(o=>`<option value="${o[0]}" ${o[0]===t?'selected':''}>${o[1]}</option>`).join('')+'</select></div>';
-  } else if(c.source==='file'){
-    const cols=(dataColumns||[]);
-    val=`<div class="rd-val"><select aria-label="Column" onchange="setFieldToken(${fi},this.value)">`+
-        cols.map(col=>`<option value="${esc(col)}" ${col===c.token?'selected':''}>column: ${esc(col)}</option>`).join('')+'</select></div>';
-  } else if(c.source==='generated'){
-    const known=GEN_KINDS.some(g=>g[0]===c.base);
-    val=`<div class="rd-val"><select aria-label="What to generate" onchange="setFieldGen(${fi},this.value)">`+
-        GEN_KINDS.map(g=>`<option value="${g[0]}" ${g[0]===c.base?'selected':''}>${g[1]}</option>`).join('')+
-        (known?'':`<option selected value="${esc(c.base)}">${esc(c.token)}</option>`)+'</select>'+genArgsHtml(fi,c)+'</div>';
-  } else if(c.source==='captured'){
-    const unavailable=earlier.includes(c.token)?'':`<option value="" selected disabled>${esc(c.token)} (unavailable)</option>`;
-    val=`<div class="rd-val"><select aria-label="Captured response value" onchange="setFieldToken(${fi},this.value)">`+
-        unavailable+earlier.map(name=>`<option value="${esc(name)}" ${name===c.token?'selected':''}>${esc(name)}</option>`).join('')+
-        '</select></div>';
-  } else {
-    val=`<div class="rd-val"><input value="${esc(f.value)}" aria-label="Text" oninput="setFieldRaw(${fi},this.value)"/></div>`;
-  }
-  return `<tr class="${c.source}"><td class="f" title="${esc(pathLabel(f.path))}">${esc(pathLabel(f.path))}</td><td class="src">${srcSel}</td><td>${val}</td>`+
-         `<td class="x"><button class="iconbtn" title="Remove this field" style="padding:2px 7px" onclick="delBodyField(${fi})">×</button></td></tr>`;
-}
-function genArgsHtml(fi,c){
-  const a=(c.args||'').split(',').map(s=>s.trim());
-  if(c.base==='randomInt') return `<input class="sm" type="number" value="${esc(a[0]||'1')}" aria-label="From" onchange="setFieldGenArgs(${fi},this.value+','+this.nextElementSibling.nextElementSibling.value)"/><span class="muted">to</span><input class="sm" type="number" value="${esc(a[1]||'100')}" aria-label="To" onchange="setFieldGenArgs(${fi},this.previousElementSibling.previousElementSibling.value+','+this.value)"/>`;
-  if(c.base==='randomString') return `<input class="sm" type="number" min="1" value="${esc(a[0]||'8')}" aria-label="Length" onchange="setFieldGenArgs(${fi},this.value)"/><span class="muted">characters</span>`;
-  if(c.base==='randomFrom') return `<input value="${esc(c.args||'')}" placeholder="a, b, c" aria-label="Choices, comma-separated" onchange="setFieldGenArgs(${fi},this.value)"/>`;
-  if(c.base==='dateOffset') return `<input class="sm" type="number" value="${esc(a[0]||'3')}" aria-label="How many" onchange="setFieldGenArgs(${fi},this.value+',\\'days\\'')"/><span class="muted">days from now</span>`;
-  return '';
-}
-function rdTarget(fi){ const t=_rdPaths[fi]; return {t, body:planModel.scenarios[t.si].steps[t.sti].body}; }
-function earlierResponseValues(si,sti){
-  return [...new Set(planModel.scenarios[si].steps.slice(0,sti)
-    .flatMap(step=>(step.extract||[]).map(capture=>capture.var)).filter(Boolean))];
-}
-function rdSet(fi,value,rerender){ const {t,body}=rdTarget(fi); setAt(body,t.path,value); if(rerender) renderPlanForm(); }
-function setFieldSource(fi,src){
-  const {t,body}=rdTarget(fi); const cur=getAt(body,t.path);
-  if(src==='fixed') return rdSet(fi, typeof cur==='string'&&/\$\{/.test(cur)?'':cur, true);
-  if(src==='generated') return rdSet(fi,'${uuid}',true);
-  if(src==='captured'){
-    const [name]=earlierResponseValues(t.si,t.sti);
-    if(name) return setFieldToken(fi,name);
-  }
-  if(src==='file'){
-    if(!(dataColumns||[]).length){
-      const sec=document.getElementById('dz'); renderPlanForm();
-      const editor=sec.closest('details');
-      if(editor) editor.open=true;
-      const n=document.getElementById('dataInfo'); n.style.display='flex'; n.className='note warn';
-      n.textContent='Upload a data file first — then its columns can be chosen for a field.';
-      sec.scrollIntoView({behavior:'smooth',block:'center'}); return;
-    }
-    // prefer a column whose name matches the field
-    const name=String(t.path[t.path.length-1]).toLowerCase();
-    const col=dataColumns.find(c=>c.toLowerCase()===name)||dataColumns[0];
-    return rdSet(fi,'${'+col+'}',true);
-  }
-  renderPlanForm();
-}
-function setFieldFixed(fi,text){
-  const {t,body}=rdTarget(fi); const cur=getAt(body,t.path);
-  let v=text;
-  if(typeof cur==='number'){ const n=Number(text); v=(text.trim()!==''&&!isNaN(n))?n:cur; }
-  else if(typeof cur==='boolean'){ v=/^(true|yes|1)$/i.test(text.trim()); }
-  else if(cur&&typeof cur==='object'){ try{ v=JSON.parse(text); }catch(e){ return; } }
-  setAt(body,t.path,v);
-}
-function setFieldType(fi,type){
-  const {t,body}=rdTarget(fi); const cur=getAt(body,t.path);
-  const text = cur===null?'':(typeof cur==='object'?JSON.stringify(cur):String(cur));
-  let v=text;
-  if(type==='number'){ const n=Number(text); v=isNaN(n)||text.trim()===''?0:n; }
-  else if(type==='bool') v=/^(true|yes|1)$/i.test(text.trim());
-  else if(type==='null') v=null;
-  rdSet(fi,v,true);
-}
-function setFieldToken(fi,token){ rdSet(fi,'${'+token+'}',true); }
-function setFieldGen(fi,base){ rdSet(fi,'${'+base+(GEN_DEFAULT_ARGS[base]?'('+GEN_DEFAULT_ARGS[base]+')':'')+'}',true); }
-function setFieldGenArgs(fi,args){
-  const {t,body}=rdTarget(fi); const c=classifyValue(getAt(body,t.path));
-  rdSet(fi,'${'+c.base+'('+String(args).trim()+')}',false);
-}
-function setFieldRaw(fi,text){ rdSet(fi,text,false); }
-function delBodyField(fi){ const {t,body}=rdTarget(fi); delAt(body,t.path); renderPlanForm(); }
-function addBodyField(si,sti){
-  const inp=document.getElementById('newField_'+si+'_'+sti); const name=(inp.value||'').trim();
-  if(!name){ inp.focus(); return; }
-  const st=planModel.scenarios[si].steps[sti]; if(!st.body||Array.isArray(st.body)) st.body={};
-  // "address.city" adds a field inside address
-  const parts=name.split('.').map(s=>s.trim()).filter(Boolean); let o=st.body;
-  parts.slice(0,-1).forEach(p=>{ if(!o[p]||typeof o[p]!=='object'||Array.isArray(o[p])) o[p]={}; o=o[p]; });
-  o[parts[parts.length-1]]='';
-  renderPlanForm();
-  const again=document.getElementById('newField_'+si+'_'+sti); if(again) again.focus();
-}
-function setBodyJson(si,sti,text){
-  const msg=document.getElementById('bodyJsonMsg_'+si+'_'+sti);
-  try{
-    const v=text.trim()?JSON.parse(text):null;
-    if(v!==null&&(typeof v!=='object'||Array.isArray(v))) throw new Error('the body must be a JSON object { … }');
-    planModel.scenarios[si].steps[sti].body=v; msg.className='statusline ok'; msg.textContent='✓ Valid JSON — saved.';
-  }catch(e){ msg.className='statusline err'; msg.textContent='Not saved yet: '+e.message; }
-}
-/* AI proposes a source for each field; the user reviews (and can undo). */
-async function suggestSources(si,sti){
-  const st=planModel.scenarios[si].steps[sti], k=stepKey(si,sti);
-  const n=document.getElementById('dynNote_'+si+'_'+sti), btn=document.getElementById('dynBtn_'+si+'_'+sti);
-  n.style.display='flex'; n.className='note info'; n.textContent='The AI is choosing a source for each field…'; btn.disabled=true;
-  try{
-    const payload={body:st.body}; if(currentDataFileId) payload.data_file_id=currentDataFileId;
-    const r=await fetch('/api/dynamize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-    const j=await r.json(); if(!r.ok) throw new Error(j.detail||'failed');
-    dynUndo[k]=JSON.parse(JSON.stringify(st.body));
-    st.body=j.body; refreshUsage(); renderPlanForm();
-  }catch(e){ n.className='note err'; n.textContent='Could not get a suggestion: '+e.message; btn.disabled=false; }
-}
-function undoSuggest(si,sti){ const k=stepKey(si,sti); if(dynUndo[k]){ planModel.scenarios[si].steps[sti].body=dynUndo[k]; delete dynUndo[k]; } renderPlanForm(); }
-
 /* ----- preview: the requests that will be sent (nothing is sent now) ----- */
 async function fetchPreview(){
   const payload={load_model:planModel, samples:3};
@@ -1687,58 +1286,6 @@ async function previewRequests(){
   finally{ btn.disabled=false; }
 }
 
-function setGql(si,sti,v){ planModel.scenarios[si].steps[sti].graphql_query=v; }
-function addGql(si,sti){ const st=planModel.scenarios[si].steps[sti]; st.graphql_query='query {\n  \n}'; if(st.method==='GET'){st.method='POST';} advSteps.add(stepKey(si,sti)); renderPlanForm(); }
-function removeGql(si,sti){ planModel.scenarios[si].steps[sti].graphql_query=''; renderPlanForm(); }
-const CHECK_TYPES=[
-  {k:'body_contains', label:'Response body contains', vph:'text e.g. <Rate>'},
-  {k:'not_contains',  label:'Response body does NOT contain', vph:'text e.g. <Error>'},
-  {k:'status',        label:'Status code is', vph:'e.g. 200'},
-  {k:'json_path',     label:'JSON field compares', vph:'expected value', path:true},
-  {k:'response_time', label:'Response time under (ms)', vph:'e.g. 2000'},
-];
-function assertRowHtml(si,sti,ai,a){
-  const typeOpts=CHECK_TYPES.map(t=>`<option value="${t.k}" ${t.k===a.kind?'selected':''}>${t.label}</option>`).join('');
-  const ct=CHECK_TYPES.find(t=>t.k===a.kind)||CHECK_TYPES[0];
-  const ops=['eq','ne','gt','lt','contains','exists'];
-  const opOpts=ops.map(o=>`<option ${o===a.op?'selected':''}>${o}</option>`).join('');
-  return `<div style="display:flex;gap:6px;align-items:center;margin-bottom:5px;flex-wrap:wrap;background:#f7faf8;padding:6px 8px;border-radius:8px">`+
-    `<span style="color:var(--teal-d)">✔</span>`+
-    `<select style="width:auto;padding:4px 7px" onchange="setAssert(${si},${sti},${ai},'kind',this.value);renderPlanForm()">${typeOpts}</select>`+
-    (ct.path?`<input style="width:100px;padding:4px 7px" value="${esc(a.path||'')}" placeholder="field" oninput="setAssert(${si},${sti},${ai},'path',this.value)"/>`+
-      `<select style="width:auto;padding:4px 7px" onchange="setAssert(${si},${sti},${ai},'op',this.value);renderPlanForm()">${opOpts}</select>`:'')+
-    (ct.path&&a.op==='exists'?'':`<input style="width:130px;padding:4px 7px" value="${esc(a.value||'')}" placeholder="${ct.vph}" oninput="setAssert(${si},${sti},${ai},'value',this.value)"/>`)+
-    `<button class="iconbtn" style="padding:2px 7px" onclick="removeAssertion(${si},${sti},${ai})">×</button></div>`;
-}
-function setAssert(si,sti,ai,key,val){
-  const st=planModel.scenarios[si].steps[sti];
-  if(!st.assertions) st.assertions=[];
-  if(!st.assertions[ai]) st.assertions[ai]={kind:'status',op:'eq',path:'',value:''};
-  st.assertions[ai][key]=val;
-}
-function addAssertion(si,sti){
-  const st=planModel.scenarios[si].steps[sti];
-  if(!st.assertions) st.assertions=[];
-  st.assertions.push({kind:'status',op:'eq',path:'',value:'200'});
-  renderPlanForm();
-}
-function removeAssertion(si,sti,ai){
-  planModel.scenarios[si].steps[sti].assertions.splice(ai,1);
-  renderPlanForm();
-}
-function setExtract(si,sti,key,val){
-  const st=planModel.scenarios[si].steps[sti];
-  if(!st.extract||!st.extract.length) st.extract=[{var:'',source:'json',path:''}];
-  st.extract[0][key]=val;
-}
-function addExtract(si,sti){
-  planModel.scenarios[si].steps[sti].extract=[{var:'token',source:'json',path:'token'}];
-  renderPlanForm();
-}
-function removeExtract(si,sti){
-  planModel.scenarios[si].steps[sti].extract=[];
-  renderPlanForm();
-}
 const RULES=[
   ['p95_ms','95% of responses are faster than','ms'],
   ['p99_ms','99% of responses are faster than','ms'],
@@ -1847,33 +1394,26 @@ export async function previewJourneyWeights(file){
     if(input.files[0]===file&&planModel===plan)status.textContent=error.message;
   }
 }
-function setWeight(si,value){
-  const weight=Number(value);
-  if(!Number.isFinite(weight)||weight<=0||weight>1000000){showError('Journey weight must be greater than zero and no more than 1,000,000.');return false;}
-  planModel.scenarios[si].weight=weight;
-  updateWeightBadges();
-  renderSummary();
-  return true;
+/* Journey and step structure: React calls these; alerts keep the old guard rails. */
+export function addScenario(){
+  planModel.scenarios.push({name:'New journey',weight:1,steps:[{name:'New step',method:'GET',path:'/',body:null}],
+    think_time:{min_seconds:1,max_seconds:3}});
+  renderPlanForm();
+  return planModel.scenarios.length-1;
 }
-function updateWeightBadges(){
-  const total=(planModel.scenarios||[]).reduce((a,s)=>a+(s.weight||0),0)||1;
-  (planModel.scenarios||[]).forEach((s,i)=>{
-    const b=document.getElementById('wb'+i); if(b) b.textContent=Math.round((s.weight/total)*100)+'%';
-  });
+export function delScenario(si){
+  if((planModel.scenarios||[]).length<=1){ showError('A plan needs at least one journey.'); return false; }
+  planModel.scenarios.splice(si,1); renderPlanForm(); return true;
 }
-function addScenario(){ planModel.scenarios.push({name:"New scenario",weight:1,
-  steps:[{name:"step",method:"GET",path:"/",body:null}],think_time:{min_seconds:1,max_seconds:3}});
-  openSteps.add(stepKey(planModel.scenarios.length-1,0)); renderPlanForm(); }
-function forgetOpenSteps(){ openSteps=new Set(); jsonSteps=new Set(); advSteps=new Set(); dynUndo={}; }
-function delScenario(si){
-  if((planModel.scenarios||[]).length<=1){ alert('A plan needs at least one journey.'); return; }
-  planModel.scenarios.splice(si,1); forgetOpenSteps(); renderPlanForm(); }
-function addStep(si){
-  const steps=planModel.scenarios[si].steps; steps.push({name:"step",method:"GET",path:"/",body:null});
-  openSteps.add(stepKey(si,steps.length-1)); renderPlanForm(); }     // open it, ready to fill in
-function delStep(si,sti){
-  if(planModel.scenarios[si].steps.length<=1){ alert('A journey needs at least one step.'); return; }
-  planModel.scenarios[si].steps.splice(sti,1); forgetOpenSteps(); renderPlanForm(); }
+export function addStep(si){
+  const steps=planModel.scenarios[si].steps; steps.push({name:'New step',method:'GET',path:'/',body:null});
+  renderPlanForm();
+  return steps.length-1;
+}
+export function delStep(si,sti){
+  if(planModel.scenarios[si].steps.length<=1){ showError('A journey needs at least one step. Remove the journey instead.'); return false; }
+  planModel.scenarios[si].steps.splice(sti,1); renderPlanForm(); return true;
+}
 function addThreshold(){ planModel.thresholds=planModel.thresholds||[];
   planModel.thresholds.push({metric:"p95_ms",op:"<=",value:500}); renderPlanForm(); }
 function delThreshold(ti){ planModel.thresholds.splice(ti,1); renderPlanForm(); }
@@ -5234,7 +4774,7 @@ h116(event){const result=(function(event){this.parentElement.style.display='none
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
 h117(event){const result=(function(event){closeMobNav()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;}};
-export const actions={goStep,renderReleaseReport,setMode,convApi,convRemember,convRecall,initConversation,convLoadHistory,convPick,convOpen,convNew,convDelete,convShowError,convSetBusy,convBubble,convScroll,convRender,convRenderDraft,convSend,convBuild,convOpenPlan,addEndpoint,openBodyEditor,closeBodyEditor,saveBodyEditor,dynamizeBody,toggleGenMenu,closeGenMenus,insertGen,readEndpoints,loadTools,doPlan,showGuardrail,showPlanEval,refreshUsage,showUsage,openSuggestChecks,closeSuggestChecks,runSuggestChecks,checkLabel,applySuggestedChecks,loadSlaProfiles,applySla,saveSla,renderSummary,stepKey,resetReviewState,renderPlanForm,loadOfProfile,renderLoad,updateLoad,renderConnCount,renderDataCard,uploadData,removeDataFile,scenarioCard,setThink,toggleStep,stepRow,flattenBody,pathLabel,getAt,setAt,delAt,capturedVars,classifyValue,requestDataHtml,fieldRowHtml,genArgsHtml,rdTarget,rdSet,setFieldSource,setFieldFixed,setFieldType,setFieldToken,setFieldGen,setFieldGenArgs,setFieldRaw,delBodyField,addBodyField,setBodyJson,suggestSources,undoSuggest,fetchPreview,previewRequests,setGql,addGql,removeGql,assertRowHtml,setAssert,addAssertion,removeAssertion,setExtract,addExtract,removeExtract,thresholdRow,setRuleMetric,setRuleValue,setWeight,updateWeightBadges,addScenario,forgetOpenSteps,delScenario,addStep,delStep,addThreshold,delThreshold,renderRawFromModel,toggleRaw,esc,doGenerate,attachStoredDataFile,download,setFields,applyIntegrations,showSaved,forgetIntegrations,jkVal,fillIfEmpty,syncJenkinsDefaults,jkAuth,jkCheck,toggleJenkinsSetup,jkSetPill,jenkinsSetup,jenkinsRun,jenkinsPoll,jenkinsDone,renderJenkinsResults,jenkinsStop,setGitExport,loadExportSettings,exportBody,exportReady,secretsNote,exportGit,exportZip,gitSource,gitPost,gitBrowse,renderGitScan,gitImportStart,gitImport,importWholeFramework,gitViewScript,gitUseScript,toggleEditScript,regenScript,currentScriptText,ensureScriptId,runScript,pollRun,stopRun,loadReport,_lineChart,drawTsChart,loadTrend,renderReport,downloadRunLogs,downloadReport,loadTraces,loadAudit,sdFmt,sdVerdict,loadStakeholder,sdDrawTrend,resetDashboardFilters,populateRunComparison,renderRunComparison,rerunReport,loadRuns,openSavedReport,loadPlans,openPlan,importEndpoints,addHeader,readHeaders,loadExistingFile,uploadExisting,doValidate,doPreflight,resetChart,pushChart,drawChart,showView,toggleSidebar,openMobNav,closeMobNav,monLoad,monSave,monAdd,monRemove,monRender,_donut,_bars,projectQuery,projectGitDefaults,projectApi,loadProjects,renderProjectContext,selectProject,editProject,beginFrameworkImport,saveProject,showNewTestForm,startNamedTest,startProjectImport,attachCurrentTest,loadProjectSummary,loadAdminOverview,loadWorkloadProfiles,saveWorkloadProfile,applySavedWorkload,suggestScriptFilename,loadDashboardTests,showError,getSelectedBaseline,selectReportBaseline,clearSelectedBaseline,setTrafficRate,environmentPresets,renderEnvironmentPresets,saveEnvironmentPreset,useEnvironmentPreset,checkReadiness,renderReportDetails};
+export const actions={goStep,renderReleaseReport,setMode,convApi,convRemember,convRecall,initConversation,convLoadHistory,convPick,convOpen,convNew,convDelete,convShowError,convSetBusy,convBubble,convScroll,convRender,convRenderDraft,convSend,convBuild,convOpenPlan,addEndpoint,openBodyEditor,closeBodyEditor,saveBodyEditor,dynamizeBody,toggleGenMenu,closeGenMenus,insertGen,readEndpoints,loadTools,doPlan,showGuardrail,showPlanEval,refreshUsage,showUsage,openSuggestChecks,closeSuggestChecks,runSuggestChecks,checkLabel,applySuggestedChecks,loadSlaProfiles,applySla,saveSla,renderSummary,resetReviewState,renderPlanForm,loadOfProfile,renderLoad,updateLoad,renderConnCount,renderDataCard,uploadData,removeDataFile,fetchPreview,previewRequests,thresholdRow,setRuleMetric,setRuleValue,addScenario,delScenario,addStep,delStep,addThreshold,delThreshold,renderRawFromModel,toggleRaw,esc,doGenerate,attachStoredDataFile,download,setFields,applyIntegrations,showSaved,forgetIntegrations,jkVal,fillIfEmpty,syncJenkinsDefaults,jkAuth,jkCheck,toggleJenkinsSetup,jkSetPill,jenkinsSetup,jenkinsRun,jenkinsPoll,jenkinsDone,renderJenkinsResults,jenkinsStop,setGitExport,loadExportSettings,exportBody,exportReady,secretsNote,exportGit,exportZip,gitSource,gitPost,gitBrowse,renderGitScan,gitImportStart,gitImport,importWholeFramework,gitViewScript,gitUseScript,toggleEditScript,regenScript,currentScriptText,ensureScriptId,runScript,pollRun,stopRun,loadReport,_lineChart,drawTsChart,loadTrend,renderReport,downloadRunLogs,downloadReport,loadTraces,loadAudit,sdFmt,sdVerdict,loadStakeholder,sdDrawTrend,resetDashboardFilters,populateRunComparison,renderRunComparison,rerunReport,loadRuns,openSavedReport,loadPlans,openPlan,importEndpoints,addHeader,readHeaders,loadExistingFile,uploadExisting,doValidate,doPreflight,resetChart,pushChart,drawChart,showView,toggleSidebar,openMobNav,closeMobNav,monLoad,monSave,monAdd,monRemove,monRender,_donut,_bars,projectQuery,projectGitDefaults,projectApi,loadProjects,renderProjectContext,selectProject,editProject,beginFrameworkImport,saveProject,showNewTestForm,startNamedTest,startProjectImport,attachCurrentTest,loadProjectSummary,loadAdminOverview,loadWorkloadProfiles,saveWorkloadProfile,applySavedWorkload,suggestScriptFilename,loadDashboardTests,showError,getSelectedBaseline,selectReportBaseline,clearSelectedBaseline,setTrafficRate,environmentPresets,renderEnvironmentPresets,saveEnvironmentPreset,useEnvironmentPreset,checkReadiness,renderReportDetails};
 let initialized=false,workspaceEvents=null;
 const originalBindings=new Map();
 export async function initialize(){
@@ -5266,21 +4806,11 @@ export async function initialize(){
 "_suggestTarget":{configurable:true,get:()=>_suggestTarget,set:value=>{_suggestTarget=value;}},
 "_suggested":{configurable:true,get:()=>_suggested,set:value=>{_suggested=value;}},
 "planRationale":{configurable:true,get:()=>planRationale,set:value=>{planRationale=value;}},
-"METHODS":{configurable:true,get:()=>METHODS},
 "_reviewPlanId":{configurable:true,get:()=>_reviewPlanId,set:value=>{_reviewPlanId=value;}},
-"openSteps":{configurable:true,get:()=>openSteps,set:value=>{openSteps=value;}},
-"jsonSteps":{configurable:true,get:()=>jsonSteps,set:value=>{jsonSteps=value;}},
-"advSteps":{configurable:true,get:()=>advSteps,set:value=>{advSteps=value;}},
-"dynUndo":{configurable:true,get:()=>dynUndo,set:value=>{dynUndo=value;}},
 "dataFileInfo":{configurable:true,get:()=>dataFileInfo,set:value=>{dataFileInfo=value;}},
 "dataRowMode":{configurable:true,get:()=>dataRowMode,set:value=>{dataRowMode=value;}},
 "_loadAsked":{configurable:true,get:()=>_loadAsked,set:value=>{_loadAsked=value;}},
 "ROW_MODES":{configurable:true,get:()=>ROW_MODES},
-"GEN_KINDS":{configurable:true,get:()=>GEN_KINDS},
-"GEN_NAMES":{configurable:true,get:()=>GEN_NAMES},
-"GEN_DEFAULT_ARGS":{configurable:true,get:()=>GEN_DEFAULT_ARGS},
-"_rdPaths":{configurable:true,get:()=>_rdPaths,set:value=>{_rdPaths=value;}},
-"CHECK_TYPES":{configurable:true,get:()=>CHECK_TYPES},
 "RULES":{configurable:true,get:()=>RULES},
 "GIT_FIELDS":{configurable:true,get:()=>GIT_FIELDS},
 "JK_FIELDS":{configurable:true,get:()=>JK_FIELDS},

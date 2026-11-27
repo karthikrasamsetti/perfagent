@@ -1,0 +1,46 @@
+import { expect, it } from 'vitest'
+import { analyzePlan, captureChip, checkChip, classifyValue, flattenBody, stepStatus, useChip, type Plan } from './reviewModel'
+
+const plan: Plan = { scenarios: [{ name: 'Order', steps: [
+  { name: 'Create', method: 'POST', path: '/orders', body: { account: '${account_id}', id: '${uuid}' }, extract: [{ var: 'order_id', path: 'order.id' }],
+    assertions: [{ kind: 'status', value: '201' }] },
+  { name: 'Read', method: 'GET', path: '/orders/${order_id}', assertions: [{ kind: 'json_path', path: 'order.status', op: 'exists' }] },
+  { name: 'Pay', method: 'POST', path: '/orders/${order_id}/pay', body: { token: '${missing}', ref: '${late}' } },
+  { name: 'Late', method: 'GET', path: '/x', extract: [{ var: 'late', path: 'late' }] },
+] }] }
+
+it('explains where values come from and where saved values are used', () => {
+  const { steps, findings } = analyzePlan(plan, { dataColumns: ['account_id'] })
+  const [create, read, pay] = steps[0]
+  expect(create.uses.map(useChip)).toEqual(['account_id from the data file', 'Generated unique id'])
+  expect(create.captures.map(captureChip)).toEqual(['Saves order_id → used in steps 2 and 3'])
+  expect(steps[0][3].captures.map(captureChip)).toEqual(['Saves late · not used yet'])
+  expect(read.uses.map(useChip)).toEqual(['Uses order_id from step 1'])
+  expect(create.checks).toEqual(['Expects 201'])
+  expect(read.checks).toEqual(['order.status exists'])
+  expect(pay.uses.map(use => use.kind)).toEqual(['captured', 'unresolved', 'later'])
+  expect(findings).toHaveLength(1)
+  expect(findings[0]).toMatchObject({ severity: 'error', scenario: 0, step: 2 })
+  expect(findings[0].message).toContain('missing in the body field token has no source')
+})
+
+it('labels checks in words', () => {
+  expect(checkChip({ kind: 'json_path', path: 'total', op: 'gt', value: '0' })).toBe('total > 0')
+  expect(checkChip({ kind: 'response_time', value: '800' })).toBe('Faster than 800 ms')
+  expect(checkChip({ kind: 'not_contains', value: 'Error' })).toBe('Body never contains “Error”')
+})
+
+it('derives the step status from the worst finding for that step', () => {
+  const findings = [{ severity: 'warning' as const, message: 'a', scenario: 0, step: 1 }, { severity: 'error' as const, message: 'b', scenario: 0, step: 1 },
+    { severity: 'info' as const, message: 'c', scenario: 0, step: 0 }]
+  expect(stepStatus(findings, 0, 1)).toBe('error')
+  expect(stepStatus(findings, 0, 0)).toBe('ok')
+  expect(stepStatus([findings[0]], 0, 1)).toBe('warning')
+})
+
+it('flattens bodies and classifies value sources', () => {
+  expect(flattenBody({ a: { b: [1, 2] }, c: {} }).map(field => field.path)).toEqual([['a', 'b', 0], ['a', 'b', 1], ['c']])
+  expect(classifyValue('${randomInt(1,5)}', new Set(), [])).toMatchObject({ source: 'generated', base: 'randomInt', args: '1,5' })
+  expect(classifyValue('${col}', new Set(), ['col']).source).toBe('file')
+  expect(classifyValue('id-${uuid}', new Set(), []).source).toBe('mixed')
+})
