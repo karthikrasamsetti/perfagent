@@ -4,6 +4,45 @@
 
 **Read next:** [planning-roadmap.md](planning-roadmap.md) is the active plan for drafting, review, scripts, frameworks and AI.
 
+## In flight (27 November 2026, end of session) — start here
+
+Two agent workflows were started to finish the roadmap. They may have stopped before completing. Check each item below before trusting it.
+
+**Backend phases**, each on its own branch in its own git worktree under `.claude/worktrees/wf_d3723261-31d-N`. None are merged into `feat/observability` yet.
+
+| Branch | Phase | State at handoff |
+| --- | --- | --- |
+| `feat/a3-a4-planner-evidence` | A3 planner evidence (OpenAPI responses, HAR, call frequency, correlations) + A4 rationale and `assumptions` in `POST /api/plan` | Committed (`2f17a68`); review and fix pass may still be pending |
+| `feat/e1-e2-frameworks` | E1 exported framework (`lib/`, per-environment config, `k6 inspect` stage, tiers, README) + E2 Locust step order, non-k6 marked experimental | Partly committed (`6a1fadc`, E2); E1 may be uncommitted in worktree `-3` |
+| `feat/f-eval-set` | F evaluation set and scorer (`python -m perfagent.evaluation.run`) | Committed (`25f81d7`) |
+| `feat/d1-k6-output` | D1 k6 timeouts, per-endpoint thresholds, `setup()` login, `handleSummary`, journey Trends, form bodies | **No commits yet**; work is uncommitted in worktree `-2` |
+| `feat/b3-d2-ai-assist-api` | B2 `POST /api/plan-diff`, B3 `POST /api/plan/{id}/refine`, D2 `/api/scripts/explain`, `/api/scripts/extract-plan`, `/api/validation/explain` | **No commits yet**; work is uncommitted in worktree `-4` |
+
+**Frontend (main tree, `feat/observability`):** B1, the React Review rebuild, was in progress and **uncommitted**. It changes `TestWorkspacePage.tsx`, `controller.js`, `redesign.css`, `tests/ui_smoke.cjs` and the SPA build. C, the Describe redesign, was queued after B1 and has not started.
+
+### How to resume
+
+1. Look at each worktree: `git -C .claude/worktrees/wf_d3723261-31d-N status` and `log`.
+2. For each worktree with uncommitted work, run `.venv/bin/python -m pytest -q` from that worktree. If it passes, commit it on its branch. If not, finish it against the task description in the roadmap row.
+3. In the main tree, decide whether the uncommitted B1 work is worth keeping:
+   - **Keep it:** run the full verification (below) and commit when it passes.
+   - **Restart B1:** use `git stash`.
+4. Merge into `feat/observability` one branch at a time, running the full backend suite after each merge. Use this order:
+   1. `f-eval-set`
+   2. `a3-a4`
+   3. `e1-e2`
+   4. `d1`
+   5. `b3-d2`
+
+   Expect conflicts in `src/perfagent/api/app.py`, `docs.py`, `project_access.py`, `contracts/load_model.py` and the generator.
+5. After merging, re-run the F evaluation set to confirm the A3 planner scores did not drop.
+6. Remaining UI work:
+   - C, the Describe redesign: presets, import chooser, request editor, staged progress, showing `assumptions`.
+   - Changes from the AI draft, with Accept and Reject (`/api/plan-diff`).
+   - "Ask AI to change the plan" (`/api/plan/{id}/refine`; the proposal is shown and never saved automatically).
+   - Script assistant: explain a script, convert it to a plan, explain validation errors.
+7. Remove the worktrees: `git worktree remove .claude/worktrees/<name>` (unlock first if locked). Then update this doc and the roadmap statuses.
+
 ## Product intent and users
 
 PerfAgent helps someone who has never written k6 describe an HTTP workload, inspect what will be sent, run it on an authorized target, and explain the result to a release stakeholder. Engineers can also bring existing scripts, datasets, repositories and CI. Keep it standalone, usable through its UI, and generic across domains. QuickPizza, commerce and checkout are only examples.
