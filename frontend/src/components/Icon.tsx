@@ -7,6 +7,7 @@ const paths = {
   workspace: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   dashboard: 'M3 3v16a2 2 0 0 0 2 2h16 M7 14l4-4 4 2 5-6',
   pulse: 'M2 12h5l3-8 4 16 3-8h5',
+  runs: 'M4 5l7 4.5L4 14z M14 7h7 M14 12h7 M4 19h17',
   activity: 'M5 5h14M5 12h14M5 19h14',
   upload: 'M12 16V4M7 9l5-5 5 5M4 16v4h16v-4',
   git: 'M6 7v10m12-9a7 7 0 0 1-7 7H6 M6 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4 M6 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4 M18 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4',

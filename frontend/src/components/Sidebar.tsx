@@ -21,6 +21,7 @@ const sections = [
     label: 'Results',
     items: [
       { label: 'Dashboard', icon: 'dashboard' as const, view: 'dashboard', onClick: handlers.h101 },
+      { label: 'Runs', icon: 'runs' as const, view: 'runs', onClick: () => showView('runs') },
       { label: 'Monitoring', icon: 'pulse' as const, view: 'monitoring', onClick: handlers.h103 },
       { label: 'Activity', icon: 'activity' as const, view: 'activity', onClick: handlers.h104 },
     ],

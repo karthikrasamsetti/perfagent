@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { ExternalRunActivity } from './ExternalRunPage'
 import { Icon } from '../components/Icon'
 import { handlers } from '../workspace/controller'
 
@@ -30,8 +29,6 @@ export function ActivityPage() {
           <h2>Workspace history</h2>
           <p>See what changed across plans, scripts, runs, and AI calls.</p>
         </header>
-
-        <ExternalRunActivity />
         <div className="activity-switch" role="tablist" aria-label="Workspace history views"
           onKeyDown={event => {
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return

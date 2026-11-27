@@ -1,0 +1,112 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useLocation } from 'react-router'
+import { requestJson } from '../api/client'
+import { resolveRoute } from '../routing/routes'
+import { relativeTime, runPath, stageLabels, stageOf, type ExternalRun, type LocalRun, type Stage } from '../runs/model'
+
+type Row = {
+  key: string; when: string; test: string; runner: string; target: string; release: string
+  stage: Stage | 'pass' | 'fail' | 'inconclusive'; label: string; href: string; active: boolean
+}
+
+const verdictLabels: Record<string, string> = { pass: 'k6 pass', fail: 'k6 fail', inconclusive: 'Inconclusive' }
+const filters = [['all', 'All'], ['active', 'In progress'], ['attention', 'Needs attention']] as const
+
+function chipClass(stage: Row['stage']) {
+  if (stage === 'ready' || stage === 'pass') return 'pass'
+  if (stage === 'attention' || stage === 'fail') return 'fail'
+  if (stage === 'inconclusive') return 'na'
+  return 'running'
+}
+
+function RunsList({ projectId }: { projectId: string }) {
+  const [external, setExternal] = useState<ExternalRun[]>([])
+  const [local, setLocal] = useState<LocalRun[]>([])
+  const [loaded, setLoaded] = useState(false)
+  const [error, setError] = useState('')
+  const [filter, setFilter] = useState<typeof filters[number][0]>('all')
+  const localMode = document.documentElement.dataset.demo !== 'true' &&
+    document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed'
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const project = encodeURIComponent(projectId)
+    async function load() {
+      const [ci, saved] = await Promise.allSettled([
+        localMode ? requestJson<{ runs: ExternalRun[] }>('/api/external-runs?project_id=' + project, { signal: controller.signal })
+          : Promise.resolve({ runs: [] }),
+        requestJson<{ runs: LocalRun[] }>('/api/runs?limit=100&project_id=' + project, { signal: controller.signal }),
+      ])
+      if (controller.signal.aborted) return
+      if (ci.status === 'fulfilled') setExternal((ci.value.runs || []).filter(run => run.project_id === projectId))
+      if (saved.status === 'fulfilled') setLocal(saved.value.runs || [])
+      setError(ci.status === 'rejected' && saved.status === 'rejected' ? 'Run history is temporarily unavailable.' : '')
+      setLoaded(true)
+    }
+    void load()
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load() }, 10000)
+    return () => { controller.abort(); clearInterval(timer) }
+  }, [projectId, localMode])
+
+  const rows = useMemo(() => {
+    const imported = new Set(external.map(run => run.report_id).filter(Boolean))
+    const ciRows: Row[] = external.map(run => {
+      const stage = stageOf(run)
+      return {
+        key: 'ci:' + run.id, when: run.created_at, test: run.configuration.test || run.plan_id,
+        runner: run.provider, target: [run.configuration.target, run.configuration.environment].filter(Boolean).join(' · '),
+        release: run.release, stage, label: stageLabels[stage], href: runPath(run),
+        active: !['ready', 'attention'].includes(stage),
+      }
+    })
+    const localRows: Row[] = local.filter(run => !imported.has(run.run_id)).map(run => {
+      const verdict = (run.verdict || 'inconclusive') as Row['stage']
+      return {
+        key: 'local:' + run.run_id, when: run.created_at, test: run.test_name || run.goal || 'Unnamed test',
+        runner: run.mode === 'external' ? 'Imported CI result' : run.mode === 'smoke' ? 'Local · smoke' : 'Local',
+        target: [run.target, run.environment].filter(Boolean).join(' · '), release: run.release_label || '',
+        stage: verdict, label: verdictLabels[verdict] || 'Finished',
+        href: run.has_report ? `/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(run.run_id)}` : '',
+        active: false,
+      }
+    })
+    return [...ciRows, ...localRows].sort((a, b) => b.when.localeCompare(a.when))
+  }, [external, local, projectId])
+
+  const visible = rows.filter(row => filter === 'all' || (filter === 'active' ? row.active : row.stage === 'attention'))
+  const counts = { active: rows.filter(row => row.active).length, attention: rows.filter(row => row.stage === 'attention').length }
+
+  return <div className="viewwrap runs-page">
+    <div className="runs-toolbar">
+      <div className="segmented" role="tablist" aria-label="Filter runs">
+        {filters.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={filter === value}
+          onClick={() => setFilter(value)}>{label}{value !== 'all' && counts[value] ? ` (${counts[value]})` : ''}</button>)}
+      </div>
+      <p className="hint">Local runs, imported CI results and pipeline runs started from Verify.</p>
+    </div>
+    {error && <p className="note err" role="alert">{error}</p>}
+    {!loaded ? <p role="status">Loading runs…</p> : !visible.length ?
+      <div className="card empty-state"><h3>{rows.length ? 'No runs match this filter' : 'No runs yet'}</h3>
+        <p className="hint">{rows.length ? 'Choose All to see every run.' : 'Verify a test and start a load test to see it here.'}</p></div> :
+      <div className="card table-scroll runs-table" role="region" aria-label="Runs" tabIndex={0}>
+        <table>
+          <thead><tr><th scope="col">Test</th><th scope="col">Status</th><th scope="col">Runs on</th><th scope="col">Traffic to</th><th scope="col">Release</th><th scope="col">When</th></tr></thead>
+          <tbody>{visible.map(row => <tr key={row.key}>
+            <th scope="row">{row.href ? <Link to={row.href}>{row.test}</Link> : row.test}</th>
+            <td><span className={'status-chip ' + chipClass(row.stage)}>{row.label}</span></td>
+            <td>{row.runner}</td>
+            <td className="runs-target">{row.target || '—'}</td>
+            <td>{row.release || <span className="muted">Unlabeled</span>}</td>
+            <td title={new Date(row.when).toLocaleString()}>{relativeTime(row.when)}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
+  </div>
+}
+
+export function RunsPage() {
+  const route = resolveRoute(useLocation().pathname)
+  return <section className="view" id="view-runs">
+    {route.kind === 'runs' && route.projectId && <RunsList key={route.projectId} projectId={route.projectId} />}
+  </section>
+}

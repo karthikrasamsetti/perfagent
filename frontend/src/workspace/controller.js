@@ -4039,7 +4039,8 @@ const VIEW_META={
   history:['Project workspace','Manage this project’s tests, Git framework, and reports.'],
   monitoring:['Monitoring','Your Grafana, Datadog and other dashboards in one place'],
   activity:['Activity','Audit log and AI call traces'],
-  'external-run':['External run','Runner status and report delivery'],
+  'external-run':['Pipeline run','Where it ran, its progress and its report'],
+  runs:['Runs','Every local and CI run in this project'],
   integrations:['Integrations','Connect Git repositories and receive CI results'],
 };
 export function openHomeAction(action){
@@ -4053,6 +4054,7 @@ export function openHomeAction(action){
   else if(action==='dashboard')showView('dashboard');
 }
 function markNavigation(view){
+  if(view==='external-run')view='runs';
   document.querySelectorAll('.sb-item').forEach(button=>{
     const active=button.dataset.view===view;
     button.classList.toggle('active',active);
@@ -4061,7 +4063,7 @@ function markNavigation(view){
   });
 }
 export function showView(v,comparison=false){
-  if(['dashboard','history'].includes(v)&&!currentProject){showError('Open a project first.');v='projects';}
+  if(['dashboard','history','runs'].includes(v)&&!currentProject){showError('Open a project first.');v='projects';}
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('show', s.id==='view-'+v));
   window.dispatchEvent(new Event('perfagent:verify-execution'));
   syncRunnerPicker();
@@ -5273,7 +5275,7 @@ function publishRoute(path){
 }
 function projectPath(){return currentProject?'/projects/'+encodeURIComponent(currentProject.project_id):'/projects';}
 function publishView(view){
-  const path={home:'/workspace',projects:'/projects',admin:'/admin/overview',monitoring:'/monitoring',activity:'/activity',integrations:currentProject?projectPath()+'/integrations':'/integrations',dashboard:projectPath()+'/dashboard',history:projectPath()+'/tests'}[view];
+  const path={home:'/workspace',projects:'/projects',admin:'/admin/overview',monitoring:'/monitoring',activity:'/activity',integrations:currentProject?projectPath()+'/integrations':'/integrations',dashboard:projectPath()+'/dashboard',runs:projectPath()+'/runs',history:projectPath()+'/tests'}[view];
   if(path)publishRoute(path);
 }
 function publishStep(step){
@@ -5351,6 +5353,7 @@ export async function applyRoute(path){
       case 'admin':showView('admin');break;
       case 'monitoring':showView('monitoring');break;
       case 'external-run':showView('external-run');break;
+      case 'runs':showView('runs');break;
       case 'activity':showView('activity');break;
       case 'integrations':showView('integrations');break;
     }

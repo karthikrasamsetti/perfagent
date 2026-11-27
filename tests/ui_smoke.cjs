@@ -103,6 +103,10 @@ async function main(){
    :{configuration:githubConnected ? {repository:'example/performance',workflow:'perf.yml',ref:'main',test:'checkout',
       environment:'qa',target:'http://fixture.test',runner:'GitHub-hosted Ubuntu',workload:'One iteration'} : null};
   else if(p==='/api/projects/project-a/external-runs/github-42')data={id:'github-42',project_id:'project-a',plan_id:'plan-a',provider:'GitHub Actions',configuration:{test:'checkout',target:'http://fixture.test',environment:'qa'},status:'report_ready',release:'fixture',conclusion:'success',report_id:'saved-a',created_at:'2026-11-22T12:00:00',url:'https://github.com/example/performance/actions/runs/42'};
+  else if(p==='/api/external-runs')data={runs:[
+    {id:'github-42',project_id:'project-a',plan_id:'plan-a',provider:'GitHub Actions',configuration:{test:'checkout',target:'http://fixture.test',environment:'qa'},status:'report_ready',release:'fixture',conclusion:'success',report_id:'saved-a',created_at:'2026-11-22T12:00:00',url:'https://github.com/example/performance/actions/runs/42'},
+    {id:'azure-7',project_id:'project-a',plan_id:'plan-a',provider:'Azure Pipelines',configuration:{test:'checkout',target:'http://fixture.test',environment:'staging',runner:'Linux pool'},status:'in_progress',release:'v1.6.0',created_at:'2026-11-22T12:30:00',url:'https://dev.azure.com/org/project/_build/results?buildId=7'},
+    {id:'other-project',project_id:'project-b',plan_id:'plan-b',provider:'GitHub Actions',configuration:{test:'elsewhere'},status:'queued',release:'',created_at:'2026-11-22T12:31:00',url:''}]};
   else if(p==='/api/plans/plan-a/github-actions/42')data={run_id:42,url:'https://github.com/example/performance/actions/runs/42',status:'completed',conclusion:'success'};
   else if(p==='/api/plans/plan-a/github-actions/42/import')data={run_id:'saved-a',project_id:'project-a'};
   else if(p.startsWith('/api/plans/')){
@@ -1097,8 +1101,15 @@ async function main(){
  await check('Dispatch opens the durable Run page', "location.pathname.endsWith('/external-runs/github-42') && !!document.querySelector('#view-external-run.show a[href$=\"/42\"]')");
  await send('Page.reload');await pause(500);
  await check('Run page reopens the imported report after reload', "!!document.querySelector('#view-external-run.show a[href$=\"/runs/saved-a\"]')");
+ await check('Run page shows every stage as done once the report is ready', "document.querySelectorAll('#view-external-run .run-stepper li[data-state=done]').length===5");
+ await capture('external-run');
  await evaluate("document.querySelector('#view-external-run a.btn').click()");await pause(450);
  await check('A completed GitHub run links to its saved report', "location.pathname.endsWith('/runs/saved-a') && Boolean(document.querySelector('#panel5.show'))");
+ await evaluate("showView('runs')");await pause(450);
+ await check('Runs page lists this project\'s CI runs with readable stages', "location.pathname.endsWith('/projects/project-a/runs')&&document.querySelector('#view-runs.show').textContent.includes('Report ready')&&document.querySelector('#view-runs.show').textContent.includes('Running')&&!document.querySelector('#view-runs.show').textContent.includes('elsewhere')");
+ await check('Runs page does not repeat an imported CI report as a separate row', "[...document.querySelectorAll('#view-runs.show tbody a')].filter(link=>link.getAttribute('href').endsWith('/runs/saved-a')).length===0");
+ await check('Sidebar marks Runs as the current page', "document.querySelector('.sb-item[data-view=runs]').getAttribute('aria-current')==='page'");
+ await capture('runs-list');
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/plan-a'});await pause(600);
  await check('Verify avoids applying planned load numbers to edited scripts', "!document.getElementById('verifyExecutionSummary').textContent.includes('Planned duration') && document.getElementById('verifyExecutionStatus').textContent.includes('own execution settings')");
  await evaluate("document.getElementById('editBtn').click();const editor=document.getElementById('scriptEdit');editor.value+='\\n// pending edit';editor.dispatchEvent(new Event('input',{bubbles:true}))");

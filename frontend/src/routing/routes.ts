@@ -1,7 +1,7 @@
 export type WorkspaceRoute = {
   kind: 'home' | 'projects' | 'project' | 'new-project' | 'settings' | 'new-test' | 'test' |
     'import-script' | 'import-git' | 'dashboard' | 'library' | 'report' | 'admin' |
-    'external-run' | 'monitoring' | 'activity' | 'integrations' | 'compare' | 'not-found'
+    'external-run' | 'runs' | 'monitoring' | 'activity' | 'integrations' | 'compare' | 'not-found'
   projectId?: string
   testId?: string
   runId?: string
@@ -28,7 +28,7 @@ export function resolveRoute(location: string): WorkspaceRoute {
   if (!match) return { ...base, kind: 'not-found' }
   const projectId = match[1], tail = match[2] || ''
   const projectRoutes: Record<string, WorkspaceRoute['kind']> = {
-    '': 'project', settings: 'settings', integrations: 'integrations', dashboard: 'dashboard', tests: 'library',
+    '': 'project', settings: 'settings', runs: 'runs', integrations: 'integrations', dashboard: 'dashboard', tests: 'library',
     'tests/new': 'new-test', 'import/script': 'import-script', 'import/git': 'import-git',
   }
   if (tail === 'compare') {

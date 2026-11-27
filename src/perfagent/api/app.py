@@ -273,9 +273,13 @@ def list_runs(limit: int = 50, project_id: str | None = None) -> dict:
         rows = (query
                 .order_by(RunResultRow.created_at.desc())
                 .limit(limit).all())
-        return {"runs": [
-            {
+        runs = []
+        for r in rows:
+            execution = json.loads(r.report_json or "{}").get("execution", {})
+            runs.append({
                 **saved_identity(r, s),
+                "environment": execution.get("environment"),
+                "release_label": execution.get("release_label"),
                 "run_id": r.id,
                 "created_at": r.created_at.isoformat(),
                 "target": r.target_base_url,
@@ -286,10 +290,9 @@ def list_runs(limit: int = 50, project_id: str | None = None) -> dict:
                 "p95_ms": r.p95_ms,
                 "rps": r.rps,
                 "has_report": bool(r.report_json),
-                "mode": json.loads(r.report_json or "{}").get("execution", {}).get("mode", "full"),
-            }
-            for r in rows
-        ]}
+                "mode": execution.get("mode", "full"),
+            })
+        return {"runs": runs}
 
 
 

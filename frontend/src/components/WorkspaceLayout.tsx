@@ -8,6 +8,7 @@ import { DashboardPage } from '../pages/DashboardPage'
 import { TestLibraryPage } from '../pages/TestLibraryPage'
 import { MonitoringPage } from '../pages/MonitoringPage'
 import { ExternalRunPage } from '../pages/ExternalRunPage'
+import { RunsPage } from '../pages/RunsPage'
 import { ActivityPage } from '../pages/ActivityPage'
 import { AdminPage } from '../pages/AdminPage'
 import { Sidebar } from './Sidebar'
@@ -53,6 +54,7 @@ return <>
 <IntegrationsPage />
 <ActivityPage />
 <ExternalRunPage />
+<RunsPage />
 </main>
 </div>
 </div>
