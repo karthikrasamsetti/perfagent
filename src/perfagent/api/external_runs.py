@@ -85,6 +85,10 @@ def _public(row):
         "status": row.phase, "stage": stage_of(row.phase), "conclusion": row.conclusion, "report_id": row.report_id,
         "detail": row.detail, "url": url, "run_id": row.provider_run,
         "started_at": _iso(row.started_at), "updated_at": _iso(row.updated_at or row.created_at),
+        "reviewed_commit": config.get("reviewed_commit"), "commit": row.run_commit,
+        "pins_commit": bool(config.get("pinned_commit")),
+        "commit_mismatch": bool(config.get("reviewed_commit") and row.run_commit
+                                and row.run_commit != config["reviewed_commit"]),
     }
 
 
@@ -199,7 +203,8 @@ async def reconcile_one():
         if connection and connection["repository"].casefold() != config["repository"].casefold():
             raise HTTPException(409, "Reconnect the repository used to start this run.")
         status = await run_in_threadpool(github._run_status, config, connection, int(job["run_id"]))
-        changes.update(phase=status["status"], conclusion=status.get("conclusion"), detail="")
+        tested = config.get("pinned_commit") or status.get("commit")
+        changes.update(phase=status["status"], conclusion=status.get("conclusion"), detail="", run_commit=tested)
         if status["status"] == "completed":
             changes["phase"] = "importing"
             result = await github._import_run(job["plan_id"], int(job["run_id"]), config,
@@ -207,10 +212,12 @@ async def reconcile_one():
             if job["release"].startswith("scheduled-"):
                 from perfagent.api.schedules import notify_regression
                 await run_in_threadpool(notify_regression, result["run_id"])
+            # The runner's workload manifest, when present, records the commit it checked out.
+            changes["run_commit"] = tested = result.get("commit") or tested
             changes.update(phase="report_ready", report_id=result["run_id"], next_check=None, failures=0)
-            if config.get("reviewed_commit") and status.get("commit") != config["reviewed_commit"]:
-                changes["detail"] = "The runner commit differs from the commit reviewed at launch."
-        else:
+        if config.get("reviewed_commit") and tested and tested != config["reviewed_commit"]:
+            changes["detail"] = "The runner commit differs from the commit reviewed at launch."
+        if status["status"] != "completed":
             changes.update(next_check=time.time()+5, failures=0)
     except Exception as error:
         failures = job["failures"] + 1

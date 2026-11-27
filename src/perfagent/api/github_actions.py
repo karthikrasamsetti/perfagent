@@ -218,8 +218,11 @@ def dispatch_github_run(plan_id: str, body: LaunchBody):
     inputs = {"test": config["test"], "environment": config["environment"]}
     if body.release.strip():
         inputs["release"] = body.release.strip()
-    tracking_id = record_dispatch(plan_id, {**config, "reviewed_commit": checked["commit"],
-                                         "uses_saved_connection": bool(connection)}, body.release.strip())
+    tracked = {**config, "reviewed_commit": checked["commit"], "uses_saved_connection": bool(connection)}
+    if checked.get("pins_commit"):
+        # The workflow checks out this exact commit, so a later push to the ref cannot change the workload.
+        inputs["commit"] = tracked["pinned_commit"] = checked["commit"]
+    tracking_id = record_dispatch(plan_id, tracked, body.release.strip())
     try:
         response = _github_request("POST", f"{repo}/actions/workflows/{workflow}/dispatches",
                                    json={"ref": config["ref"], "inputs": inputs}, token=_token(config, connection))
@@ -379,10 +382,11 @@ async def _import_run(plan_id, run_id, config, connection, release, status):
         and workload.get("environment") == config["environment"]
         and re.fullmatch(r"[0-9a-f]{64}", str(workload.get("version", "")))
         and re.fullmatch(r"[0-9a-f]{40}", str(workload.get("commit", "")))
-        and workload["commit"] == status.get("commit")
+        # A pinned run checks out the reviewed commit, which can differ from the dispatch ref's head.
+        and workload["commit"] in {status.get("commit"), config.get("pinned_commit")} - {None}
     ):
         workload = None
     result = await _import_ci_result(project_id, UploadFile(io.BytesIO(raw), filename=filename), plan_id,
                                      config["target"], config["environment"],
                                      release or f"GitHub run {run_id}", status["url"], workload=workload)
-    return {**result, "project_id": project_id}
+    return {**result, "project_id": project_id, "commit": workload["commit"] if workload else None}

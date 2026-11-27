@@ -1,9 +1,11 @@
 """Inspect the workload at one immutable repository revision before dispatch."""
 
+import base64
 import hashlib
 import re
 from urllib.parse import quote
 
+import yaml
 from fastapi import HTTPException
 from sqlalchemy import select
 
@@ -60,6 +62,7 @@ def inspect_workload(plan_id, config, token, request, *, script_id=None):
         env_path = env_path or f"{prefix}/environments/{config['environment']}.env"
     problems = []
     files = []
+    entries = {}
 
     def inspect_file(label, path):
         response = request("GET", f"{repo}/contents/{quote(path, safe='/')}", params={"ref": commit},
@@ -70,6 +73,7 @@ def inspect_workload(plan_id, config, token, request, *, script_id=None):
         files.append({"label": label, "path": path, "present": present})
         if not present:
             problems.append(f'{path} is missing or unreadable at {commit[:12]}. Commit the file or update the mapping.')
+        entries[label] = entry if present else None
         return blob if present else None
 
     workflow_file = config["workflow"]
@@ -92,4 +96,24 @@ def inspect_workload(plan_id, config, token, request, *, script_id=None):
         if identity == "different":
             problems.append("The committed script differs from the saved k6 script. Export that version or update the mapped path.")
     return {"repository": repo, "ref": ref, "commit": commit, "files": files, "script_id": selected,
-            "script_identity": identity, "ready": not problems, "problems": problems}
+            "script_identity": identity, "ready": not problems, "problems": problems,
+            "pins_commit": declares_commit_input(entries.get("Workflow"))}
+
+
+def declares_commit_input(entry) -> bool:
+    """True when a workflow file (a GitHub contents entry) accepts a ``commit`` dispatch input."""
+    if not isinstance(entry, dict) or entry.get("encoding") != "base64" or not isinstance(entry.get("content"), str):
+        return False
+    try:
+        workflow = yaml.safe_load(base64.b64decode(entry["content"], validate=False).decode())
+    except (ValueError, UnicodeError, yaml.YAMLError):
+        return False
+    if not isinstance(workflow, dict):
+        return False
+    # YAML 1.1 reads the bare key ``on`` as boolean true.
+    triggers = workflow.get("on", workflow.get(True))
+    if not isinstance(triggers, dict):
+        return False
+    dispatch = triggers.get("workflow_dispatch")
+    inputs = dispatch.get("inputs") if isinstance(dispatch, dict) else None
+    return isinstance(inputs, dict) and "commit" in inputs

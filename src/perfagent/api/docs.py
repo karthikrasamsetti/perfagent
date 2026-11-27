@@ -132,7 +132,8 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
     ("GET", "/api/plans/{plan_id}/github-actions"): _e("Integrations", "Read GitHub execution option",
         "Show the approved GitHub repository, workflow and execution inputs for this test."),
     ("GET", "/api/plans/{plan_id}/github-actions/prelaunch"): _e("Integrations", "Check committed workload",
-        "Resolve the Git ref and check committed workflow, script, environment and saved script identity."),
+        "Resolve the Git ref and check committed workflow, script, environment and saved script identity. "
+        "`pins_commit` reports whether the workflow accepts a `commit` input, so dispatch can pin the reviewed commit."),
     ("POST", "/api/plans/{plan_id}/github-actions"): _e("Integrations", "Dispatch GitHub workflow",
         "Explicitly start the configured workflow without running local k6.", "write"),
     ("GET", "/api/plans/{plan_id}/github-actions/{run_id}"): _e("Integrations", "Read GitHub run status",

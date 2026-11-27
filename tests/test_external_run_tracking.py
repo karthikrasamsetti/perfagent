@@ -215,6 +215,80 @@ def test_failed_import_then_retry_endpoint_resumes_tracking(setup, monkeypatch):
     assert ready["started_at"] is not None
 
 
+def _contents(text):
+    import base64
+    return {"type": "file", "sha": "c" * 40, "encoding": "base64",
+            "content": "\n".join(base64.b64encode(text.encode()).decode()[i:i + 60] for i in range(0, 4000, 60))}
+
+
+def test_exported_workflow_declares_a_commit_input(tmp_path):
+    from perfagent.api.github_prelaunch import declares_commit_input
+    from tests.test_git_export import _model, build_framework
+    build_framework(tmp_path, framework_name="demo", test_name="checkout", model=_model(),
+                    plan_id="a" * 32, script_id="b" * 32)
+    exported = (tmp_path / ".github/workflows/perf-demo.yml").read_text()
+    assert "ref: ${{ inputs.commit || github.ref }}" in exported
+    assert '"commit": subprocess.check_output(["git", "rev-parse", "HEAD"]' in exported
+    assert declares_commit_input(_contents(exported))
+    legacy = exported.replace("      commit:\n", "      unrelated:\n")
+    assert not declares_commit_input(_contents(legacy))
+    assert not declares_commit_input(_contents("on: push\njobs: {}\n"))
+    assert not declares_commit_input(_contents(": not yaml : ["))
+    assert not declares_commit_input({"type": "file", "sha": "c" * 40})
+    assert not declares_commit_input(None)
+
+
+@pytest.mark.parametrize("pinned", [True, False])
+def test_dispatch_pins_the_reviewed_commit_only_when_the_workflow_accepts_it(setup, monkeypatch, tmp_path, pinned):
+    import httpx
+    from perfagent.api import github_actions
+    from tests.test_git_export import _model, build_framework
+    from tests.test_github_execution import _committed_fixture
+    client, engine, _, script_id, model = setup
+    _projects(engine)
+    build_framework(tmp_path / "export", framework_name="demo", test_name="checkout", model=_model(),
+                    plan_id="a" * 32, script_id="b" * 32)
+    workflow = (tmp_path / "export/.github/workflows/perf-demo.yml").read_text()
+    if not pinned:
+        workflow = workflow.replace("      commit:\n", "      unrelated:\n")
+    config = {**GITHUB, "environment": "staging"}
+    monkeypatch.setattr(github_actions, "_configuration", lambda _: (config, None))
+    sent = []
+
+    def request(method, path, **kwargs):
+        if method == "POST":
+            sent.append(kwargs["json"])
+            return httpx.Response(200, json={"workflow_run_id": 42})
+        if path.endswith(".yml"):
+            return httpx.Response(200, json=_contents(workflow))
+        return _committed_fixture(path, model)
+
+    monkeypatch.setattr(github_actions, "_github_request", request)
+    checked = client.get("/api/plans/plan/github-actions/prelaunch", params={"script_id": script_id}).json()
+    assert checked["ready"] and checked["pins_commit"] is pinned
+    started = client.post("/api/plans/plan/github-actions", json={"script_id": script_id, "expected_commit": "a" * 40})
+    assert started.status_code == 200, started.text
+    assert ("commit" in sent[0]["inputs"]) is pinned and sent[0]["ref"] == "main"
+    if pinned:
+        assert sent[0]["inputs"]["commit"] == "a" * 40
+
+    # The branch advanced before the runner started: head_sha is a different commit.
+    monkeypatch.setattr(github_actions, "_run_status", lambda *_: {
+        "status": "completed", "conclusion": "success", "commit": "f" * 40, "url": "u"})
+
+    async def imported(*_):
+        return {"run_id": "report-1", "commit": None}
+
+    monkeypatch.setattr(github_actions, "_import_run", imported)
+    assert asyncio.run(external_runs.reconcile_one())
+    job = client.get("/api/projects/alpha/external-runs/" + started.json()["tracking_id"]).json()
+    assert (job["status"], job["stage"]) == ("report_ready", "ready")
+    assert job["pins_commit"] is pinned and job["reviewed_commit"] == "a" * 40
+    assert job["commit"] == ("a" * 40 if pinned else "f" * 40)
+    assert job["commit_mismatch"] is (not pinned)
+    assert ("differs" in job["detail"]) is (not pinned)
+
+
 def _publisher(client, project, plan, provider="github"):
     created = client.post(f"/api/projects/{project}/ci-publishers", json={
         "name": "runner", "provider": provider, "plan_id": plan, "target": "http://fixture.test", "environment": "qa"})
