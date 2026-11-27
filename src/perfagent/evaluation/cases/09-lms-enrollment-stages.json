@@ -1,0 +1,67 @@
+{
+  "id": "lms-enrollment-stages",
+  "domain": "Education",
+  "description": "Log in and enroll in a course with the user's own load stages.",
+  "request": {
+    "target_base_url": "https://learn.example.test",
+    "goal": "Term-start enrollment rush",
+    "max_users": 80,
+    "duration_seconds": 300,
+    "stages": [
+      {
+        "duration_seconds": 60,
+        "target_users": 20
+      },
+      {
+        "duration_seconds": 180,
+        "target_users": 80
+      },
+      {
+        "duration_seconds": 60,
+        "target_users": 0
+      }
+    ],
+    "endpoints": [
+      {
+        "method": "POST",
+        "path": "/login",
+        "description": "Log in",
+        "example_body": {
+          "email": "student@example.test",
+          "password": "demo-pass"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/courses",
+        "description": "List courses"
+      },
+      {
+        "method": "POST",
+        "path": "/courses/${course_id}/enroll",
+        "description": "Enroll",
+        "example_body": {}
+      }
+    ]
+  },
+  "expect": {
+    "grounding": true,
+    "profile": true,
+    "think_time": true,
+    "weights_sum": true,
+    "pass_rules": true,
+    "unique_step_names": true,
+    "checks_on_writes": true,
+    "no_blocking_findings": true,
+    "step_order": [
+      "POST /login",
+      "GET /courses",
+      "POST /courses/${course_id}/enroll"
+    ],
+    "captures": [
+      "token",
+      "course_id"
+    ],
+    "auth_header": "token"
+  }
+}

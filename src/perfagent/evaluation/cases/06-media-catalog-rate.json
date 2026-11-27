@@ -1,0 +1,45 @@
+{
+  "id": "media-catalog-rate",
+  "domain": "Media",
+  "description": "Read-only catalog traffic at a fixed request rate.",
+  "request": {
+    "target_base_url": "https://media.example.test",
+    "goal": "Hold 50 requests per second on the catalog",
+    "max_users": 30,
+    "duration_seconds": 120,
+    "target_request_rate": 50,
+    "endpoints": [
+      {
+        "method": "GET",
+        "path": "/catalog",
+        "description": "Catalog"
+      },
+      {
+        "method": "GET",
+        "path": "/catalog/trending",
+        "description": "Trending"
+      },
+      {
+        "method": "GET",
+        "path": "/search?q=drama",
+        "description": "Search"
+      }
+    ]
+  },
+  "expect": {
+    "grounding": true,
+    "profile": true,
+    "think_time": true,
+    "weights_sum": true,
+    "pass_rules": true,
+    "unique_step_names": true,
+    "checks_on_writes": true,
+    "no_blocking_findings": true,
+    "step_order": [
+      "GET /catalog",
+      "GET /catalog/trending",
+      "GET /search?q=drama"
+    ],
+    "max_scenarios": 1
+  }
+}

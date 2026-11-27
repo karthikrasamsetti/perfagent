@@ -1,0 +1,52 @@
+{
+  "id": "travel-search-book",
+  "domain": "Travel",
+  "description": "Search flights, book one and read the booking back during a spike.",
+  "request": {
+    "target_base_url": "https://travel.example.test",
+    "goal": "Survive a flash-sale spike",
+    "max_users": 200,
+    "duration_seconds": 240,
+    "profile_type": "spike",
+    "endpoints": [
+      {
+        "method": "GET",
+        "path": "/flights/search?from=LHR&to=JFK",
+        "description": "Search flights"
+      },
+      {
+        "method": "POST",
+        "path": "/bookings",
+        "description": "Book a flight",
+        "example_body": {
+          "flight_id": "${flight_id}",
+          "passengers": 1
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/bookings/${booking_id}",
+        "description": "Read booking"
+      }
+    ]
+  },
+  "expect": {
+    "grounding": true,
+    "profile": true,
+    "think_time": true,
+    "weights_sum": true,
+    "pass_rules": true,
+    "unique_step_names": true,
+    "checks_on_writes": true,
+    "no_blocking_findings": true,
+    "step_order": [
+      "GET /flights/search?from=LHR&to=JFK",
+      "POST /bookings",
+      "GET /bookings/${booking_id}"
+    ],
+    "captures": [
+      "flight_id",
+      "booking_id"
+    ]
+  }
+}

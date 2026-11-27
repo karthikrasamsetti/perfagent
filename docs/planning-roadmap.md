@@ -19,6 +19,16 @@ Principle: **AI proposes, code decides, the user approves.** AI output is a revi
 | **D2** | AI script assistant: explain an imported script, extract a draft plan from an imported k6 script (so verify, smoke and Git export work), explain validation errors with a suggested fix. | Planned |
 | **E1** | Framework: shared `lib/` helpers, per-environment config (target, budgets, load), `k6 inspect` stage in CI, smoke/load tiers, regenerated README. | Planned |
 | **E2** | Locust, JMeter and Gatling: label experimental, fix Locust journey order, document gaps. | Planned |
-| **F** | Plan-quality evaluation set to score prompt and planner changes. | Planned |
+| **F** | Plan-quality evaluation set to score prompt and planner changes: 10 domain-diverse requests in `src/perfagent/evaluation/cases/`, each with expectations (captures resolved, checks on writes, think time, load matches the request, no blocking review findings, weights add up). Scorer in `evaluation/plan_set.py`, CLI `python -m perfagent.evaluation.run`, rules planner held to a minimum score in `tests/test_plan_eval_set.py`. | Done |
 
 Order: A1 + A2 → B1 → A3 + A4 → C → D1 → B2 + B3 → D2 → E1 → A5, E2, F.
+
+### Scoring the planner (phase F)
+
+```bash
+.venv/bin/python -m perfagent.evaluation.run                  # rules-only drafting, no AI
+.venv/bin/python -m perfagent.evaluation.run --planner ai     # the AI provider configured in .env
+.venv/bin/python -m perfagent.evaluation.run --json result.json --min-score 0.7
+```
+
+The command prints a score per case, which expectations were not met, a pass count per expectation and an overall score (the mean of the case scores). Run it before and after a prompt or planner change and compare. `--planner ai` goes through the guarded, redacting provider and exits with a clear message when no provider is configured; a case the planner fails on scores 0. To add a case, drop a JSON file with `id`, `domain`, `description`, `request` (a `PlanRequest`) and `expect` into `src/perfagent/evaluation/cases/`; the expectation names are listed at the top of `plan_set.py`. The rules planner scores about 78% today; it never invents captures, so cases whose requests need a captured value (`${order_id}`, a login token) stay below 100% until drafting improves (A3/A4).

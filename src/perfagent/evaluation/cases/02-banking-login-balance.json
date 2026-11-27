@@ -1,0 +1,52 @@
+{
+  "id": "banking-login-balance",
+  "domain": "Banking",
+  "description": "Log in, list accounts and read one balance with a bearer token.",
+  "request": {
+    "target_base_url": "https://bank.example.test",
+    "goal": "Measure balance lookups after login",
+    "max_users": 20,
+    "duration_seconds": 180,
+    "endpoints": [
+      {
+        "method": "POST",
+        "path": "/auth/login",
+        "description": "Log in",
+        "example_body": {
+          "username": "demo-user",
+          "password": "demo-pass"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/accounts",
+        "description": "List accounts"
+      },
+      {
+        "method": "GET",
+        "path": "/accounts/${account_id}/balance",
+        "description": "Read balance"
+      }
+    ]
+  },
+  "expect": {
+    "grounding": true,
+    "profile": true,
+    "think_time": true,
+    "weights_sum": true,
+    "pass_rules": true,
+    "unique_step_names": true,
+    "checks_on_writes": true,
+    "no_blocking_findings": true,
+    "step_order": [
+      "POST /auth/login",
+      "GET /accounts",
+      "GET /accounts/${account_id}/balance"
+    ],
+    "captures": [
+      "token",
+      "account_id"
+    ],
+    "auth_header": "token"
+  }
+}
