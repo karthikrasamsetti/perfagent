@@ -11,9 +11,30 @@ type Job = {
   latest_telemetry: ComponentProps<typeof ExternalTelemetry>['sample']
 }
 const states: Record<string,string> = {
-  queued:'Queued', in_progress:'In progress', dispatching:'Dispatch requested', accepted:'Accepted by CI',
-  importing:'Importing report', report_ready:'Report ready', tracking_failed:'Tracking needs attention',
+  dispatching:'Dispatch requested', requested:'Queued', queued:'Queued', pending:'Waiting for a runner',
+  waiting:'Waiting for approval', in_progress:'Running', completed:'Collecting results', accepted:'Accepted by CI',
+  importing:'Collecting results', report_ready:'Report ready', tracking_failed:'Tracking needs attention',
   import_failed:'Report import needs attention', dispatch_error:'Dispatch needs attention',
+}
+// One sentence telling the user what happens next, shown when the server has no specific detail.
+const nextSteps: Record<string,string> = {
+  dispatching:'PerfAgent is asking the CI provider to start the run.',
+  requested:'The CI provider accepted the run and will start it when a runner is free.',
+  queued:'The CI provider accepted the run and will start it when a runner is free.',
+  pending:'The run is waiting for a runner or for another run in its concurrency group.',
+  waiting:'The run is waiting for an environment approval in the CI provider. Open the pipeline run to approve it.',
+  in_progress:'k6 is sending traffic. You can close this page; PerfAgent keeps tracking the run.',
+  completed:'The pipeline finished. PerfAgent is collecting the k6 summary.',
+  importing:'The pipeline finished. PerfAgent is collecting the k6 summary.',
+  accepted:'The CI provider did not return a run ID. Open the pipeline to find the run before starting another.',
+  report_ready:'The report is ready.',
+  tracking_failed:'PerfAgent could not read the run status. Check the connection in Integrations, then retry.',
+  import_failed:'The run finished but its k6 summary was not received. Check that the pipeline published the summary, then retry.',
+  dispatch_error:'The CI provider did not start the run. Check the pipeline settings and start again from Verify.',
+}
+const conclusions: Record<string,string> = {
+  success:'Succeeded', succeeded:'Succeeded', failure:'Failed', failed:'Failed', cancelled:'Cancelled', canceled:'Cancelled',
+  timed_out:'Timed out', skipped:'Skipped', action_required:'Action required', neutral:'Neutral', partiallySucceeded:'Partially succeeded',
 }
 const stuckDispatchMs = 5 * 60 * 1000
 function isSettled(job: Job) {
@@ -85,7 +106,7 @@ function RunDetail({endpoint}: {endpoint:string}) {
       <header className="card"><p>{job.provider} · {job.configuration.environment}</p>
         <h2>{job.configuration.test || 'External load test'}</h2>
         <p role="status"><strong>{states[job.status] || job.status}</strong></p>
-        <p>{job.detail || (job.report_id ? 'The imported report is available below.' : 'PerfAgent tracks this run on the server. You can return from Activity.')}</p>
+        <p>{job.detail || nextSteps[job.status] || 'PerfAgent tracks this run on the server. You can return to it from Activity.'}</p>
         <div className="btnrow">
           {job.report_id && <Link className="btn" to={`/projects/${job.project_id}/runs/${job.report_id}`}>Open report</Link>}
           {job.url && <a className="btn ghost" href={job.url} target="_blank" rel="noopener noreferrer">Open pipeline run</a>}
@@ -94,7 +115,7 @@ function RunDetail({endpoint}: {endpoint:string}) {
       <section className="card"><h3>Execution details</h3><dl className="verify-execution-summary">
         {Object.entries({'Runner':job.configuration.runner || job.provider,'Target':job.configuration.target,
           'Release':job.release || 'Unlabeled','Requested':new Date(job.created_at).toLocaleString(),
-          'CI outcome':job.conclusion || 'Pending','Report import':job.report_id ? 'Ready' : job.status==='import_failed' ? 'Failed' : job.status==='importing' ? 'In progress' : 'Pending',
+          'CI outcome':job.conclusion ? conclusions[job.conclusion] || job.conclusion : 'Pending','Report import':job.report_id ? 'Ready' : job.status==='import_failed' ? 'Failed' : job.status==='importing' ? 'In progress' : 'Pending',
           'Reviewed commit':job.configuration.reviewed_commit}).filter(([,v])=>v).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
       </dl></section><ExternalTelemetry sample={job.latest_telemetry} live={!isSettled(job) && job.status !== 'completed'} />
     </>}

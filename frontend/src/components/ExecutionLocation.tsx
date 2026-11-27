@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router'
 import { Icon } from './Icon'
 import { createPortal } from 'react-dom'
 import { requestJson } from '../api/client'
-import { azureRunnerAvailable, githubRepository, runnerProject, chooseProjectRunner, preferredProjectRunner, setGithubRunnerAvailability, verifyScriptId, verifyExecutionPlanId } from '../workspace/controller'
+import { azureRunnerAvailable, githubRepository, runnerProject, preferredProjectRunner, setGithubRunnerAvailability, verifyScriptId, verifyExecutionPlanId } from '../workspace/controller'
 
 type Configuration = Record<'repository' | 'workflow' | 'ref' | 'test' | 'environment' | 'target' | 'runner' | 'workload' | 'artifact', string>
 type CommittedWorkload = {
@@ -151,7 +151,7 @@ function RunOptions({ planId }: { planId: string }) {
 
   async function launch() {
     if (!configuration || !review?.ready || busy || job) return
-    const label = (document.getElementById('githubReleaseLabel') as HTMLInputElement).value.trim()
+    const label = ((document.getElementById('releaseLabel') as HTMLInputElement | null)?.value || '').trim()
     setBusy(true)
     setStatus('Requesting GitHub Actions run…')
     try {
@@ -186,7 +186,6 @@ function RunOptions({ planId }: { planId: string }) {
           <label htmlFor="executionLocation">Run on</label>
           <select id="executionLocation" value={destination} onChange={event => {
             setDestination(event.target.value)
-            chooseProjectRunner(event.target.value)
           }}>
             <option value="local">Local · PerfAgent backend</option>
             {githubAvailable && <option value="github">GitHub Actions</option>}
@@ -230,8 +229,7 @@ function RunOptions({ planId }: { planId: string }) {
                 <button type="button" className="btn ghost sm" onClick={() => { setReview(null); setReviewAttempt(n => n + 1) }}>Recheck files</button>
               </section>
               {project && <RegressionSchedule projectId={project.project_id} planId={planId} commit={review?.ready && review.script_identity === 'matched' ? review.commit : undefined} scriptId={scriptId} />}
-              <label htmlFor="githubReleaseLabel">Release or commit (optional)</label>
-              <input id="githubReleaseLabel" maxLength={100} />
+              <p className="hint">Release label: uses the value entered on Verify.</p>
               <p role="status">{status}</p>
             </div>}
           </>
@@ -258,7 +256,7 @@ function RunOptions({ planId }: { planId: string }) {
           {status && <p className={importFailed ? 'note err' : 'hint'} role={importFailed ? 'alert' : 'status'}>
             {importFailed ? 'Report import failed. ' : ''}{status}
           </p>}
-          {!completed && job.run_id && <p className="hint">GitHub streams job logs in the run page. PerfAgent imports the k6 measurements after completion. Keep Verify open to receive the report.</p>}
+          {!completed && job.run_id && <p className="hint">GitHub streams job logs in the run page. PerfAgent keeps tracking it and imports the k6 measurements after completion, even if you close this page.</p>}
           <div className="btnrow">
             <a className="btn ghost sm" href={job.url} target="_blank" rel="noopener noreferrer">{job.run_id ? 'Open GitHub run' : 'Open GitHub Actions'}</a>
             {report && <Link className="btn ghost sm" to={`/projects/${report.project_id}/runs/${report.run_id}`}>Open report</Link>}

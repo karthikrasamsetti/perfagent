@@ -1086,7 +1086,8 @@ async function main(){
  })()`);
  await evaluate("document.getElementById('executionLocation').value='local';document.getElementById('executionLocation').dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('.execution-dialog .btn.ghost').click()");
  await evaluate("document.getElementById('runBtn').click()");await pause(150);
- await check('Start opens the run location chooser before sending load', "document.querySelector('.execution-dialog').open&&document.getElementById('executionLocation').value==='local'");
+ await check('Start opens the run location chooser before sending load', "document.querySelector('.execution-dialog').open");
+ await check('A one-off dialog choice keeps the project default runner', "document.getElementById('executionLocation').value==='github'&&document.getElementById('workspaceRunner').value==='github'");
  await evaluate("document.getElementById('executionLocation').value='github';document.getElementById('executionLocation').dispatchEvent(new Event('change',{bubbles:true}))");await pause(150);
  await capture('launch-destination');
  await check('Verify checks the selected saved script against the resolved Git commit', "document.querySelector('.github-commit-check').textContent.includes('aaaaaaaaaaaa') && document.querySelector('.github-commit-check').textContent.includes('Matches')");

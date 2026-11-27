@@ -2641,7 +2641,8 @@ function renderReport(j){
   try{
     const v=j.verdict.overall_passed;
     const hero=document.getElementById('verdictHero');
-    hero.className='rpt-hero '+(v===true?'pass':v===false?'fail':'na');
+    const release=j.status==='finished'?j.release_readiness?.status:null;
+    hero.className='rpt-hero '+(release?{ready:'pass',blocked:'fail'}[release]||'na':v===true?'pass':v===false?'fail':'na');
     // Metrics belong to this report; older reports can have unavailable fields.
     const s=j.snapshot||{}; const lat=s.latency||{};
     const setK=(id,val)=>{const el=document.getElementById(id); if(el) el.textContent=val;};
@@ -2687,14 +2688,19 @@ function renderReport(j){
         }).join('')+'</tbody></table>';
     } else if(cc){ cc.style.display='none'; }
 
-    const outcomeLabel=j.status==='stopped'?'STOPPED — partial results':j.status==='error'?'ERROR — partial results':
-      v===true?'k6 PASS — all thresholds met':v===false?'k6 FAIL — a threshold was breached':'INCONCLUSIVE — no final verdict';
+    // The release decision answers the stakeholder's question; k6 thresholds are supporting evidence.
+    const k6Label=v===true?'k6 thresholds met':v===false?'k6 threshold breached':'k6 result inconclusive';
+    const outcomeLabel=j.status==='stopped'?'Stopped — partial results':j.status==='error'?'Error — partial results':
+      release?'Release '+(releaseStates[release]||'Needs evidence').toLowerCase():
+      v===true?'k6 PASS — all thresholds met':v===false?'k6 FAIL — a threshold was breached':'Inconclusive — no final verdict';
     document.getElementById('verdictHeadline').textContent=outcomeLabel;
     const n=j.narrative||{};
     const checks=j.verdict.checks||[];
     const total=j.evidence?.total_thresholds??checks.length;
     const passed=j.evidence?.passed_count??checks.filter(check=>check.passed===true).length;
-    document.getElementById('verdictSub').textContent=total?passed+' of '+total+' thresholds passed':n.headline||'';
+    const thresholdLine=total?passed+' of '+total+' k6 thresholds passed':n.headline||'';
+    document.getElementById('verdictSub').textContent=release&&j.status==='finished'?
+      [k6Label,total?passed+' of '+total+' passed':''].filter(Boolean).join(' · '):thresholdLine;
     document.getElementById('reportSummary').textContent=(j.release_readiness?.explanation || n.summary)||'No explanation was recorded for this run.';
     const ciAnalysis=document.getElementById('reportCiAnalysis');
     const ciButton=document.getElementById('reportCiAnalysisButton');
@@ -2944,6 +2950,14 @@ function sdFmt(k,v){
   if(k==='rps') return (+v).toFixed(2)+'/s';
   if(k==='run_id') return String(v).slice(0,8);
   return v;
+}
+// Library rows: the release decision leads when budgets exist; the k6 result is secondary.
+function latestOutcomeBadge(report){
+  const release=report.release_status;
+  if(!release)return sdVerdict(report.verdict);
+  const cls={ready:'pass',blocked:'fail'}[release]||'na';
+  const k6={pass:'k6 pass',fail:'k6 fail'}[report.verdict]||'k6 inconclusive';
+  return '<span class="pill '+cls+'">'+esc(releaseStates[release]||'Needs evidence')+'</span> <span class="muted">'+esc(k6)+'</span>';
 }
 function sdVerdict(v){
   const m={pass:['pass','PASS'],fail:['fail','FAIL'],inconclusive:['na','INCONCLUSIVE']}[v]||['ghost',(v||'?').toUpperCase()];
@@ -3564,7 +3578,7 @@ function renderProjectTests(plans){
     body.innerHTML=matches.map(plan=>'<tr><td><strong>'+esc(plan.test_name||plan.goal||'Saved test')+
       '</strong><span class="project-test-target">'+esc(plan.target||'')+'</span>'+
       (plan.goal&&plan.goal!==plan.test_name?'<small>'+esc(plan.goal)+'</small>':'')+
-      '</td><td class="project-test-verdict">'+(plan.latest_report?sdVerdict(plan.latest_report.verdict):'<span class="muted">—</span>')+
+      '</td><td class="project-test-verdict">'+(plan.latest_report?latestOutcomeBadge(plan.latest_report):'<span class="muted">—</span>')+
       '</td><td class="project-test-action-cell"><div class="project-test-actions"><button class="btn ghost sm" type="button" data-open-test="'+
       esc(plan.plan_id)+'">'+(plan.script_count?'Verify script':'Resume review')+'</button>'+
       (plan.script_count||plan.latest_report?'<div class="project-test-secondary">'+

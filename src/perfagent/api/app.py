@@ -104,7 +104,7 @@ from perfagent.api.run_checkpoints import checkpoint_run, discard_launch, expire
 from perfagent.api.run_inputs import freeze_script, planned_phases, script_workload_version
 from perfagent.api.test_identity import saved_identity
 from perfagent.api.projects import begin_name_write, check_test_name, require_project, router as projects_router
-from perfagent.db.models import RunCheckpointRow, ScriptSnapshotRow, ScriptVerificationRow
+from perfagent.db.models import ReleasePolicyRow, RunCheckpointRow, ScriptSnapshotRow, ScriptVerificationRow
 from perfagent.runner import get_run, k6_available, start_run, stop_run
 from perfagent.runner.k6_runner import RunCapacityExceeded
 from perfagent.runner.admission import admission_checks
@@ -817,6 +817,16 @@ def list_plans(project_id: str | None = None) -> dict:
         if project_id:
             query = query.filter(PlanRow.project_id == project_id)
         rows = query.order_by(PlanRow.created_at.desc()).all()
+        # Release status is the headline for tests with approved budgets; others keep the k6 verdict.
+        governed = {plan_id for (plan_id,) in s.query(ReleasePolicyRow.plan_id).distinct()}
+        release = {}
+        for r, run_id, _ in rows:
+            if run_id and r.id in governed:
+                row = s.get(RunResultRow, run_id)
+                try:
+                    release[run_id] = release_readiness(s, row, json.loads(row.report_json))["status"]
+                except Exception:  # noqa: BLE001 - a corrupt report must not hide the library
+                    release[run_id] = None
         return {
             "plans": [
                 {
@@ -827,7 +837,8 @@ def list_plans(project_id: str | None = None) -> dict:
                     "goal": r.goal,
                     "created_at": r.created_at.isoformat(),
                     "script_count": len(r.scripts),
-                    "latest_report": {"run_id": run_id, "verdict": verdict} if run_id else None,
+                    "latest_report": {"run_id": run_id, "verdict": verdict,
+                                      "release_status": release.get(run_id)} if run_id else None,
                 }
                 for r, run_id, verdict in rows
             ]

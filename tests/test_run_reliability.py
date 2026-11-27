@@ -515,6 +515,8 @@ def test_release_policy_agrees_across_report_dashboard_and_download(setup, p95, 
         "ready": 0, "blocked": 1, "needs_evidence": 2,
     }[status]
     assert client.get(candidate + "/report").json()["release_readiness"] == decision
+    library = next(plan for plan in client.get("/api/plans").json()["plans"] if plan["plan_id"] == "plan")
+    assert library["latest_report"] == {"run_id": "release-candidate", "verdict": "pass", "release_status": status}
     overview = client.get("/api/reporting/runs", params={
         "include_overview": "true", "role": "engineer",
     }).json()["overview"]
@@ -662,7 +664,7 @@ def test_local_k6_release_walkthrough(setup):
             pytest.fail("The runner did not save its report before a report was requested.")
         listed = client.get("/api/plans").json()["plans"]
         test = next(item for item in listed if item["plan_id"] == "plan")
-        assert test["latest_report"] == {"run_id": run_id, "verdict": stored.verdict}
+        assert test["latest_report"] == {"run_id": run_id, "verdict": stored.verdict, "release_status": None}
         response = client.get(f"/api/runs/{run_id}/report")
         assert response.status_code == 200, response.text
         report = response.json()
