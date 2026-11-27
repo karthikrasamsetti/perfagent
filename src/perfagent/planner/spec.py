@@ -3,20 +3,65 @@
 from __future__ import annotations
 
 from math import isfinite
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from perfagent.contracts.load_model import Assertion, ExecutorOptions, HttpMethod, LoadProfile, LoadProfileType, Stage, Threshold
 
 
+class DetectedCorrelation(BaseModel):
+    """A value this endpoint sends that came from an earlier response.
+
+    Found by an importer (a HAR response value reused in a later request, or a Postman
+    test script that saves a response field). The endpoint's path/body already carry
+    ``${var}``; the planner adds the matching capture on the earlier request.
+    """
+
+    var: str = Field(..., pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", max_length=64)
+    from_method: HttpMethod
+    from_path: str
+    source: Literal["json", "header"] = "json"
+    source_path: str = Field(..., min_length=1, max_length=200,
+                             description="JSON field (dotted) or header name in the earlier response.")
+    used_in: Literal["path", "body", "header"] = "path"
+    field: str = Field(default="", max_length=200,
+                       description="Body field or header name the value is sent in.")
+    header_value: str | None = Field(default=None, max_length=500,
+                                     description="Header value with the placeholder, e.g. 'Bearer ${token}'.")
+
+
 class EndpointSpec(BaseModel):
-    """One endpoint the user wants covered."""
+    """One endpoint the user wants covered.
+
+    The evidence fields (expected_statuses onwards) are optional and come from an
+    import: they let the planner add real checks, captures and weights instead of
+    guessing. Plans drafted without them behave exactly as before.
+    """
 
     method: HttpMethod = HttpMethod.GET
     path: str
     description: str | None = None
     example_body: dict | None = None
     assertions: list[Assertion] | None = None
+
+    evidence_source: Literal["openapi", "postman", "har"] | None = None
+    expected_statuses: list[int] | None = Field(default=None, max_length=20)
+    response_fields: list[str] | None = Field(default=None, max_length=50)
+    call_count: int | None = Field(default=None, ge=1, le=10_000_000)
+    correlations: list[DetectedCorrelation] | None = Field(default=None, max_length=20)
+
+    @field_validator("expected_statuses")
+    @classmethod
+    def statuses_are_http(cls, values: list[int] | None) -> list[int] | None:
+        if values is not None and any(not 100 <= value <= 599 for value in values):
+            raise ValueError("expected statuses must be HTTP status codes (100-599)")
+        return values
+
+    def success_status(self) -> int | None:
+        """The single 2xx status this endpoint is expected to return, if evidence says so."""
+        success = sorted({code for code in self.expected_statuses or [] if 200 <= code < 300})
+        return success[0] if len(success) == 1 else None
 
     @field_validator("path")
     @classmethod
