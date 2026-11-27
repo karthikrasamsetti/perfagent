@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import io
+import json
 import tempfile
 import zipfile
 from pathlib import Path
@@ -77,13 +78,16 @@ def _load(script_id: str, body: ExportBody) -> tuple[LoadModel, str, tuple[str, 
         plan = s.get(PlanRow, script.plan_id)
         if plan is None:
             raise HTTPException(status_code=404, detail="plan for this script not found")
-        if (plan.goal or "").startswith("Uploaded script"):
+        frozen = s.get(ScriptSnapshotRow, script_id)
+        # An uploaded test turned into a plan generates scripts of its own; those export.
+        generated = frozen is not None and json.loads(frozen.metadata_json).get("generated")
+        if (plan.goal or "").startswith("Uploaded script") and not generated:
             raise HTTPException(
                 status_code=400,
                 detail="uploaded scripts can't be saved to Git yet - only scripts generated from a "
-                       "plan, because PerfAgent can't reliably separate secrets from hand-written code",
+                       "plan, because PerfAgent can't reliably separate secrets from hand-written code. "
+                       "Turn the script into a plan first",
             )
-        frozen = s.get(ScriptSnapshotRow, script_id)
         model = LoadModel.model_validate_json(frozen.load_model_json if frozen else plan.load_model_json)
 
         # Verify the frozen inputs still reproduce the approved script.

@@ -96,6 +96,7 @@ from perfagent.plan_summary import (
 )
 from perfagent.planner import PlanRequest, draft_plan
 from perfagent.planner.assumptions import plan_assumptions
+from perfagent.planner.diff import diff_dicts
 from perfagent.planner.review import blocking, review_plan
 from perfagent.planner.planner import DraftEndpointMismatch, draft_plan_without_ai
 from perfagent.planner.profile import build_profile
@@ -114,6 +115,7 @@ from perfagent.runner.admission import admission_checks
 from perfagent.runner.isolated_validation import validate_isolated
 from perfagent.runner.validator import preflight_script, validate_script
 
+from perfagent.api.assist_routes import router as assist_router
 from perfagent.api.azure_pipelines import router as azure_router
 from perfagent.api.schedules import router as schedule_router
 from perfagent.api.external_runs import router as external_runs_router, tracker_lifespan
@@ -140,6 +142,7 @@ app.include_router(github_actions_router)
 app.include_router(external_runs_router)
 app.include_router(schedule_router)
 app.include_router(azure_router)
+app.include_router(assist_router)
 app.include_router(github_connection_router)
 _configure_logging()
 _log = get_logger("perfagent.api")
@@ -546,6 +549,8 @@ def create_plan(request: PlanRequest) -> dict:
             goal=request.goal,
             load_model_json=plan.load_model.model_dump_json(),
             review_sources_json=json.dumps(review_sources),
+            # Kept unchanged so Review can show "Changes from the AI draft".
+            ai_draft_json=plan.load_model.model_dump_json() if provider else None,
         )
         s.add(row)
         s.commit()
@@ -565,6 +570,7 @@ def create_plan(request: PlanRequest) -> dict:
         "provider": provider.name if provider else "rules",
         "drafted_by": "ai" if provider else "rules",
         "load_model": plan.load_model.model_dump(),
+        "ai_draft": plan.load_model.model_dump(mode="json") if provider else None,
         "review_sources": review_sources,
         "guardrail": _summarize_redactions(redaction_counts),
         "evaluation": plan_eval,
@@ -907,12 +913,16 @@ def get_plan(plan_id: str) -> dict:
         row = s.get(PlanRow, plan_id)
         if row is None:
             raise HTTPException(status_code=404, detail="plan not found")
+        model = LoadModel.model_validate_json(row.load_model_json)
+        ai_draft = LoadModel.model_validate_json(row.ai_draft_json) if row.ai_draft_json else None
         return {
             "plan_id": row.id,
             "project_id": row.project_id,
             "target": row.target_base_url,
             "goal": row.goal,
-            "load_model": LoadModel.model_validate_json(row.load_model_json).model_dump(),
+            "load_model": model.model_dump(),
+            "ai_draft": ai_draft.model_dump(mode="json") if ai_draft else None,
+            "changes_from_ai_draft": diff_dicts(ai_draft, model) if ai_draft else [],
             "review_sources": json.loads(row.review_sources_json) if row.review_sources_json else None,
             "scripts": _plan_script_versions(s, row),
         }

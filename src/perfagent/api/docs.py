@@ -252,6 +252,27 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
     ("POST", "/api/plan-review"): _e(
         "Planning", "Check a plan before approval",
         "Return review findings (errors block approval) for an edited plan. Stores nothing."),
+    ("POST", "/api/plan-diff"): _e(
+        "Planning", "Compare two plans",
+        "Lists every change between two plans in plain language (for example “Journey "
+        "'Checkout' step 3 'Create order': check added”). Used for “Changes from the AI "
+        "draft” and to show an AI proposal before it is accepted. No AI; stores nothing.",
+        returns="`changes` (each `path`, `kind` added/removed/changed, `before`, `after`, `label`), `counts`."),
+    ("POST", "/api/plan/{plan_id}/refine"): _e(
+        "Planning", "Ask AI to change a plan",
+        "The AI proposes a changed plan from a plain instruction. Code then restores the "
+        "target, data file and hidden values, and reviews the result. Nothing is saved: the "
+        "user accepts by approving the proposed plan. Instructions that point the test at a "
+        "different host are refused. Returns 503 when no AI provider is configured.",
+        uses_ai=True,
+        returns="`proposed` (plan), `changes`, `counts`, `findings`, `errors`, `explanation`, `notes`, "
+                "`guardrail`, `usage`."),
+    ("POST", "/api/validation/explain"): _e(
+        "Planning", "Explain validation errors",
+        "Explains each validation error in plain language with a suggested fix. Known "
+        "messages are explained by rules; when an AI provider is configured it explains the "
+        "rest. Stores nothing.",
+        uses_ai=True, returns="`items` (each `error`, `location`, `explanation`, `suggested_fix`, `source`), `ai_used`."),
     ("POST", "/api/load-profile"): _e(
         "Planning", "Build the load shape",
         "Turns a test type (ramp, spike, soak, stress), a peak number of users and a "
@@ -312,6 +333,25 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Stores a hand-written or existing k6 script so it can be validated and run, "
         "skipping planning.",
         "write", returns="`script_id`, `plan_id`, `tool`, `filename`, `content`."),
+    ("POST", "/api/scripts/explain"): _e(
+        "Scripts", "Explain a k6 script",
+        "Reads a k6 script without running it: the requests it sends, its load and its pass "
+        "rules, in plain language. When an AI provider is configured an AI summary is added; "
+        "the script is redacted first.",
+        uses_ai=True,
+        returns="`summary`, `target`, `requests`, `load`, `thresholds`, `notes`, `ai_summary`, `ai_notes`."),
+    ("POST", "/api/scripts/extract-plan"): _e(
+        "Scripts", "Draft a plan from a k6 script",
+        "Builds an editable plan from a pasted k6 script — requests, bodies, checks, captures, "
+        "pauses, load and pass rules — so it can be reviewed, verified, smoke-tested and exported. "
+        "No AI; stores nothing.",
+        returns="`load_model`, `findings`, `errors`, `warnings`."),
+    ("POST", "/api/scripts/{script_id}/extract-plan"): _e(
+        "Scripts", "Turn an uploaded script into a plan",
+        "Drafts an editable plan from an uploaded k6 script. Nothing is saved: approving the "
+        "proposed plan generates a PerfAgent script for the same test, and the uploaded script "
+        "is kept as an earlier version.",
+        returns="`plan_id`, `script_id`, `load_model`, `findings`, `errors`, `warnings`, `changes`, `accept`."),
     ("GET", "/api/scripts/{script_id}/download"): _e(
         "Scripts", "Download a script",
         "The script as a file.", returns="The script text, as an attachment."),

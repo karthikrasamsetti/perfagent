@@ -62,6 +62,7 @@ def build_plan_from_intent(
             goal=request.goal,
             load_model_json=plan.load_model.model_dump_json(),
             review_sources_json=json.dumps(review_sources),
+            ai_draft_json=plan.load_model.model_dump_json(),
         ))
         s.commit()
 
@@ -78,6 +79,7 @@ def build_plan_from_intent(
         "plan_id": plan.id,
         "provider": getattr(provider, "name", ""),
         "load_model": plan.load_model.model_dump(mode="json"),
+        "ai_draft": plan.load_model.model_dump(mode="json"),
         "review_sources": review_sources,
         "evaluation": evaluate_plan(plan.load_model, request).summary(),
         "rationale": plan_rationale(plan.load_model),
