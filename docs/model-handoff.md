@@ -1,64 +1,67 @@
 # PerfAgent product and engineering handoff
 
-**Snapshot:** 27 November 2026, branch `feat/observability`, application commit `820bb56`. At inspection the branch was one commit ahead of its locally tracked personal origin. The last recorded verification at that commit was 535 backend tests passed, three skipped, 24 frontend tests passed, 270 Chrome fixture checks passed, and a successful production build. Those checks were not rerun for this documentation handoff. A previous real GitHub workflow produced an imported report. The latest new-test connection flow has browser fixture coverage and still needs a fresh real GitHub acceptance run.
+**Snapshot:** 27 November 2026, branch `feat/observability`, 21 commits ahead of `origin/feat/observability` (personal remote) and **not pushed**. Last verification: 592 backend tests passed (3 skipped), 24 frontend tests passed, 284 Chrome fixture checks passed, production build succeeded. Nothing has been run against a real GitHub or Azure pipeline yet.
+
+**Read next:** [planning-roadmap.md](planning-roadmap.md) is the active plan for drafting, review, scripts, frameworks and AI.
 
 ## Product intent and users
 
-PerfAgent helps someone who has never written k6 describe an HTTP workload, inspect what will be sent, run it on an authorized target, and explain the result to a release stakeholder. Engineers can also bring existing scripts, datasets, repositories, and CI infrastructure. Keep the product standalone, usable through its UI, and generic across domains. QuickPizza, commerce, and checkout are examples. Endpoint paths, payloads, authentication, and assertions belong to the test.
+PerfAgent helps someone who has never written k6 describe an HTTP workload, inspect what will be sent, run it on an authorized target, and explain the result to a release stakeholder. Engineers can also bring existing scripts, datasets, repositories and CI. Keep it standalone, usable through its UI, and generic across domains. QuickPizza, commerce and checkout are only examples.
 
-Three distinct questions drive the experience. **Where will k6 run?** Local backend or a configured runner. **What will receive traffic?** The test's application URL and environment. **Can this release proceed?** A separate decision using release budgets and an approved baseline. Keep all three visible and independently labeled.
+Three questions stay separate and labeled: **Where will k6 run?** (local backend, GitHub Actions or Azure Pipelines), **What receives traffic?** (the test’s target and environment), and **Can this release proceed?** (release budgets against an approved baseline).
 
-## Feature inventory and maturity
+Main path: **Describe → Review plan → Verify → Run → Report**.
 
-| Area | Available today | User value and current boundary |
-| --- | --- | --- |
-| Entry and learning | Landing page, sign-in and invitation entry screens, interactive demo, guided tour with navigation and focus | People can practice the workflow with simulated data. Real hosted identity depends on the organization gateway. Manual Safari VoiceOver verification is deferred. |
-| Projects and navigation | Project-scoped workspace, settings, test library, search, drafts, saved workloads and rule sets, script versions, latest reports, Git framework preview | Users can resume prior work and inspect older scripts. Workspace, Performance testing and Results are primary navigation. More contains settings, integrations, import and administration. |
-| Describe and import | Explicit URL and endpoints, structured form, provider-backed conversation, OpenAPI/Swagger JSON or YAML, Postman collections, HAR, existing k6 script or Git import | A planner can use supplied evidence across different applications. A bare homepage URL alone does not establish hidden API contracts or real traffic patterns. |
-| AI-assisted planning | Guarded suggestions for journeys, weights, request data and checks. Explicit inputs are restored and the plan is validated | Users approve the draft. Application code owns execution, metrics and verdicts. Configured OpenAI or Anthropic credentials are server-side. |
-| Traffic modeling | Load, spike, stress and soak profiles, ramp/hold/ramp-down, pauses and journey weights. Six guided k6 executors cover constant/ramping VUs, constant/ramping arrival rates, shared iterations and per-VU iterations | Users can model concurrency, total work, or arrival rate. An iteration can issue multiple HTTP requests. A request-rate goal uses an ordered journey and an explicit conversion. Compare achieved traffic and dropped iterations with the plan. |
-| Historical traffic inputs | Import aggregate route counts by time window, inspect peak and average demand, estimate journey shares using distinguishing routes | Helps plan from production-shaped volumes. Route counts alone cannot reconstruct transaction order or uniquely attribute shared routes. |
-| Data, correlation and checks | Fixed fields, uploaded datasets, generated values, extraction from earlier responses, headers, REST and GraphQL request bodies. Assertions cover status, text, JSON field comparisons/existence and timing | Enables realistic multi-step journeys. Preview renders sample requests. Verify sends requests and evaluates checks. A JSON field check is different from searching the raw body for a dotted field name. |
-| Script lifecycle | Review and approve, generate, edit, validate syntax, version, inspect history, download or export. Generators for k6, Locust, JMeter and Gatling | Frozen script inputs make runs reproducible. k6 is the integrated execution path. Other generator outputs do not imply equivalent managed runners or reporting. |
-| Verify and local execution | Readiness, syntax, target verification, smoke test, launch confirmation, release label, live samples/logs, stop, saved results and checkpoint recovery | Local runs expose observed load and errors during execution. Real-k6 fixtures cover a webpage, authenticated API, multi-step flow, failed auth, malformed JSON, threshold failure, stop and restart. |
-| Git and CI portability | Import/export a test framework, download ZIP, push scripts and pipeline templates, skip duplicate commits for unchanged exports | A team can own the workload in its repository. GitHub Actions executes the committed ref and folder. Editing a local script does not update the CI copy. |
-| GitHub Actions | Connect a repository once per project through the UI. Verify offers GitHub for new tests in that project, saves each workflow mapping and dispatches it. Shows queue/run state, links to GitHub and imports the k6 artifact | GitHub continues executing if the browser closes. Current tracking and automatic import depend on Verify remaining active. Workflow access alone cannot establish that the intended script is committed. |
-| Other external systems | Scoped k6 result publishers for Azure DevOps, GitLab CI, Jenkins, GitHub and custom pipelines/VMs. Separate Jenkins setup/trigger flow. Simulated pipeline demo | Receiving a report, dispatching a job, and linking a monitoring dashboard are distinct capabilities. Native Azure Pipelines dispatch is proposed. Azure Boards/Jira cards indicate planned integrations. |
-| Reports and AI narration | Deterministic k6 threshold outcomes, headline metrics, HTML/JSON downloads, report links and narrative. With detailed evidence, show timelines, endpoint rankings, journey/check results, status counts, HTTP timing and diagnosis | Local detailed reports and imported CI summaries have different evidence. Summary-only imports can receive on-demand AI analysis but cannot reconstruct an endpoint timeline or prove a server-side cause. |
-| Dashboard, baselines and release gates | Historical filters and role views, trends, run comparisons, approved baseline per test/environment, absolute latency/error/throughput budgets, relative p95 regression budget, saved-report CI gate | A run can pass its k6 thresholds and still breach a release budget. Relative decisions require comparable workload identity. Older aggregate reports can support absolute budgets. No baseline, incompatible workloads, or missing data can yield “Needs evidence.” |
-| Monitoring, activity and administration | Service endpoint status, Grafana/Prometheus links, provider-dependent embeds, optional target-scoped Prometheus context, audit/activity views, AI usage and administrative overview | Connects load measurements with service evidence where configured. A dashboard URL alone does not supply metrics. External provider framing policies can prevent previews. |
-| Security and hosting | AI input redaction, validated uploads, browser write protections, bounded execution, server-side project roles. Saved project GitHub tokens are encrypted on the local backend. Managed worker isolation and constrained egress have implementation and fixture coverage | The standalone local workspace is the functioning execution environment. Hosted MFA, invitations, expiry, cross-project isolation, Linux worker egress and PostgreSQL row-level isolation need deployment verification. Managed load execution remains disabled. |
+## Where we are
+
+### Done in this session (since commit `820bb56`)
+
+| Area | What now works |
+| --- | --- |
+| **CI runs** | GitHub Actions and Azure Pipelines runs are tracked on the server, survive closed tabs and restarts, retry transient provider errors for about 10 minutes, and import exactly one report. GitHub runs can be pinned to the reviewed commit (needs a re-exported workflow). Azure launch suggests branches and agent pools. Azure URLs match regardless of organization casing or legacy `visualstudio.com` hosts. Opt-in live runner telemetry. |
+| **Runs and Run page** | **Results → Runs** lists local runs, imported CI results and pipeline runs, with In progress / Needs attention filters. A pipeline Run page shows a five-step progress bar, a next-step sentence, and where it ran, what received traffic and which script. |
+| **Release decision** | Report and library lead with **Ready / Blocked / Needs evidence**; the k6 result is secondary. The report explains how the decision is made, opens “Make this run the baseline” when a test has none, and says why a run cannot be a baseline. Verify states which baseline and budgets the next run is judged against. Dashboard has **Release decision by test**. Baselines are per test and environment. |
+| **UI redesign** | Page header names test, project and target; slim stepper. Verify is a checklist (syntax and readiness run automatically, no traffic) plus one launch card with **Runs on**. Live run has a progress bar and four primary numbers. Review sections each have one Edit/Done button. Home opens with your work queue. Dashboard view tabs. Report downloads in one menu. |
+| **Plan review (phase A1/A2)** | Server-side review findings (`src/perfagent/planner/review.py`): values with no source (would be sent empty), captures used too early, header tokens before login, missing checks, duplicate step names, no think time, unused captures, missing or loose pass rules. Shown live in Review as Must fix / Check / Suggestion; errors block approval in the UI and API. Without an AI key, drafting builds a plan from the supplied requests instead of failing. |
+| **Fixes** | Postgres schema drift for `external_runs` (migration `0012`); Run page polling forever; stuck GitHub dispatches; schedules blocked by one bad entry; Azure failure counter; raw-JSON mode hiding Review for later plans; `pyyaml` declared. |
+
+Migrations added: `0012_external_run_telemetry`, `0013_external_run_timestamps`. Both run automatically on startup.
+
+### Known gaps
+
+- **Not verified live:** GitHub and Azure dispatch, artifact import and retry against real accounts. Azure sandbox: organization `sbhargav122002`, project “AI Test setup”. The user enters the PAT in **More → Integrations**; an approved load target is still needed.
+- **Drafting quality:** the AI sees only method, path and body, so checks and captures are guesses and most plans have only the default status check. See phase A3/A4.
+- **Describe and Review** are still mostly built by `frontend/src/workspace/controller.js` (about 5,300 lines of DOM code). New screens (Runs, Run page, Home queue, release context, per-test decisions) are React.
+- **Scripts:** k6 output has no per-endpoint thresholds, `setup()` login or timeouts. Imported scripts cannot be verified, smoke-tested or exported. Locust, JMeter and Gatling exports lag far behind k6.
+- **Hosted mode:** identity, MFA, managed execution and PostgreSQL row isolation still need deployment verification. Managed load execution stays disabled.
+
+## What is next
+
+Follow [planning-roadmap.md](planning-roadmap.md). In order:
+
+1. **B1 — Review in React:** journey and step outline with a status per step, always-visible step editor, checks and captures shown as “saves `order_id` → used in step 3”, a small plan store bridging `planModel`.
+2. **A3/A4 — Better drafts:** feed OpenAPI response schemas, HAR responses, detected correlations and call frequency to the planner; truthful rationale and labeled assumptions.
+3. **C — Describe redesign:** intent first, plain-language load presets, import chooser, request editor, staged progress.
+4. **D1 — k6 output:** per-endpoint thresholds, timeouts, login once in `setup()`, per-journey timings.
+5. **B2/B3 — AI suggestions** with accept/reject and “Ask AI to change the plan”.
+6. **D2 — AI for scripts:** explain imported scripts, turn them into editable plans, explain validation errors.
+7. **E — Frameworks**, then A5 contract extensions and F evaluation set.
+8. **Live acceptance** on GitHub and Azure whenever the user provides an approved target and connection.
 
 ## How the system fits together
 
-React, TypeScript, React Router and Vite implement the UI. FastAPI serves the built SPA and JSON API. Pydantic contracts define the workload. SQLAlchemy and Alembic persist project and run state, with SQLite locally and PostgreSQL support. LangGraph manages conversational state. The planner, data/check suggester and report narrator share a guarded provider interface. They are application roles; the product does not require a fleet of independent autonomous agents.
+React, TypeScript, React Router and Vite implement the UI; FastAPI serves the built SPA and JSON API. Pydantic contracts define the workload (`src/perfagent/contracts/load_model.py`). SQLAlchemy and Alembic persist state (SQLite locally, PostgreSQL supported; the user’s local workspace uses PostgreSQL on port 5433). LangGraph manages conversational drafting. The planner, check suggester and report narrator share a guarded provider interface with redaction (`src/perfagent/guardrails`). Script generation is deterministic Jinja (`src/perfagent/generator`). External runs are reconciled by a background loop (`src/perfagent/api/external_runs.py`); release decisions come from `src/perfagent/api/release_policies.py` and `src/perfagent/analyzer/release.py`.
 
-The normal path is **Describe → Review plan → Verify → Run → Report**. Approval freezes inputs for the script. Local k6 emits measurements to the aggregator. For GitHub, PerfAgent dispatches the configured workflow and imports its artifact. A CI publisher can also send a summary from an externally started job. Analysis computes thresholds and release readiness, then the narrator explains measured evidence. The dashboard reads saved results. Keep the path from a finding back to its run, metric, threshold, baseline and source visible.
+## Working rules
 
-## Highest-value gaps and implementation order
+- **AI proposes, code decides, the user approves.** AI output is a reviewable plan change, never a silent edit.
+- Keep Review traffic-free. Show the effect of Verify, smoke and full load before the user starts them.
+- Preserve test history, backward-compatible imports, secret redaction and project scoping.
+- Tests must never write to the database configured in `.env`; use a temporary SQLite engine like the `client` fixture in `tests/test_api.py`.
+- Rebuild the SPA after frontend changes (`cd frontend && npm run build`) and commit the output in `src/perfagent/web/spa`.
+- Verify with `.venv/bin/python -m pytest -q`, `cd frontend && npm test && npx tsc --noEmit`, and `PERFAGENT_EDGE_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" node tests/ui_smoke.cjs` (add `PERFAGENT_SCREENSHOT_DIR=docs/screenshots` to refresh screenshots).
+- No push, external account creation or real load run without the user’s explicit approval. The personal remote is `origin`; the company remote needs separate permission.
 
-| Priority | Work | Benefit and acceptance test |
-| --- | --- | --- |
-| P0 · Backend reliability | Persist external job identity and import state. Reconcile on the server with bounded retries and idempotent import | Closing all tabs or restarting PerfAgent still produces exactly one report. Distinguish CI failure, threshold failure, missing artifact and import failure. |
-| P0 · Run UX | Give external runs a durable Run page reachable from Activity. Show runner, target, release, stage, timestamps and next action | A user can leave during queueing, return through Activity and follow the same run to its report. Separate workflow completion from report readiness. |
-| P0 · Launch correctness | Check resolved ref/commit, test folder, script and environment file before dispatch. Compare script identity when available | Wrong or stale inputs are actionable before load starts. Never silently point a new test at a different test's committed script. |
-| P0 · Release verification | Exercise a fresh test using an existing project connection on a real GitHub runner, including a threshold-failing job and import retry | Verify actual credential scopes, dispatch, artifact naming, provenance and one saved result. Fixture tests cannot establish those facts for the deployed repository. |
-| P1 · Evidence collection | Export bounded time samples, tagged endpoint metrics, checks and workload identity from CI while accepting older summaries | A new CI report can answer which endpoint slowed down and during which phase. Older reports explain which measurements are unavailable. |
-| P1 · Reports and decisions | Align Dashboard, Report, HTML and AI explanation around the release decision. Show exact baseline run, observed values, limits, comparable workload and evidence gaps | Stakeholders can explain a blocked release despite a green k6 run. Avoid unsupported throughput judgments, invented causes and precision that hides a regression. |
-| P1 · Live external telemetry | Add opt-in, scoped runner telemetry with freshness indicators and a reachable ingestion endpoint | Users can see external throughput, VUs, errors and latency during a job. A WebSocket or SSE stream to the browser is useful only after the backend has measurements and durable job state. |
-| P2 · Provider expansion | Add Azure DevOps project/repository and pipeline discovery, launch on the selected agent pool and import results using the same run model | An Azure-based team gets the GitHub-style experience. Test against an approved organization and runner. |
-| P2 · Automation | Schedule saved workloads and deliver deduplicated regression alerts with report links | Teams can detect regressions between manual sessions. Define target scope, limits, runner ownership, secret handling and notification destination first. |
-| Infrastructure track | Verify hosted identity and managed execution on the organization's gateway, Linux Docker host and PostgreSQL staging environment | Validate invitation, MFA, expiry, sign-out, role isolation and enforced egress before allowing managed traffic. This track can proceed independently of local UX work. |
-| Later | Distributed load generators, additional live engines/protocols, optional agent-hub entry and issue-tracker integrations | Expand after the managed k6 path is verified and a client use case justifies the added operational scope. |
+## Useful entry points
 
-**Plan, review, scripts and AI:** the active roadmap for drafting, review, script generation, frameworks and AI assistance is in [planning-roadmap.md](planning-roadmap.md).
-
-**Next milestone:** A user creates a test in an already-connected project, verifies the committed workload, starts GitHub Actions, closes PerfAgent, and later opens exactly one report from Activity. The report identifies where it ran, what it tested, what evidence was collected, and why the release is ready, blocked or missing evidence.
-
-## Notes for the next model
-
-- Prioritize the user’s active test, target, runner and decision. Put repository authorization in project Integrations and test-specific workflow selection in Verify. Keep receiver-only integrations out of the runner picker.
-- Keep Review traffic-free. Show the effect of Verify, smoke and full load before the user starts them. Preserve test history, backwards-compatible imports, secret redaction and project scoping.
-- Treat the priority table as a proposed sequence. No external account creation, real load run, or push is authorized by this handoff. Ask before pushing. The personal remote is `origin`; the company remote requires separate explicit permission.
-- Start implementation by reading the execution chooser, GitHub routes and summary importer. Check the shared model, release evaluator and tests before changing workload identity or verdict behavior. [Execution chooser](../frontend/src/components/ExecutionLocation.tsx) · [GitHub dispatch/import](../src/perfagent/api/github_actions.py) · [CI summary](../src/perfagent/analyzer/ci_summary.py) · [Workload contract](../src/perfagent/contracts/load_model.py) · [Release evaluator](../src/perfagent/analyzer/release.py) · [GitHub tests](../tests/test_github_execution.py)
-- For detail and screenshots, use the repo guides. The feature tracker and older roadmap capture earlier checkpoints; the GitHub integration guide describes the newer project connection and Verify flow. [UI field guide](ui-field-guide.md) · [Workflow](workflow.md) · [Integrations](integrations.md) · [Architecture](architecture.md) · [Feature tracker](feature-tracker.md) · [Release verification](release-verification.md) · [Screenshots](screenshots.md)
+[Planning roadmap](planning-roadmap.md) · [UI field guide](ui-field-guide.md) · [Integrations](integrations.md) · [Architecture](architecture.md) · [Feature tracker](feature-tracker.md) · [Screenshots](screenshots.md) · [Plan review checks](../src/perfagent/planner/review.py) · [Planner](../src/perfagent/planner/planner.py) · [Review UI controller](../frontend/src/workspace/controller.js) · [External runs](../src/perfagent/api/external_runs.py) · [Release policies](../src/perfagent/api/release_policies.py)
