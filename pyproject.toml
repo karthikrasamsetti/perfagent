@@ -24,6 +24,7 @@ dependencies = [
     "langgraph-checkpoint-postgres>=2.0,<4",
     "prometheus-client>=0.26.0",
     "cryptography>=44",
+    "pyyaml>=6",
 ]
 
 [dependency-groups]

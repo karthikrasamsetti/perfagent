@@ -49,6 +49,8 @@ export function AzureConnection({projectId}: {projectId:string}) {
     <p role="status">{message}</p></section>
 }
 
+type Discovery = {items:{name:string;default?:boolean;hosted?:boolean}[];hint?:string}
+
 export function AzureRun({projectId,planId}: {projectId:string;planId:string}) {
   const root='/api/projects/'+projectId
   const navigate = useNavigate()
@@ -56,14 +58,27 @@ export function AzureRun({projectId,planId}: {projectId:string;planId:string}) {
   const [publishers,setPublishers] = useState<Publisher[]>([])
   const [message,setMessage] = useState('')
   const [busy,setBusy] = useState(false)
+  const [pipeline,setPipeline] = useState('')
+  const [branches,setBranches] = useState<Discovery>({items:[]})
+  const [pools,setPools] = useState<Discovery>({items:[]})
   useEffect(()=>{
     const controller=new AbortController()
     const options={signal:controller.signal}
     Promise.all([requestJson<Azure>(root+'/azure-pipelines',options),requestJson<{publishers:Publisher[]}>(root+'/ci-publishers',options)])
       .then(([azure,result])=>{setConnection(azure);setPublishers(result.publishers.filter(p=>p.plan_id===planId && p.provider==='azure'))})
       .catch(error=>{if(!controller.signal.aborted)setMessage(error.message)})
+    requestJson<Discovery>(root+'/azure-pipelines/pools',options).then(setPools)
+      .catch(()=>{if(!controller.signal.aborted)setPools({items:[],hint:'Agent pools could not be listed. Type the pool name.'})})
     return ()=>controller.abort()
   },[root,planId])
+  useEffect(()=>{
+    if(!pipeline){setBranches({items:[]});return}
+    const controller=new AbortController()
+    requestJson<Discovery>(root+'/azure-pipelines/branches?pipeline='+encodeURIComponent(pipeline),{signal:controller.signal}).then(setBranches)
+      .catch(()=>{if(!controller.signal.aborted)setBranches({items:[],hint:'Branches could not be listed. Type the branch name.'})})
+    return ()=>controller.abort()
+  },[root,pipeline])
+  const defaultBranch=branches.items.find(item=>item.default)?.name||branches.items[0]?.name
   async function launch(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();setBusy(true)
     const values=Object.fromEntries(new FormData(event.currentTarget))
@@ -73,8 +88,15 @@ export function AzureRun({projectId,planId}: {projectId:string;planId:string}) {
     } catch(error){setMessage((error as Error).message)} finally{setBusy(false)}
   }
   return <form className="integration-github-form" onSubmit={launch}><h3>{connection.organization} / {connection.project}</h3>
-    <label>Pipeline<select name="pipeline" required defaultValue=""><option value="">Select a pipeline</option>{connection.pipelines?.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-    <div className="grid2"><label>Branch<input name="ref" required defaultValue="main"/></label><label>Agent pool<input name="pool" required defaultValue="Microsoft-hosted"/></label></div>
+    <label>Pipeline<select name="pipeline" required value={pipeline} onChange={event=>setPipeline(event.target.value)}><option value="">Select a pipeline</option>{connection.pipelines?.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+    <div className="grid2">
+      <label>Branch<input key={defaultBranch||'branch'} name="ref" required list="azureBranches" defaultValue={defaultBranch||'main'} autoComplete="off"/>
+        <datalist id="azureBranches">{branches.items.map(item=><option key={item.name} value={item.name}/>)}</datalist>
+        {branches.hint && <small>{branches.hint}</small>}</label>
+      <label>Agent pool<input key={pools.items[0]?.name||'pool'} name="pool" required list="azurePools" defaultValue={pools.items[0]?.name||'Azure Pipelines'} autoComplete="off"/>
+        <datalist id="azurePools">{pools.items.map(item=><option key={item.name} value={item.name}>{item.hosted?'Microsoft-hosted':'Self-hosted'}</option>)}</datalist>
+        {pools.hint && <small>{pools.hint}</small>}</label>
+    </div>
     <label>Committed test folder<input name="test" required /></label>
     <label>Result publisher<select required name="publisher" defaultValue=""><option value="">Select publisher</option>{publishers.map(p=><option key={p.id} value={p.id}>{p.name} · {p.environment} · {p.target}</option>)}</select></label>
     {!publishers.length && <Link to={'/projects/'+projectId+'/integrations?setup=azure'}>Set up an Azure result publisher for this test</Link>}

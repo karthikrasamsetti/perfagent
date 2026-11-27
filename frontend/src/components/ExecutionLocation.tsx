@@ -9,7 +9,7 @@ import { azureRunnerAvailable, githubRepository, runnerProject, preferredProject
 
 type Configuration = Record<'repository' | 'workflow' | 'ref' | 'test' | 'environment' | 'target' | 'runner' | 'workload' | 'artifact', string>
 type CommittedWorkload = {
-  commit: string; script_id: string | null; script_identity: 'matched' | 'different' | 'unavailable'; ready: boolean
+  commit: string; script_id: string | null; script_identity: 'matched' | 'different' | 'unavailable'; ready: boolean; pins_commit?: boolean
   files: { label: string; path: string; present: boolean }[]; problems: string[]
 }
 type Job = { tracking_id?: string; run_id: number | null; url: string; status: string; conclusion?: string; receipt?: string }
@@ -224,6 +224,9 @@ function RunOptions({ planId }: { planId: string }) {
                 {review && <>
                   <ul>{review.files.map(file => <li key={file.label}>{file.label} · <code>{file.path}</code> · {file.present ? 'Found' : 'Missing'}</li>)}</ul>
                   <p>Saved script comparison · {review.script_identity === 'matched' ? 'Matches' : review.script_identity === 'different' ? 'Differs' : 'Unavailable'}</p>
+                  <p className="hint">{review.pins_commit
+                    ? 'GitHub will run exactly commit ' + review.commit.slice(0, 12) + ', even if the branch moves.'
+                    : 'GitHub will run the newest commit on the branch. Re-export the framework to pin runs to the reviewed commit.'}</p>
                   {review.problems.map(problem => <p className="note err" key={problem}>{problem}</p>)}
                 </>}
                 <button type="button" className="btn ghost sm" onClick={() => { setReview(null); setReviewAttempt(n => n + 1) }}>Recheck files</button>
