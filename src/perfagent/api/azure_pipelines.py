@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, SecretStr, model_validator
 
 from perfagent.api import azure_urls
@@ -70,10 +70,10 @@ def _base(connection):
     return f"https://dev.azure.com/{connection['organization']}/{quote(connection['project'], safe='')}"
 
 
-def _call(connection, token, method, path, body=None):
+def _call(connection, token, method, path, body=None, *, area="/_apis/pipelines", params=None):
     try:
-        response = httpx.request(method, _base(connection) + "/_apis/pipelines" + path,
-                                 params={"api-version": "7.1"}, auth=("", token), json=body,
+        response = httpx.request(method, _base(connection) + area + path,
+                                 params={"api-version": "7.1", **(params or {})}, auth=("", token), json=body,
                                  timeout=12, follow_redirects=False)
         response.raise_for_status()
         result = response.json()
@@ -139,6 +139,64 @@ def disconnect(project_id: str):
         row.settings_json = json.dumps(settings)
         session.commit()
     return {"disconnected": True}
+
+
+DISCOVERY_LIMIT = 200
+
+
+@router.get(PATH + "/branches", **doc("GET", PATH + "/branches"))
+def azure_branches(project_id: str, pipeline: int = Query(gt=0, le=2147483647)):
+    """Branches of the Azure Repos repository a pipeline builds, for the launch picker."""
+    connection = _saved(project_id)
+    token = _token(connection)
+    definition = _call(connection, token, "GET", f"/{pipeline}")
+    if definition.get("id") != pipeline:
+        raise HTTPException(409, "Verify the selected pipeline in Azure.")
+    repository = (definition.get("configuration") or {}).get("repository") or {}
+    repository_id = repository.get("id")
+    if repository.get("type") != "azureReposGit" or not isinstance(repository_id, str) \
+            or not re.fullmatch(r"[\w-]{1,64}", repository_id):
+        return {"items": [], "hint": "This pipeline does not build an Azure Repos Git repository. Enter the branch name."}
+    area = f"/_apis/git/repositories/{repository_id}"
+    refs = _call(connection, token, "GET", "/refs", area=area,
+                 params={"filter": "heads/", "$top": str(DISCOVERY_LIMIT)})
+    default = ""
+    try:
+        default = str(_call(connection, token, "GET", "", area=area).get("defaultBranch", ""))
+    except HTTPException:
+        pass  # The default branch is only a convenience for preselection.
+    items = []
+    for ref in refs.get("value", []):
+        name = ref.get("name") if isinstance(ref, dict) else None
+        if isinstance(name, str) and name.startswith("refs/heads/") and len(name) > 11:
+            items.append({"name": name[11:], "commit": ref.get("objectId"), "default": name == default})
+    items.sort(key=lambda item: (not item["default"], item["name"].casefold()))
+    return {"items": items[:DISCOVERY_LIMIT]}
+
+
+@router.get(PATH + "/pools", **doc("GET", PATH + "/pools"))
+def azure_pools(project_id: str):
+    """Agent pools this Azure project can use (its agent queues), for the launch picker."""
+    connection = _saved(project_id)
+    token = _token(connection)
+    hint = "PerfAgent could not list agent pools. Add Agent Pools (Read) to the PAT, or type the pool name."
+    try:
+        queues = _call(connection, token, "GET", "", area="/_apis/distributedtask/queues",
+                       params={"$top": str(DISCOVERY_LIMIT)})
+    except UpstreamError as error:
+        if error.upstream in (401, 403):
+            return {"items": [], "hint": hint}
+        raise
+    except HTTPException:  # A PAT without the scope can yield a non-JSON sign-in page.
+        return {"items": [], "hint": hint}
+    items = []
+    for queue in queues.get("value", []):
+        pool = queue.get("pool") if isinstance(queue, dict) else None
+        if isinstance(queue, dict) and isinstance(queue.get("name"), str) and type(queue.get("id")) is int:
+            items.append({"name": queue["name"], "id": queue["id"],
+                          "hosted": bool(pool.get("isHosted")) if isinstance(pool, dict) else False})
+    items.sort(key=lambda item: item["name"].casefold())
+    return {"items": items[:DISCOVERY_LIMIT]}
 
 
 @router.post(PATH + "/{plan_id}/dispatch", **doc("POST", PATH + "/{plan_id}/dispatch"))

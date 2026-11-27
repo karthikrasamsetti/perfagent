@@ -112,6 +112,8 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
     ("GET", "/api/projects/{project_id}/azure-pipelines"): _e("Integrations", "Inspect Azure Pipelines connection", "Read the connected organization, project and selectable pipelines.", "read"),
     ("PUT", "/api/projects/{project_id}/azure-pipelines"): _e("Integrations", "Connect Azure Pipelines", "Verify the project credential and save encrypted access for pipeline dispatch.", "integrate"),
     ("DELETE", "/api/projects/{project_id}/azure-pipelines"): _e("Integrations", "Disconnect Azure Pipelines", "Remove the project credential while retaining saved reports.", "write"),
+    ("GET", "/api/projects/{project_id}/azure-pipelines/branches"): _e("Integrations", "List Azure pipeline branches", "List up to 200 branches of the Azure Repos repository the selected pipeline builds.", "read"),
+    ("GET", "/api/projects/{project_id}/azure-pipelines/pools"): _e("Integrations", "List Azure agent pools", "List agent pools available to the Azure project, or a hint when the credential cannot read them.", "read"),
     ("POST", "/api/projects/{project_id}/azure-pipelines/{plan_id}/dispatch"): _e("Integrations", "Queue an Azure performance test", "Run the selected branch, agent pool and committed test on Azure Pipelines.", "run"),
     ("POST", "/api/runs/{run_id}/ci-analysis"): _e("Reports & history", "Explain an imported CI run",
         "Generate and save an explanation from the run’s recorded aggregate k6 measurements.", "write", True),

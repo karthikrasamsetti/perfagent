@@ -346,3 +346,76 @@ def test_telemetry_authenticates_before_locking_and_throttles(setup, monkeypatch
         session.get(ExternalRunRow, "a1").phase = "report_ready"
         session.commit()
     assert send(alpha["id"], alpha["token"], sample=_sample(9)).status_code == 409
+
+
+def _azure(client, engine, monkeypatch, routes):
+    """Connect Azure for project alpha with httpx answered from ``routes`` (path -> response)."""
+    import httpx
+    from cryptography.fernet import Fernet
+    from perfagent.api import azure_pipelines as azure
+    _projects(engine)
+    key = Fernet.generate_key()
+    monkeypatch.setattr(azure, "_credential_key", lambda: key)
+    calls = []
+
+    def request(method, url, *, params, auth, **_):
+        assert auth == ("", "fixture-only-azure-token") and params["api-version"] == "7.1"
+        calls.append((url, params))
+        path = url.removeprefix("https://dev.azure.com/fixture/Perf")
+        answer = routes.get(path, {"value": [{"id": 7, "name": "Perf pipeline"}]} if path == "/_apis/pipelines" else None)
+        if answer is None:
+            return httpx.Response(404, request=httpx.Request(method, url))
+        if isinstance(answer, httpx.Response):
+            return httpx.Response(answer.status_code, content=answer.content, request=httpx.Request(method, url))
+        return httpx.Response(200, json=answer, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(azure.httpx, "request", request)
+    saved = client.put("/api/projects/alpha/azure-pipelines",
+                       json={"url": "https://dev.azure.com/fixture/Perf", "token": "fixture-only-azure-token"})
+    assert saved.status_code == 200, saved.text
+    return calls
+
+
+def test_azure_branch_discovery_lists_repository_heads(setup, monkeypatch):
+    client, engine, *_ = setup
+    repo = "/_apis/git/repositories/0f3c-repo"
+    calls = _azure(client, engine, monkeypatch, {
+        "/_apis/pipelines/7": {"id": 7, "configuration": {"type": "yaml", "repository": {"id": "0f3c-repo", "type": "azureReposGit"}}},
+        "/_apis/pipelines/8": {"id": 8, "configuration": {"type": "yaml", "repository": {"id": "x", "type": "gitHub"}}},
+        repo + "/refs": {"value": [{"name": "refs/heads/release/1.2", "objectId": "1" * 40},
+                                    {"name": "refs/heads/main", "objectId": "2" * 40},
+                                    {"name": "refs/tags/v1", "objectId": "3" * 40}]},
+        repo: {"id": "0f3c-repo", "defaultBranch": "refs/heads/main"},
+    })
+    route = "/api/projects/alpha/azure-pipelines/branches"
+    listed = client.get(route, params={"pipeline": 7})
+    assert listed.status_code == 200, listed.text
+    assert listed.json() == {"items": [{"name": "main", "commit": "2" * 40, "default": True},
+                                       {"name": "release/1.2", "commit": "1" * 40, "default": False}]}
+    refs = next(params for url, params in calls if url.endswith("/refs"))
+    assert refs["filter"] == "heads/" and refs["$top"] == "200"
+    github = client.get(route, params={"pipeline": 8}).json()
+    assert github["items"] == [] and "branch name" in github["hint"]
+    assert client.get(route, params={"pipeline": 9}).status_code == 502
+    assert client.get(route, params={"pipeline": 0}).status_code == 422
+    assert client.get("/api/projects/beta/azure-pipelines/branches", params={"pipeline": 7}).status_code == 409
+    assert client.get("/api/projects/missing/azure-pipelines/branches", params={"pipeline": 7}).status_code == 404
+
+
+def test_azure_pool_discovery_and_missing_scope_hint(setup, monkeypatch):
+    import httpx
+    client, engine, *_ = setup
+    routes = {"/_apis/distributedtask/queues": {"value": [
+        {"id": 3, "name": "Linux Pool", "pool": {"id": 9, "isHosted": False}},
+        {"id": 1, "name": "Azure Pipelines", "pool": {"id": 2, "isHosted": True}},
+        {"name": "broken"}]}}
+    _azure(client, engine, monkeypatch, routes)
+    route = "/api/projects/alpha/azure-pipelines/pools"
+    assert client.get(route).json() == {"items": [{"name": "Azure Pipelines", "id": 1, "hosted": True},
+                                                  {"name": "Linux Pool", "id": 3, "hosted": False}]}
+    for denied in (httpx.Response(401), httpx.Response(403), httpx.Response(203, text="<html>Sign in</html>")):
+        routes["/_apis/distributedtask/queues"] = denied
+        answer = client.get(route)
+        assert answer.status_code == 200 and answer.json()["items"] == [] and "Agent Pools" in answer.json()["hint"]
+    routes["/_apis/distributedtask/queues"] = httpx.Response(500)
+    assert client.get(route).status_code == 502
