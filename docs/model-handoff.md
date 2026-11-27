@@ -51,6 +51,8 @@ The normal path is **Describe → Review plan → Verify → Run → Report**. A
 | Infrastructure track | Verify hosted identity and managed execution on the organization's gateway, Linux Docker host and PostgreSQL staging environment | Validate invitation, MFA, expiry, sign-out, role isolation and enforced egress before allowing managed traffic. This track can proceed independently of local UX work. |
 | Later | Distributed load generators, additional live engines/protocols, optional agent-hub entry and issue-tracker integrations | Expand after the managed k6 path is verified and a client use case justifies the added operational scope. |
 
+**Plan, review, scripts and AI:** the active roadmap for drafting, review, script generation, frameworks and AI assistance is in [planning-roadmap.md](planning-roadmap.md).
+
 **Next milestone:** A user creates a test in an already-connected project, verifies the committed workload, starts GitHub Actions, closes PerfAgent, and later opens exactly one report from Activity. The report identifies where it ran, what it tested, what evidence was collected, and why the release is ready, blocked or missing evidence.
 
 ## Notes for the next model
