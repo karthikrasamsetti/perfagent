@@ -49,7 +49,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-score", type=float, default=None, help="Exit 1 when the overall score is lower.")
     args = parser.parse_args(argv)
 
-    cases = load_cases(args.cases)
+    try:
+        cases = load_cases(args.cases)
+    except FileNotFoundError as exc:
+        print(f"{exc}. Check the --cases path.", file=sys.stderr)
+        return 2
+    if not cases:
+        print(f"No evaluation cases (*.json) found in {args.cases}. Check the --cases path.", file=sys.stderr)
+        return 2
     if args.case:
         wanted = set(args.case)
         unknown = wanted - {case.id for case in cases}

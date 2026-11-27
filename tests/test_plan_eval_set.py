@@ -94,6 +94,39 @@ def test_capture_after_use_is_not_resolved():
     assert "captured in step 3" in names["captures:account_id"].detail
 
 
+def test_every_journey_that_uses_a_value_must_capture_it():
+    """k6 journeys do not share variables: one journey capturing it is not enough."""
+    case = _case("banking-login-balance")
+    model = _good_banking_plan(case.request)
+    second = model.scenarios[0].model_copy(deep=True)
+    second.name = "Balance only"
+    for step in second.steps:
+        step.extract = []
+    first = model.scenarios[0].model_copy(update={"weight": 0.5})
+    second.weight = 0.5
+    model.scenarios = [first, second]
+    names = {c.name: c for c in score_plan(model, case)}
+    assert not names["captures:account_id"].passed
+    assert "Balance only" in names["captures:account_id"].detail
+    assert "never captured in that journey" in names["captures:account_id"].detail
+
+
+def test_profile_checks_request_rate_versus_journey_rate():
+    case = _case("media-catalog-rate")
+    model = rules_planner(case.request)
+    assert {c.name: c for c in score_plan(model, case)}["profile"].passed
+    model.load_profile.target_request_rate = None  # 50 journeys/s = 150 requests/s
+    profile = {c.name: c for c in score_plan(model, case)}["profile"]
+    assert not profile.passed and "HTTP request rate" in profile.detail
+
+    iot = _case("iot-telemetry-ingest")
+    model = rules_planner(iot.request)
+    assert model.load_profile.target_request_rate is None
+    assert {c.name: c for c in score_plan(model, iot)}["profile"].passed
+    model.load_profile.target_request_rate = iot.request.target_iteration_rate
+    assert not {c.name: c for c in score_plan(model, iot)}["profile"].passed
+
+
 def test_scorer_catches_invented_requests_and_wrong_load():
     case = _case("public-api-smoke")
     model = rules_planner(case.request)
@@ -166,3 +199,12 @@ def test_cli_ai_without_provider_explains_and_exits(monkeypatch, capsys):
     monkeypatch.setattr(providers, "build_provider", no_provider)
     assert cli.main(["--planner", "ai"]) == 2
     assert "No AI provider is configured" in capsys.readouterr().err
+
+
+def test_cli_rejects_a_missing_or_empty_case_folder(tmp_path, capsys):
+    assert cli.main(["--cases", str(tmp_path / "nope")]) == 2
+    assert "Case folder not found" in capsys.readouterr().err
+    assert cli.main(["--cases", str(tmp_path), "--min-score", "0"]) == 2
+    assert "No evaluation cases" in capsys.readouterr().err
+    with pytest.raises(FileNotFoundError):
+        load_cases(tmp_path / "nope")

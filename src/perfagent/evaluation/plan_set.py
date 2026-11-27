@@ -138,6 +138,8 @@ class SetResult:
 def load_cases(directory: Path | str | None = None) -> list[EvalCase]:
     """Load every ``*.json`` case in the directory, sorted by file name."""
     folder = Path(directory) if directory else CASES_DIR
+    if not folder.is_dir():
+        raise FileNotFoundError(f"Case folder not found: {folder}")
     return [EvalCase.from_dict(json.loads(path.read_text())) for path in sorted(folder.glob("*.json"))]
 
 
@@ -154,21 +156,27 @@ def _uses(step, var: str) -> bool:
 
 
 def _check_captures(model: LoadModel, variables: list[str]) -> list[Check]:
+    """Each k6 journey keeps its own variables, so every journey that uses ``${var}``
+    must capture it in an earlier step of that same journey."""
     checks = []
     for var in variables:
-        ok, detail = False, f"${{{var}}} is never captured"
+        captured_in, problems = None, []
         for scenario in model.scenarios:
             captured_at = next((i for i, step in enumerate(scenario.steps)
                                 if any(ex.var == var for ex in step.extract or [])), None)
             used_at = next((i for i, step in enumerate(scenario.steps) if _uses(step, var)), None)
-            if captured_at is None:
-                continue
-            if used_at is not None and used_at <= captured_at:
-                detail = f"${{{var}}} is used in step {used_at + 1} but captured in step {captured_at + 1}"
-                continue
-            ok, detail = True, f"captured in “{scenario.name}” step {captured_at + 1}"
-            break
-        checks.append(Check(f"captures:{var}", ok, detail))
+            if used_at is not None and (captured_at is None or used_at <= captured_at):
+                where = (f"captured in step {captured_at + 1}" if captured_at is not None
+                         else "never captured in that journey")
+                problems.append(f"“{scenario.name}” uses ${{{var}}} in step {used_at + 1} but it is {where}")
+            elif captured_at is not None and captured_in is None:
+                captured_in = f"captured in “{scenario.name}” step {captured_at + 1}"
+        if problems:
+            checks.append(Check(f"captures:{var}", False, "; ".join(problems)))
+        elif captured_in is None:
+            checks.append(Check(f"captures:{var}", False, f"${{{var}}} is never captured"))
+        else:
+            checks.append(Check(f"captures:{var}", True, captured_in))
     return checks
 
 
@@ -209,6 +217,12 @@ def _check_profile(model: LoadModel, request: PlanRequest) -> Check:
     if rate is not None:
         if profile.arrival_rate != rate:
             problems.append(f"rate {profile.arrival_rate}, asked {rate}")
+        if request.target_request_rate is not None and profile.target_request_rate != request.target_request_rate:
+            problems.append(f"HTTP request rate {profile.target_request_rate}, asked {request.target_request_rate} "
+                            "(without it the rate counts journeys, not requests)")
+        if request.target_iteration_rate is not None and profile.target_request_rate is not None:
+            problems.append(f"HTTP request rate {profile.target_request_rate} set, but the request asked for "
+                            f"{request.target_iteration_rate} journeys per second")
     else:
         peak, asked = profile.peak_users, request.max_users
         if profile.type != request.profile_type and not (request.stages or request.executor_options):
