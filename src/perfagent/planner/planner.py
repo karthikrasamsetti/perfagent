@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from perfagent.contracts.artifacts import PlanArtifact
 from perfagent.contracts.load_model import LoadModel, LoadProfile, Stage, Threshold
+from perfagent.planner.evidence import apply_evidence, frequent_journey
 from perfagent.planner.profile import build_profile
 from perfagent.planner.prompts import SYSTEM_PROMPT, build_user_prompt
 from perfagent.planner.spec import PlanRequest
@@ -153,6 +154,9 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
     elif request.stages is not None:
         model.load_profile.stages = request.stages
 
+    # 2b. Import evidence: captures for detected correlations, status/field checks.
+    apply_evidence(model, request)
+
     # 3. Collapse duplicate/near-identical scenarios (no fake journeys from thin input).
     model = _collapse_duplicate_scenarios(model)
 
@@ -207,7 +211,8 @@ def draft_plan_without_ai(request: PlanRequest) -> PlanArtifact:
 
     One journey runs the requests in the order given, with a short realistic pause and
     the same deterministic load, threshold and target controls as an AI draft. Nothing
-    is invented: no extra journeys, captures or checks beyond the user's own.
+    is invented: captures, checks and a second journey are added only from import
+    evidence (detected correlations, expected statuses, call counts).
     """
     from perfagent.contracts.load_model import Scenario, Step, ThinkTime
 
@@ -221,10 +226,14 @@ def draft_plan_without_ai(request: PlanRequest) -> PlanArtifact:
             method=endpoint.method, path=endpoint.path,
             body=endpoint.example_body, assertions=endpoint.assertions or [],
         ))
+    think_time = ThinkTime(min_seconds=1.0, max_seconds=3.0)
+    scenarios = [Scenario(name="Main journey", weight=1.0, steps=steps, think_time=think_time)]
+    extra = frequent_journey(request, steps, think_time)
+    if extra is not None:
+        scenarios.append(extra)
     model = LoadModel(
         target_base_url=request.target_base_url,
-        scenarios=[Scenario(name="Main journey", weight=1.0, steps=steps,
-                            think_time=ThinkTime(min_seconds=1.0, max_seconds=3.0))],
+        scenarios=scenarios,
         load_profile=build_profile(profile_type=request.profile_type, peak_users=request.max_users,
                                    total_seconds=request.duration_seconds),
         thresholds=[],

@@ -7,7 +7,7 @@ guard rails, stay inside the LoadModel schema — AND automatically set up corre
 
 from __future__ import annotations
 
-from perfagent.planner.spec import PlanRequest
+from perfagent.planner.spec import EndpointSpec, PlanRequest
 
 SYSTEM_PROMPT = """\
 You are a performance-testing planner. Given a target and its endpoints, you draft \
@@ -51,11 +51,39 @@ an id, then GET /orders/{id}), add an extract on the creating step \
 ("extract": [{"var": "order_id", "source": "json", "path": "id"}]) and reference it \
 in the later path as /orders/${order_id}.
 
+EVIDENCE — when an endpoint lists evidence from an imported spec or recording, \
+prefer it over guesses:
+- "expects status" / "response fields": the checks will be added from these; capture \
+fields by the exact names listed, never invent field names.
+- "sends ${var} from <METHOD> <path> response <field>": capture that field on that \
+earlier step with exactly that var name and source, and keep the step order so the \
+capture happens first.
+- "seen N times": journeys made of frequently called requests should carry more \
+weight; weight journeys roughly in proportion to these counts.
+
 Do not worry about the load ramp shape or exact user counts — those are set \
 separately. Focus on the journeys, their order, weights, think times, bodies, and \
 correlation.
 Return only the structured LoadModel. Do not add commentary.
 """
+
+
+def evidence_lines(endpoint: EndpointSpec) -> list[str]:
+    """Plain-text evidence for one endpoint (field names and counts only, never values)."""
+    origin = {"openapi": "OpenAPI spec", "postman": "Postman collection", "har": "recording"}.get(
+        endpoint.evidence_source or "", "import")
+    out = []
+    if endpoint.expected_statuses:
+        out.append(f"expects status {', '.join(map(str, endpoint.expected_statuses))} ({origin})")
+    if endpoint.response_fields:
+        out.append(f"response fields: {', '.join(endpoint.response_fields[:15])}")
+    if endpoint.call_count:
+        out.append(f"seen {endpoint.call_count} time{'s' if endpoint.call_count != 1 else ''} in the {origin}")
+    for link in endpoint.correlations or []:
+        where = f"{link.used_in} {link.field}".strip()
+        out.append(f"sends ${{{link.var}}} in {where} from {link.from_method.value} {link.from_path} "
+                   f"response {'header' if link.source == 'header' else 'field'} {link.source_path}")
+    return out
 
 
 def build_user_prompt(request: PlanRequest) -> str:
@@ -75,6 +103,7 @@ def build_user_prompt(request: PlanRequest) -> str:
         desc = f" - {e.description}" if e.description else ""
         body = f" (example body: {e.example_body})" if e.example_body else ""
         lines.append(f"  {e.method.value} {e.path}{desc}{body}")
+        lines += [f"      {line}" for line in evidence_lines(e)]
     lines.append("")
     lines.append(
         "Draft a LoadModel with target_base_url set exactly to the target above, "

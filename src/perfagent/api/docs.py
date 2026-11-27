@@ -231,13 +231,16 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "load shape and sane thresholds. The plan is saved and returned for review.",
         "write", True,
         "`plan_id`, `load_model`, `evaluation` (grounding checks), `guardrail` (what was "
-        "redacted), `rationale`, `usage`."),
+        "redacted), `rationale` (how the plan applies load, from the plan itself), "
+        "`assumptions` (list of `text`, `source` you/inferred/default, optional `field`), "
+        "`findings`, `usage`."),
     ("POST", "/api/import-endpoints"): _e(
         "Planning", "Import endpoints from a spec",
         "Reads an uploaded OpenAPI/Swagger file, Postman collection or HAR capture and "
         "returns the endpoints found, so they need not be typed. Nothing is stored and "
         "no AI is involved.",
-        returns="`endpoints` (method, path, example body), `source`, `base_url`, `warnings`."),
+        returns="`endpoints` (method, path, example body, and evidence: `expected_statuses`, "
+                "`response_fields`, `call_count`, `correlations`), `source`, `base_url`, `warnings`."),
     ("GET", "/api/plans"): _e(
         "Planning", "List saved plans",
         "Saved plans, newest first, with target, goal, script count, and the latest stored report when available.",
