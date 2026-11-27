@@ -82,3 +82,62 @@ def test_external_run_routes_reject_another_projects_job(setup):
     retried = client.post("/api/projects/beta/external-runs/b1/retry")
     assert retried.status_code == 200 and retried.json()["stage"] == "queued"
     assert client.post("/api/projects/beta/external-runs/b1/retry").status_code == 409
+
+
+def _publisher(client, project, plan, provider="github"):
+    created = client.post(f"/api/projects/{project}/ci-publishers", json={
+        "name": "runner", "provider": provider, "plan_id": plan, "target": "http://fixture.test", "environment": "qa"})
+    assert created.status_code == 200, created.text
+    return created.json()
+
+
+def _sample(t):
+    return {"t": t, "rps": 2, "p95": 10, "err": 0, "active_vus": 3, "dropped_iterations": 0}
+
+
+def test_telemetry_authenticates_before_locking_and_throttles(setup, monkeypatch):
+    from perfagent.api import projects
+    client, engine, *_ = setup
+    _projects(engine)
+    _job(engine, "a1", phase="in_progress")
+    alpha = _publisher(client, "alpha", "plan")
+    beta = _publisher(client, "beta", "other")
+    azure = _publisher(client, "alpha", "plan", provider="azure")
+    locks = []
+    original = projects.begin_name_write
+    monkeypatch.setattr(projects, "begin_name_write", lambda session: (locks.append(1), original(session)))
+    route = "/api/ci-publishers/{}/telemetry"
+    body = {"pipeline_url": "https://github.com/example/perf/actions/runs/42", "test": "checkout",
+            "environment": "qa", "sample": _sample(5)}
+
+    def send(publisher, token, **changes):
+        return client.post(route.format(publisher), json={**body, **changes},
+                           headers={"Authorization": "Bearer " + token})
+
+    assert send(alpha["id"], "wrong-token").status_code == 401
+    assert send("0" * 32, alpha["token"]).status_code == 401
+    assert client.post(route.format(alpha["id"]), json=body).status_code == 401
+    assert locks == []  # unauthenticated requests never take the write lock
+    # A valid publisher scoped to another project, plan or provider cannot reach this run.
+    assert send(beta["id"], beta["token"]).status_code == 404
+    assert send(azure["id"], azure["token"]).status_code == 404
+    assert send(alpha["id"], alpha["token"], environment="prod").status_code == 404
+    assert _row(engine, "a1").latest_telemetry is None
+
+    clock = [1000.0]
+    monkeypatch.setattr(projects.time, "time", lambda: clock[0])
+    assert send(alpha["id"], alpha["token"]).json() == {"accepted": True}
+    clock[0] += 0.5
+    assert send(alpha["id"], alpha["token"], sample=_sample(6)).json() == {"accepted": False}  # within 1 s
+    clock[0] += 1
+    assert send(alpha["id"], alpha["token"], sample=_sample(5)).json() == {"accepted": False}  # stale t
+    assert send(alpha["id"], alpha["token"], sample=_sample(4)).json() == {"accepted": False}
+    assert send(alpha["id"], alpha["token"], sample=_sample(7)).json() == {"accepted": True}
+    saved = _row(engine, "a1").latest_telemetry
+    assert saved["t"] == 7 and saved["received_at"] == 1001.5
+    assert client.get("/api/projects/alpha/external-runs/a1").json()["latest_telemetry"]["t"] == 7
+
+    with Session(engine) as session:
+        session.get(ExternalRunRow, "a1").phase = "report_ready"
+        session.commit()
+    assert send(alpha["id"], alpha["token"], sample=_sample(9)).status_code == 409
