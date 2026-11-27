@@ -470,7 +470,8 @@ def test_dashboard_regression_requires_comparable_measurements(
     (240, "v2", "needs_evidence"),
     (None, "v1", "needs_evidence"),
 ])
-def test_release_policy_agrees_across_report_dashboard_and_download(setup, p95, workload, status):
+@pytest.mark.parametrize("mode", ["full", "external"])
+def test_release_policy_agrees_across_report_dashboard_and_download(setup, p95, workload, status, mode):
     from perfagent.ci.release_gate import gate_report
 
     client, engine, _, _, _ = setup
@@ -483,7 +484,8 @@ def test_release_policy_agrees_across_report_dashboard_and_download(setup, p95, 
         ]:
             payload = {
                 "run_id": run_id, "plan_id": "plan", "target": target, "tool": "k6",
-                "status": "finished", "execution": {"environment": "staging", "mode": "full",
+                "status": "finished", "execution": {"environment": "staging", "mode": mode,
+                    "source": "ci_summary" if mode == "external" else "local",
                     "workload_version": version, "release_label": release, "target_request_rate": 15},
                 "snapshot": {"requests": 30, "rps": 15, "error_rate": 0,
                              "latency": {"samples": 30 if latency is not None else 0, "p95_ms": latency},
@@ -538,8 +540,11 @@ def test_release_policy_agrees_across_report_dashboard_and_download(setup, p95, 
     if status == "blocked":
         explanation = "The run passed its k6 thresholds. The release is blocked."
         assert explanation in decision["explanation"]
-        assert explanation in html
-        assert "Measured checkout." not in html
+        if mode == "external":
+            assert "Measured checkout." in html
+        else:
+            assert explanation in html
+            assert "Measured checkout." not in html
         assert not decision["rules"][-1]["passed"]
         assert decision["rules"][0]["passed"]
         assert client.put(path, json={"budgets": {"max_p95_regression_percent": 20}}).status_code == 200

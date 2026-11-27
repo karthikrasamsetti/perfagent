@@ -8,6 +8,8 @@ result is a single HTML file that opens in any browser and can be emailed.
 from __future__ import annotations
 
 import html
+import re
+from urllib.parse import urlsplit
 from datetime import datetime, timezone
 from math import isfinite
 
@@ -141,7 +143,7 @@ def render_report_html(
     server_metrics: dict | None = None,
 ) -> str:
     release_explanation = (release_readiness or {}).get("explanation")
-    report_summary = release_explanation or narrative.summary
+    report_summary = narrative.summary if execution.get("source") == "ci_summary" else release_explanation or narrative.summary
     lat = snapshot.get("latency", {})
     execution = execution or {}
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
@@ -182,6 +184,43 @@ def render_report_html(
 
     def latency(value) -> str:
         return f"{value} ms" if value is not None else "Unavailable"
+
+    def delivery_value(value, unit: str) -> str:
+        return f"{value:.4f}".rstrip("0").rstrip(".") + f" {unit}" if value is not None else "Unavailable"
+
+    delivery_section = ""
+    delivery = evidence["traffic_delivery"]
+    if delivery:
+        delivery_rows = "".join(
+            f'<tr><th scope="row">{esc(rate["label"])}</th>'
+            + "".join(f"<td>{delivery_value(rate[key], rate['unit'])}</td>"
+                      for key in ("target", "achieved", "shortfall"))
+            + "</tr>" for rate in delivery["rates"]
+        )
+        delivery_table = (
+            "<table><thead><tr><th>Traffic</th><th>Planned</th><th>Achieved</th>"
+            f"<th>Shortfall</th></tr></thead><tbody>{delivery_rows}</tbody></table>"
+            if delivery_rows else ""
+        )
+        context = ("Partial run averages. The full workload was not completed." if evidence["partial"]
+                   else "Measured averages across the run.")
+        details = " · ".join(f"{label} {delivery_value(delivery[key], unit)}" for label, key, unit in (
+            ("Observed peak", "observed_vus", "VUs"), ("Planned", "planned_vus", "VUs"),
+            ("Run p95", "p95_ms", "ms"), ("Dropped iterations", "dropped_iterations", "iterations"),
+        ) if delivery[key] is not None)
+        first = delivery["first_drop"]
+        sample_note = "First drop timing unavailable." if delivery["dropped_iterations"] and not first else ""
+        if first:
+            sample_note = " · ".join(filter(None, (
+                f'<a href="#run-timeline">First recorded drop at {delivery_value(first["elapsed_s"], "s")}</a>',
+                esc(first["phase"]) if first["phase"] else "",
+                delivery_value(first["active_vus"], "active VUs") if first["active_vus"] is not None else "",
+                delivery_value(first["rps"], "req/s") + " so far" if first["rps"] is not None else "",
+                "p95 " + delivery_value(first["p95_ms"], "ms") + " so far" if first["p95_ms"] is not None else "",
+            )))
+        delivery_section = (f'<h2 id="traffic-delivery">Traffic delivery</h2><p>{context}</p>{delivery_table}'
+                            + (f"<p>{details}</p>" if details else "")
+                            + (f"<p>{sample_note}</p>" if sample_note else ""))
 
     def rows(records, keys):
         return "".join(
@@ -232,6 +271,16 @@ def render_report_html(
                            ("release_label", "Release"), ("mode", "Mode"))
         if execution.get(key)
     )
+    execution_source = ""
+    if execution.get("source") == "ci_summary":
+        runner = "External CI"
+        try:
+            pipeline = urlsplit(execution.get("pipeline_url") or "")
+            if pipeline.hostname == "github.com" and re.search(r"/actions/runs/\d+", pipeline.path):
+                runner = "GitHub Actions"
+        except ValueError:
+            pass
+        execution_source = f"<p><strong>Run on {runner}</strong> · k6 summary imported</p>"
     obs = "".join(f"<li>{esc(o)}</li>" for o in narrative.observations)
     recs = "".join(f"<li>{esc(r)}</li>" for r in narrative.recommendations)
     recs_block = f"<h2>Recommendations</h2><ul>{recs}</ul>" if recs else ""
@@ -280,6 +329,7 @@ def render_report_html(
 
 <h1>Performance Test Report</h1>
 <div class="meta">{metadata}</div>
+{execution_source}
 <div class="meta">Target: {esc(target)} &nbsp;|&nbsp; Tool: {esc(tool)} &nbsp;|&nbsp; Generated: {now}
 {f'&nbsp;|&nbsp; Plan: {esc(plan_id[:8])}' if plan_id else ''}</div>
 
@@ -291,6 +341,11 @@ def render_report_html(
 <h2>What happened</h2>
 <p>{esc(report_summary)}</p>
 {f'<p><a href="#run-timeline">{esc(drop_note)}</a></p>' if drop_note else ''}
+{delivery_section}
+
+<nav aria-label="Report evidence"><a href="#threshold-results">Threshold results</a> ·
+<a href="#run-timeline">Run timeline</a> · <a href="#endpoints">Endpoints</a> ·
+<a href="#response-checks">Response checks</a></nav>
 
 <h2>Key metrics</h2>
 <div class="grid">
@@ -302,7 +357,7 @@ def render_report_html(
   <div class="kpi"><div class="v">{latency(lat.get('max_ms'))}</div><div class="l">max latency</div></div>
 </div>
 
-<h2>Threshold results</h2>
+<h2 id="threshold-results">Threshold results</h2>
 <table><thead><tr><th>Metric</th><th>Target</th><th>Actual</th><th>Result</th></tr></thead>
 <tbody>{checks_rows or '<tr><td colspan="4">No thresholds were defined.</td></tr>'}</tbody></table>
 
@@ -323,7 +378,7 @@ def render_report_html(
 <table><thead><tr><th>Elapsed (s)</th><th>Requests/s</th><th>p95 (ms)</th><th>Errors (%)</th><th>Dropped iterations (cumulative)</th></tr></thead>
 <tbody>{sample_rows or '<tr><td colspan="5">Timeline samples are unavailable for this run.</td></tr>'}</tbody></table>
 
-<h2>Per-endpoint</h2>
+<h2 id="endpoints">Per-endpoint</h2>
 <table><thead><tr><th>Endpoint</th><th>Requests</th><th>HTTP failures</th><th>Avg</th><th>p95</th><th>Failed response checks</th><th>Status counts</th></tr></thead>
 <tbody>{ep_rows or '<tr><td colspan="7">No per-endpoint data was recorded.</td></tr>'}</tbody></table>
 
@@ -331,7 +386,7 @@ def render_report_html(
 <table><thead><tr><th>Journey</th><th>Requests</th><th>HTTP failures</th><th>Iterations</th><th>Dropped</th><th>Failed checks</th></tr></thead>
 <tbody>{journey_rows or '<tr><td colspan="6">No journey data was recorded.</td></tr>'}</tbody></table>
 
-<h2>Response checks</h2>
+<h2 id="response-checks">Response checks</h2>
 <table><thead><tr><th>Check</th><th>Passed</th><th>Failed</th></tr></thead>
 <tbody>{response_checks or '<tr><td colspan="3">No response checks were recorded.</td></tr>'}</tbody></table>
 

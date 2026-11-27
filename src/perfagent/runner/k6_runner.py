@@ -479,6 +479,7 @@ def _stream_metrics(run: RunState, proc: subprocess.Popen, sink: MetricsSink | N
             run.samples.append({"t": round(now - run.started_at, 2),
                                 "rps": run.snapshot.get("rps", 0),
                                 "p95": run.snapshot.get("latency", {}).get("p95_ms"),
+                                "active_vus": run.snapshot.get("active_vus"),
                                 "err": run.snapshot.get("error_rate", 0) * 100,
                                 "dropped_iterations": run.snapshot.get("dropped_iterations")})
             if len(run.samples) > 1200:

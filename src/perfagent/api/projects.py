@@ -1,18 +1,23 @@
 """Project organization; admin aggregates require a server-configured token."""
+import hashlib
 import json
 import secrets
-from urllib.parse import urlsplit
+from typing import Literal
+from urllib.parse import parse_qsl, urlsplit
 
-from fastapi import Request, APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from fastapi import Request, Response, APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
+from pydantic import BaseModel, Field, JsonValue, ValidationError, field_validator
 from sqlalchemy import case, func, text
+from sqlalchemy.exc import IntegrityError
 
+from perfagent.analyzer.ci_summary import ci_report_narrative, parse_ci_summary
+from perfagent.providers import build_provider
 from perfagent.api.project_access import project_grants
 from perfagent.api.docs import doc
 from perfagent.config import get_settings
-from perfagent.contracts.load_model import LoadProfile, Threshold
+from perfagent.contracts.load_model import LoadModel, LoadProfile, Threshold
 from perfagent.db import PlanRow, RunResultRow, get_session
-from perfagent.db.models import ProjectRow, WorkloadRow
+from perfagent.db.models import CiPublisherRow, ProjectRow, WorkloadRow, WorkspaceDraftRow
 from perfagent.gitexport import slugify, ALL_CI
 
 router = APIRouter()
@@ -23,6 +28,7 @@ class ProjectBody(BaseModel):
     description: str = Field(default="", max_length=2000)
     target_url: str = ""
     environment: str = "staging"
+    default_runner: Literal["local", "github"] = "local"
     repo_url: str = ""
     branch: str = "main"
     framework_name: str = ""
@@ -59,9 +65,244 @@ class ProjectBody(BaseModel):
         return value
 
 
+class WorkspaceDraft(BaseModel):
+    payload: dict[str, JsonValue]
+
+
+def _draft_key(session, project_id: str, stage: str, plan_id: str | None, *, lock: bool = False) -> str:
+    if session.get(ProjectRow, project_id, with_for_update=lock) is None:
+        raise HTTPException(404, "Project not found")
+    if stage == "describe" and plan_id is None:
+        return stage
+    plan = session.get(PlanRow, plan_id) if plan_id and len(plan_id) <= 32 else None
+    if stage != "review" or plan is None or plan.project_id != project_id:
+        raise HTTPException(404, "Draft test not found")
+    return f"review:{plan_id}"
+
+
+@router.get("/api/projects/{project_id}/drafts/{stage}", **doc("GET", "/api/projects/{project_id}/drafts/{stage}"))
+def get_workspace_draft(project_id: str, stage: Literal["describe", "review"], response: Response,
+                        plan_id: str | None = None):
+    response.headers["Cache-Control"] = "no-store"
+    with get_session() as session:
+        key = _draft_key(session, project_id, stage, plan_id)
+        row = session.get(WorkspaceDraftRow, (project_id, key))
+        return {"draft": json.loads(row.payload_json) if row else None}
+
+
+@router.put("/api/projects/{project_id}/drafts/{stage}", **doc("PUT", "/api/projects/{project_id}/drafts/{stage}"))
+def save_workspace_draft(project_id: str, stage: Literal["describe", "review"], body: WorkspaceDraft,
+                         plan_id: str | None = None):
+    payload = json.dumps(body.payload, separators=(",", ":"))
+    if len(payload.encode()) > 256_000:
+        raise HTTPException(413, "Draft exceeds the 256 KB size limit.")
+    if stage == "review":
+        try:
+            LoadModel.model_validate(body.payload.get("model"))
+        except ValidationError as error:
+            raise HTTPException(422, "Fix the invalid Review fields before saving the draft.") from error
+    with get_session() as session:
+        begin_name_write(session)
+        key = _draft_key(session, project_id, stage, plan_id, lock=True)
+        row = session.get(WorkspaceDraftRow, (project_id, key))
+        if row is None:
+            session.add(WorkspaceDraftRow(project_id=project_id, draft_key=key, payload_json=payload))
+        else:
+            row.payload_json = payload
+        session.commit()
+    return {"saved": True}
+
+
+def _report_url(value: str) -> str:
+    value = value.strip()
+    try:
+        url = urlsplit(value)
+        if (url.scheme not in {"http", "https"} or not url.hostname or url.username or url.password
+                or url.fragment or any(key.lower() not in {"buildid", "runid", "jobid", "pipelineid"}
+                                       for key, _ in parse_qsl(url.query, keep_blank_values=True))):
+            raise ValueError
+    except ValueError as error:
+        raise HTTPException(422, "Use an HTTP or HTTPS URL without credentials. Only CI run identifiers are allowed in the query.") from error
+    return value
+
+
+@router.post("/api/projects/{project_id}/ci-results", **doc("POST", "/api/projects/{project_id}/ci-results"))
+async def import_ci_result(
+    project_id: str, file: UploadFile = File(...), plan_id: str = Form(max_length=32),
+    target: str = Form(max_length=500), environment: str = Form(max_length=100),
+    release: str = Form(max_length=100), pipeline_url: str = Form(default="", max_length=2048),
+):
+    return await _import_ci_result(project_id, file, plan_id, target, environment, release, pipeline_url)
+
+
+async def _import_ci_result(project_id, file, plan_id, target, environment, release, pipeline_url,
+                            *, workload=None):
+    target = _report_url(target)
+    pipeline_url = _report_url(pipeline_url) if pipeline_url.strip() else ""
+    environment, release = environment.strip(), release.strip()
+    if not environment or not release:
+        raise HTTPException(422, "Enter the environment and release for this run.")
+    limit = 2 * 1024 * 1024
+    try:
+        raw = await file.read(limit + 1)
+    finally:
+        await file.close()
+    if len(raw) > limit:
+        raise HTTPException(413, "The k6 summary exceeds 2 MB.")
+    try:
+        snapshot, verdict, metrics = parse_ci_summary(raw)
+        fingerprint = json.dumps(
+            [project_id, plan_id, {"pipeline_url": pipeline_url} if pipeline_url else {"metrics": metrics}],
+            sort_keys=True, allow_nan=False,
+        )
+    except (ValueError, TypeError, OverflowError, RecursionError) as error:
+        detail = str(error) if type(error) is ValueError and str(error).startswith(("Expected", "Missing", "Unexpected")) else "Invalid k6 JSON summary."
+        raise HTTPException(422, detail) from error
+
+    run_id = hashlib.sha256(fingerprint.encode()).hexdigest()[:32]
+    with get_session() as session:
+        plan = session.get(PlanRow, plan_id)
+        if plan is None or plan.project_id != project_id:
+            raise HTTPException(404, "Test not found in this project.")
+        if session.get(RunResultRow, run_id) is not None:
+            return {"run_id": run_id, "reused": True}
+        model = LoadModel.model_validate_json(plan.load_model_json)
+        execution = {"test_name": model.test_name, "mode": "external", "environment": environment,
+                     "release_label": release, "source": "ci_summary", "pipeline_url": pipeline_url}
+        if workload:
+            execution.update(workload_version="github:" + workload["version"],
+                             commit=workload["commit"], script_name="loadtest.js")
+        payload = {
+            "run_id": run_id, "plan_id": plan_id, "target": target, "tool": "k6", "status": "finished",
+            "execution": execution, "snapshot": snapshot, "samples": [], "verdict": verdict,
+            "narrative": ci_report_narrative(snapshot, verdict),
+        }
+        outcome = {True: "pass", False: "fail", None: "inconclusive"}[verdict["overall_passed"]]
+        latency = snapshot["latency"]
+        session.add(RunResultRow(
+            id=run_id, plan_id=plan_id, target_base_url=target, goal=plan.goal, verdict=outcome,
+            requests=snapshot["requests"], rps=snapshot["rps"], error_rate=snapshot["error_rate"],
+            p95_ms=latency["p95_ms"], p99_ms=latency["p99_ms"] or 0, avg_ms=latency["avg_ms"] or 0,
+            report_json=json.dumps(payload, allow_nan=False),
+        ))
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            if session.get(RunResultRow, run_id) is None:
+                raise
+            return {"run_id": run_id, "reused": True}
+    return {"run_id": run_id, "reused": False}
+
+
+@router.post("/api/runs/{run_id}/ci-analysis", **doc("POST", "/api/runs/{run_id}/ci-analysis"))
+def analyze_ci_report(run_id: str):
+    with get_session() as session:
+        row = session.get(RunResultRow, run_id)
+        report = json.loads(row.report_json) if row and row.report_json else {}
+        if report.get("execution", {}).get("source") != "ci_summary":
+            raise HTTPException(404, "Imported CI report not found.")
+        if report.get("ci_analysis"):
+            return {"narrative": report["narrative"]}
+    try:
+        provider = build_provider()
+    except ValueError as error:
+        raise HTTPException(409, "Configure an AI provider to generate report analysis.") from error
+    try:
+        narrative = ci_report_narrative(report["snapshot"], report["verdict"], provider)
+    except Exception as error:
+        raise HTTPException(502, "The AI provider could not generate an analysis. Try again.") from error
+    with get_session() as session:
+        row = session.get(RunResultRow, run_id, with_for_update=True)
+        if row is None:
+            raise HTTPException(404, "Imported CI report not found.")
+        saved = json.loads(row.report_json)
+        saved.update(narrative=narrative, ci_analysis=True)
+        row.report_json = json.dumps(saved, allow_nan=False)
+        session.commit()
+    return {"narrative": narrative}
+
+
+class CiPublisherBody(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    provider: Literal["azure", "github", "gitlab", "jenkins", "custom"]
+    plan_id: str = Field(min_length=1, max_length=32)
+    target: str = Field(min_length=1, max_length=500)
+    environment: str = Field(min_length=1, max_length=100)
+
+
+def _publisher(row):
+    return {"id": row.id, **json.loads(row.configuration_json), "last_run_id": row.last_run_id}
+
+
+@router.get("/api/projects/{project_id}/ci-publishers", **doc("GET", "/api/projects/{project_id}/ci-publishers"))
+def list_ci_publishers(project_id: str):
+    with get_session() as session:
+        require_project(session, project_id)
+        return {"publishers": [_publisher(row) for row in session.query(CiPublisherRow)
+                               .filter_by(project_id=project_id).order_by(CiPublisherRow.id)]}
+
+
+@router.post("/api/projects/{project_id}/ci-publishers", **doc("POST", "/api/projects/{project_id}/ci-publishers"))
+def create_ci_publisher(project_id: str, body: CiPublisherBody, response: Response):
+    configuration = body.model_dump()
+    configuration.update(name=body.name.strip(), environment=body.environment.strip(), target=_report_url(body.target))
+    if not configuration["name"] or not configuration["environment"]:
+        raise HTTPException(422, "Enter a connection name and environment.")
+    token = secrets.token_urlsafe(32)
+    with get_session() as session:
+        plan = session.get(PlanRow, body.plan_id)
+        if plan is None or plan.project_id != project_id:
+            raise HTTPException(404, "Test not found in this project.")
+        row = CiPublisherRow(project_id=project_id, token_hash=hashlib.sha256(token.encode()).hexdigest(),
+                             configuration_json=json.dumps(configuration))
+        session.add(row)
+        session.flush()
+        result = _publisher(row)
+        session.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return {**result, "token": token}
+
+
+@router.delete("/api/projects/{project_id}/ci-publishers/{publisher_id}", **doc("DELETE", "/api/projects/{project_id}/ci-publishers/{publisher_id}"))
+def revoke_ci_publisher(project_id: str, publisher_id: str):
+    with get_session() as session:
+        row = session.get(CiPublisherRow, publisher_id)
+        if row is None or row.project_id != project_id:
+            raise HTTPException(404, "Publisher not found.")
+        session.delete(row)
+        session.commit()
+    return {"revoked": True}
+
+
+@router.post("/api/ci-publishers/{publisher_id}/results", **doc("POST", "/api/ci-publishers/{publisher_id}/results"))
+async def publish_ci_result(
+    publisher_id: str, file: UploadFile = File(...), release: str = Form(max_length=100),
+    pipeline_url: str = Form(default="", max_length=2048),
+    authorization: str = Header(default="", max_length=128),
+):
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(401, "A publisher token is required.")
+    with get_session() as session:
+        row = session.get(CiPublisherRow, publisher_id)
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        if row is None or not secrets.compare_digest(row.token_hash, digest):
+            raise HTTPException(401, "Invalid publisher token.")
+        project_id, configuration = row.project_id, json.loads(row.configuration_json)
+    result = await import_ci_result(project_id, file, configuration["plan_id"], configuration["target"],
+                                    configuration["environment"], release, pipeline_url)
+    with get_session() as session:
+        row = session.get(CiPublisherRow, publisher_id)
+        if row is not None:
+            row.last_run_id = result["run_id"]
+            session.commit()
+    return result
+
+
 def project_dict(project):
     return {"project_id": project.id, "name": project.name, "description": project.description,
-            "created_at": project.created_at.isoformat(), **json.loads(project.settings_json)}
+            "created_at": project.created_at.isoformat(), **{key: value for key, value in json.loads(project.settings_json).items() if key not in {"github_workflows", "github_connection"}}}
 
 
 def require_project(session, project_id):
@@ -161,6 +402,10 @@ def update_project(project_id: str, body: ProjectBody):
         if row.name.casefold() != body.name.casefold():
             check_project_name(s, body.name, project_id=project_id)
         settings = body.model_dump(exclude={"name", "description"})
+        existing = json.loads(row.settings_json)
+        for key in ("github_workflows", "github_connection"):
+            if key in existing:
+                settings[key] = existing[key]
         try:
             settings["framework_name"] = slugify(body.framework_name or body.name, "framework name")
         except ValueError as e:

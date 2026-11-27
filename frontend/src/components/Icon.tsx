@@ -1,4 +1,6 @@
 const paths = {
+  more: 'M3 12h3m4 0h3m4 0h3',
+  settings: 'M3 7h6m4 0h8M3 17h10m4 0h4 M9 4v6m8 4v6',
   home: 'M3 10l9-7 9 7v10H4V10 M9 20v-7h6v7',
   projects: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   add: 'M12 5v14M5 12h14',

@@ -1,7 +1,7 @@
 import { Icon } from './Icon'
 import { WorkspaceAccount } from './WorkspaceAccount'
 import { GuidedTour } from './GuidedTour'
-import { handlers } from '../workspace/controller'
+import { chooseProjectRunner, handlers } from '../workspace/controller'
 
 export function Topbar() {
   return (
@@ -17,6 +17,12 @@ export function Topbar() {
         <select id="projectPicker" aria-label="Switch project" onChange={handlers.h107}>
           <option value="">Select project</option>
         </select>
+        {document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed' &&
+          <select id="workspaceRunner" aria-label="Run on" defaultValue="local" hidden
+            onChange={event => chooseProjectRunner(event.target.value)}>
+            <option value="local">Run on: Local</option>
+            <option value="github" hidden disabled>Run on: GitHub Actions</option>
+          </select>}
         <WorkspaceAccount />
       </div>
     </header>

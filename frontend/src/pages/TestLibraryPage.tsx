@@ -1,5 +1,5 @@
 import { Icon } from '../components/Icon'
-import { handlers, recoverProjectRuns } from '../workspace/controller'
+import { handlers, importCiSummary, recoverProjectRuns, restoreWorkspaceDraft } from '../workspace/controller'
 
 export function TestLibraryPage() {
   return (
@@ -11,9 +11,12 @@ export function TestLibraryPage() {
           <p id="libraryProjectDescription" />
           <div className="btnrow">
             <button className="btn" onClick={handlers.h4}><Icon name="add" /> Create test</button>
+            {document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed' &&
+              <button className="btn ghost" type="button" onClick={event => void restoreWorkspaceDraft('describe', event.currentTarget)}>Resume Describe draft</button>}
             <button className="btn ghost" onClick={handlers.h8}>Dashboard</button>
             <button className="btn ghost" onClick={handlers.h9}>Project settings</button>
           </div>
+          <p id="projectDraftStatus" className="statusline draft-status" role="status" />
         </header>
         <div className="project-workspace-grid">
           <section className="card project-test-list" aria-labelledby="projectTestsTitle">
@@ -29,7 +32,7 @@ export function TestLibraryPage() {
             </div>
             <div className="table-scroll" role="region" aria-label="Project tests" tabIndex={0}>
               <table id="plansTable">
-                <thead><tr><th scope="col">Test</th><th scope="col">Script history</th><th scope="col">Action</th></tr></thead>
+                <thead><tr><th scope="col">Test</th><th scope="col">Latest run</th><th scope="col">Actions</th></tr></thead>
                 <tbody />
               </table>
             </div>
@@ -46,6 +49,23 @@ export function TestLibraryPage() {
             </div>
           </section>
         </div>
+        {document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed' &&
+          <details className="card ci-summary-import">
+            <summary>Import k6 CI result</summary>
+            <p className="hint">Attach a k6 JSON summary to an existing test. Include the actual target used by CI.</p>
+            <form onSubmit={event => { event.preventDefault(); void importCiSummary(event.currentTarget) }}>
+              <div className="grid2">
+                <div className="field"><label htmlFor="ciSummaryTest">Test</label><select id="ciSummaryTest" name="plan_id" required /></div>
+                <div className="field"><label htmlFor="ciSummaryFile">k6 summary JSON</label><input id="ciSummaryFile" name="file" type="file" accept=".json,application/json" required /></div>
+                <div className="field"><label htmlFor="ciSummaryTarget">Actual target URL</label><input id="ciSummaryTarget" name="target" type="url" maxLength={500} required /></div>
+                <div className="field"><label htmlFor="ciSummaryEnv">Environment</label><input id="ciSummaryEnv" name="environment" maxLength={100} required /></div>
+                <div className="field"><label htmlFor="ciSummaryRelease">Release or commit</label><input id="ciSummaryRelease" name="release" maxLength={100} required /></div>
+                <div className="field"><label htmlFor="ciSummaryUrl">Pipeline run URL (optional)</label><input id="ciSummaryUrl" name="pipeline_url" type="url" maxLength={2048} /></div>
+              </div>
+              <button className="btn sm" type="submit">Import and open report</button>
+              <p id="ciSummaryStatus" role="status" />
+            </form>
+          </details>}
         <details className="card project-reports">
           <summary>Runs &amp; reports</summary>
           <div className="btnrow">

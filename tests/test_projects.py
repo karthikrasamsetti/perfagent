@@ -55,6 +55,101 @@ def test_names_are_case_insensitively_unique_within_their_scope(setup):
     assert client.post("/api/scripts/upload", json={**script, "filename": "../checkout.js"}).status_code == 400
 
 
+def test_workspace_drafts_are_scoped_and_leave_the_approved_plan_intact(setup):
+    client, _, _, _, _ = setup
+    commerce, payments = (project(client, name)["project_id"] for name in ("Commerce", "Payments"))
+    assert client.put("/api/plans/plan/project", json={"project_id": commerce}).status_code == 200
+    describe = f"/api/projects/{commerce}/drafts/describe"
+    draft = {"name": "New checkout", "fields": {"duration": "12"}, "endpoints": [{"body": "{"}]}
+    assert client.put(describe, json={"payload": draft}).status_code == 200
+    response = client.get(describe)
+    assert response.json()["draft"] == draft
+    assert response.headers["cache-control"] == "no-store"
+    assert client.get(f"/api/projects/{payments}/drafts/describe").json()["draft"] is None
+    assert client.put(describe, json={"payload": {"body": "x" * 256_001}}).status_code == 413
+
+    original = client.get("/api/plans/plan").json()
+    review = {"model": {**original["load_model"], "test_name": "Edited checkout"}, "raw": "{", "rowMode": "unique"}
+    url = f"/api/projects/{commerce}/drafts/review?plan_id=plan"
+    assert client.put(url, json={"payload": review}).status_code == 200
+    assert client.get(url).json()["draft"] == review
+    assert client.get(f"/api/projects/{payments}/drafts/review?plan_id=plan").status_code == 404
+    assert client.get("/api/plans/plan").json() == original
+
+
+def test_import_k6_ci_result_is_scoped_deduplicated_and_reportable(setup):
+    client, _, _, _, _ = setup
+    project_id, other = (project(client, name)["project_id"] for name in ("Commerce", "Payments"))
+    assert client.put("/api/plans/plan/project", json={"project_id": project_id}).status_code == 200
+    summary = {"metrics": {
+        "http_reqs": {"values": {"count": 10, "rate": 5}},
+        "http_req_duration": {"values": {"p(95)": 80}, "thresholds": {"p(95)<100": {"ok": True}}},
+        "http_req_failed": {"values": {"rate": 0.1}},
+    }}
+    fields = {"plan_id": "plan", "target": "https://fixture.test", "environment": "qa",
+              "release": "v2", "pipeline_url": "https://dev.azure.com/team/project/_build/results?buildId=10"}
+    url = f"/api/projects/{project_id}/ci-results"
+
+    def upload(path=url, data=fields, artifact=summary):
+        return client.post(path, data=data, files={"file": ("summary.json", json.dumps(artifact), "application/json")})
+
+    assert upload(f"/api/projects/{other}/ci-results").status_code == 404
+    assert upload(data={**fields, "pipeline_url": "https://fixture.test/?token=secret"}).status_code == 422
+    assert upload(artifact={"metrics": {"http_reqs": []}}).status_code == 422
+    result = upload()
+    assert result.status_code == 200, result.text
+    run_id = result.json()["run_id"]
+    assert upload().json() == {"run_id": run_id, "reused": True}
+    report = client.get(f"/api/runs/{run_id}/saved-report").json()
+    assert report["verdict"]["overall_passed"] is True
+    assert report["execution"]["pipeline_url"] == fields["pipeline_url"]
+    assert report["execution"]["mode"] == "external"
+    assert report["snapshot"]["latency"]["p99_ms"] is None
+    assert report["release_readiness"]["status"] == "needs_evidence"
+    runs = client.get(f"/api/reporting/runs?project_id={project_id}&role=engineer").json()["runs"]
+    assert len(runs) == 1 and runs[0]["run_id"] == run_id and runs[0]["p99_ms"] is None
+    assert client.get(f"/api/runs/{run_id}/report/download").status_code == 200
+
+
+def test_ci_publisher_credentials_are_scoped_and_revocable(setup):
+    client, _, _, _, _ = setup
+    project_id, other = (project(client, name)["project_id"] for name in ("Commerce", "Payments"))
+    assert client.put("/api/plans/plan/project", json={"project_id": project_id}).status_code == 200
+    path = f"/api/projects/{project_id}/ci-publishers"
+    config = {"name": "Staging", "provider": "azure", "plan_id": "plan", "environment": "qa",
+              "target": "https://fixture.test"}
+    response = client.post(path, json=config)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    publisher = response.json()
+    assert "token" not in client.get(path).json()["publishers"][0]
+    assert client.post(f"/api/projects/{other}/ci-publishers", json=config).status_code == 404
+
+    endpoint = f"/api/ci-publishers/{publisher['id']}/results"
+    summary = {"metrics": {"http_reqs": {"count": 2, "rate": 1},
+                           "http_req_duration": {"p(95)": 95, "thresholds": {"p(95)<90": True}},
+                           "http_req_failed": {"value": 0}}}
+
+    def upload(token):
+        return client.post(endpoint, headers={"Authorization": f"Bearer {token}"},
+                           data={"release": "ci-42", "environment": "override"},
+                           files={"file": ("summary.json", json.dumps(summary), "application/json")})
+
+    assert upload("incorrect").status_code == 401
+    result = upload(publisher["token"])
+    assert result.status_code == 200, result.text
+    run_id = result.json()["run_id"]
+    assert upload(publisher["token"]).json() == {"run_id": run_id, "reused": True}
+    assert client.get(path).json()["publishers"][0]["last_run_id"] == run_id
+    report = client.get(f"/api/runs/{run_id}/saved-report").json()
+    assert report["execution"]["environment"] == "qa"
+    assert report["verdict"]["overall_passed"] is False
+    assert client.delete(f"/api/projects/{other}/ci-publishers/{publisher['id']}").status_code == 404
+    assert client.delete(f"{path}/{publisher['id']}").status_code == 200
+    assert upload(publisher["token"]).status_code == 401
+    assert client.get(f"/api/runs/{run_id}/saved-report").status_code == 200
+
+
 def test_admin_dashboard_requires_server_token(setup, monkeypatch):
     from perfagent.api import projects
     client, _, _, _, _ = setup

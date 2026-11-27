@@ -8,6 +8,9 @@ describe('workspace routes', () => {
   })
   it('recognizes project-scoped screens and test steps', () => {
     expect(resolveRoute('/projects/commerce/dashboard')).toMatchObject({ kind: 'dashboard', projectId: 'commerce' })
+    expect(resolveRoute('/projects/commerce/compare?baseline=a&candidate=b')).toMatchObject({
+      kind: 'compare', projectId: 'commerce', baselineId: 'a', candidateId: 'b',
+    })
     expect(resolveRoute('/projects/commerce/tests/checkout?step=3')).toMatchObject({ kind: 'test', testId: 'checkout', step: 3 })
     expect(resolveRoute('/projects/commerce/tests/new?stage=setup&step=1')).toMatchObject({ kind: 'new-test', setup: true, step: 1 })
     expect(resolveRoute('/projects/commerce/runs/run-a')).toMatchObject({ kind: 'report', runId: 'run-a' })

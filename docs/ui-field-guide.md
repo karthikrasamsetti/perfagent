@@ -14,6 +14,8 @@ A hands-on guide for QA engineers, developers, and release reviewers. Follow the
 | Local workspace | Open the [workspace](http://127.0.0.1:8080/workspace). | Create projects, generate scripts, and execute k6 against a target you’re authorized to test. |
 | Organization workspace | Follow the configured organization's sign-in or invitation flow. | The gateway handles identity and MFA. Hosted sign-in and managed execution require staging verification. |
 
+Use **Performance testing** to create a test or reopen the project workspace. **Results** groups the dashboard, monitoring and activity. Open **More → Project settings** to edit the selected project. [Screen map](workspace-screen-design.md)
+
 The screenshots use sample data. Open the [screenshot gallery](screenshots.md) for mobile views and additional screens.
 
 [![PerfAgent demo home with sample workflow entry points](screenshots/demo-home.png)](screenshots/demo-home.png)
@@ -43,20 +45,26 @@ uv run python -m perfagent.sample_target.app
 
 Duplicate the exercise as a separate test, change the response check from `order_id` to a field that does not exist, regenerate, and run **Verify test**. The HTTP response can succeed while the content check fails. Use the failed check to confirm that your test would catch a broken response. Revert the assertion before the next load run.
 
+## Save unfinished work
+
+- In **Describe**, select **Save Describe draft**. When you return, open the project’s Test Library and choose **Resume Describe draft**. Each project keeps one Describe draft. It preserves workload fields and unfinished request text.
+- In **Review plan**, select **Save Review draft**. Reopen that test’s Review step and select **Restore saved draft**. The snapshot keeps request edits, checks, captures, selected tool, and the dataset reference when available. Review validates the form before saving. An unfinished advanced JSON edit can be restored separately.
+- Drafts are stored by the local PerfAgent backend. Save again to update the snapshot. Use **Approve & continue to Verify** when the plan is ready to generate a script.
+
 ## Feature map
 
 | Where | Features and how to use them | What they give you |
 | --- | --- | --- |
-| **Projects / Project workspace** | Create and open a project. Search its Test Library, resume a draft or saved script, open the latest report, or inspect the Git framework tree. | Keeps workloads, scripts, and results together by application. |
+| **Projects / Project workspace** | Create and open a project. Search its Test Library, choose **Resume review** or **Verify script**, open the latest report, or inspect the Git framework tree. | Keeps workloads, scripts, and results together by application. |
 | **Describe** | Enter endpoints manually, import OpenAPI/Swagger, Postman, or HAR, or use conversation mode with a configured provider. Enter target, request methods, paths, traffic model, and any known response checks. | Creates a draft from the information available about the application. Imported routes, sample bodies, and credentials need review. |
 | **Describe → Traffic and duration** | Set VUs, journey-start rate, or HTTP request-rate goal where supported. Choose the duration and phases. Use **Plan from sampled traffic** for aggregate request counts. | Turns a performance question into a workload you can compare with observed traffic. |
 | **Review plan** | Check the AI rationale, edit connection settings, request steps, journey weights, data, captures, and thresholds. Preview requests, then approve. | Makes the workload and assumptions explicit before execution. |
-| **Saved settings** | Save and apply workload profiles, environment presets, or pass-rule sets where offered. Review the loaded values each time. | Reproduces settings across tests while keeping target and acceptance criteria visible. |
+| **Project settings → Reusable settings** | Create or update browser-local environment presets, create instance-wide pass-rule sets, and inspect saved workloads for a test in this project. Open that test’s Review plan to save or apply a workload. | Keeps preset scopes visible and gives teams a predictable place to find reusable settings. |
 | **Verify** | Inspect or edit the script, run syntax validation, verify test requests, or launch a small smoke run. Set release metadata and inspect the execution settings. | Finds bad inputs and script problems before sustained traffic. Imported and edited scripts can define their own execution settings. |
 | **Script history** | From Test Library, choose **View history**. Expand **Script history** and use **View script** or **Download**. | Preserves versions for investigation. Opening a preview leaves the current execution selection in place. Smoke artifacts are listed separately. |
 | **Live Run** | Watch metrics, logs, and observed versus planned load. Stop the run or copy its link. | Shows whether the generator reached the intended workload and when failures began. An active link reconnects to the existing run. |
 | **Report / Runs & reports** | Inspect thresholds, request and journey results, timeline samples, endpoint timing phases, checks, and logs. Export HTML or JSON. Use **Recover interrupted local runs** if needed. | Preserves the evidence and can recover partial results from the last checkpoint after an interruption. |
-| **Dashboard** | Filter by test, environment, release, and date where available. Inspect trends, compare saved runs, and open the underlying reports. | Finds changes across runs and puts one-off measurements in context. |
+| **Dashboard** | Choose **Dashboard view** for an executive overview, QA results, engineering details, or a basic summary. Filter by test, environment, release, and date where available. Use **Compare runs** to choose a baseline and candidate, swap them, or share a link to the selected pair. | Finds changes across runs, flags comparability gaps, and ranks endpoint p95 changes when both runs have matching evidence. |
 | **Monitoring** | Open bundled Grafana and Prometheus, or link your own dashboard. Check the PerfAgent metrics status in the local workspace. | Connects load evidence with monitoring tools used by your team. |
 | **Activity / Administration** | Inspect audit and AI traces for plans, scripts and runs. Use Administration only with configured administrative access. | Helps trace changes and review AI usage or all-project totals. |
 | **Git / CI** | Use **Save to Git**, import a script or framework, or use **Run in Jenkins** when configured. A saved JSON report can feed the CI release gate. | Makes workloads versionable and lets a delivery pipeline consume measured evidence. |
@@ -117,6 +125,8 @@ Start with **Release readiness**, **k6 verdict**, and **What happened**. Then us
 | **Timeline and logs** | Align changes with ramp-up, hold, and ramp-down. Read the timeline’s aggregation label before treating an early point as an interval value. |
 | **Release budgets** | Check absolute p95, error rate, minimum throughput, or allowed p95 increase against the approved baseline. A k6 threshold pass can coexist with a blocked release decision. |
 
+**Check traffic delivery.** Live Run marks rates as provisional. The completed Report and HTML export show the planned rate, achieved average, and shortfall for fixed request or journey rate goals. If a test plans 15 req/s and delivers 11 req/s, the shortfall is 4 req/s even when all latency thresholds pass. Look for the first recorded drop and its available phase, active VUs, cumulative throughput, and p95. These measurements help investigate limited VU capacity or slower requests. A recorded drop time marks the first sample that saw it.
+
 **Baseline exercise**
 
 1. Open a completed full run with passing thresholds and no dropped iterations. Under **Release readiness**, open **Set release budgets and approve this run as the baseline**.
@@ -127,9 +137,11 @@ Start with **Release readiness**, **k6 verdict**, and **What happened**. Then us
 
 Checks describe individual responses. Thresholds judge aggregate run metrics. Release budgets judge a candidate against release criteria and, when applicable, a comparable baseline. [k6 thresholds](https://grafana.com/docs/k6/latest/using-k6/thresholds/)
 
-[![Run report with release verdict and supporting metrics](screenshots/report-decision.png)](screenshots/report-decision.png)
+[![Run report with release verdict and supporting metrics](screenshots/release-report.png)](screenshots/release-report.png)
 
-[![Dashboard with project release readiness and historical metrics](screenshots/dashboard-decision.png)](screenshots/dashboard-decision.png)
+[![Dashboard with project release readiness and historical metrics](screenshots/release-dashboard.png)](screenshots/release-dashboard.png)
+
+[Compare runs screenshot](screenshots/compare-runs.png) · [Reusable settings screenshot](screenshots/project-settings-presets.png)
 
 ## Monitor the run and the service
 

@@ -100,7 +100,7 @@ for t in $TESTS; do
     continue
   fi
   echo "=== $t (environment: $ENVIRONMENT) ==="
-  k6 run --summary-export "results/$t-summary.json" "tests/$t/loadtest.js"
+  k6 run --summary-trend-stats "avg,min,med,max,p(90),p(95),p(99)" --summary-export "results/$t-summary.json" "tests/$t/loadtest.js"
   rc=$?
   case $rc in
     0)  echo "PASS   $t" ;;
@@ -146,7 +146,7 @@ $status = 0
 foreach ($t in $tests) {
   if (-not (Test-Path "tests/$t/loadtest.js")) { Write-Host "No such test: $t"; $status = 1; continue }
   Write-Host "=== $t (environment: $Environment) ==="
-  & k6 run --summary-export "results/$t-summary.json" "tests/$t/loadtest.js"
+  & k6 run --summary-trend-stats "avg,min,med,max,p(90),p(95),p(99)" --summary-export "results/$t-summary.json" "tests/$t/loadtest.js"
   switch ($LASTEXITCODE) {
     0  { Write-Host "PASS   $t" }
     99 { Write-Host "FAIL   $t - thresholds breached"; $status = 1 }
@@ -191,6 +191,10 @@ on:
         description: "Environment file under @@FW@@/environments (without .env)"
         default: dev
         required: true
+      release:
+        description: "Optional release or commit label"
+        required: false
+        type: string
   # Uncomment to run on every pull request that touches the framework:
   # pull_request:
   #   paths: ["@@FW@@/**"]
@@ -208,6 +212,7 @@ jobs:
     env:
       TEST: ${{ inputs.test || 'all' }}
       PERF_ENV: ${{ inputs.environment || 'dev' }}
+      CI_RELEASE: ${{ inputs.release || github.sha }}
 @@SECRETS@@    steps:
       - uses: actions/checkout@v4
 
@@ -217,6 +222,35 @@ jobs:
 
       - name: Run performance tests
         run: sh scripts/run-tests.sh "$TEST" "$PERF_ENV"
+
+      - name: Record workload identity
+        if: always()
+        run: |
+          python3 - <<'PYCODE'
+          import hashlib, json, os, re, subprocess
+          from pathlib import Path
+
+          test, environment = os.environ["TEST"], os.environ["PERF_ENV"]
+          if not all(re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", value)
+                     for value in (test, environment)):
+              raise SystemExit(0)
+          summary = Path("results") / f"{test}-summary.json"
+          if not summary.is_file():
+              raise SystemExit(0)
+          root = Path("tests") / test
+          inputs = [p for p in root.rglob("*") if p.is_file()
+                    and p.name not in {"test.json", "plan.json"}]
+          inputs += [Path("environments") / f"{environment}.env", Path("scripts/run-tests.sh")]
+          digest = hashlib.sha256()
+          for path in sorted(inputs):
+              digest.update(str(path).encode() + bytes(1))
+              digest.update(hashlib.sha256(path.read_bytes()).digest())
+          digest.update(subprocess.check_output(["k6", "version"]))
+          summary.with_name(f"{test}-workload.json").write_text(json.dumps({
+              "version": digest.hexdigest(), "test": test, "environment": environment,
+              "commit": os.environ["GITHUB_SHA"],
+          }))
+          PYCODE
 
       - name: Upload k6 results
         if: always()
@@ -352,9 +386,16 @@ parameters:
     displayName: "Environment file under @@FW@@/environments"
     type: string
     default: dev
+  - name: agentPool
+    displayName: "Self-hosted Linux agent pool, or Microsoft-hosted"
+    type: string
+    default: Microsoft-hosted
 
 pool:
-  vmImage: ubuntu-latest
+  ${{ if eq(parameters.agentPool, 'Microsoft-hosted') }}:
+    vmImage: ubuntu-latest
+  ${{ else }}:
+    name: ${{ parameters.agentPool }}
 
 steps:
   - checkout: self

@@ -46,7 +46,7 @@ from perfagent.analyzer.baseline import compare, metrics_from_snapshot, no_basel
 from perfagent.analyzer.diagnostics import Finding, diagnose
 from perfagent.observability.correlation import correlate
 from perfagent.analyzer.verdict import evaluate_k6_summary
-from perfagent.analyzer.report_evidence import report_evidence
+from perfagent.analyzer.report_evidence import report_evidence, traffic_delivery
 from perfagent.api import access
 from perfagent.api.access import (
     MANAGED_EXECUTION_DETAIL, WorkspaceAccess, managed_execution_blocked, require_local_execution,
@@ -58,6 +58,8 @@ from perfagent.api.export_routes import router as export_router
 from perfagent.api.git_import_routes import router as git_import_router
 from perfagent.api.integration_routes import router as integration_router
 from perfagent.api.jenkins_routes import router as jenkins_router
+from perfagent.api.github_actions import router as github_actions_router
+from perfagent.api.github_connection import router as github_connection_router
 from perfagent.api.project_access import enforce_project_access
 from perfagent.api.release_policies import release_readiness, router as release_policy_router
 from perfagent.api.reporting_routes import router as reporting_router
@@ -126,6 +128,8 @@ app.include_router(chat_router)
 app.include_router(reporting_router)
 app.include_router(release_policy_router)
 app.include_router(projects_router)
+app.include_router(github_actions_router)
+app.include_router(github_connection_router)
 _configure_logging()
 _log = get_logger("perfagent.api")
 
@@ -370,6 +374,9 @@ def get_saved_report(result_id: str) -> dict:
             plan = s.get(PlanRow, r.plan_id)
             report["project_id"] = plan.project_id if plan else None
             report["execution"] = {**saved_identity(r, s), **report.get("execution", {})}
+            if report["execution"].get("source") == "ci_summary" and not report.get("ci_analysis"):
+                from perfagent.analyzer.ci_summary import ci_report_narrative
+                report["narrative"] = ci_report_narrative(report["snapshot"], report["verdict"])
             if report.get("baseline"):
                 report["baseline"] = refresh_baseline_display(report["baseline"])
             return {**report, "evidence": report_evidence(report),
@@ -1273,6 +1280,7 @@ def run_status(run_id: str) -> dict:
             and not run.metadata.get("script_edited") else None,
         },
         "snapshot": run.snapshot,
+        "traffic_delivery": traffic_delivery(run.metadata, run.snapshot, run.samples, run.status),
         "logs": list(getattr(run, "logs", []) or [])[-200:],   # recent k6 output lines
     }
 

@@ -151,6 +151,8 @@ def approve_release_policy(run_id: str, body: PolicyInput, request: Request) -> 
                 422,
                 "Choose a completed full run with passing thresholds and no dropped iterations.",
             )
+        if body.budgets.max_p95_regression_percent is not None and not report["execution"].get("workload_version"):
+            raise HTTPException(422, "A regression budget needs a run with a recorded workload identity.")
         if body.budgets.max_p95_regression_percent is not None and not measurements(report).get(
             "p95_ms"
         ):

@@ -145,6 +145,7 @@ def narrate(
     snapshot: dict,
     verdict: dict,
     provider: LLMProvider | None,
+    *, fallback_on_error: bool = True,
 ) -> Narrative:
     """Produce a stakeholder narrative. Uses the LLM if available, else a fallback."""
     if provider is None:
@@ -158,4 +159,6 @@ def narrate(
     try:
         return provider.structured(response_model=Narrative, system=_SYSTEM, user=user)
     except Exception:  # noqa: BLE001
+        if not fallback_on_error:
+            raise
         return _fallback_narrative(target, snapshot, verdict)

@@ -1,6 +1,7 @@
 import { Icon } from '../components/Icon'
 import type { CSSProperties } from 'react'
-import { handlers, openDashboardTrendPoint, refreshDashboardTrend } from '../workspace/controller'
+import { initializeDisabled } from '../components/initializeDisabled'
+import { handlers, openRunComparison, swapRunComparison, showView, openDashboardTrendPoint, refreshDashboardTrend } from '../workspace/controller'
 
 export function DashboardPage() {
 return <>
@@ -9,31 +10,28 @@ return <>
 <div className={"project-context"} id={"projectDashboardSummary"} role={"status"}>
 
 </div>
-<div className="card dashboard-results">
-<div className="section-header dashboard-heading">
-<h2>Performance overview</h2>
-<button className="btn ghost sm refresh-action" type="button" aria-label="Refresh dashboard" title="Refresh dashboard" onClick={handlers.h79}><Icon name="refresh" /></button>
-<small className="refresh-caption" id="sdRefreshStatus">Updates automatically</small>
-<div className={"spacer"}>
-
-</div>
-<label htmlFor={"sdRole"} style={{"margin": "0", "fontSize": "12px"} as CSSProperties}>
-{"View as"}
-</label>
-<select id={"sdRole"} style={{"width": "auto", "padding": "5px 9px"} as CSSProperties} onChange={handlers.h80}>
-<option value={"executive"}>
-{"Executive"}
-</option>
-<option value={"qa_lead"}>
-{"QA lead"}
-</option>
-<option value={"engineer"}>
-{"Engineer"}
-</option>
-<option value={"viewer"}>
-{"Viewer"}
-</option>
-</select>
+<div className="card dashboard-results" id="dashboardOverview">
+<header className="section-header dashboard-heading">
+  <div>
+    <h2>Performance overview</h2>
+    <div className="dashboard-refresh">
+      <small className="refresh-caption" id="sdRefreshStatus">Refresh to check for updates</small>
+      <button className="btn ghost sm refresh-action" type="button" aria-label="Refresh dashboard" title="Refresh dashboard" onClick={handlers.h79}><Icon name="refresh" /></button>
+    </div>
+  </div>
+  <button className="btn ghost sm" id="openRunComparison" type="button" onClick={() => openRunComparison()}>Compare runs</button>
+</header>
+<div className="dashboard-audience">
+  <div className="field">
+    <label htmlFor="sdRole">Dashboard view</label>
+    <select id="sdRole" aria-describedby="sdRoleHelp" onChange={handlers.h80}>
+      <option value="executive">Executive overview</option>
+      <option value="qa_lead">QA results</option>
+      <option value="engineer">Engineering details</option>
+      <option value="viewer">Basic summary</option>
+    </select>
+  </div>
+  <p id="sdRoleHelp">Release readiness, run outcomes, and key performance metrics.</p>
 </div>
 <details className="dashboard-filters">
 <summary>Filters</summary>
@@ -185,8 +183,13 @@ return <>
 <div className={"muted"} id={"sdEmpty"} style={{"display": "none", "padding": "10px 2px"} as CSSProperties}>
 {"No runs recorded yet. Run a plan to populate this."}
 </div>
-<details className="dashboard-compare">
-<summary>Compare saved runs</summary>
+</div>
+<section className="card dashboard-compare" id="runComparisonPage" hidden aria-labelledby="runComparisonTitle">
+<header className="section-header">
+  <h2 id="runComparisonTitle" tabIndex={-1}>Compare runs</h2>
+  <button className="btn ghost sm" type="button" onClick={() => showView('dashboard')}>Back to dashboard</button>
+</header>
+<p className="hint">Select two of the project’s 50 most recent saved runs. Use comparable workloads for release decisions.</p>
 <div className={"grid2"}>
 <div className={"field"}>
 <label htmlFor={"sdCompareA"}>
@@ -198,19 +201,23 @@ return <>
 </div>
 <div className={"field"}>
 <label htmlFor={"sdCompareB"}>
-{"Comparison run"}
+{"Candidate run"}
 </label>
 <select id={"sdCompareB"} onChange={handlers.h88}>
 
 </select>
 </div>
 </div>
+<div className="btnrow comparison-actions">
+  <button id="runComparisonSwap" className="btn ghost sm" type="button" onClick={swapRunComparison} ref={initializeDisabled}>Swap runs</button>
+  <a id="runComparisonLink" className="btn ghost sm" hidden>Link to this comparison</a>
+</div>
+<p id="runComparisonStatus" role="status" />
 <div id={"sdComparison"} className={"table-scroll"} aria-live={"polite"}>
 
 </div>
-</details>
-
-</div>
+<div id="runComparisonEndpoints" className="table-scroll" aria-live="polite" />
+</section>
 </div>
 </section>
 </>

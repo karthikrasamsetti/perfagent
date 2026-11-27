@@ -1,3 +1,4 @@
+import { IntegrationsPage } from '../pages/IntegrationsPage'
 import type { CSSProperties } from 'react'
 import { handlers } from '../workspace/controller'
 import { HomePage } from '../pages/HomePage'
@@ -48,6 +49,7 @@ return <>
 <DashboardPage />
 <TestLibraryPage />
 <MonitoringPage />
+<IntegrationsPage />
 <ActivityPage />
 </main>
 </div>

@@ -18,14 +18,16 @@ def gate_report(report: object, *, environment: str | None = None, release: str 
         return 2
     if release is not None and execution.get("release_label") != release:
         return 2
-    if report.get("status") != "finished" or execution.get("mode") != "full":
+    external = execution.get("mode") == "external" and execution.get("source") == "ci_summary"
+    if report.get("status") != "finished" or (execution.get("mode") != "full" and not external):
         return 2
 
     status = decision.get("status")
     if status == "blocked":
         return 1
     verdict = report.get("verdict")
-    if status == "ready" and isinstance(verdict, dict) and verdict.get("overall_passed") is True:
+    if (status == "ready" and isinstance(verdict, dict) and verdict.get("overall_passed") is True
+            and (not external or execution.get("workload_version"))):
         return 0
     return 2
 

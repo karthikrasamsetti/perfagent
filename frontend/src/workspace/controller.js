@@ -15,6 +15,14 @@ let planModel=null;        // the editable plan object
 let dataColumns=[];        // uploaded data file columns
 
 /* ---------- stepper ---------- */
+export function updateTestFocus(n){
+  const title=n===5 ? reportContext?.testName : (n===1 ? newTestName : planModel?.test_name || newTestName);
+  document.getElementById('focusTestName').textContent=title || 'Test workspace';
+  const target=n===5 ? reportContext?.target : n>1 ? planModel?.target_base_url : document.getElementById('modeManual')?.offsetWidth ? document.getElementById('target')?.value.trim() : '';
+  const focusTarget=document.getElementById('focusTarget');
+  focusTarget.hidden=!target;
+  focusTarget.textContent=target ? 'Target · '+target : '';
+}
 function goStep(n){
   const priorPanel=document.querySelector('#view-create.show .panel.show');
   const shouldMoveFocus=priorPanel&&priorPanel.id!=='panel'+n&&priorPanel.contains(document.activeElement);
@@ -44,6 +52,7 @@ function goStep(n){
       s.disabled=si!==n&&!canOpenStep(si);
     }
   });
+  updateTestFocus(n);
   const announcement=document.getElementById('workflowAnnouncement');
   const activeStep=document.querySelector('.step.active');
   if(announcement&&activeStep){
@@ -54,8 +63,13 @@ function goStep(n){
   if(document.documentElement.dataset.tour!=='true')window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
 
 publishStep(n);
+window.dispatchEvent(new Event('perfagent:verify-execution'));
+syncRunnerPicker();
 }
 
+export function verifyExecutionPlanId(){
+  return document.querySelector('#view-create.show #panel3.show') ? currentPlanId||undefined : undefined;
+}
 
 
 
@@ -473,7 +487,24 @@ export function applyTrafficRate(rate){
   schedule.dispatchEvent(new Event('change',{bubbles:true}));
   input.value=String(rate);
   input.dataset.trafficRate=String(rate);
+  updateDescribeWorkload();
 }
+export function updateDescribeWorkload(){
+  const output=document.getElementById('describeWorkloadValues');
+  if(!output)return;
+  const value=id=>document.getElementById(id).value;
+  const schedule=value('draftSchedule'), users=value('maxUsers'), duration=value('duration');
+  const settings={
+    rate:[value('draftRequestRate'),'requests/s goal'],
+    'journey-rate':[value('draftJourneyRate'),'journey starts/s'],
+    'ramping-arrival-rate':[Math.max(value('draftStartRate'),...[0,1,2].map(index=>Number(value('draftRateTarget'+index)))),'peak journey starts/s'],
+    'shared-iterations':[value('draftIterations'),'total iterations'],
+    'per-vu-iterations':[value('draftIterations'),'iterations per user'],
+  }[schedule];
+  const userLabel=['rate','journey-rate','ramping-arrival-rate'].includes(schedule)?'preallocated VUs':'VUs';
+  output.textContent=[settings?.[0] !== undefined&&settings[0]!==''?settings.join(' '):'',users?users+' '+userLabel:'',duration?duration+' s':''].filter(Boolean).join(' · ');
+}
+
 function setWorkflowBusy(button, busy){
   button.disabled=busy;
   if(busy) button.setAttribute('aria-busy','true');
@@ -487,6 +518,109 @@ function invalidWorkflowField(input, message, feedbackId){
   input.setAttribute('aria-errormessage',feedbackId);
   input.focus();
   throw new Error(message);
+}
+
+const describeDraftFields=[
+  'target','goal','draftSchedule','duration','profileType','draftRequestRate','draftJourneyRate',
+  'draftIterations','draftStartRate','draftRampUp','draftHold','draftRampDown','maxUsers',
+  'draftP95','draftErrorRate',...[0,1,2].flatMap(index=>['draftRateDuration'+index,'draftRateTarget'+index]),
+];
+
+function workspaceDraftUrl(stage,projectId=currentProject?.project_id,planId=currentPlanId){
+  return '/api/projects/'+encodeURIComponent(projectId)+'/drafts/'+stage+
+    (stage==='review'?'?plan_id='+encodeURIComponent(planId):'');
+}
+
+export async function saveWorkspaceDraft(stage,button){
+  const projectId=currentProject?.project_id,planId=currentPlanId;
+  if(!projectId||(stage==='review'&&!planId)||button.disabled)return;
+  const status=document.getElementById(stage+'DraftStatus');
+  setWorkflowBusy(button,true);
+  status.textContent='Saving draft…';
+  try{
+    const raw=document.getElementById('rawToggle').checked;
+    const payload=stage==='describe'?{
+      name:newTestName,
+      fields:Object.fromEntries(describeDraftFields.map(id=>[id,document.getElementById(id).value])),
+      endpoints:[...document.querySelectorAll('#endpoints .endpoint')].map(row=>({
+        method:row.querySelector('select').value,path:row.querySelector('[aria-label="Endpoint path"]').value,
+        body:row.querySelector('.bodyInput').value,check:row.querySelector('.draftJsonPath').value,
+      })),
+      sampledRate:document.getElementById('draftRequestRate').dataset.trafficRate,
+    }:{
+      model:{...planModel,headers:readHeaders()},tool:document.getElementById('tool').value,
+      raw:raw?document.getElementById('planJson').value:null,
+      dataFileId:currentDataFileId,rowMode:dataRowMode,
+    };
+    await requestJson(workspaceDraftUrl(stage,projectId,planId),{
+      method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({payload}),
+    });
+    if(currentProject?.project_id===projectId&&(stage==='describe'||currentPlanId===planId)){
+      status.textContent='Draft saved. Restore it when you return.';
+    }
+  }catch(error){status.textContent=error.message;}
+  finally{setWorkflowBusy(button,false);}
+}
+
+export async function restoreWorkspaceDraft(stage,button){
+  const projectId=currentProject?.project_id,planId=currentPlanId;
+  if(!projectId||(stage==='review'&&!planId)||button.disabled)return;
+  const libraryStatus=document.getElementById('projectDraftStatus');
+  const status=stage==='describe'?libraryStatus:document.getElementById('reviewDraftStatus');
+  setWorkflowBusy(button,true);
+  status.textContent='Loading draft…';
+  try{
+    const {draft}=await requestJson(workspaceDraftUrl(stage,projectId,planId),{cache:'no-store'});
+    if(currentProject?.project_id!==projectId||currentPlanId!==planId||
+      !button.closest('.view')?.classList.contains('show')||(stage==='review'&&!document.getElementById('panel2').classList.contains('show')))return;
+    if(!draft){status.textContent='No '+(stage==='describe'?'Describe':'Review')+' draft saved yet.';return;}
+    if(stage==='describe'){
+      if(typeof draft.name!=='string'||!draft.name||!Array.isArray(draft.endpoints))throw Error('This Describe draft is incomplete.');
+      document.getElementById('newTestName').value=draft.name;
+      startNamedTest();
+      if(currentPlanId!==null||!document.getElementById('panel1').classList.contains('show'))return;
+      for(const id of describeDraftFields){
+        if(typeof draft.fields?.[id]==='string')document.getElementById(id).value=draft.fields[id];
+      }
+      if(typeof draft.sampledRate==='string')document.getElementById('draftRequestRate').dataset.trafficRate=draft.sampledRate;
+      document.getElementById('endpoints').replaceChildren();
+      for(const endpoint of draft.endpoints){
+        addEndpoint(endpoint.method,endpoint.path,endpoint.body);
+        document.querySelector('#endpoints .endpoint:last-child .draftJsonPath').value=endpoint.check||'';
+      }
+      updateDescribeWorkload();
+      libraryStatus.textContent='';
+      document.getElementById('describeDraftStatus').textContent='Describe draft restored.';
+      return;
+    }
+    if(!draft.model?.load_profile||!Array.isArray(draft.model?.scenarios))throw Error('This Review draft is incomplete.');
+    let dataset=null;
+    if(draft.dataFileId){
+      try{dataset=await requestJson('/api/data/'+encodeURIComponent(draft.dataFileId));}catch{}
+    }
+    if(currentProject?.project_id!==projectId||currentPlanId!==planId||
+      !button.closest('.view')?.classList.contains('show')||!document.getElementById('panel2').classList.contains('show'))return;
+    planModel=draft.model;
+    resetReviewState();
+    if(dataset){
+      currentDataFileId=dataset.data_file_id;
+      dataColumns=dataset.fields||[];
+      dataFileInfo={filename:dataset.filename,row_count:dataset.row_count,sample_rows:dataset.sample_rows||[]};
+    }
+    if(['random','sequential','unique'].includes(draft.rowMode))dataRowMode=draft.rowMode;
+    const tool=document.getElementById('tool');
+    if([...tool.options].some(option=>option.value===draft.tool))tool.value=draft.tool;
+    renderPlanForm();renderRawFromModel();
+    const rawToggle=document.getElementById('rawToggle');
+    rawToggle.checked=typeof draft.raw==='string';
+    toggleRaw();
+    if(rawToggle.checked){
+      document.getElementById('planJson').value=draft.raw;
+      rawToggle.closest('details').open=true;
+    }
+    status.textContent=draft.dataFileId&&!dataset?'Draft restored. Reattach the dataset before approving.':'Review draft restored. Approve to generate a script.';
+  }catch(error){status.textContent=error.message;}
+  finally{setWorkflowBusy(button,false);}
 }
 
 async function doPlan(){
@@ -575,6 +709,7 @@ async function doPlan(){
     document.getElementById('planMeta').style.display='inline-flex';
     document.getElementById('planMeta').textContent='drafted by '+j.provider;
     status.textContent='';
+    document.getElementById('reviewDraftStatus').textContent='';
     goStep(2);
     if(moveFocus&&document.activeElement===document.body) document.querySelector('.step.active')?.focus({preventScroll:true});
     loadPlans();
@@ -675,7 +810,7 @@ function applySuggestedChecks(){
 }
 
 /* ---------- SLA / threshold profiles ---------- */
-async function loadSlaProfiles(){
+export async function loadSlaProfiles(){
   try{
     const j=await (await fetch('/api/sla')).json();
     window._slaProfiles=j.profiles||[];
@@ -737,6 +872,7 @@ function reviewLoadChart(profile, stages, duration, peak){
 }
 
 function renderSummary(){
+  if(document.querySelector('#panel2.show'))updateTestFocus(2);
   const summary=document.getElementById('planSummary');
   if(!summary||!planModel) return;
 
@@ -2206,6 +2342,39 @@ async function ensureScriptId(){
   return currentScriptId;
 }
 
+function renderTrafficDelivery(id,delivery){
+  const host=document.getElementById(id);
+  host.hidden=!delivery;
+  if(!delivery){host.replaceChildren();return;}
+  const number=(value,unit)=>Number.isFinite(value)?esc(Number(value.toFixed(4)))+' '+unit:'Unavailable';
+  const live=id==='liveTrafficDelivery';
+  const context=['starting','preparing','running'].includes(delivery.status)
+    ?'Provisional averages so far.' : delivery.status&&delivery.status!=='finished'
+      ?'Partial run averages. The full workload was not completed.' : 'Measured averages across the run.';
+  const rows=delivery.rates.map(rate=>'<tr><th scope="row">'+esc(rate.label)+'</th><td>'+number(rate.target,rate.unit)+
+    '</td><td>'+number(rate.achieved,rate.unit)+'</td><td>'+number(rate.shortfall,rate.unit)+'</td></tr>').join('');
+  const table=rows?'<div class="table-scroll" role="region" aria-label="Planned and achieved traffic" tabindex="0"><table><thead><tr><th>Traffic</th><th>Planned</th><th>Achieved</th><th>Shortfall</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'';
+  const first=delivery.first_drop;
+  const details=[
+    delivery.dropped_iterations!=null?number(delivery.dropped_iterations,'dropped iterations'):null,
+    delivery.observed_vus!=null?'Peak '+number(delivery.observed_vus,'VUs'):null,
+    delivery.planned_vus!=null?'Planned '+number(delivery.planned_vus,'VUs'):null,
+    delivery.p95_ms!=null?'p95 '+number(delivery.p95_ms,'ms'):null,
+  ].filter(Boolean);
+  const sample=first?[
+    'First recorded drop at '+number(first.elapsed_s,'s'),
+    first.phase?esc(first.phase):null,
+    first.active_vus!=null?number(first.active_vus,'active VUs'):null,
+    first.rps!=null?number(first.rps,'req/s')+' so far':null,
+    first.p95_ms!=null?'p95 '+number(first.p95_ms,'ms')+' so far':null,
+  ].filter(Boolean).join(' · '):delivery.dropped_iterations>0?'First drop timing unavailable.':'';
+  host.innerHTML=(live?'':'<h2>Traffic delivery</h2>')+'<p class="hint">'+context+'</p>'+table+
+    (details.length?'<p class="traffic-delivery-detail">'+details.join(' · ')+'</p>':'')+
+    (sample?'<p class="traffic-delivery-detail">'+sample+'</p>':'')+
+    ((delivery.rates.some(rate=>rate.shortfall>0)||delivery.dropped_iterations>0)
+      ?'<p class="hint">Compare virtual-user allocation and latency to investigate the shortfall or drops.</p>':'');
+}
+
 async function runScript(smoke=false){
   if(pollTimer||runStarting){showError("Wait for the active run to finish first.");return;}
   runStarting=true;
@@ -2215,6 +2384,7 @@ async function runScript(smoke=false){
   currentRunId=null;
   goStep(4);
   resetChart();
+  renderTrafficDelivery('liveTrafficDelivery',null);
   document.getElementById('liveRunScope').textContent=smoke?'Smoke test':'Full workload';
   document.getElementById('runPill').textContent='Starting';
   document.getElementById('runPill').className='pill ghost';
@@ -2256,6 +2426,7 @@ async function pollRun(existing){
     document.getElementById('mElapsed').textContent=(j.elapsed_s??0)+'s';
     document.getElementById('mReqs').textContent=s.requests??0;
     const planned=j.planned_load||{};
+    renderTrafficDelivery('liveTrafficDelivery',j.traffic_delivery);
     const runScope=[j.mode==='smoke'?'Smoke test':'Full workload'];
     if(j.target)runScope.push(j.target);
     if(planned.duration_seconds)runScope.push(planned.duration_seconds+' s planned');
@@ -2271,8 +2442,8 @@ async function pollRun(existing){
     }
     document.getElementById('mDroppedIterations').textContent=s.dropped_iterations??'—';
     document.getElementById('mErr').textContent=((s.error_rate??0)*100).toFixed(2)+'%';
-    document.getElementById('mP95').textContent=lat.samples===0||lat.p95_ms==null?'—':lat.p95_ms+' ms';
-    document.getElementById('mP99').textContent=lat.samples===0||lat.p99_ms==null?'—':lat.p99_ms+' ms';
+    document.getElementById('mP95').textContent=lat.samples===0||lat.p95_ms==null?'—':Number(lat.p95_ms.toFixed(2))+' ms';
+    document.getElementById('mP99').textContent=lat.samples===0||lat.p99_ms==null?'—':Number(lat.p99_ms.toFixed(2))+' ms';
     pushChart(j.elapsed_s??0, s.rps??null, lat.samples===0?null:lat.p95_ms??null, s.error_rate??null);
     document.querySelector('#epTable tbody').innerHTML=(s.per_endpoint||[]).map(e=>
       `<tr><td>${esc(e.name)}</td><td>${esc(e.requests??'—')}</td><td>${esc(e.failed??'—')}</td><td>${esc(e.avg_ms??'—')}</td><td>${esc(e.p95_ms??'—')}</td></tr>`).join('');
@@ -2454,7 +2625,9 @@ async function loadTrend(planId){
 }
 
 function renderReport(j){
-  reportContext={planId:j.plan_id||null,scriptId:j.script_id||null,runId:j.run_id||null,savedId:j.saved_result_id||j.run_id||null,testName:j.execution?.test_name||'',workloadVersion:j.execution?.workload_version||'',mode:j.execution?.mode||'full'};
+  const comparisonPanel=document.getElementById('reportReleaseComparison');
+  if(comparisonPanel)comparisonPanel.dataset.baselineId=j.release_readiness?.baseline_id||'';
+  reportContext={target:j.target||'',planId:j.plan_id||null,scriptId:j.script_id||null,runId:j.run_id||null,savedId:j.saved_result_id||j.run_id||null,testName:j.execution?.test_name||'',workloadVersion:j.execution?.workload_version||'',mode:j.execution?.mode||'full'};
   renderReleaseReport(j);
   renderReportDetails(j);
   renderReportEvidenceSummary(j);
@@ -2474,9 +2647,13 @@ function renderReport(j){
     const targetRps=j.evidence?.metrics.target_rps??(j.execution?.script_edited?null:j.execution?.target_request_rate);
     setK('kRps', s.rps==null?'Unavailable':s.rps.toFixed(2)+(targetRps!=null?' / '+targetRps:'')+' req/s');
     const p95Rule=(j.verdict.checks||[]).find(check=>check.metric==='p95_ms'&&check.target!=null);
-    setK('kP95',lat.p95_ms==null?'Unavailable':lat.p95_ms+' ms'+(p95Rule?' / '+p95Rule.op+' '+p95Rule.target+' ms':''));
-    setK('kP99', lat.p99_ms==null?'Unavailable':lat.p99_ms+' ms');
-    setK('kAvg', lat.avg_ms==null?'Unavailable':lat.avg_ms+' ms');
+    setK('kP95',lat.p95_ms==null?'Unavailable':Number(lat.p95_ms.toFixed(2))+' ms');
+    const limit=document.getElementById('reportP95Limit');
+    limit.hidden=!p95Rule;
+    limit.textContent=p95Rule?'Limit '+p95Rule.op+' '+p95Rule.target+' ms':'';
+    setK('kP99', lat.p99_ms==null?'Unavailable':Number(lat.p99_ms.toFixed(2))+' ms');
+    setK('kAvg', lat.avg_ms==null?'Unavailable':Number(lat.avg_ms.toFixed(2))+' ms');
+    renderTrafficDelivery('reportTrafficDelivery',j.evidence?.traffic_delivery);
     const dropped=j.evidence?.first_dropped_sample;
     drawTsChart(j.samples||[],j.execution?.planned_phases||[],dropped); loadTrend(reportContext.planId);
 
@@ -2514,7 +2691,27 @@ function renderReport(j){
     const total=j.evidence?.total_thresholds??checks.length;
     const passed=j.evidence?.passed_count??checks.filter(check=>check.passed===true).length;
     document.getElementById('verdictSub').textContent=total?passed+' of '+total+' thresholds passed':n.headline||'';
-    document.getElementById('reportSummary').textContent=j.release_readiness?.explanation||n.summary||'No explanation was recorded for this run.';
+    document.getElementById('reportSummary').textContent=(j.execution?.source==='ci_summary'?n.summary:j.release_readiness?.explanation||n.summary)||'No explanation was recorded for this run.';
+    const ciAnalysis=document.getElementById('reportCiAnalysis');
+    const ciButton=document.getElementById('reportCiAnalysisButton');
+    const ciStatus=document.getElementById('reportCiAnalysisStatus');
+    ciAnalysis.hidden=j.execution?.source!=='ci_summary';
+    ciButton.hidden=Boolean(j.ci_analysis);
+    ciButton.disabled=false;
+    ciStatus.textContent=j.ci_analysis?'AI analysis saved with this report.':'';
+    ciButton.onclick=async()=>{
+      const context=reportContext;
+      ciButton.disabled=true;
+      ciStatus.textContent='Generating AI analysis…';
+      try {
+        const response=await fetch('/api/runs/'+encodeURIComponent(context.savedId)+'/ci-analysis',{method:'POST'});
+        const result=await response.json();
+        if(!response.ok)throw Error(result.detail||'AI analysis could not be generated.');
+        if(reportContext===context)renderReport({...j,narrative:result.narrative,ci_analysis:true});
+      } catch(error) {
+        if(reportContext===context){ciStatus.textContent=error.message;ciButton.disabled=false;}
+      }
+    };
     const dropSummary=document.getElementById('reportDropsSummary');
     const dropLink=document.getElementById('reportDropsLink');
     dropSummary.hidden=!dropped&&!(s.dropped_iterations>0);
@@ -2899,6 +3096,12 @@ async function loadStakeholder(offset=0,background=false){
   if(!currentProject||background&&dashboardPending)return;
   const projectId=currentProject.project_id;
   const role=document.getElementById('sdRole').value;
+  document.getElementById('sdRoleHelp').textContent={
+    executive:'Release readiness, run outcomes, and key performance metrics.',
+    qa_lead:'Review pass and fail outcomes with p99, average latency, throughput, and errors.',
+    engineer:'Inspect the full set of dashboard measurements and run metadata.',
+    viewer:'See test outcomes, request counts, and p95. Target, environment, and release filters are unavailable in this view.',
+  }[role];
   const head=document.getElementById('sdHead');
   const body=document.querySelector('#sdTable tbody');
   const empty=document.getElementById('sdEmpty');
@@ -2977,7 +3180,6 @@ async function loadStakeholder(offset=0,background=false){
     ? 'Totals include all matching saved runs. Trends show up to 120 recent matches.'
     : 'History is paginated. Full-history summary is unavailable.';
   dashboardRuns=runs;
-  populateRunComparison();
   const present = runs.length ? new Set(Object.keys(runs[0])) : new Set();
   const cols = SD_COLS.filter(([k])=>present.has(k));
   head.innerHTML = cols.map(([,l])=>'<th>'+l+'</th>').join('')+'<th>Report</th>';
@@ -3035,28 +3237,131 @@ function resetDashboardFilters(){
   });
   loadStakeholder();
 }
-function populateRunComparison(){
+let comparisonRuns=[], comparisonRequest=0, comparisonSelection=0;
+function comparisonPath(baseline='',candidate=''){
+  const query=new URLSearchParams();
+  if(baseline)query.set('baseline',baseline);
+  if(candidate)query.set('candidate',candidate);
+  return projectPath()+'/compare'+(query.size?'?'+query:'');
+}
+
+export function openRunComparison(fromReport=false){
+  if(!currentProject)return;
+  const baseline=fromReport?document.getElementById('reportReleaseComparison').dataset.baselineId:'';
+  const candidate=fromReport?reportContext?.savedId:'';
+  void showRunComparison(baseline,candidate);
+}
+
+async function showRunComparison(baseline='',candidate=''){
+  const projectId=currentProject.project_id;
+  showView('dashboard',true);
+  publishRoute(comparisonPath(baseline,candidate));
+  document.getElementById('runComparisonTitle').focus();
+  const request=++comparisonRequest;
+  const status=document.getElementById('runComparisonStatus');
+  comparisonRuns=[];
+  populateRunComparison(baseline,candidate);
+  status.textContent='Loading saved runs…';
+  try{
+    const role=document.getElementById('sdRole').value;
+    const query=new URLSearchParams({project_id:projectId,role,limit:'50'});
+    const result=await requestJson('/api/reporting/runs?'+query);
+    if(request!==comparisonRequest||currentProject?.project_id!==projectId)return;
+    comparisonRuns=result.runs||[];
+    populateRunComparison(baseline,candidate);
+    const missing=[baseline,candidate].some(id=>id&&!comparisonRuns.some(run=>run.run_id===id));
+    status.textContent=missing?'A linked run is outside the recent run list or is unavailable.':
+      comparisonRuns.length<2?'Save at least two runs to start comparing.':'';
+  }catch{
+    if(request===comparisonRequest)status.textContent='Saved runs could not be loaded. Retry from the dashboard.';
+  }
+}
+
+function populateRunComparison(baseline='',candidate=''){
+  candidate=candidate||comparisonRuns.find(run=>run.run_id!==baseline)?.run_id||'';
+  baseline=baseline||comparisonRuns.find(run=>run.run_id!==candidate)?.run_id||'';
   ['sdCompareA','sdCompareB'].forEach((id,index)=>{
-    const el=document.getElementById(id),previous=el.value;
-    el.innerHTML='<option value="">Select a run</option>'+dashboardRuns.map(r=>'<option value="'+esc(r.run_id)+'">'+esc((r.test_name||r.script_name||'Test')+' | '+(r.mode||'full')+' | '+new Date(r.created_at).toLocaleString()+' | '+r.run_id.slice(0,8))+'</option>').join('');
-    el.value=dashboardRuns.some(r=>r.run_id===previous)?previous:((dashboardRuns[index]||{}).run_id||'');
+    const el=document.getElementById(id);
+    el.innerHTML='<option value="">Select a run</option>'+comparisonRuns.map(r=>'<option value="'+esc(r.run_id)+'">'+esc((r.test_name||r.script_name||'Test')+' | '+(r.release_label||r.mode||'full')+' | '+new Date(r.created_at).toLocaleString()+' | '+r.run_id.slice(0,8))+'</option>').join('');
+    el.value=[baseline,candidate][index];
   });
+  renderRunComparison();
+}
+export function swapRunComparison(){
+  const baseline=document.getElementById('sdCompareA'),candidate=document.getElementById('sdCompareB');
+  [baseline.value,candidate.value]=[candidate.value,baseline.value];
   renderRunComparison();
 }
 function renderRunComparison(){
   const host=document.getElementById('sdComparison');
-  const a=dashboardRuns.find(r=>r.run_id===document.getElementById('sdCompareA').value);
-  const b=dashboardRuns.find(r=>r.run_id===document.getElementById('sdCompareB').value);
-  if(!a||!b||a.run_id===b.run_id){host.textContent='Select two different runs to compare.';return;}
+  const link=document.getElementById('runComparisonLink');
+  const endpointHost=document.getElementById('runComparisonEndpoints');
+  const selection=++comparisonSelection;
+  endpointHost.textContent='';
+  const a=comparisonRuns.find(r=>r.run_id===document.getElementById('sdCompareA').value);
+  const b=comparisonRuns.find(r=>r.run_id===document.getElementById('sdCompareB').value);
+  link.hidden=!a||!b||a.run_id===b.run_id;
+  document.getElementById('runComparisonSwap').disabled=link.hidden;
+  if(link.hidden){host.textContent='Select two different runs to compare.';return;}
+  link.href=comparisonPath(a.run_id,b.run_id);
+  const compareCard=(run,label)=>'<section><h3>'+label+'</h3><strong>'+esc(run.test_name||run.script_name||'Saved run')+'</strong>'+
+    '<p>'+esc([run.release_label,run.environment,new Date(run.created_at).toLocaleString()].filter(Boolean).join(' · '))+'</p>'+
+    sdVerdict(run.verdict)+'</section>';
+  const cards='<div class="comparison-run-cards">'+compareCard(a,'Baseline')+compareCard(b,'Candidate')+'</div>';
+  const reportLink=(run,label)=>run.has_report===false?'':'<a href="'+esc(projectPath()+'/runs/'+encodeURIComponent(run.run_id))+'">'+label+'</a>';
+  const reportLinks='<p class="workflow-jump-links">'+reportLink(a,'Open baseline report')+reportLink(b,'Open candidate report')+'</p>';
   const metrics=[['requests','Requests'],['error_rate','Errors'],['p95_ms','p95 latency'],['p99_ms','p99 latency'],['avg_ms','Average latency'],['rps','Throughput']].filter(([k])=>k in a&&k in b);
-  host.innerHTML=(a.workload_version&&b.workload_version&&a.workload_version!==b.workload_version?'<p class="note warn">Different workload versions: these runs may use different loads, thresholds or data.</p>':'')+(a.target&&b.target&&a.target!==b.target?'<p class="note warn">These runs use different targets.</p>':'')+(a.environment&&b.environment&&a.environment!==b.environment?'<p class="note warn">These runs use different environments.</p>':'')+'<table><thead><tr><th>Metric</th><th>Baseline</th><th>Comparison</th><th>Change</th></tr></thead><tbody>'+metrics.map(([k,label])=>{
+  host.innerHTML=cards+'<p id="runComparability" class="note info">Checking workload comparability…</p>'+reportLinks+'<table><thead><tr><th>Metric</th><th>Baseline</th><th>Candidate</th><th>Change</th></tr></thead><tbody>'+metrics.map(([k,label])=>{
     let change='Unavailable';
     if(a[k]!=null&&b[k]!=null){const delta=Number(b[k])-Number(a[k]);change=(delta>0?'+':'')+(k==='error_rate'?(delta*100).toFixed(2)+' percentage points':delta.toFixed(2)+(k.endsWith('_ms')?' ms':k==='rps'?'/s':''));}
     const relative=a[k]&&b[k]!=null?(Number(b[k])-Number(a[k]))/Math.abs(a[k])*100:null;
     return '<tr><td>'+label+'</td><td>'+esc(sdFmt(k,a[k]))+'</td><td>'+esc(sdFmt(k,b[k]))+'</td><td>'+change+
       (relative==null?'':' ('+(relative>0?'+':'')+relative.toFixed(1)+'%)')+'</td></tr>';
   }).join('')+'</tbody></table><p class="muted">Lower latency and errors are better; higher throughput is better. Compare similar load profiles.</p>';
+  void compareEndpoints(a,b,endpointHost,selection);
 }
+async function compareEndpoints(a,b,host,selection){
+  const setComparability=(first,second)=>{
+    const status=document.getElementById('runComparability');
+    const fields=[['test', 'plan_id'],['workload version','workload_version'],['environment','environment'],['target','target'],['run mode','mode']];
+    const different=fields.filter(([,key])=>first[key]&&second[key]&&first[key]!==second[key]).map(([name])=>name);
+    const complete=fields.every(([,key])=>first[key]&&second[key]);
+    status.className='note '+(complete&&!different.length?'info':'warn');
+    status.textContent=different.length?'Differences found in '+different.join(', ')+'. Review these before using the comparison for a release.':
+      complete?'Same test, workload version, target, environment, and run mode. Check both run outcomes before making a release decision.':
+      'Comparable workload could not be confirmed. Some run metadata is unavailable.';
+  };
+  if(a.has_report===false||b.has_report===false){setComparability(a,b);return;}
+  host.textContent='Loading endpoint results…';
+  try{
+    const reports=await Promise.all([a,b].map(run=>requestJson('/api/runs/'+encodeURIComponent(run.run_id)+'/saved-report')));
+    if(selection!==comparisonSelection)return;
+    const metadata=([run,report])=>({
+      ...run,
+      plan_id:run.plan_id||report.plan_id,
+      workload_version:run.workload_version||report.execution?.workload_version,
+      environment:run.environment||report.execution?.environment,
+      target:run.target||report.target,
+      mode:run.mode||report.execution?.mode,
+    });
+    setComparability(metadata([a,reports[0]]),metadata([b,reports[1]]));
+    const baseline=new Map((reports[0].snapshot?.per_endpoint||[]).map(item=>[item.name,item.p95_ms]));
+    const rows=(reports[1].snapshot?.per_endpoint||[]).flatMap(item=>{
+      const before=baseline.get(item.name),after=item.p95_ms;
+      return Number.isFinite(before)&&Number.isFinite(after)?[{name:item.name,before,after,delta:after-before}]:[];
+    }).sort((left,right)=>right.delta-left.delta);
+    host.innerHTML=rows.length?'<h3>Endpoint p95 changes</h3><table><thead><tr><th>Endpoint</th><th>Baseline</th><th>Candidate</th><th>Change</th></tr></thead><tbody>'+
+      rows.map(row=>'<tr><th scope="row">'+esc(row.name)+'</th><td>'+row.before.toFixed(2)+' ms</td><td>'+row.after.toFixed(2)+
+        ' ms</td><td>'+(row.delta>0?'+':'')+row.delta.toFixed(2)+' ms</td></tr>').join('')+'</tbody></table>':
+      '<p class="muted">No matching endpoints with p95 measurements.</p>';
+  }catch{
+    if(selection===comparisonSelection){
+      setComparability(a,b);
+      host.textContent='Endpoint results are unavailable for this comparison.';
+    }
+  }
+}
+
 async function rerunReport(){
   if(!reportContext?.planId)return;
   const context=reportContext;
@@ -3159,6 +3464,25 @@ async function openSavedReport(id){
   }catch(e){ alert('Error opening report: '+e.message); }
 }
 
+export async function importCiSummary(form){
+  const projectId=currentProject?.project_id;
+  if(!projectId)return;
+  const status=form.querySelector('[role="status"]');
+  const button=form.querySelector('button[type="submit"]');
+  if(button.disabled)return;
+  const data=new FormData(form);
+  setWorkflowBusy(button,true);
+  status.textContent='Importing k6 summary…';
+  try{
+    const result=await requestJson('/api/projects/'+encodeURIComponent(projectId)+'/ci-results',{method:'POST',body:data});
+    if(currentProject?.project_id!==projectId||!form.closest('.view')?.classList.contains('show'))return;
+    status.textContent=result.reused?'This result was already imported.':'CI result imported.';
+    form.elements.file.value='';
+    await openSavedReport(result.run_id);
+  }catch(error){status.textContent=error.message;}
+  finally{setWorkflowBusy(button,false);}
+}
+
 async function loadPlans(background=false){
   const project=currentProject;
   if(!project)return;
@@ -3205,6 +3529,13 @@ function renderProjectTests(plans){
   const search=document.getElementById('projectTestSearch');
   const status=document.getElementById('projectTestListStatus');
   const body=document.querySelector('#plansTable tbody');
+  const ciTest=document.getElementById('ciSummaryTest');
+  if(ciTest){
+    const selected=ciTest.value;
+    ciTest.innerHTML='<option value="">Select a test</option>'+plans.map(plan=>
+      '<option value="'+esc(plan.plan_id)+'">'+esc(plan.test_name||plan.goal||'Saved test')+'</option>').join('');
+    if(plans.some(plan=>plan.plan_id===selected))ciTest.value=selected;
+  }
   const render=()=>{
     const query=search.value.trim().toLowerCase();
     const matches=plans.filter(plan=>[plan.test_name,plan.goal,plan.target]
@@ -3214,10 +3545,13 @@ function renderProjectTests(plans){
     body.innerHTML=matches.map(plan=>'<tr><td><strong>'+esc(plan.test_name||plan.goal||'Saved test')+
       '</strong><span class="project-test-target">'+esc(plan.target||'')+'</span>'+
       (plan.goal&&plan.goal!==plan.test_name?'<small>'+esc(plan.goal)+'</small>':'')+
-      '</td><td>'+(plan.script_count?'<button class="btn ghost sm" data-version-test="'+esc(plan.plan_id)+'">View history</button>':'—')+'</td><td><button class="btn ghost sm" data-open-test="'+
-      esc(plan.plan_id)+'">Resume test</button>'+
-      (plan.latest_report?'<div class="project-latest-report"><button class="btn ghost sm" type="button" data-latest-test-report="'+
-        esc(plan.latest_report.run_id)+'">Latest report</button>'+sdVerdict(plan.latest_report.verdict)+'</div>':'')+
+      '</td><td class="project-test-verdict">'+(plan.latest_report?sdVerdict(plan.latest_report.verdict):'<span class="muted">—</span>')+
+      '</td><td class="project-test-action-cell"><div class="project-test-actions"><button class="btn ghost sm" type="button" data-open-test="'+
+      esc(plan.plan_id)+'">'+(plan.script_count?'Verify script':'Resume review')+'</button>'+
+      (plan.script_count||plan.latest_report?'<div class="project-test-secondary">'+
+        (plan.script_count?'<button type="button" data-version-test="'+esc(plan.plan_id)+'" aria-label="View script history">History</button>':'')+
+        (plan.latest_report?'<button type="button" data-latest-test-report="'+esc(plan.latest_report.run_id)+'" aria-label="Open latest report">Report</button>':'')+
+        '</div>':'')+'</div>'+
       '</td></tr>').join('')||
       '<tr><td colspan="3" class="workspace-list-empty">'+
       (plans.length?'No tests match your search.':'Create a test or import a script to get started.')+'</td></tr>';
@@ -3285,6 +3619,7 @@ async function openPlan(id, saved){
   document.getElementById('scriptEdit').style.display='none';
   document.getElementById('editNote').style.display='none';
   document.getElementById('scriptOut').style.display='';
+  document.getElementById('reviewDraftStatus').textContent='';
   currentPlanId=id; planModel=j.load_model; planRationale=''; setReviewSources(j.review_sources);
   renderPlanForm(); renderRawFromModel();
   document.getElementById('guardrailBadge').style.display='none';
@@ -3656,6 +3991,7 @@ const VIEW_META={
   history:['Project workspace','Manage this project’s tests, Git framework, and reports.'],
   monitoring:['Monitoring','Your Grafana, Datadog and other dashboards in one place'],
   activity:['Activity','Audit log and AI call traces'],
+  integrations:['Integrations','Connect Git repositories and receive CI results'],
 };
 export function openHomeAction(action){
   if(!currentProject){
@@ -3675,40 +4011,37 @@ function markNavigation(view){
     else button.removeAttribute('aria-current');
   });
 }
-export function showView(v){
+export function showView(v,comparison=false){
   if(['dashboard','history'].includes(v)&&!currentProject){showError('Open a project first.');v='projects';}
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('show', s.id==='view-'+v));
+  window.dispatchEvent(new Event('perfagent:verify-execution'));
+  syncRunnerPicker();
   markNavigation(v);
-  const m=VIEW_META[v]||VIEW_META.create;
+  const m=comparison?['Compare runs','Review two saved runs side by side.']:VIEW_META[v]||VIEW_META.create;
+  const projectsView=document.getElementById('view-projects');
+  if(projectsView.classList.contains('project-settings-view')){
+    projectsView.classList.remove('project-settings-view');
+    document.getElementById('projectForm').style.display='none';
+  }
+  const comparisonPage=document.getElementById('runComparisonPage');
+  if(comparisonPage){
+    comparisonPage.hidden=!comparison;
+    document.getElementById('dashboardOverview').hidden=comparison;
+  }
+  if(!comparison){comparisonRequest++;comparisonSelection++;}
   document.getElementById('viewTitle').textContent=m[0];
   document.getElementById('viewSub').textContent=m[1];
   if(v==='projects')loadProjects();
-  if(v==='dashboard'){loadProjectSummary();loadDashboardTests();loadStakeholder();}
+  if(v==='dashboard'){loadProjectSummary();if(!comparison){loadDashboardTests();loadStakeholder();}}
   if(v==='history'){ loadPlans(); loadRuns(); }
   if(v==='activity'){ loadAudit(); loadTraces(); }
   if(v==='monitoring') monRender();
   closeMobNav();
   if(document.documentElement.dataset.tour!=='true')window.scrollTo({top:0,behavior:'smooth'});
 
-publishView(v);
+if(!comparison)publishView(v);
 }
 
-let workspaceRefreshTimer=null;
-function refreshVisibleWorkspace(){
-  if(document.hidden)return;
-  const view=document.querySelector('.view.show');
-  const focused=document.activeElement;
-  if(!view||view.contains(focused)&&focused.matches('input,select,textarea,button,a,summary,[tabindex]'))return;
-  if(view.id==='view-dashboard'&&currentProject){
-    loadStakeholder(dashboardOffset,true);
-  }else if(view.id==='view-history'&&currentProject){
-    loadPlans(true);
-    if(document.querySelector('.project-reports')?.open)loadRuns(true);
-  }else if(view.id==='view-activity'){
-    loadAudit(true);
-    loadTraces(true);
-  }
-}
 function toggleSidebar(){
   const sidebar=document.getElementById('sidebar');
   const collapsed=sidebar.classList.toggle('collapsed');
@@ -3910,7 +4243,78 @@ export async function loadProjects(){
     if(retry) retry.disabled=false;
   }
 }
+const projectRunnerChoices=new Map();
+let connectedRunnerPlan;
+let connectionProject;
+let connectionRequest;
+let connectedRepository = '';
+export function runnerProject(){ return currentProject; }
+export function githubRepository(){ return connectedRepository; }
+
+function loadProjectConnection(force=false){
+  const id=currentProject?.project_id;
+  if(!document.getElementById('workspaceRunner') || (!force && id===connectionProject))return;
+  connectionProject=id;
+  connectionRequest?.abort();
+  connectedRepository='';
+  const notify=()=>{
+    syncRunnerPicker();
+    window.dispatchEvent(new Event('perfagent:runner-connections'));
+  };
+  notify();
+  if(!id)return;
+  const request=new AbortController();
+  connectionRequest=request;
+  fetch('/api/projects/'+encodeURIComponent(id)+'/github-connection',{signal:request.signal})
+    .then(response=>response.ok?response.json():null)
+    .then(link=>{
+      if(request.signal.aborted)return;
+      connectedRepository=link?.repository||'';
+      notify();
+    }).catch(()=>{});
+}
+window.addEventListener('perfagent:connection-updated',()=>loadProjectConnection(true));
+
+function githubRunnerAvailable(){
+  return Boolean(connectedRepository || (connectedRunnerPlan && connectedRunnerPlan===verifyExecutionPlanId()));
+}
+
+function syncRunnerPicker(){
+  const picker=document.getElementById('workspaceRunner');
+  if(!picker)return;
+  const available=githubRunnerAvailable();
+  const external=picker.querySelector('option[value="github"]');
+  external.hidden=external.disabled=!available;
+  picker.title=connectedRepository ? 'Connected to '+connectedRepository : 'Run destination';
+  picker.options[0].textContent=connectedRepository ? 'Local · GitHub available' : 'Run on: Local';
+  external.textContent=connectedRepository ? 'GitHub Actions · Connected' : 'GitHub Actions';
+  picker.hidden=!currentProject;
+  picker.disabled=!available;
+  picker.value=preferredProjectRunner();
+}
+
+export function setGithubRunnerAvailability(planId, available){
+  if(available&&planId===verifyExecutionPlanId())connectedRunnerPlan=planId;
+  else if(connectedRunnerPlan===planId)connectedRunnerPlan=undefined;
+  syncRunnerPicker();
+}
+
+export function preferredProjectRunner(){
+  if(!githubRunnerAvailable())return 'local';
+  const id=currentProject?.project_id;
+  return (id&&projectRunnerChoices.get(id))||currentProject?.default_runner||'local';
+}
+
+export function chooseProjectRunner(value){
+  if(!currentProject||!['local','github'].includes(value)||(value==='github'&&!githubRunnerAvailable()))return;
+  projectRunnerChoices.set(currentProject.project_id,value);
+  const picker=document.getElementById('workspaceRunner');
+  if(picker)picker.value=value;
+}
+
 function renderProjectContext(){
+  loadProjectConnection();
+  syncRunnerPicker();
   document.getElementById('activeProject').style.display=currentProject?'block':'none';
   document.getElementById('activeProjectName').textContent=currentProject?.name||'';
   document.getElementById('activeProjectDescription').textContent=currentProject?.description||'';
@@ -3926,12 +4330,20 @@ function selectProject(id){
   if(search) search.value='';
   renderProjectContext();showView(currentProject&&search?'history':'projects');
 }
+export function openProjectSettings(){
+  if(currentProject)editProject(currentProject);
+  else {showView('projects');document.getElementById('projectSearch')?.focus();}
+}
 function editProject(project=null){
   editingProjectId=project?.project_id||null;showView('projects');
+  if(project)markNavigation('settings');
+  document.getElementById('view-projects').classList.toggle('project-settings-view',Boolean(project));
   document.getElementById('projectForm').style.display='block';
-  document.getElementById('projectFormTitle').textContent=project?'Project settings':'Create project';
-  const fields={projectName:'name',projectDescription:'description',projectTarget:'target_url',projectEnvironment:'environment',projectRepo:'repo_url',projectBranch:'branch',projectFramework:'framework_name'};
-  Object.entries(fields).forEach(([id,key])=>document.getElementById(id).value=project?.[key]??({environment:'staging',branch:'main'}[key]||''));
+  const title=document.getElementById('projectFormTitle');
+  title.textContent=project?'Project settings':'Create project';
+  title.focus();
+  const fields={projectName:'name',projectDescription:'description',projectTarget:'target_url',projectEnvironment:'environment',projectRepo:'repo_url',projectBranch:'branch',projectFramework:'framework_name',projectDefaultRunner:'default_runner'};
+  Object.entries(fields).forEach(([id,key])=>document.getElementById(id).value=project?.[key]??({environment:'staging',branch:'main',default_runner:'local'}[key]||''));
   document.querySelectorAll('.projectCi').forEach(c=>c.checked=(project?.ci||['jenkins']).includes(c.value));
   document.getElementById('projectSaveStatus').textContent='';
 
@@ -3942,10 +4354,21 @@ async function saveProject(){
   const status=document.getElementById('projectSaveStatus');status.textContent='Saving project…';
   try{
     const body={name:document.getElementById('projectName').value.trim(),description:document.getElementById('projectDescription').value.trim(),target_url:document.getElementById('projectTarget').value.trim(),environment:document.getElementById('projectEnvironment').value.trim(),repo_url:document.getElementById('projectRepo').value.trim(),branch:document.getElementById('projectBranch').value.trim()||'main',framework_name:document.getElementById('projectFramework').value.trim(),ci:[...document.querySelectorAll('.projectCi:checked')].map(c=>c.value)};
+    const runnerChoice=document.getElementById('projectDefaultRunner').value;
+    body.default_runner=runnerChoice==='github'?'github':'local';
+    const configureRunner=runnerChoice!=='local'&&(!editingProjectId||runnerChoice!=='github');
     if(!body.name)throw Error('Enter a project name.');
     currentProject=await projectApi('/api/projects'+(editingProjectId?'/'+editingProjectId:''),{method:editingProjectId?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    projectRunnerChoices.delete(currentProject.project_id);
     document.getElementById('projectForm').style.display='none';await loadProjects();
+    renderProjectContext();
+    if(configureRunner&&!importAfterProject){
+      showView('integrations');
+      publishRoute(projectPath()+'/integrations?setup='+encodeURIComponent(runnerChoice));
+      return;
+    }
     if(importAfterProject){importAfterProject=false;startProjectImport('git');}
+    else if(editingProjectId){showView('history');}
   }catch(e){status.textContent=e.message;}
 
 if(currentProject && document.getElementById('view-projects').classList.contains('show') && document.getElementById('projectForm').style.display==='none') publishRoute('/projects/' + encodeURIComponent(currentProject.project_id));
@@ -3958,6 +4381,7 @@ function showNewTestForm(){
 if(currentProject) publishRoute('/projects/' + encodeURIComponent(currentProject.project_id) + '/tests/new');
 }
 function startNamedTest(){
+  document.getElementById('describeDraftStatus').textContent='';
   document.getElementById('verifyRerunNotice').hidden=true;
   if(!currentProject)return;
   const name=document.getElementById('newTestName').value.trim();if(!name){showError('Give this test a name first.');return;}
@@ -3970,6 +4394,7 @@ function startNamedTest(){
   delete document.getElementById('draftRequestRate').dataset.trafficRate;
   document.getElementById('draftSchedule').value='users';
   for(const id of ['draftRequestRate','draftJourneyRate','draftRampUp','draftHold','draftRampDown']) document.getElementById(id).value='';
+  updateDescribeWorkload();
   document.getElementById('endpoints').replaceChildren();
   addEndpoint();
   document.getElementById('goal').value=document.getElementById('newTestPurpose').value.trim();
@@ -4062,7 +4487,17 @@ function setTrafficRate(){
   planModel.load_profile.arrival_rate=raw?rate:null;
   planModel.load_profile.pre_allocated_vus=vus;renderRawFromModel();renderSummary();
 }
-function environmentPresets(){try{return JSON.parse(localStorage.getItem('perfagent.environments')||'{}');}catch(e){return {};}}
+const environmentPresetKey='perfagent.environments';
+export function environmentPresets(){
+  try{
+    const saved=JSON.parse(localStorage.getItem(environmentPresetKey)||'{}');
+    return Object.fromEntries(Object.entries(saved||{}).filter(([,entry])=>typeof entry?.target==='string'));
+  }catch{return {};}
+}
+export function storeEnvironmentPresets(presets){
+  localStorage.setItem(environmentPresetKey,JSON.stringify(presets));
+  renderEnvironmentPresets();
+}
 function renderEnvironmentPresets(){
   document.getElementById('environmentPreset').innerHTML='<option value="">Saved environments</option>'+Object.keys(environmentPresets()).map(name=>'<option value="'+esc(name)+'">'+esc(name)+'</option>').join('');
 }
@@ -4070,8 +4505,8 @@ function saveEnvironmentPreset(){
   if(!planModel)return;
   const name=document.getElementById('environment').value.trim(),target=document.getElementById('pfTarget').value.trim();
   if(!name||!/^https?:\/\//.test(target)){showError('Enter an environment name and full target URL first.');return;}
-  const presets=environmentPresets();presets[name]={target};
-  try{localStorage.setItem('perfagent.environments',JSON.stringify(presets));renderEnvironmentPresets();}
+  const presets={...environmentPresets(),[name]:{target}};
+  try{storeEnvironmentPresets(presets);}
   catch(e){showError('Could not save the environment.');}
 }
 function useEnvironmentPreset(){
@@ -4141,13 +4576,17 @@ function renderReleaseReport(report){
   const status=panel.querySelector('#releasePolicyStatus'), button=form.querySelector('button');
   const id=reportContext.savedId;
   details.open=false;
+  const imported=report.execution?.source==='ci_summary'&&report.execution.mode==='external';
+  const hasWorkload=Boolean(report.execution?.workload_version);
   details.hidden=!(id&&report.plan_id&&report.status==='finished'&&report.verdict?.overall_passed===true&&
-    report.execution?.workload_version&&(report.execution?.mode||'full')==='full'&&report.snapshot?.requests>0&&
+    (imported||hasWorkload&&(report.execution?.mode||'full')==='full')&&report.snapshot?.requests>0&&
     !report.snapshot?.dropped_iterations);
   status.textContent='';
   button.disabled=false;
   panel.querySelector('#releasePolicyScope').textContent='Environment '+(decision.environment||'Unlabeled')+
-    '. Set at least one limit. Saving replaces the current baseline and budgets for this test environment.';
+    '. Set at least one limit. Saving replaces the current baseline and budgets for this test environment.'+
+    (imported&&!hasWorkload?' This summary can use absolute limits. For a regression budget, re-export the workflow and run it again to record its workload identity.':'');
+  form.elements.max_p95_regression_percent.disabled=imported&&!hasWorkload;
   for(const field of form.querySelectorAll('input')) field.value=decision.budgets?.[field.name]??'';
   form.onsubmit=async event=>{
     event.preventDefault();
@@ -4188,6 +4627,17 @@ function renderReleaseComparison(panel,decision){
   panel.replaceChildren();
   if(!comparison)return;
   const metrics=[['Throughput','rps','rps','req/s'],['p95 latency','p95','p95_ms','ms'],['Request errors','err','error_percent','%']];
+  if(!comparison.baseline.length&&!comparison.candidate.length){
+    const rows=metrics.map(([label,,key,unit])=>{
+      const before=comparison.baseline_metrics?.[key], after=comparison.candidate_metrics?.[key];
+      return '<tr><th scope="row">'+esc(label)+'</th><td>'+esc(releaseNumber(before,unit))+
+        '</td><td>'+esc(releaseNumber(after,unit))+'</td></tr>';
+    }).join('');
+    panel.innerHTML='<h3>Baseline versus candidate</h3><p class="hint">Aggregate measurements from matching workloads.</p>'+
+      '<div class="table-scroll"><table><thead><tr><th scope="col">Metric</th><th scope="col">Baseline</th>'+
+      '<th scope="col">Candidate</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+    return;
+  }
   const sampleRows=[['Baseline',comparison.baseline],['Candidate',comparison.candidate]].flatMap(([label,points])=>
     points.map(point=>`<tr><th scope="row">${label}</th><td>${esc(releaseNumber(point.t,'s'))}</td>
       <td>${esc(releaseNumber(point.rps,'req/s'))}</td><td>${esc(releaseNumber(point.p95,'ms'))}</td>
@@ -4241,7 +4691,38 @@ function renderReleaseComparison(panel,decision){
 
 function renderReportDetails(j){
   const x=j.execution||{},snap=j.snapshot||{},lat=snap.latency||{};
-  document.getElementById('reportContext').textContent=(x.test_name||'Unnamed test')+' | '+(x.script_name||'Script not recorded')+' | '+(x.endpoint_summary||'Endpoints not recorded')+' | '+(j.status||'Recorded')+' · '+(x.mode||'full')+' · environment: '+(x.environment||'unlabeled')+' · release: '+(x.release_label||'unlabeled')+' · workload: '+(x.workload_version?.slice(0,12)||'not recorded')+' · run comparison reference: '+(j.baseline_id?.slice(0,8)||'none')+(j.message?' · '+j.message:'');
+  const external=x.source==='ci_summary';
+  let runner='External CI';
+  try {
+    if(new URL(x.pipeline_url).hostname==='github.com' && /\/actions\/runs\/\d+/.test(new URL(x.pipeline_url).pathname))runner='GitHub Actions';
+  }catch{}
+  const source=document.getElementById('reportExecutionSource');
+  source.hidden=!external;
+  source.textContent=external?'Run on '+runner+' · k6 summary imported':'';
+  const diagnosticDetails=document.getElementById('reportDiagnosisDetails');
+  const hasDiagnosis=Boolean(j.baseline||j.diagnostics?.findings?.length||j.diagnostics?.server_metrics?.metrics?.length);
+  diagnosticDetails.hidden=external&&!hasDiagnosis;
+  document.querySelector('a[href="#reportDiagnosisDetails"]').hidden=diagnosticDetails.hidden;
+  document.querySelector('a[href="#reportTimeline"]').hidden=external&&!j.samples?.length;
+  const identity=[
+    ['Test',x.test_name||'Unnamed test'],['Script',x.script_name],['Endpoints',x.endpoint_summary],
+    ['Run',[j.status||'Recorded',x.mode||'full'].join(' · ')],['Environment',x.environment||'Unlabeled'],
+    ['Release',x.release_label||'Unlabeled'],['Commit',x.commit?.slice(0,12)],['Workload',x.workload_version?.replace(/^github:/,'').slice(0,12)],['Comparison reference',j.baseline_id?.slice(0,8)],
+  ];
+  document.getElementById('reportContext').innerHTML='<dl>'+identity.filter(([,value])=>value).map(([label,value])=>
+    '<div><dt>'+label+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl>'+(j.message?'<p>'+esc(j.message)+'</p>':'');
+  const pipelineLink=document.getElementById('reportPipelineLink');
+  pipelineLink.hidden=true;
+  pipelineLink.removeAttribute('href');
+  if(x.source==='ci_summary'&&x.pipeline_url){
+    try{
+      const url=new URL(x.pipeline_url);
+      if(['http:','https:'].includes(url.protocol)&&!url.username&&!url.password){
+        pipelineLink.href=url.href;
+        pipelineLink.hidden=false;
+      }
+    }catch{}
+  }
   document.getElementById('baselineSelection').textContent=getSelectedBaseline()?'Selected baseline: '+getSelectedBaseline().slice(0,8):'Automatic baseline: previous matching workload.';
   const endpoints=[...(snap.per_endpoint||[])].sort((a,b)=>(b.p95_ms||0)-(a.p95_ms||0));
   const formatThreshold=(metric,value)=>{
@@ -4293,13 +4774,12 @@ function renderReportDetails(j){
     <h3>Measured workload</h3>
     ${executor}${throughputBasis}
     <p>${measurements||'No workload measurements are available for this run.'}</p>
-    <h3>Endpoint ranking</h3>
-    ${endpoints.length?'<label for="reportEndpointMetric">Rank by</label> <select id="reportEndpointMetric"><option value="p95_ms">p95 latency</option><option value="failed">HTTP failures</option><option value="checks_failed">Failed response checks</option></select><ol id="reportEndpointRanking" class="report-endpoint-ranking"></ol>':''}
-    <h3>Endpoint measurements</h3>
+    ${endpoints.length?'<h3>Endpoint ranking</h3><label for="reportEndpointMetric">Rank by</label> <select id="reportEndpointMetric"><option value="p95_ms">p95 latency</option><option value="failed">HTTP failures</option><option value="checks_failed">Failed response checks</option></select><ol id="reportEndpointRanking" class="report-endpoint-ranking"></ol>':''}
+    ${endpointRows?`<h3>Endpoint measurements</h3>
     <div class="table-scroll"><table>
       <thead><tr><th scope="col">Endpoint</th><th scope="col">Requests</th><th scope="col">HTTP failures</th><th scope="col">Failed response checks</th><th scope="col">HTTP status counts</th><th scope="col">p95</th></tr></thead>
-      <tbody>${endpointRows||'<tr><td colspan="6">No endpoint measurements were recorded.</td></tr>'}</tbody>
-    </table></div>${journeyTable}${timing}`;
+      <tbody>${endpointRows}</tbody>
+    </table></div>`:''}${journeyTable}${timing}`;
   const selector=document.getElementById('reportEndpointMetric');
   if(selector){
     const ranking=document.getElementById('reportEndpointRanking');
@@ -4370,7 +4850,8 @@ h1(event){const result=(function(event){beginFrameworkImport()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
 h2(event){const result=(function(event){saveProject()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
-h3(event){const result=(function(event){document.getElementById('projectForm').style.display='none';importAfterProject=false
+h3(event){const result=(function(event){document.getElementById('projectForm').style.display='none';importAfterProject=false;
+  showView(editingProjectId?'history':'projects')
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
 h4(event){const result=(function(event){showNewTestForm()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
@@ -4608,8 +5089,6 @@ export async function initialize(){
  initialized=true;
  routeMuted=true;
  workspaceEvents=new AbortController();
- workspaceRefreshTimer=setInterval(refreshVisibleWorkspace,30000);
- document.addEventListener('visibilitychange',refreshVisibleWorkspace,{signal:workspaceEvents.signal});
  const properties={"projects":{configurable:true,get:()=>projects,set:value=>{projects=value;}},
 "currentProject":{configurable:true,get:()=>currentProject,set:value=>{currentProject=value;}},
 "editingProjectId":{configurable:true,get:()=>editingProjectId,set:value=>{editingProjectId=value;}},
@@ -4716,7 +5195,6 @@ export function dispose(){
   releaseChartRedraw=null;
  if(pollTimer)clearInterval(pollTimer);if(jk.timer)clearInterval(jk.timer);
  if(dashboardFilterTimer)clearTimeout(dashboardFilterTimer);
- if(workspaceRefreshTimer)clearInterval(workspaceRefreshTimer);
  workspaceEvents?.abort();routeMuted=true;queuedRoute='';
  for(const [name,descriptor] of originalBindings){if(descriptor)Object.defineProperty(window,name,descriptor);else delete window[name];}
  originalBindings.clear();initialized=false;
@@ -4736,7 +5214,7 @@ function publishRoute(path){
 }
 function projectPath(){return currentProject?'/projects/'+encodeURIComponent(currentProject.project_id):'/projects';}
 function publishView(view){
-  const path={home:'/workspace',projects:'/projects',admin:'/admin/overview',monitoring:'/monitoring',activity:'/activity',dashboard:projectPath()+'/dashboard',history:projectPath()+'/tests'}[view];
+  const path={home:'/workspace',projects:'/projects',admin:'/admin/overview',monitoring:'/monitoring',activity:'/activity',integrations:currentProject?projectPath()+'/integrations':'/integrations',dashboard:projectPath()+'/dashboard',history:projectPath()+'/tests'}[view];
   if(path)publishRoute(path);
 }
 function publishStep(step){
@@ -4809,10 +5287,12 @@ export async function applyRoute(path){
       case 'import-script':startProjectImport('script');break;
       case 'import-git':startProjectImport('git');break;
       case 'dashboard':showView('dashboard');break;
+      case 'compare':await showRunComparison(route.baselineId,route.candidateId);break;
       case 'library':showView('history');break;
       case 'admin':showView('admin');break;
       case 'monitoring':showView('monitoring');break;
       case 'activity':showView('activity');break;
+      case 'integrations':showView('integrations');break;
     }
   }finally{routeMuted=false;}
 }

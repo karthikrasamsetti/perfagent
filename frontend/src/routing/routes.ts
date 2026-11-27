@@ -1,10 +1,12 @@
 export type WorkspaceRoute = {
   kind: 'home' | 'projects' | 'project' | 'new-project' | 'settings' | 'new-test' | 'test' |
     'import-script' | 'import-git' | 'dashboard' | 'library' | 'report' | 'admin' |
-    'monitoring' | 'activity' | 'not-found'
+    'monitoring' | 'activity' | 'integrations' | 'compare' | 'not-found'
   projectId?: string
   testId?: string
   runId?: string
+  baselineId?: string
+  candidateId?: string
   liveRunId?: string
   explicitStep?: boolean
   rerun?: boolean
@@ -19,15 +21,22 @@ export function resolveRoute(location: string): WorkspaceRoute {
   const base = { step: Math.max(1, Math.min(5, Number.isInteger(rawStep) ? rawStep : 2)), setup: url.searchParams.get('stage') === 'setup' }
   const staticRoutes: Record<string, WorkspaceRoute['kind']> = {
     '/': 'home', '/workspace': 'home', '/projects': 'projects', '/projects/new': 'new-project',
-    '/admin/overview': 'admin', '/monitoring': 'monitoring', '/activity': 'activity',
+    '/admin/overview': 'admin', '/monitoring': 'monitoring', '/activity': 'activity', '/integrations': 'integrations',
   }
   if (staticRoutes[path]) return { ...base, kind: staticRoutes[path] }
   const match = path.match(/^\/projects\/([a-zA-Z0-9_-]+)(?:\/(.*))?$/)
   if (!match) return { ...base, kind: 'not-found' }
   const projectId = match[1], tail = match[2] || ''
   const projectRoutes: Record<string, WorkspaceRoute['kind']> = {
-    '': 'project', settings: 'settings', dashboard: 'dashboard', tests: 'library',
+    '': 'project', settings: 'settings', integrations: 'integrations', dashboard: 'dashboard', tests: 'library',
     'tests/new': 'new-test', 'import/script': 'import-script', 'import/git': 'import-git',
+  }
+  if (tail === 'compare') {
+    const runId = (key: string) => {
+      const value = url.searchParams.get(key) || ''
+      return /^[a-zA-Z0-9_-]+$/.test(value) ? value : undefined
+    }
+    return { ...base, projectId, kind: 'compare', baselineId: runId('baseline'), candidateId: runId('candidate') }
   }
   if (projectRoutes[tail]) return { ...base, projectId, kind: projectRoutes[tail] }
   const test = tail.match(/^tests\/([a-zA-Z0-9_-]+)$/)

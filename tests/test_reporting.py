@@ -104,8 +104,29 @@ def test_report_leads_with_saved_explanation_and_orders_breaches_first():
     assert html.index("What happened") < html.index("p95 reached 420 ms.") < html.index("Threshold results")
     assert html.index("<td>p95_ms</td>") < html.index("<td>error_rate</td>")
     assert "12.8 / 15" in html
+    assert '<h2 id="traffic-delivery">Traffic delivery</h2>' in html
+    assert "<td>15 req/s</td><td>12.8 req/s</td><td>2.2 req/s</td>" in html
     assert "<td>15</td><td>12.8</td><td>420</td><td>Unavailable</td>" in html
     assert "Planned phases · Ramp up 0–5 s" in html and 'class="phase-line"' in html
     assert "<figcaption>p95 latency (ms)</figcaption>" in html
     assert 'href="#run-timeline">First recorded dropped iterations at 15 s (2 cumulative).' in html
     assert 'class="phase-line drop-line"' in html
+
+
+def test_traffic_delivery_distinguishes_vu_and_sample_evidence_from_rates():
+    from perfagent.analyzer.report_evidence import traffic_delivery
+
+    execution = {"target_request_rate": 15, "planned_iteration_rate": 7.5, "peak_users": 8,
+                 "planned_phases": [{"start_s": 2, "end_s": 10, "label": "Steady state"}]}
+    snapshot = {"rps": 11, "iterations_per_second": 5.5, "observed_peak_vus": 8,
+                "dropped_iterations": 6, "latency": {"p95_ms": 420}}
+    samples = [{"t": 9, "dropped_iterations": 6}, {"t": 4, "p95": 302, "rps": 10,
+                                                   "active_vus": 7, "dropped_iterations": 1}]
+    delivery = traffic_delivery(execution, snapshot, samples, "stopped")
+    assert [rate["shortfall"] for rate in delivery["rates"]] == [4, 2]
+    assert delivery["status"] == "stopped"
+    assert delivery["first_drop"] == {"elapsed_s": 4, "count": 1, "phase": "Steady state",
+                                      "active_vus": 7, "p95_ms": 302, "rps": 10}
+    assert traffic_delivery({**execution, "script_edited": True}, snapshot, samples, "finished")["rates"] == []
+    assert traffic_delivery({**execution, "mode": "smoke"}, {}, [], "finished") is None
+    assert traffic_delivery(execution, {}, [], "running")["rates"][0]["shortfall"] is None

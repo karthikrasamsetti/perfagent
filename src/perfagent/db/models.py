@@ -46,6 +46,24 @@ class ProjectRow(Base):
     settings_json: Mapped[str] = mapped_column(Text, default="{}")
 
 
+class CiPublisherRow(Base):
+    __tablename__ = "ci_publishers"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64))
+    configuration_json: Mapped[str] = mapped_column(Text)
+    last_run_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class WorkspaceDraftRow(Base):
+    __tablename__ = "workspace_drafts"
+
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    draft_key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    payload_json: Mapped[str] = mapped_column(Text)
+
+
 class WorkloadRow(Base):
     __tablename__ = "test_workloads"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)

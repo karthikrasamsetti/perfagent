@@ -264,15 +264,17 @@ def build_framework(
     tests[test] = test_meta
     all_secrets = sorted({s for t in tests.values() for s in t.get("required_secrets", [])})
 
-    env_file = fw_dir / "environments" / "dev.env"
-    existing = _read_env_base_url(env_file)
-    if existing and existing.rstrip("/") != model.target_base_url.rstrip("/"):
-        result.warnings.append(
-            f"environments/dev.env sets BASE_URL={existing}, but this test targets "
-            f"{model.target_base_url}. The env file wins when the tests run."
-        )
-    _write(repo_root, f"{fw_rel}environments/dev.env",
-           templates.env_file("dev", model.target_base_url), result, overwrite=False)
+    environment = slugify(model.environment or "dev", "environment")
+    for name in dict.fromkeys(("dev", environment)):
+        relative_path = f"environments/{name}.env"
+        existing = _read_env_base_url(fw_dir / relative_path)
+        if existing and existing.rstrip("/") != model.target_base_url.rstrip("/"):
+            result.warnings.append(
+                f"{relative_path} sets BASE_URL={existing}, but this test targets "
+                f"{model.target_base_url}. The env file wins when the tests run."
+            )
+        _write(repo_root, fw_rel + relative_path,
+               templates.env_file(name, model.target_base_url), result, overwrite=False)
 
     manifest = {
         "framework": fw,

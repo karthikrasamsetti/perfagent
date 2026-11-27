@@ -1,21 +1,25 @@
+import { ExecutionLocation } from '../components/ExecutionLocation'
 import { RunLink } from '../components/RunLink'
 import { Icon } from '../components/Icon'
 import type { CSSProperties } from 'react'
-import { applyTrafficRate, downloadReportJson, drawChart, handlers, openReviewEditor, previewJourneyWeights, updateVerifyExecution } from '../workspace/controller'
+import { applyTrafficRate, downloadReportJson, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
 import { initializeDisabled } from '../components/initializeDisabled'
 
 import { TrafficImport } from '../components/TrafficImport'
 
 export function TestWorkspacePage() {
+const localDrafts = document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed'
 return <>
 <section className={"view"} id={"view-create"} onInput={event => {
   if (!(event.target instanceof HTMLInputElement)) return
+  if (event.target.id === 'target') updateTestFocus(1)
   event.target.removeAttribute('aria-invalid')
   event.target.removeAttribute('aria-errormessage')
 }}>
-<div className={"project-context"} id={"testProjectContext"}>
-
-</div>
+<header className="test-focus">
+  <div><span id="testProjectContext" /><strong id="focusTestName">Test workspace</strong></div>
+  <div className="focus-target" id="focusTarget" hidden />
+</header>
 <nav className="stepper" id="stepper" aria-label="Test workflow">
   {[
     ['Describe', 'Target and endpoints'],
@@ -30,7 +34,7 @@ return <>
     </button>
   )}
 </nav>
-<p className="sr-only" role="status" id="workflowAnnouncement" />
+<p className="workflow-location" role="status" id="workflowAnnouncement" />
 <div className={"wrap"}>
 <div className={"panel show"} id={"panel1"}>
 <div className="card workflow-stage-card">
@@ -159,19 +163,18 @@ return <>
   <div id="endpoints" />
   <button type="button" className="btn ghost sm" onClick={handlers.h24}><Icon name="add" /> Add request</button>
 </div>
-<div className="describe-section describe-load">
+<div className="describe-section describe-load" onInput={updateDescribeWorkload} onChange={updateDescribeWorkload}>
   <h3>Traffic and duration</h3>
-  <TrafficImport onApply={applyTrafficRate} />
   <div className="grid2">
     <div className="field">
       <label htmlFor="draftSchedule">How should traffic be scheduled?</label>
       <select id="draftSchedule" defaultValue="users">
         <optgroup label="Common workloads">
-        <option value="users">Virtual users with stages</option>
+        <option value="users">Concurrent users with stages</option>
         <option value="rate">Requests per second</option>
+        <option value="journey-rate">Journey starts per second</option>
         </optgroup>
         <optgroup label="Other execution schedules">
-        <option value="journey-rate">Journey starts per second</option>
         <option value="constant-vus">Keep virtual users steady</option>
         <option value="ramping-arrival-rate">Ramp journey starts per second</option>
         <option value="shared-iterations">Complete a total number of journeys</option>
@@ -184,6 +187,18 @@ return <>
       <input id="duration" type="number" min={1} step={1} defaultValue={60} required />
     </div>
   </div>
+  <div className="describe-schedule-summary">
+    <strong>k6 executor</strong>
+    <output id="describeWorkloadValues">50 VUs · 60 s</output>
+    <span className="schedule-users">ramping-vus · Changes the number of concurrent users over time.</span>
+    <span className="schedule-rate">constant-arrival-rate · Schedules journey starts from your request target.</span>
+    <span className="schedule-journeys">constant-arrival-rate · Schedules the same number of journey starts each second.</span>
+    <span className="schedule-steady">constant-vus · Keeps concurrent users steady.</span>
+    <span className="schedule-arrival">ramping-arrival-rate · Changes the journey start rate by stage.</span>
+    <span className="schedule-shared">shared-iterations · Shares a fixed number of journeys across users.</span>
+    <span className="schedule-per-user">per-vu-iterations · Gives every user a fixed number of journeys.</span>
+  </div>
+  <TrafficImport onApply={applyTrafficRate} />
   <div className="grid2 describe-vu-only">
     <div className="field">
       <label htmlFor="profileType">Load profile</label>
@@ -254,10 +269,12 @@ return <>
 <button className={"btn"} id={"planBtn"} onClick={handlers.h25}>
 {"Draft test plan"}
 </button>
+{localDrafts && <button type="button" className="btn ghost" onClick={event => void saveWorkspaceDraft('describe', event.currentTarget)}>Save Describe draft</button>}
 <span className={"hint"} style={{"margin": "0"} as CSSProperties}>
 {"You can edit the draft in Review before any traffic is sent."}
 </span>
 </div>
+<p id="describeDraftStatus" className="statusline draft-status" role="status" />
 <div className={"statusline"} id={"planStatus"} role="status">
 
 </div>
@@ -403,6 +420,18 @@ return <>
       <p>Check the target and traffic first. Then confirm the request data, checks, and captured values for each step.</p>
       <ul id="reviewFindings" />
     </section>
+    {localDrafts && <div className="btnrow">
+      <button className="btn ghost sm" type="button" onClick={event => void saveWorkspaceDraft('review', event.currentTarget)}>Save Review draft</button>
+      <button className="btn ghost sm" type="button" onClick={event => void restoreWorkspaceDraft('review', event.currentTarget)}>Restore saved draft</button>
+    </div>}
+    <p id="reviewDraftStatus" className="statusline draft-status" role="status" />
+    <nav className="review-flow-links workflow-jump-links" aria-label="Review sections">
+      <a href="#planSummary">What will run</a>
+      <a href="#reviewTargetTitle">Target</a>
+      <a href="#reviewRequestsTitle">Requests and checks</a>
+      <a href="#reviewWorkloadTitle">Load and pass rules</a>
+      <a href="#reviewDataTitle">Test data</a>
+    </nav>
     <div className="review-layout">
       <aside id="planSummary" className="review-summary" aria-label="What will run" />
       <div id="planForm" className="review-sections">
@@ -518,6 +547,13 @@ return <>
             <div id="journeyWeightPreview" />
           </details>
           <div id="reviewRequestsOverview" />
+          <aside className="review-request-preview" aria-label="Sample request preview">
+          <div className="btnrow">
+            <button className="btn ghost sm" id="previewBtn" onClick={handlers.h51}>Preview sample requests</button>
+            <span className="hint">Refresh the sample after editing. Verify sends the requests.</span>
+          </div>
+          <div id="previewBox" style={{display: 'none'}} />
+          </aside>
           <details className="review-editor" name="review-editors">
             <summary>Edit journeys and requests</summary>
             <div className="review-editor-content">
@@ -531,11 +567,7 @@ return <>
 </div>
             </div>
           </details>
-          <div className="btnrow">
-            <button className="btn ghost sm" id="previewBtn" onClick={handlers.h51}>Preview sample requests</button>
-            <span className="hint">See what will be sent. Verify runs the requests and evaluates the checks.</span>
-          </div>
-          <div id="previewBox" style={{display: 'none'}} />
+
         </section>
         <section className="review-section" aria-labelledby="reviewWorkloadTitle">
           <h3 id="reviewWorkloadTitle">Load &amp; pass rules</h3>
@@ -715,6 +747,7 @@ return <>
 </div>
 </div>
 <div className="panel" id="panel3">
+  <div id="verifyGitHubProgress" />
   <section className="card verify-card" aria-labelledby="verifyHeading">
     <header className="section-header">
       <div>
@@ -725,7 +758,7 @@ return <>
     </header>
     <div className="verify-choices">
       <section aria-labelledby="verifyLocalHeading">
-        <h3 id="verifyLocalHeading">Check the setup</h3>
+        <h3 id="verifyLocalHeading">1. Inspect the setup</h3>
         <p className="hint">Review execution inputs or validate k6 syntax. These actions send no requests to the target.</p>
         <div className="btnrow">
           <button className="btn ghost sm" type="button" onClick={handlers.h58}>Check readiness</button>
@@ -735,7 +768,7 @@ return <>
         <div className="note" id="validateResult" role="status" style={{display: 'none'}} />
       </section>
       <section aria-labelledby="verifyTrafficHeading">
-        <h3 id="verifyTrafficHeading">Verify against the target</h3>
+        <h3 id="verifyTrafficHeading">2. Verify against the target</h3>
         <p className="hint">Verify exercises the journey and checks with a lightweight workload. Smoke sends a short k6 workload.</p>
         <div className="btnrow">
           <button className="btn ghost sm" id="preflightBtn" onClick={handlers.h65} ref={initializeDisabled}>Verify test</button>
@@ -745,6 +778,7 @@ return <>
       </section>
     </div>
     <p id="verifyRerunNotice" className="note info" hidden>Saved workload loaded. Enter a new release label, then select Start load test.</p>
+    <ExecutionLocation>
     <section className="verify-execution" aria-labelledby="verifyExecutionTitle">
       <h3 id="verifyExecutionTitle">Workload to run</h3>
       <p className="hint" id="verifyExecutionStatus" role="status" />
@@ -752,7 +786,7 @@ return <>
     </section>
     <div className="verify-launch">
       <div>
-        <h3>Start the planned workload</h3>
+        <h3>3. Start the planned workload</h3>
         <p className="hint">Send the full approved load to the target.</p>
       </div>
       <div className="field">
@@ -761,6 +795,7 @@ return <>
       </div>
       <button className="btn" id="runBtn" aria-describedby="verifyExecutionTitle verifyExecutionStatus" onClick={handlers.h66} ref={initializeDisabled}>Start load test</button>
     </div>
+    </ExecutionLocation>
     <div className="verify-secondary btnrow">
       <button className="btn ghost sm" onClick={handlers.h60}>Back to plan</button>
     </div>
@@ -1021,6 +1056,36 @@ return <>
     </div>
   </header>
   <div className="statusline" id="runStatus" role="status" />
+<section className="live-traffic" aria-labelledby="liveTrafficTitle">
+  <h3 id="liveTrafficTitle">Traffic delivery</h3>
+  <div id="liveTrafficDelivery" className="traffic-delivery" hidden />
+  <div className="tiles">
+<div className={"tile"}>
+<div className={"v"} id={"mRps"}>
+{"0"}
+</div>
+<div className={"l"}>
+{"Requests/s · achieved / target"}
+</div>
+</div>
+<div className="tile">
+  <div className="v" id="mActiveVus">—</div>
+  <div className="l">Active VUs / planned peak</div>
+</div>
+<div className="tile">
+  <div className="v" id="mIterationRate">—</div>
+  <div className="l">Iterations/s / target</div>
+</div>
+<div className="tile" id="mIterationsTile" hidden>
+  <div className="v" id="mIterations">—</div>
+  <div className="l" id="mIterationsLabel">Iterations completed / planned</div>
+</div>
+<div className="tile">
+  <div className="v" id="mDroppedIterations">—</div>
+  <div className="l">Dropped iterations</div>
+</div>
+  </div>
+</section>
 <div className={"tiles"}>
 <div className={"tile"}>
 <div className={"v"} id={"mElapsed"}>
@@ -1036,14 +1101,6 @@ return <>
 </div>
 <div className={"l"}>
 {"Requests"}
-</div>
-</div>
-<div className={"tile"}>
-<div className={"v"} id={"mRps"}>
-{"0"}
-</div>
-<div className={"l"}>
-{"Req/sec"}
 </div>
 </div>
 <div className={"tile"}>
@@ -1069,22 +1126,6 @@ return <>
 <div className={"l"}>
 {"p99 latency"}
 </div>
-</div>
-<div className="tile">
-  <div className="v" id="mActiveVus">—</div>
-  <div className="l">Active VUs / planned peak</div>
-</div>
-<div className="tile">
-  <div className="v" id="mIterationRate">—</div>
-  <div className="l">Iterations/s / target</div>
-</div>
-<div className="tile" id="mIterationsTile" hidden>
-  <div className="v" id="mIterations">—</div>
-  <div className="l" id="mIterationsLabel">Iterations completed / planned</div>
-</div>
-<div className="tile">
-  <div className="v" id="mDroppedIterations">—</div>
-  <div className="l">Dropped iterations</div>
 </div>
 </div>
 <section className="live-run-chart" aria-labelledby="liveChartTitle">
@@ -1145,6 +1186,23 @@ return <>
 </div>
 <div className={"panel"} id={"panel5"}>
 <div className="card report-result" style={{"padding": "0", "overflow": "hidden"} as CSSProperties}>
+<div id="reportExecutionSource" className="report-execution-source" hidden />
+<div className="report-header">
+  <div className="rpt-hero na" id="verdictHero">
+    <span className="report-run-dot" aria-hidden="true" />
+    <div>
+      <div className="rpt-hero-title" id="verdictHeadline">Waiting for a finished run…</div>
+      <div className="rpt-hero-sub" id="verdictSub" />
+    </div>
+  </div>
+  <div className="report-header-actions">
+    <button className="btn ghost sm" type="button" onClick={handlers.h74}>
+      <Icon name="download" /> Download HTML
+    </button>
+    <button className="btn ghost sm" type="button" onClick={downloadReportJson}>Download JSON</button>
+    <RunLink kind="report" />
+  </div>
+</div>
 <section id="reportReleaseReadiness" className="release-panel" aria-labelledby="releaseReadinessTitle" hidden>
   <div id="reportReleaseDecision" />
   <details id="reportReleasePolicy">
@@ -1162,37 +1220,55 @@ return <>
     </form>
   </details>
 </section>
-<div className="report-header">
-  <div className="rpt-hero na" id="verdictHero">
-    <span className="report-run-dot" aria-hidden="true" />
-    <div>
-      <div className="rpt-hero-title" id="verdictHeadline">Waiting for a finished run…</div>
-      <div className="rpt-hero-sub" id="verdictSub" />
-    </div>
-  </div>
-  <div className="report-header-actions">
-    <button className="btn ghost" type="button" onClick={handlers.h74}>
-      <Icon name="download" /> Download HTML
-    </button>
-    <button className="btn ghost" type="button" onClick={downloadReportJson}>Download JSON</button>
-    <RunLink kind="report" />
-  </div>
-</div>
+<div className="report-body">
 <div id="reportContext" className="report-identity" />
+<a id="reportPipelineLink" target="_blank" rel="noopener noreferrer" hidden>Open CI pipeline run</a>
+<div className="kpi-grid" id="kpiGrid" aria-label="Run measurements">
+  {[
+    ['kRequests', 'Requests'], ['kErr', 'Error rate'], ['kRps', 'Throughput'],
+    ['kP95', 'p95 latency'], ['kP99', 'p99 latency'], ['kAvg', 'Average latency'],
+  ].map(([id, label]) => (
+    <div className="kpi" key={id}>
+      <div className="kpi-l">{label}</div>
+      <div className="kpi-v" id={id}>—</div>
+      {id === 'kP95' && <div className="report-kpi-limit" id="reportP95Limit" hidden />}
+    </div>
+  ))}
+</div>
 <div className="report-overview">
 <section className="report-story" aria-labelledby="reportStoryTitle">
   <h2 id="reportStoryTitle">What happened</h2>
   <p id="reportSummary" />
+  <div id="reportCiAnalysis" hidden>
+    <p className="hint">This CI summary contains aggregate measurements. It does not include a run timeline or endpoint measurements.</p>
+    <button id="reportCiAnalysisButton" type="button" className="btn ghost sm">Generate AI analysis</button>
+    <p id="reportCiAnalysisStatus" role="status" />
+  </div>
   <p hidden id="reportDropsSummary"><a id="reportDropsLink" href="#reportTimeline" /></p>
   <p id="reportPartial" className="note warn" hidden />
 </section>
 <aside className="report-evidence-summary" id="reportEvidenceSummary" aria-label="Key evidence" hidden />
 </div>
+<section id="reportTrafficDelivery" className="traffic-delivery" hidden />
 <section id="reportReleaseComparison" className="release-comparison" aria-label="Baseline comparison" hidden />
+<nav className="workflow-jump-links" aria-label="Report evidence">
+  <a href="#reportHighlights">Threshold results</a>
+  {[
+    ['reportTimeline', 'Load phases'],
+    ['reportEndpointDetails', 'Endpoints and checks'],
+    ['reportDiagnosisDetails', 'Diagnosis'],
+  ].map(([id, label]) => (
+    <a key={id} href={`#${id}`} onClick={() => {
+      const detail = document.getElementById(id) as HTMLDetailsElement | null
+      if (detail) detail.open = true
+    }}>{label}</a>
+  ))}
+</nav>
 <div className="btnrow report-rerun-actions">
 <button className={"btn"} id={"rerunBtn"} onClick={handlers.h75} ref={initializeDisabled}>
 {"Run again"}
 </button>
+<button className="btn ghost sm" type="button" onClick={() => openRunComparison(true)}>Compare runs</button>
 <span className={"muted"} id={"rerunNote"} role={"status"}>
 
 </span>
@@ -1208,55 +1284,6 @@ return <>
 
 </span>
 </div></details>
-<div className={"kpi-grid"} id={"kpiGrid"}>
-<div className={"kpi"}>
-<div className={"kpi-v"} id={"kRequests"}>
-{"—"}
-</div>
-<div className={"kpi-l"}>
-{"Requests"}
-</div>
-</div>
-<div className={"kpi"}>
-<div className={"kpi-v"} id={"kErr"}>
-{"—"}
-</div>
-<div className={"kpi-l"}>
-{"Error rate"}
-</div>
-</div>
-<div className={"kpi"}>
-<div className={"kpi-v"} id={"kRps"}>
-{"—"}
-</div>
-<div className={"kpi-l"}>
-{"Throughput"}
-</div>
-</div>
-<div className={"kpi"}>
-<div className={"kpi-v"} id={"kP95"}>
-{"—"}
-</div>
-<div className={"kpi-l"}>
-{"p95 latency"}
-</div>
-</div>
-<div className={"kpi"}>
-<div className={"kpi-v"} id={"kP99"}>
-{"—"}
-</div>
-<div className={"kpi-l"}>
-{"p99 latency"}
-</div>
-</div>
-<div className={"kpi"}>
-<div className={"kpi-v"} id={"kAvg"}>
-{"—"}
-</div>
-<div className={"kpi-l"}>
-{"Avg latency"}
-</div>
-</div>
 </div>
 </div>
 <section id="reportHighlights" className="card" aria-label="Threshold results" />

@@ -23,10 +23,13 @@ const releaseComparison={baseline:releaseSeries,candidate:candidateSeries,phases
  endpoints:[{name:'<img src=x onerror=alert(1)>',baseline_ms:100,candidate_ms:120}],
  baseline_metrics:{p95_ms:100,rps:20,error_percent:0},candidate_metrics:{p95_ms:120,rps:21,error_percent:0}};
 let savedReleasePolicy, fixtureRunStarts=0;
-const profiles={};let lastPlanRequest,browser,ws,server,send;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],pending=new Map();let sequence=0;
+const profiles={},slaProfiles=[],workspaceDrafts=new Map();let lastPlanRequest,browser,ws,server,send;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],pending=new Map();let sequence=0;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 let showScriptHistoryFixture=false;
 let dashboardRequests=0, dashboardDelay=0;
+let githubConnected=true;
+let githubAppAvailable=false;
+let savedGitHubToken=false;
 async function main(){
  server=http.createServer(async(req,res)=>{
   const pathname=new URL(req.url,'http://localhost').pathname;
@@ -38,16 +41,54 @@ async function main(){
   if(pathname==='/fixture-dashboard'){res.setHeader('Content-Type','text/html');res.end('<title>Service dashboard</title><h1>Service dashboard</h1>');return;}
   if(pathname==='/api/metrics'){res.setHeader('Content-Type','text/plain');res.end('# HELP perfagent_requests_total Requests issued\n');return;}
   if(!pathname.startsWith('/api/')){res.setHeader('Content-Type','text/html');res.end(pathname==='/legacy'?fs.readFileSync('src/perfagent/web/index.html'):html);return;}
+  if(pathname==='/api/projects/project-a/ci-results'&&req.method==='POST'){
+   let raw='';for await(const chunk of req)raw+=chunk;
+   const ok=raw.includes('name="plan_id"')&&raw.includes('plan-a')&&raw.includes('filename="ci-summary.json"');
+   res.statusCode=ok?200:422;
+   res.setHeader('Content-Type','application/json');
+   res.end(JSON.stringify(ok?{run_id:'ci-imported',reused:false}:{detail:'Expected multipart summary'}));
+   return;
+  }
+  if(pathname==='/api/runs/ci-imported/saved-report'){
+   res.setHeader('Content-Type','application/json');
+   res.end(JSON.stringify({...report,project_id:'project-a',status:'finished',execution:{...report.execution,
+     source:'ci_summary',mode:'external',environment:'qa',release_label:'ci-v2',
+     pipeline_url:'https://dev.azure.com/example/project/_build/results?buildId=10'}}));
+   return;
+  }
   let body={};if(['POST','PUT'].includes(req.method)){let raw='';for await(const chunk of req)raw+=chunk;body=raw?JSON.parse(raw):{};}
   const url=new URL(req.url,'http://localhost'),p=url.pathname;let data={};
   if(p==='/api/projects'){
    if(req.method==='POST'){data={project_id:'project-new',...body,tests:0};projects.push(data);}else data={projects};
+  }else if(p==='/api/projects/project-a/github-connection'){
+   data=savedGitHubToken
+     ?{available:false,legacy:false,repository:'org/shop',method:'token',install_url:null}
+     :githubAppAvailable
+     ?{available:true,legacy:false,repository:null,install_url:'https://github.com/apps/perfagent-fixture/installations/new'}
+     :{available:false,legacy:true,repository:null,install_url:null};
+  }else if(p==='/api/projects/project-a/github-connection/token'&&req.method==='POST'){
+   if(body.repository_url!=='https://github.com/org/shop'||body.token!=='fixture_github_token'){
+     res.statusCode=403;data={detail:'GitHub did not grant access.'};
+   }else{
+     if(body.save)savedGitHubToken=true;
+     data={repository:'org/shop',saved:body.save,actions_read:true};
+   }
+  }else if(p==='/api/projects/project-a/github-connection/workflows'){
+   data={workflows:[{name:'Performance',file:'perf-commerce.yml'}]};
+  }else if(p==='/api/projects/project-a/github-workflows/plan-a'){
+   data={configuration:body};
+  }else if(p==='/api/projects/project-a/ci-publishers'){
+   data=req.method==='POST'?{...body,id:'fixture-publisher',token:'fixture-publish-token',last_run_id:null}:{publishers:[]};
   }else if(p==='/api/admin/dashboard'){
    if(req.headers['x-perfagent-admin']!=='fixture-admin'){res.statusCode=403;data={detail:'Administrator access requires the configured admin token'};}
    else data={summary:{tests:4,runs:4,requests:550},projects:projects.map(project=>({...project,runs:project.tests,requests:100,pass_rate:100}))};
   }else if(p==='/api/projects/project-a/runs/recover'&&req.method==='POST')data={recovered:1,failed:0,more:false};
   else if(p.startsWith('/api/projects/')&&p.endsWith('/dashboard'))data={project:projects[0],summary:{tests:3,runs:3,requests:450,pass_rate:67}};
-  else if(p==='/api/plan'){
+  else if(p.includes('/drafts/')){
+   const key=p+url.search;
+   if(req.method==='PUT'){workspaceDrafts.set(key,body.payload);data={saved:true};}
+   else data={draft:workspaceDrafts.get(key)||null};
+  }else if(p==='/api/plan'){
    const arrival=body.target_request_rate||body.target_iteration_rate;
    lastPlanRequest=body;data={plan_id:'named-plan',provider:'fixture',load_model:{test_name:body.test_name,target_base_url:body.target_base_url,scenarios:[{name:'Browse',weight:1,steps:[{name:'Products',method:'GET',path:'/products'}],think_time:{min_seconds:1,max_seconds:2}}],load_profile:arrival?{type:'ramp',arrival_rate:arrival,target_request_rate:body.target_request_rate,pre_allocated_vus:body.max_users,stages:[{duration_seconds:body.duration_seconds,target_users:body.max_users}]}:{type:'ramp',stages:[{duration_seconds:30,target_users:3}]},thresholds:[]}};
   }else if(p.endsWith('/workloads')){
@@ -56,6 +97,12 @@ async function main(){
   else if(p==='/api/usage/total')data={tokens:820,cost_usd:.002};
   else if(p==='/api/workspace/session')data={managed:false};
   else if(p==='/api/tools')data={tools:['k6','locust','jmeter','gatling']};
+  else if(p==='/api/plans/plan-a/github-actions')data=req.method==='POST'
+   ?{run_id:42,url:'https://github.com/example/performance/actions/runs/42',status:'queued',receipt:'fixture-receipt'}
+   :{configuration:githubConnected ? {repository:'example/performance',workflow:'perf.yml',ref:'main',test:'checkout',
+      environment:'qa',target:'http://fixture.test',runner:'GitHub-hosted Ubuntu',workload:'One iteration'} : null};
+  else if(p==='/api/plans/plan-a/github-actions/42')data={run_id:42,url:'https://github.com/example/performance/actions/runs/42',status:'completed',conclusion:'success'};
+  else if(p==='/api/plans/plan-a/github-actions/42/import')data={run_id:'saved-a',project_id:'project-a'};
   else if(p.startsWith('/api/plans/')){
    const planId=p.split('/')[3],run=runs.find(r=>r.plan_id===planId);
    if(run)data={plan_id:planId,project_id:run.project_id,target:run.target,goal:run.test_name,scripts:[],load_model:{test_name:run.test_name,target_base_url:run.target,scenarios:[{name:'Browse',weight:1,steps:[{name:'Products',method:'GET',path:'/products'}],think_time:{min_seconds:1,max_seconds:2}}],load_profile:{type:'ramp',stages:[{duration_seconds:30,target_users:3}]},thresholds:[]}};
@@ -92,6 +139,8 @@ async function main(){
   else if(p==='/api/runs/saved-a'){res.statusCode=404;data={detail:'run not found'};}
   else if(p==='/api/runs/fixture-live')data={script_id:'version-latest',status:'running',mode:'full',target:'https://shop.example.test',
    elapsed_s:32,planned_load:{duration_seconds:60,requests_per_second:20,peak_users:12,iterations_per_second:10},
+   traffic_delivery:{status:'running',rates:[{label:'HTTP request rate',unit:'req/s',target:20,achieved:19.8,shortfall:.2}],
+    dropped_iterations:2,first_drop:{elapsed_s:12,phase:'Steady state',active_vus:8,rps:17,p95_ms:115}},
    snapshot:{requests:632,rps:19.8,active_vus:8,iterations:316,iterations_per_second:9.9,dropped_iterations:0,
     error_rate:.004,latency:{samples:632,p95_ms:120,p99_ms:149},
     per_endpoint:[{name:'GET /products',requests:316,failed:0,avg_ms:54,p95_ms:90},
@@ -113,7 +162,10 @@ async function main(){
    {created_at:'2026-11-19T11:06:00Z',action:'release.baseline_approved',target:'https://shop.example.test',summary:'Approved the staging baseline'},
    {created_at:'2026-11-19T11:04:00Z',action:'run.finished',target:'https://shop.example.test',summary:'Recorded a completed workload'},
    {created_at:'2026-11-19T11:01:00Z',action:'plan.created',target:'https://shop.example.test',summary:'Drafted the product browsing plan'}]};
-  else if(p==='/api/sla')data={profiles:[]};else if(p==='/api/chat/config')data={enabled:false};else if(p.includes('trend'))data={points:[]};
+  else if(p==='/api/sla'){
+   if(req.method==='POST'){data={id:'rules-'+slaProfiles.length,...body};slaProfiles.push(data);}
+   else data={profiles:slaProfiles};
+  }else if(p==='/api/chat/config')data={enabled:false};else if(p.includes('trend'))data={points:[]};
   res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));
  });
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port;
@@ -608,6 +660,14 @@ async function main(){
    await evaluate("document.querySelector('#projectCards [data-project-id=\"project-a\"]').click()");await pause(250);
    await check('Open project lands in its workspace',"location.pathname==='/projects/project-a/tests'&&document.getElementById('view-history').classList.contains('show')");
    await check('Workspace shows scoped tests and framework folders',"document.querySelectorAll('#plansTable [data-open-test]').length===3&&document.querySelector('#plansTable').textContent.includes('Product browsing')&&document.getElementById('libraryFrameworkTree').textContent.includes('product-browsing/')&&!document.querySelector('#plansTable').textContent.includes('Hidden payment test')");
+   await check('Test library keeps the verdict separate and secondary actions on one line', `(()=>{
+     const report=document.querySelector('#plansTable [data-latest-test-report]');
+     const row=report.closest('tr');
+     const history=row.querySelector('[data-version-test]');
+     return row.cells[1].querySelector('.pill')!==null &&
+       row.cells[2].querySelectorAll('.btn').length===1 &&
+       (!history || Math.abs(history.getBoundingClientRect().top-report.getBoundingClientRect().top)<1);
+   })()`);
    showScriptHistoryFixture=true;
    await evaluate("document.querySelector('[data-version-test=\"plan-a\"]').click()");await pause(220);
    await check('Latest script selected and older versions are listed on demand',"currentScriptId==='version-latest'&&document.getElementById('scriptVersionHistory').open&&document.getElementById('scriptVersionList').textContent.includes('Version 2 · Latest')");
@@ -631,7 +691,7 @@ async function main(){
    await evaluate("document.getElementById('projectTestSearch').value='checkout';document.getElementById('projectTestSearch').dispatchEvent(new Event('input'))");
    await check('Workspace test search narrows the list',"document.querySelectorAll('#plansTable [data-open-test]').length===1&&document.querySelector('#plansTable tbody').textContent.includes('Checkout flow')");
    await evaluate("document.getElementById('projectTestSearch').value='';document.getElementById('projectTestSearch').dispatchEvent(new Event('input'))");
-   await check('Test Library shows the latest report beside the resume action', "document.querySelector('[data-latest-test-report=saved-a]').closest('td').textContent.includes('PASS')");
+   await check('Test Library shows the latest verdict beside its report action', "document.querySelector('[data-latest-test-report=saved-a]').closest('tr').querySelector('.project-test-verdict').textContent.includes('PASS')");
    await evaluate("document.querySelector('[data-latest-test-report=saved-a]').click()");await pause(200);
    await check('Latest report shortcut opens the saved run', "location.pathname==='/projects/project-a/runs/saved-a' && document.querySelector('#panel5.show')!==null");
    await evaluate("showView('history');const reports=document.querySelector('.project-reports');reports.open=true;[...reports.querySelectorAll('button')].find(button=>button.textContent.includes('Recover interrupted')).click()");
@@ -666,21 +726,25 @@ async function main(){
  await check('Dashboard shows all four historical charts', "document.querySelectorAll('.dashboard-chart-grid figure').length===4&&document.querySelector('#sdOutcomes button').getAttribute('aria-label').includes('1 fail')");
  await check('Dashboard selected run has a report action', "!document.getElementById('sdInspectReport').disabled&&Boolean(document.getElementById('sdInspectRunNote').textContent)");
  const beforeRefresh=dashboardRequests;
- await evaluate(`document.activeElement.blur();
-   window.savedTrendRows=document.querySelector('#sdTable tbody').firstElementChild;
-   Object.defineProperty(document,'hidden',{configurable:true,value:false});
-   try{window.fireWorkspaceRefresh();}finally{delete document.hidden;}
- `);
+ await evaluate(`window.savedTrendRows=document.querySelector('#sdTable tbody').firstElementChild;
+   document.dispatchEvent(new Event('visibilitychange'));`);
+ await pause(200);
+ checks.push({name:'Dashboard stays still when the browser tab regains focus',result:dashboardRequests===beforeRefresh});
+ await evaluate("document.querySelector('[aria-label=\"Refresh dashboard\"]').click()");
  for(let retries=0;retries<10&&dashboardRequests===beforeRefresh;retries++)await pause(100);
- await pause(100);
- checks.push({name:'Dashboard checks for updates automatically',result:dashboardRequests===beforeRefresh+1});
- await check('Unchanged auto refresh preserves dashboard rows',"window.savedTrendRows===document.querySelector('#sdTable tbody').firstElementChild&&document.getElementById('sdRefreshStatus').textContent.startsWith('Updated ')");
+ checks.push({name:'Dashboard refreshes when requested',result:dashboardRequests===beforeRefresh+1});
+ await check('Unchanged manual refresh preserves dashboard rows',"window.savedTrendRows===document.querySelector('#sdTable tbody').firstElementChild&&document.getElementById('sdRefreshStatus').textContent.startsWith('Updated ')");
  }
  await check('Dashboard scoped to project',"!document.querySelector('#sdTable tbody').textContent.includes('Hidden payment test')");
  await check('Names distinguish same-target tests',"document.querySelector('#sdTable tbody').textContent.includes('Product browsing')&&document.querySelector('#sdTable tbody').textContent.includes('Login flow')");
  await check('Requests visible in default view',"document.getElementById('sdHead').textContent.includes('Requests')");
  await evaluate("document.getElementById('sdTest').value='plan-c';loadStakeholder()");await check('Test filter isolates a workload',"document.querySelectorAll('#sdTable tbody tr').length===1&&document.querySelector('#sdTable tbody').textContent.includes('Login flow')");
- await evaluate('resetDashboardFilters()');await pause(150);await check('Comparison rendered',"document.querySelectorAll('#sdComparison tbody tr').length>0");
+ await evaluate('resetDashboardFilters()');await pause(150);
+ if(spaMode){
+   await evaluate("document.getElementById('openRunComparison').click()");await pause(200);
+   await check('Comparison rendered',"location.pathname.endsWith('/compare')&&document.querySelectorAll('#sdComparison tbody tr').length>0");
+   await evaluate("document.querySelector('#runComparisonPage header button').click()");await pause(150);
+ }else await check('Comparison rendered',"document.querySelectorAll('#sdComparison tbody tr').length>0");
  await evaluate("document.getElementById('sdTarget').value='second';loadStakeholder()");await check('Target filter',"document.querySelectorAll('#sdTable tbody tr').length===1");
  await evaluate('resetDashboardFilters()');await pause(150);await evaluate("document.querySelector('#sdTable [data-report-id]').click()");await pause(150);
  await check('Saved report opens',"document.getElementById('panel5').classList.contains('show')&&document.getElementById('reportSummary').textContent.startsWith('Product browsing sustained')");
@@ -821,14 +885,28 @@ async function main(){
  fs.writeFileSync(path.join(os.tmpdir(),'perfagent-ui-report.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
  for(const view of ['history','monitoring','activity']){await evaluate("showView('"+view+"')");await pause(100);await check(view+' navigation',"document.getElementById('view-"+view+"').classList.contains('show')");}
  if(spaMode){
+   await check('Activity opens with only the activity log visible', "document.getElementById('activity-tab-audit').getAttribute('aria-selected')==='true' && !document.getElementById('activity-panel-audit').hidden && document.getElementById('activity-panel-traces').hidden");
    await capture('activity-redesign');
+   await evaluate("document.getElementById('activity-tab-traces').click()");
+   await check('AI call traces open at the top without losing the activity log', "document.getElementById('activity-panel-audit').hidden && !document.getElementById('activity-panel-traces').hidden && document.getElementById('tracesTable').textContent.includes('fixture-model') && document.getElementById('auditTable').textContent.includes('release.baseline_approved')");
+   await capture('activity-ai-traces');
+   await evaluate("document.getElementById('activity-tab-traces').focus()");
+   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowLeft',code:'ArrowLeft',windowsVirtualKeyCode:37});
+   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowLeft',code:'ArrowLeft',windowsVirtualKeyCode:37});
+   await check('Activity tabs follow keyboard focus and selection', "document.activeElement.id==='activity-tab-audit' && document.activeElement.getAttribute('aria-selected')==='true'");
    await evaluate("showView('history');window.scrollTo(0,0)");
    await capture('test-library-redesign');
    await evaluate("showView('monitoring');window.scrollTo(0,0)");
    await check('Local monitoring links to Grafana and Prometheus', `[
      'http://127.0.0.1:3000/d/perfagent-live','http://127.0.0.1:9090/targets'
    ].every(url=>document.querySelector('#view-monitoring a[href="'+url+'"][target="_blank"]'))`);
-   await check('Monitoring distinguishes a responding endpoint with no samples', "document.querySelector('[aria-labelledby=monitorLocalTitle] [role=status]').textContent.includes('Run a local k6 test')");
+   await check('Monitoring distinguishes a responding endpoint with no samples', `(async()=>{
+     for(let attempt=0;attempt<20;attempt++){
+       if(document.querySelector('[aria-labelledby=monitorLocalTitle] [role=status]')?.textContent.includes('Run a local k6 test'))return true;
+       await new Promise(resolve=>setTimeout(resolve,75));
+     }
+     return false;
+   })()`);
    await check('Monitoring rejects embedded credentials', `(()=>{
      document.getElementById('monUrl').value='https://name:secret@monitor.example.test';
      document.querySelector('.monitor-setup form').requestSubmit();
@@ -873,6 +951,78 @@ async function main(){
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/dashboard'});await pause(600);
  await check('Dashboard deep link and refresh',"currentProject?.project_id==='project-a'&&document.getElementById('view-dashboard').classList.contains('show')");
  await send('Page.reload');await pause(600);await check('Dashboard remains after refresh',"document.getElementById('view-dashboard').classList.contains('show')");
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/compare?baseline=saved-b&candidate=saved-a'});await pause(600);
+ await check('Compare runs restores a project-scoped pair from its link', "document.getElementById('view-dashboard').classList.contains('show')&&!document.getElementById('runComparisonPage').hidden&&document.getElementById('dashboardOverview').hidden&&document.getElementById('sdCompareA').value==='saved-b'&&document.getElementById('sdCompareB').value==='saved-a'&&!document.getElementById('sdCompareA').textContent.includes('Hidden payment test')");
+ await check('Compare runs includes aggregate evidence and a shareable link', "document.getElementById('sdComparison').textContent.includes('p95 latency')&&document.getElementById('runComparisonLink').search==='?baseline=saved-b&candidate=saved-a'");
+ await check('Mobile comparison keeps the page within the viewport',"document.documentElement.scrollWidth<=390");
+ await capture('compare-runs-mobile');
+ await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+ await capture('compare-runs');
+ await evaluate("document.getElementById('runComparisonSwap').click()");
+ await check('Swapping runs updates the displayed pair and share link', "document.getElementById('sdCompareA').value==='saved-a'&&document.getElementById('sdCompareB').value==='saved-b'&&document.getElementById('runComparisonLink').search==='?baseline=saved-a&candidate=saved-b'");
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/settings'});await pause(600);
+ await check('Settings route expands More and identifies the selected page', "document.querySelector('.sb-more').getAttribute('aria-expanded')==='true' && document.querySelector('#sidebarMore [data-view=settings]').getAttribute('aria-current')==='page'");
+ await evaluate("document.querySelector('.sb-more').click()");
+ await check('Collapsing More hides secondary navigation', "document.getElementById('sidebarMore').hidden");
+ await evaluate("document.querySelector('.sb-more').click();document.querySelector('#sidebarMore [data-view=settings]').click()");
+ await check('Project settings opens without the project list', "document.getElementById('projectFormTitle').textContent==='Project settings'&&document.getElementById('projectName').value==='Commerce'&&getComputedStyle(document.getElementById('projectCards')).display==='none'");
+ await check('Reusable settings are visible within Project settings', "document.getElementById('projectPresetsTitle').getBoundingClientRect().width>0");
+ await evaluate(`(()=>{
+   const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+   for(const [id,value] of [['settingsPresetEnvironment','Local fixture'],['settingsPresetTarget','http://fixture.test']]){
+     const input=document.getElementById(id);
+     set.call(input,value);
+     input.dispatchEvent(new Event('input',{bubbles:true}));
+   }
+   document.getElementById('settingsPresetEnvironment').form.requestSubmit();
+ })()`);
+ await check('Environment presets saved from settings are available in Review', "JSON.parse(localStorage.getItem('perfagent.environments')||'{}')['Local fixture']?.target==='http://fixture.test' && document.getElementById('environmentPreset').textContent.includes('Local fixture')");
+ await evaluate("document.getElementById('settingsWorkloadTest').value='plan-a';document.getElementById('settingsWorkloadTest').dispatchEvent(new Event('change',{bubbles:true}));document.getElementById('settingsRuleName').value='Checkout service';document.getElementById('settingsRuleP95').value='350';document.getElementById('settingsRuleErrors').value='1';document.getElementById('settingsRuleName').form.requestSubmit()");
+ await pause(150);
+ await check('Project settings keeps workload selection scoped and links to Review', "document.querySelector('#presetWorkloadsTitle').parentElement.querySelector('a').getAttribute('href')==='/projects/project-a/tests/plan-a?step=2'&&!document.getElementById('settingsWorkloadTest').textContent.includes('Hidden payment test')");
+ checks.push({name:'Project settings saves pass rules with the correct error-rate unit',result:slaProfiles.at(-1)?.thresholds?.[1]?.value===.01});
+ await evaluate("document.getElementById('projectPresetsTitle').scrollIntoView({block:'center',behavior:'instant'})");
+ await capture('project-settings-presets');
+ await evaluate("document.querySelector('#projectForm a[href$=integrations]').click()");await pause(450);
+ await check('Project settings opens its scoped Integrations page',"location.pathname==='/projects/project-a/integrations'&&document.querySelector('#view-integrations.show')!==null&&document.getElementById('integrationsProject').value==='project-a'");
+ await check('Integrations keeps test workflow configuration in Verify', "!document.getElementById('githubConnectTest') && !document.getElementById('githubConnectFolder')");
+ await evaluate("document.querySelector('input[name=integrationRunPath][value=github]').click()");
+ await capture('integration-setup');
+ await evaluate("document.querySelector('input[name=integrationRunPath][value=vm]').click();document.querySelector('.integration-publishers details').open=true;document.getElementById('publisherName').value='QA pipeline';document.getElementById('publisherTest').value='plan-a';document.getElementById('publisherTarget').value='http://fixture.test';document.getElementById('publisherEnvironment').value='staging';document.querySelector('.integration-publisher-form button[type=submit]').click()");
+ for(let attempt=0;attempt<20;attempt++){
+   if(await evaluate("Boolean(document.getElementById('publisherToken'))"))break;
+   await pause(100);
+ }
+ await check('Publisher setup shows a scoped URL and a one-time token',"document.getElementById('publisherToken')?.value==='fixture-publish-token'&&document.getElementById('publisherUrl')?.value.endsWith('/api/ci-publishers/fixture-publisher/results')&&document.querySelector('.publisher-list').textContent.includes('Waiting for first result')");
+ await check('A standalone VM uses the custom publisher provider', "document.getElementById('publisherProvider').value==='custom'");
+ githubAppAvailable=true;
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/integrations?setup=github'});await pause(600);
+ await check('GitHub App setup asks users to connect their repository from Integrations', "document.querySelector('a[href$=new]')?.textContent==='Install GitHub App' && document.getElementById('githubConnectionRepository')?.value==='org/shop' && !document.getElementById('githubConnectTest')");
+ await check('GitHub token setup prefills the URL and masks the credential', "document.getElementById('githubTokenRepository').value==='https://github.com/org/shop' && document.getElementById('githubAccessToken').type==='password' && document.querySelector('button[value=save]').disabled");
+ await evaluate("document.getElementById('githubAccessToken').value='invalid_fixture_token'; document.getElementById('githubAccessToken').form.querySelector('button[value=test]').click()");
+ await pause(180);
+ await check('Failed GitHub validation keeps Save disabled', "document.getElementById('githubAccessToken').form.querySelector('[role=alert]')?.textContent.includes('Connection failed. GitHub did not grant access') && document.querySelector('button[value=save]').disabled");
+ await evaluate("document.getElementById('githubAccessToken').value='fixture_github_token'; document.getElementById('githubAccessToken').form.querySelector('button[value=test]').click()");
+ await pause(180);
+ await check('Successful GitHub validation enables Save without connecting the repository', "document.getElementById('githubAccessToken').form.querySelector('[role=status]')?.textContent.includes('Connection successful') && !document.querySelector('button[value=save]').disabled && !document.getElementById('githubConnectTest')");
+ await evaluate("document.querySelector('button[value=save]').click()");
+ await pause(180);
+ await check('Saved repository shows connected state with credentials closed', "!document.getElementById('githubAccessToken') && document.querySelector('.connected-repository').textContent.includes('org/shop')");
+
+ githubAppAvailable=false;
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/integrations?setup=azure'});await pause(600);
+ await check('Azure onboarding opens publisher setup with Azure preselected', "document.querySelector('input[name=integrationRunPath]:checked').value==='results' && document.getElementById('publisherProvider').value==='azure'");
+ await evaluate("document.querySelector('.pipeline-demo').closest('details').open=true");
+ await evaluate("document.querySelector('.pipeline-demo form').requestSubmit()");
+ await check('CI demo checks the provider configuration locally', "document.querySelector('.pipeline-demo [role=status]').textContent.includes('No CI provider was contacted')");
+ await evaluate("[...document.querySelectorAll('.pipeline-demo button')].find(button=>button.textContent==='Simulate pipeline run').click()");
+ await check('CI demo finishes with a sample result', `(async()=>{
+   for(let attempt=0;attempt<40;attempt++){
+     if(document.querySelector('.pipeline-demo [role=status]').textContent.trim()==='Demo run finished.'&&document.querySelector('.pipeline-demo-result')?.textContent.includes('148 ms'))return true;
+     await new Promise(resolve=>setTimeout(resolve,100));
+   }
+   return false;
+ })()`);
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/runs/saved-a'});await pause(600);
  await check('Report opens from deep link',"reportContext?.savedId==='saved-a'&&document.getElementById('reportSummary').textContent.startsWith('Product browsing sustained')");
  await evaluate(`Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async url=>{window.fixtureCopiedLink=url}}});
@@ -880,6 +1030,13 @@ async function main(){
  await check('Report copy action provides a canonical workspace link', "window.fixtureCopiedLink===location.origin+'/projects/project-a/runs/saved-a' && document.querySelector('.report-header .run-link-status').textContent==='Link copied'");
 
  await check('Run again is aligned with report content', "document.getElementById('rerunBtn').getBoundingClientRect().left>document.querySelector('.report-result').getBoundingClientRect().left+8");
+ await check('Report summary, evidence links, and metrics share an inset', `(()=>{
+   const left=selector=>document.querySelector(selector).getBoundingClientRect().left;
+   return ['.report-overview','#panel5 .workflow-jump-links','#kpiGrid','#rerunBtn']
+     .every(selector=>Math.abs(left(selector)-left('#reportContext'))<1)
+     && document.getElementById('kP95').textContent==='120 ms'
+     && document.getElementById('reportP95Limit').textContent==='Limit <= 150 ms';
+ })()`);
  await evaluate("document.getElementById('releaseLabel').value='demo-v1';document.getElementById('rerunBtn').click()");
  await pause(200);
  await check('Run again opens Verify with exact saved script and an empty release label',
@@ -890,15 +1047,63 @@ async function main(){
  checks.push({name:'Preparing a rerun sends no run request',result:fixtureRunStarts===0});
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/plan-a'});await pause(600);
  await check('Draft-only test link resumes at Review', "document.querySelector('#panel2.show')!==null && !currentScriptId");
+ await evaluate("document.getElementById('pfTestName').value='Draft checkout';document.getElementById('pfTestName').dispatchEvent(new Event('input',{bubbles:true}));[...document.querySelectorAll('#panel2 button')].find(button=>button.textContent==='Save Review draft').click()");
+ await pause(150);
+ await check('Review draft is acknowledged without generating a script', "document.getElementById('reviewDraftStatus').textContent.startsWith('Draft saved')&&!currentScriptId");
+ await send('Page.reload');await pause(600);
+ await evaluate("[...document.querySelectorAll('#panel2 button')].find(button=>button.textContent==='Restore saved draft').click()");
+ await pause(150);
+ await check('Review draft restores its edits after a reload', "document.getElementById('pfTestName').value==='Draft checkout'&&document.getElementById('reviewDraftStatus').textContent.startsWith('Review draft restored')&&!currentScriptId");
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/new'});await pause(600);
+ await evaluate("document.getElementById('newTestName').value='Unfinished checkout';startNamedTest();document.getElementById('duration').value='42';document.querySelector('#endpoints .bodyInput').value='{';[...document.querySelectorAll('#modeManual button')].find(button=>button.textContent==='Save Describe draft').click()");
+ await pause(150);
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests'});await pause(600);
+ await evaluate("[...document.querySelectorAll('#view-history button')].find(button=>button.textContent==='Resume Describe draft').click()");
+ await pause(150);
+ await check('Describe draft restores unfinished body text and workload from the library', "document.querySelector('#panel1.show')!==null&&document.querySelector('#endpoints .bodyInput').value==='{'&&document.getElementById('duration').value==='42'&&document.getElementById('describeDraftStatus').textContent==='Describe draft restored.'");
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/plan-a'});await pause(600);
  showScriptHistoryFixture=true;
  await send('Page.reload');await pause(600);
  await check('Test link resumes the latest script and restores its exact verification', "document.querySelector('#panel3.show')!==null && currentScriptId==='version-latest' && document.getElementById('preflightResult').textContent.includes('Verification passed')");
+ githubConnected=false;
+ await send('Page.reload');await pause(600);
+ await evaluate("document.getElementById('runBtn').click()");
+ await check('New test inherits project GitHub runner', "!!document.getElementById('executionLocation') && !document.querySelector('#workspaceRunner option[value=github]').disabled");
+ await evaluate("document.getElementById('executionLocation').value='github';document.getElementById('executionLocation').dispatchEvent(new Event('change',{bubbles:true}))");await pause(150);
+ await check('New test reuses repository without credentials', "document.getElementById('githubConnectRepo').value==='org/shop' && !document.querySelector('.execution-dialog input[type=password]')");
+ await evaluate("document.getElementById('githubConnectFolder').value='checkout';document.getElementById('githubConnectWorkload').value='One checkout iteration';document.getElementById('githubConnectFolder').form.requestSubmit()");
+ await pause(200);
+ await check('Saving workflow in Verify enables launch', "!!document.querySelector('.github-execution') && !document.querySelector('.execution-dialog .btnrow button').disabled");
+ githubConnected=true;
+ await send('Page.reload');await pause(600);
+ await evaluate("document.getElementById('workspaceRunner').value='github';document.getElementById('workspaceRunner').dispatchEvent(new Event('change',{bubbles:true}));document.getElementById('runBtn').click()");await pause(150);
+ await check('Top bar runner selection preselects the next run', "document.querySelector('.execution-dialog').open&&document.getElementById('executionLocation').value==='github'");
+ await check('Run dialog stays centered in the viewport', `(()=>{
+   const box=document.querySelector('.execution-dialog').getBoundingClientRect();
+   return Math.abs((box.top+box.bottom)/2-innerHeight/2)<2;
+ })()`);
+ await evaluate("document.getElementById('executionLocation').value='local';document.getElementById('executionLocation').dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('.execution-dialog .btn.ghost').click()");
+ await evaluate("document.getElementById('runBtn').click()");await pause(150);
+ await check('Start opens the run location chooser before sending load', "document.querySelector('.execution-dialog').open&&document.getElementById('executionLocation').value==='local'");
+ await evaluate("document.getElementById('executionLocation').value='github';document.getElementById('executionLocation').dispatchEvent(new Event('change',{bubbles:true}))");await pause(150);
+ await capture('launch-destination');
+ await check('GitHub execution validates and shows its configured runner', "document.querySelector('.github-execution').textContent.includes('GitHub-hosted Ubuntu')&&document.querySelector('.execution-dialog').textContent.includes('workflow are accessible')");
+ await evaluate("Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'})");
+ await evaluate("[...document.querySelectorAll('.execution-dialog button')].find(button=>button.textContent==='Start on GitHub Actions').click()");await pause(150);
+ await check('GitHub execution links to the exact dispatched job', "document.querySelector('.github-job a').href.endsWith('/actions/runs/42')&&!document.querySelector('.execution-dialog').open");
+ for(let attempt=0;attempt<80;attempt++){
+   if(await evaluate("location.pathname.endsWith('/runs/saved-a') && Boolean(document.querySelector('#panel5.show'))"))break;
+   await pause(100);
+ }
+ await check('A completed GitHub job opens the saved report', "location.pathname.endsWith('/runs/saved-a') && Boolean(document.querySelector('#panel5.show'))");
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/plan-a'});await pause(600);
  await check('Verify avoids applying planned load numbers to edited scripts', "!document.getElementById('verifyExecutionSummary').textContent.includes('Planned duration') && document.getElementById('verifyExecutionStatus').textContent.includes('own execution settings')");
  await evaluate("document.getElementById('editBtn').click();const editor=document.getElementById('scriptEdit');editor.value+='\\n// pending edit';editor.dispatchEvent(new Event('input',{bubbles:true}))");
  await check('Unsaved edits invalidate the execution preview and previous verification', "document.getElementById('verifyExecutionSummary').hidden && document.getElementById('verifyExecutionStatus').textContent.includes('pending') && document.getElementById('preflightResult').style.display==='none'");
 
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/plan-a?step=4&run=fixture-live'});await pause(600);
  await check('Live bookmark reconnects to the existing run', "document.querySelector('#panel4.show')!==null && currentRunId==='fixture-live' && document.getElementById('mReqs').textContent==='632'");
+ await check('Live traffic labels the shortfall as provisional and shows first drop evidence', "(()=>{const delivery=document.getElementById('liveTrafficDelivery');return !delivery.hidden&&delivery.textContent.includes('Provisional averages')&&delivery.textContent.includes('0.2 req/s')&&delivery.textContent.includes('First recorded drop at 12 s')&&delivery.textContent.includes('8 active VUs')})()");
  await evaluate(`Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('Permission denied')}}});
    document.querySelector('.live-run-header .run-link button').click()`);
  await pause(100);
@@ -914,6 +1119,21 @@ async function main(){
  showScriptHistoryFixture=false;
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-b/runs/saved-a'});await pause(600);
  await check('Mismatched project report is rejected',"document.querySelector('.spa-error')?.textContent.includes('another project')");
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests'});await pause(600);
+ await evaluate(`(()=>{
+   const wrapper=document.querySelector('.ci-summary-import');
+   wrapper.open=true;
+   wrapper.querySelector('#ciSummaryTest').value='plan-a';
+   wrapper.querySelector('#ciSummaryTarget').value='https://example.test';
+   wrapper.querySelector('#ciSummaryEnv').value='qa';
+   wrapper.querySelector('#ciSummaryRelease').value='ci-v2';
+   const transfer=new DataTransfer();
+   transfer.items.add(new File(['{}'],'ci-summary.json',{type:'application/json'}));
+   wrapper.querySelector('#ciSummaryFile').files=transfer.files;
+   wrapper.querySelector('form').requestSubmit();
+ })()`);
+ await pause(250);
+ await check('CI upload opens the saved report with its pipeline link', "reportContext?.savedId==='ci-imported'&&document.getElementById('reportPipelineLink').search==='?buildId=10'&&location.pathname.endsWith('/runs/ci-imported')");
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/unknown-workspace-page'});await pause(600);
  await check('Unknown route shows recovery',"document.querySelector('.spa-error')?.textContent.includes('does not exist')");
  }
