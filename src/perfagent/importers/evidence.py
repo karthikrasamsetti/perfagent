@@ -19,6 +19,14 @@ import re
 _MAX_FIELDS = 30
 _MAX_LEAVES = 500
 _ID_KEY = re.compile(r"(^|_|[a-z])(id|Id|ID|uuid|key|code|number)$")
+# Keys that name a real identifier (not a status code or a count).
+_IDENTIFIER_KEY = re.compile(r"(^|_|[a-z])(id|Id|ID|uuid|Uuid|UUID)$")
+
+# Limits that match what POST /api/plan accepts (planner/spec.py DetectedCorrelation).
+MAX_CORRELATIONS = 20
+MAX_VAR = 64
+MAX_FIELD = 200
+MAX_HEADER_VALUE = 500
 
 # Request headers that never carry a correlated value worth templating.
 _SKIP_REQUEST_HEADERS = {
@@ -125,6 +133,15 @@ def _leaves(value, path: str = "", depth: int = 0):
         yield path, re.split(r"[.\[]", path)[-1].rstrip("]"), value
 
 
+def _last_key(path: str) -> str:
+    return re.split(r"[.\[]", path)[-1].rstrip("]")
+
+
+def _strong(value) -> bool:
+    """Distinctive on its own (a large number, or text with digits or of some length)."""
+    return _candidate("", value) is not None
+
+
 def _candidate(key: str, value) -> str | None:
     """The text of a response value that is distinctive enough to track, or None."""
     if isinstance(value, bool) or value is None:
@@ -170,7 +187,9 @@ def _singular(word: str) -> str:
 
 def _identifier(text: str) -> str:
     name = re.sub(r"[^A-Za-z0-9_]+", "_", text).strip("_") or "value"
-    return f"v_{name}" if name[0].isdigit() else name[:64]
+    if name[0].isdigit():
+        name = f"v_{name}"
+    return name[:MAX_VAR]
 
 
 def var_name(producer_path: str, source: str, source_path: str) -> str:
@@ -205,7 +224,8 @@ class HarCorrelator:
             taken = set(self.names.values())
             name, n = base, 2
             while name in taken:
-                name, n = f"{base}_{n}", n + 1
+                suffix = f"_{n}"
+                name, n = f"{base[:MAX_VAR - len(suffix)]}{suffix}", n + 1
             self.names[key] = name
         return self.names[key]
 
@@ -215,14 +235,31 @@ class HarCorrelator:
             return None
         return producer
 
-    def _link(self, value: str, used_in: str, field: str, found: list[dict], skip: tuple | None) -> str | None:
-        producer = self._find(value, skip)
+    def _link(self, value, used_in: str, field: str, found: list[dict], skip: tuple | None,
+              consumer_key: str | None = None) -> str | None:
+        """Link ``value`` to the earlier response that returned it, or return None.
+
+        A value that is only worth tracking because of its key (a small number like
+        ``id: 1``, a short code) must also be sent under a matching key: an id-like body
+        field or one with the producer's own name, or a path segment when the producer
+        field is a real identifier. ``quantity: 1`` or ``limit: 200`` never match.
+        """
+        if len(field) > MAX_FIELD:
+            return None
+        producer = self._find(str(value), skip)
         if producer is None:
             return None
+        if not _strong(value):
+            producer_key = _last_key(producer["source_path"]) if producer["source"] == "json" else ""
+            if used_in == "path":
+                if not _IDENTIFIER_KEY.search(producer_key):
+                    return None
+            elif not (consumer_key and (_ID_KEY.search(consumer_key) or consumer_key == producer_key)):
+                return None
         var = self._var(producer)
         found.append({"var": var, "from_method": producer["method"], "from_path": producer["path"],
                       "source": producer["source"], "source_path": producer["source_path"],
-                      "used_in": used_in, "field": field})
+                      "used_in": used_in, "field": field, "_value": value})
         return var
 
     def template_request(self, method: str, path: str, body, headers: list) -> tuple[str, object, list[dict]]:
@@ -261,7 +298,7 @@ class HarCorrelator:
             if isinstance(value, list):
                 return [walk(item, f"{field}[{i}]") for i, item in enumerate(value)]
             if isinstance(value, (str, int)) and not isinstance(value, bool):
-                var = self._link(str(value), "body", field, found, skip)
+                var = self._link(value, "body", field, found, skip, consumer_key=_last_key(field))
                 if var:
                     return "${" + var + "}"
             return value
@@ -276,12 +313,16 @@ class HarCorrelator:
                     or name.lower().startswith("sec-"):
                 continue
             scheme, _, rest = value.partition(" ")
+            if len(scheme) > MAX_HEADER_VALUE - MAX_VAR - 4:
+                continue
             if self._find(value, skip):
-                var = self._link(value, "header", name, found, skip)
-                found[-1]["header_value"] = "${" + var + "}"
+                var = self._link(value, "header", name, found, skip, consumer_key=name)
+                if var:
+                    found[-1]["header_value"] = "${" + var + "}"
             elif rest and self._find(rest, skip):
-                var = self._link(rest, "header", name, found, skip)
-                found[-1]["header_value"] = f"{scheme} ${{{var}}}"
+                var = self._link(rest, "header", name, found, skip, consumer_key=name)
+                if var:
+                    found[-1]["header_value"] = f"{scheme} ${{{var}}}"
         return new_path, new_body, found
 
     def record_response(self, method: str, path: str, entry: dict, payload) -> None:
@@ -290,14 +331,15 @@ class HarCorrelator:
             if count >= _MAX_LEAVES:
                 break
             text = _candidate(key, value)
-            if text and text not in self.sent:
+            if text and text not in self.sent and len(leaf_path) <= MAX_FIELD:
                 self.producers[text] = {"method": method, "path": path, "source": "json", "source_path": leaf_path}
         for header in (entry.get("response") or {}).get("headers") or []:
             if not isinstance(header, dict):
                 continue
             name, value = str(header.get("name", "")), header.get("value")
             if (isinstance(value, str) and any(hint in name.lower() for hint in _RESPONSE_HEADER_HINTS)
-                    and name.lower() != "set-cookie" and 8 <= len(value) <= 4096 and value not in self.sent):
+                    and name.lower() != "set-cookie" and 8 <= len(value) <= 4096 and value not in self.sent
+                    and len(name) <= MAX_FIELD):
                 self.producers[value] = {"method": method, "path": path, "source": "header", "source_path": name}
 
 
@@ -329,7 +371,8 @@ def postman_captures(item: dict) -> list[dict]:
         json_path = _PM_JSON.match(expr)
         if json_path:
             out.append({"var": var, "source": "json", "source_path": json_path.group(1).lstrip(".")})
-    return out
+    # Only what POST /api/plan accepts: short variable names and field paths.
+    return [c for c in out if len(c["var"]) <= MAX_VAR and len(c["source_path"]) <= MAX_FIELD]
 
 
 def postman_saved_responses(item: dict) -> tuple[list[int], list[str]]:
@@ -349,7 +392,18 @@ def postman_saved_responses(item: dict) -> tuple[list[int], list[str]]:
     return sorted(statuses), fields
 
 
+def keep_correlations(links: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The links an endpoint keeps (at most MAX_CORRELATIONS) and the ones it drops.
+
+    Header links come first (they usually carry the login token every request needs),
+    then path, then body links, each in the order they were found.
+    """
+    order = {"header": 0, "path": 1, "body": 2}
+    ranked = sorted(links, key=lambda link: order.get(link["used_in"], 3))
+    return ranked[:MAX_CORRELATIONS], ranked[MAX_CORRELATIONS:]
+
+
 __all__ = [
-    "HarCorrelator", "har_response_json", "json_fields", "openapi_response_evidence",
+    "MAX_CORRELATIONS", "keep_correlations", "HarCorrelator", "har_response_json", "json_fields", "openapi_response_evidence",
     "postman_captures", "postman_saved_responses", "resolve_ref", "schema_fields", "var_name",
 ]

@@ -20,7 +20,9 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from perfagent.importers.evidence import (
+    MAX_HEADER_VALUE,
     HarCorrelator,
+    keep_correlations,
     har_response_json,
     json_fields,
     openapi_response_evidence,
@@ -274,18 +276,41 @@ def parse_postman(content: str) -> ImportResult:
     captures: list[list[dict]] = []
     headers: list[list[dict]] = []
     walk(col.get("item", []))
-    _postman_evidence(res.endpoints, captures, headers)
+    dropped = _postman_evidence(res.endpoints, captures, headers)
     if not res.endpoints:
         raise ImportError_("no requests found in the Postman collection")
+    if dropped:
+        res.warnings.append(
+            f"{dropped} saved variable use(s) were left as they are because a request can carry at most "
+            "20 captured values. Check those requests in Review.")
     return res
 
 
 _POSTMAN_VAR = r"\{\{\s*%s\s*\}\}"
 
 
+def _replace_in_body(value, old: str, new):
+    """Replace ``old`` inside the string leaves of a JSON body (a whole leaf equal to ``old`` becomes ``new``)."""
+    if isinstance(value, dict):
+        return {key: _replace_in_body(item, old, new) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_replace_in_body(item, old, new) for item in value]
+    if isinstance(value, str):
+        if value == old:
+            return new
+        if isinstance(new, str) and old in value:
+            return value.replace(old, new)
+    return value
+
+
 def _postman_evidence(endpoints: list[ImportedEndpoint], captures: list[list[dict]],
-                      headers: list[list[dict]]) -> None:
-    """Call counts, and variables a test script saves that later requests use."""
+                      headers: list[list[dict]]) -> int:
+    """Call counts, and variables a test script saves that later requests use.
+
+    A ``{{var}}`` that a captured variable fills becomes ``${var}`` in the path and body,
+    the same placeholder a HAR import produces. Returns how many uses were dropped
+    because an endpoint already had the most captured values a plan accepts.
+    """
     import re
 
     counts: dict[tuple[str, str], int] = {}
@@ -295,6 +320,7 @@ def _postman_evidence(endpoints: list[ImportedEndpoint], captures: list[list[dic
         endpoint.call_count = counts[(endpoint.method, endpoint.path)]
 
     saved: dict[str, tuple[ImportedEndpoint, dict]] = {}
+    dropped = 0
     for index, endpoint in enumerate(endpoints):
         body_text = json.dumps(endpoint.example_body) if endpoint.example_body is not None else ""
         for var, (producer, capture) in saved.items():
@@ -308,10 +334,33 @@ def _postman_evidence(endpoints: list[ImportedEndpoint], captures: list[list[dic
             for header in headers[index]:
                 value = str(header.get("value", ""))
                 if pattern.search(value):
-                    endpoint.correlations.append({**link, "used_in": "header", "field": str(header.get("key", "")),
-                                                  "header_value": pattern.sub("${" + var + "}", value)})
+                    key = str(header.get("key", ""))
+                    header_value = pattern.sub("${" + var + "}", value)
+                    if key and len(key) <= 200 and len(header_value) <= MAX_HEADER_VALUE:
+                        endpoint.correlations.append({**link, "used_in": "header", "field": key,
+                                                      "header_value": header_value})
+        endpoint.correlations, extra = keep_correlations(endpoint.correlations)
+        dropped += len(extra)
+        for link in endpoint.correlations:
+            pattern = re.compile(_POSTMAN_VAR % re.escape(link["var"]))
+            placeholder = "${" + link["var"] + "}"
+            if link["used_in"] == "path":
+                endpoint.path = pattern.sub(lambda _m, p=placeholder: p, endpoint.path)
+            elif link["used_in"] == "body" and endpoint.example_body is not None:
+                endpoint.example_body = _postman_body_sub(endpoint.example_body, pattern, placeholder)
         for capture in captures[index]:
             saved[capture["var"]] = (endpoint, capture)
+    return dropped
+
+
+def _postman_body_sub(value, pattern, placeholder: str):
+    if isinstance(value, dict):
+        return {key: _postman_body_sub(item, pattern, placeholder) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_postman_body_sub(item, pattern, placeholder) for item in value]
+    if isinstance(value, str):
+        return pattern.sub(lambda _m: placeholder, value)
+    return value
 
 
 # ---------- HAR ----------
@@ -378,9 +427,32 @@ def parse_har(content: str) -> ImportResult:
             if not any(existing["var"] == link["var"] and existing["used_in"] == link["used_in"]
                        and existing["field"] == link["field"] for existing in endpoint.correlations):
                 endpoint.correlations.append(link)
+            elif link["used_in"] == "body" and endpoint.example_body is not body:
+                pass  # this call's body is not the example; nothing to restore later
         correlator.record_response(method, path, en, payload)
     if not res.endpoints:
         raise ImportError_("no API requests found in the HAR (only static assets?)")
+    dropped = 0
+    for endpoint in res.endpoints:
+        endpoint.correlations, extra = keep_correlations(endpoint.correlations)
+        kept = {(link["var"], link["used_in"]) for link in endpoint.correlations}
+        for link in extra:
+            # Over the limit a plan accepts: send the recorded value as it was.
+            if (link["var"], link["used_in"]) in kept:
+                continue
+            dropped += 1
+            placeholder = "${" + link["var"] + "}"
+            if link["used_in"] == "path":
+                endpoint.path = "/".join(str(link["_value"]) if seg == placeholder else seg
+                                         for seg in endpoint.path.split("/"))
+            elif link["used_in"] == "body" and endpoint.example_body is not None:
+                endpoint.example_body = _replace_in_body(endpoint.example_body, placeholder, link["_value"])
+        for link in endpoint.correlations:
+            link.pop("_value", None)
+    if dropped:
+        res.warnings.append(
+            f"{dropped} reused value(s) were kept as recorded because a request can carry at most "
+            "20 captured values. Check those requests in Review.")
     linked = sum(len(e.correlations) for e in res.endpoints)
     if linked:
         res.warnings.append(
