@@ -30,7 +30,7 @@ Migrations added: `0012_external_run_telemetry`, `0013_external_run_timestamps`.
 ### Known gaps
 
 - **Not verified live:** GitHub and Azure dispatch, artifact import and retry against real accounts. Azure sandbox: organization `sbhargav122002`, project “AI Test setup”. The user enters the PAT in **More → Integrations**; an approved load target is still needed.
-- **Drafting quality:** the AI sees only method, path and body, so checks and captures are guesses and most plans have only the default status check. See phase A3/A4.
+- **Drafting quality:** A3/A4 are done on the server (branch `feat/a3-a4-planner-evidence`): imports now carry expected statuses, response fields, call counts and detected correlations; both AI and rules drafts add status/field checks, captures and header templates from them; rationale describes the actual profile and `POST /api/plan` returns labeled `assumptions`. The UI still drops the evidence fields when it posts endpoints and does not show assumptions yet.
 - **Describe and Review** are still mostly built by `frontend/src/workspace/controller.js` (about 5,300 lines of DOM code). New screens (Runs, Run page, Home queue, release context, per-test decisions) are React.
 - **Scripts:** k6 output has no per-endpoint thresholds, `setup()` login or timeouts. Imported scripts cannot be verified, smoke-tested or exported. Locust, JMeter and Gatling exports lag far behind k6.
 - **Hosted mode:** identity, MFA, managed execution and PostgreSQL row isolation still need deployment verification. Managed load execution stays disabled.
@@ -40,7 +40,7 @@ Migrations added: `0012_external_run_telemetry`, `0013_external_run_timestamps`.
 Follow [planning-roadmap.md](planning-roadmap.md). In order:
 
 1. **B1 — Review in React:** journey and step outline with a status per step, always-visible step editor, checks and captures shown as “saves `order_id` → used in step 3”, a small plan store bridging `planModel`.
-2. **A3/A4 — Better drafts:** feed OpenAPI response schemas, HAR responses, detected correlations and call frequency to the planner; truthful rationale and labeled assumptions.
+2. **A3/A4 — Better drafts:** server side done; remaining is UI: pass the import evidence fields through to `POST /api/plan` and show `assumptions` in Review.
 3. **C — Describe redesign:** intent first, plain-language load presets, import chooser, request editor, staged progress.
 4. **D1 — k6 output:** per-endpoint thresholds, timeouts, login once in `setup()`, per-journey timings.
 5. **B2/B3 — AI suggestions** with accept/reject and “Ask AI to change the plan”.

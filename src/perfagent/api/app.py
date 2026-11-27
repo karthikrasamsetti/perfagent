@@ -94,6 +94,7 @@ from perfagent.plan_summary import (
     usage_summary as _usage_summary,
 )
 from perfagent.planner import PlanRequest, draft_plan
+from perfagent.planner.assumptions import plan_assumptions
 from perfagent.planner.review import blocking, review_plan
 from perfagent.planner.planner import DraftEndpointMismatch, draft_plan_without_ai
 from perfagent.planner.profile import build_profile
@@ -566,6 +567,7 @@ def create_plan(request: PlanRequest) -> dict:
         "guardrail": _summarize_redactions(redaction_counts),
         "evaluation": plan_eval,
         "rationale": _plan_rationale(plan.load_model),
+        "assumptions": plan_assumptions(request, plan.load_model, "ai" if provider else "rules"),
         "findings": [finding.to_dict() for finding in review_plan(plan.load_model)],
         "usage": _usage_summary(provider) if provider else {},
     }
