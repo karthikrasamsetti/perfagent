@@ -273,11 +273,14 @@ def list_runs(limit: int = 50, project_id: str | None = None) -> dict:
         rows = (query
                 .order_by(RunResultRow.created_at.desc())
                 .limit(limit).all())
+        owners = dict(s.query(PlanRow.id, PlanRow.project_id)
+                      .filter(PlanRow.id.in_({r.plan_id for r in rows})).all()) if rows else {}
         runs = []
         for r in rows:
             execution = json.loads(r.report_json or "{}").get("execution", {})
             runs.append({
                 **saved_identity(r, s),
+                "project_id": owners.get(r.plan_id),
                 "environment": execution.get("environment"),
                 "release_label": execution.get("release_label"),
                 "run_id": r.id,
