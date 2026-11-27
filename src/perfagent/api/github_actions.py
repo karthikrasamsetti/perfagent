@@ -20,6 +20,7 @@ from perfagent.api.github_connection import CONNECTION, _deployment, connection_
 from perfagent.api.external_runs import record_dispatch, update_run
 from perfagent.api.github_prelaunch import inspect_workload
 from perfagent.api.projects import _import_ci_result
+from perfagent.api.provider_errors import UpstreamError, rate_limited, retry_after
 from perfagent.config import get_settings
 from perfagent.db import PlanRow, get_session
 from perfagent.db.models import ProjectRow
@@ -112,11 +113,17 @@ def _github_request(method: str, path: str, *, allowed=(200, 204), token=None, *
                                  headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
                                           "X-GitHub-Api-Version": "2026-03-10"}, **kwargs)
     except httpx.RequestError as error:
-        raise HTTPException(502, "GitHub could not be reached. Check Actions before retrying a dispatch.") from error
+        raise UpstreamError(502, "GitHub could not be reached. Check Actions before retrying a dispatch.",
+                            upstream=None) from error
     if response.status_code not in allowed:
-        if response.status_code == 404:
-            raise HTTPException(404, "GitHub could not find this repository, workflow, run, or artifact, or access is unavailable.")
-        raise HTTPException(502, f"GitHub returned HTTP {response.status_code}. Check the workflow and token permissions.")
+        code = response.status_code
+        if code == 404:
+            raise UpstreamError(404, "GitHub could not find this repository, workflow, run, or artifact, or access is unavailable.",
+                                upstream=404)
+        if rate_limited(response):
+            raise UpstreamError(502, "GitHub rate limited PerfAgent. Wait before retrying.",
+                                upstream=429, retry_after=retry_after(response))
+        raise UpstreamError(502, f"GitHub returned HTTP {code}. Check the workflow and token permissions.", upstream=code)
     return response
 
 
@@ -308,7 +315,10 @@ def _download_summary(repo: str, artifact_id: int, filename: str, token=None) ->
                 except (ValueError, UnicodeError):
                     pass
             return zipped.read(entries[0]), workload
-    except (httpx.HTTPError, zipfile.BadZipFile, RuntimeError, NotImplementedError) as error:
+    except httpx.HTTPError as error:
+        raise UpstreamError(502, "The GitHub artifact could not be downloaded or read.",
+                            upstream=getattr(getattr(error, "response", None), "status_code", None)) from error
+    except (zipfile.BadZipFile, RuntimeError, NotImplementedError) as error:
         raise HTTPException(502, "The GitHub artifact could not be downloaded or read.") from error
 
 

@@ -17,6 +17,7 @@ from perfagent.api.access import require_local_execution
 from perfagent.api.docs import doc
 from perfagent.api.github_connection import _credential_key
 from perfagent.api.projects import begin_name_write
+from perfagent.api.provider_errors import UpstreamError, rate_limited, retry_after
 from perfagent.db import PlanRow, RunResultRow, get_session
 from perfagent.db.models import CiPublisherRow, ProjectRow
 
@@ -80,9 +81,15 @@ def _call(connection, token, method, path, body=None):
             raise ValueError
         return result
     except httpx.HTTPStatusError as error:
-        raise HTTPException(502, f"Azure returned HTTP {error.response.status_code}. Check the project, pipeline and Build permissions.") from error
-    except (httpx.HTTPError, ValueError) as error:
-        raise HTTPException(502, "Azure Pipelines could not be reached or returned invalid data.") from error
+        code = error.response.status_code
+        raise UpstreamError(502, f"Azure returned HTTP {code}. Check the project, pipeline and Build permissions.",
+                            upstream=429 if rate_limited(error.response) else code,
+                            retry_after=retry_after(error.response)) from error
+    except httpx.HTTPError as error:
+        raise UpstreamError(502, "Azure Pipelines could not be reached or returned invalid data.", upstream=None) from error
+    except ValueError as error:
+        # An expired or invalid PAT can produce a non-JSON sign-in page instead of an error status.
+        raise HTTPException(502, "Azure Pipelines returned invalid data. Check the project URL and PAT.") from error
 
 
 def _token(connection):

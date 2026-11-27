@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from perfagent.api.docs import doc
 from perfagent.api.access import require_local_execution
+from perfagent.api.provider_errors import UpstreamError
 from perfagent.config import get_settings
 from perfagent.db import PlanRow, get_session
 from perfagent.db.models import ExternalRunRow, ProjectRow
@@ -217,11 +218,50 @@ async def reconcile_one():
             logger.exception("external_run.poll_failed", extra={"external_run": job["id"]})
         detail = str(error.detail) if isinstance(error, HTTPException) else "Could not retrieve the external run."
         importing = changes.get("phase") == "importing" or job.get("conclusion")
-        changes.update(detail=detail[:500], failures=failures, next_check=time.time()+min(60, 2**failures))
-        if failures >= 5:
+        delay = retry_delay(error, failures)
+        if delay is None:
+            detail += f" Stopped after {failures} attempts. Fix the cause, then retry tracking."
             changes.update(phase="import_failed" if importing else "tracking_failed", next_check=None)
+        else:
+            detail += f" Retrying automatically in {round(delay)} s (attempt {failures})."
+            changes.update(next_check=time.time() + delay)
+        changes.update(detail=detail[:500], failures=failures)
     await run_in_threadpool(_finish, job, **changes)
     return True
+
+
+# Transient provider failures (unreachable, rate limited, 5xx) retry with capped exponential
+# backoff for about ten minutes. Authorization, not-found and configuration problems will not
+# fix themselves, so they stop after a few attempts.
+BACKOFF_CAP = 60
+TRANSIENT_BUDGET = 600
+PERMANENT_ATTEMPTS = 3
+
+
+def backoff(failures: int) -> float:
+    return min(BACKOFF_CAP, 2 ** failures)
+
+
+# The failing attempt that stops tracking comes after the waits scheduled by earlier failures.
+TRANSIENT_ATTEMPTS = next(n for n in range(2, 100) if sum(backoff(k) for k in range(1, n)) >= TRANSIENT_BUDGET)
+
+
+def is_transient(error: Exception) -> bool:
+    if isinstance(error, UpstreamError):
+        return error.upstream is None or error.upstream in (408, 429) or error.upstream >= 500
+    # PerfAgent's own HTTP errors describe configuration or content problems; anything else
+    # (a database hiccup, an unexpected payload) is retried within the transient budget.
+    return not isinstance(error, HTTPException)
+
+
+def retry_delay(error: Exception, failures: int) -> float | None:
+    """Seconds until the next attempt, or None when the job should stop retrying."""
+    if not is_transient(error):
+        return None if failures >= PERMANENT_ATTEMPTS else backoff(failures)
+    if failures >= TRANSIENT_ATTEMPTS:
+        return None
+    wait = getattr(error, "retry_after", None)
+    return min(BACKOFF_CAP, max(backoff(failures), wait)) if wait else backoff(failures)
 
 
 async def _wait_for_stop(stop, seconds):

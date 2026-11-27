@@ -84,6 +84,137 @@ def test_external_run_routes_reject_another_projects_job(setup):
     assert client.post("/api/projects/beta/external-runs/b1/retry").status_code == 409
 
 
+class Clock:
+    def __init__(self, now=10_000.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+def test_claim_lease_expires_and_fences_a_slow_worker(setup, monkeypatch):
+    _, engine, *_ = setup
+    _projects(engine)
+    _job(engine, "a1", next_check=9_000.0)
+    clock = Clock()
+    monkeypatch.setattr(external_runs.time, "time", clock)
+    first = external_runs._claim()
+    assert first["id"] == "a1" and first["lease"] == clock.now + 300
+    assert external_runs._claim() is None  # leased, not due
+    clock.now = first["lease"] + 1  # the first worker stalled past its lease
+    second = external_runs._claim()
+    assert second["id"] == "a1" and second["lease"] > first["lease"]
+    external_runs._finish(first, phase="in_progress", next_check=1.0)  # stale lease: ignored
+    assert _row(engine, "a1").phase == "queued" and _row(engine, "a1").next_check == second["lease"]
+    external_runs._finish(second, phase="in_progress", next_check=clock.now + 5)
+    row = _row(engine, "a1")
+    assert row.phase == "in_progress" and row.started_at is not None and row.updated_at is not None
+
+
+def _drive(engine, monkeypatch, error, *, limit=40):
+    """Poll a due job until it stops retrying; return the scheduled delays."""
+    from perfagent.api import github_actions
+
+    def fail(*_):
+        raise error
+
+    monkeypatch.setattr(github_actions, "_run_status", fail)
+    clock = Clock()
+    monkeypatch.setattr(external_runs.time, "time", clock)
+    delays = []
+    for _ in range(limit):
+        assert asyncio.run(external_runs.reconcile_one())
+        row = _row(engine, "a1")
+        if row.next_check is None:
+            return delays, row
+        delays.append(row.next_check - clock.now)
+        clock.now = row.next_check
+    raise AssertionError("the job never stopped retrying")
+
+
+def test_transient_failures_retry_for_about_ten_minutes(setup, monkeypatch):
+    from perfagent.api.provider_errors import UpstreamError
+    _, engine, *_ = setup
+    _projects(engine)
+    _job(engine, "a1", next_check=0.0)
+    delays, row = _drive(engine, monkeypatch, UpstreamError(502, "GitHub returned HTTP 503.", upstream=503))
+    assert delays[:6] == [2, 4, 8, 16, 32, 60] and max(delays) == 60
+    assert 600 <= sum(delays) <= 700
+    assert row.phase == "tracking_failed" and row.failures == external_runs.TRANSIENT_ATTEMPTS
+    assert row.detail.startswith("GitHub returned HTTP 503.") and "Stopped after" in row.detail
+    assert external_runs.stage_of(row.phase) == "attention"
+
+
+@pytest.mark.parametrize("upstream", [None, 429, 500])
+def test_unreachable_and_rate_limited_providers_are_transient(upstream):
+    from perfagent.api.provider_errors import UpstreamError
+    error = UpstreamError(502, "x", upstream=upstream)
+    assert external_runs.is_transient(error)
+    assert external_runs.retry_delay(error, external_runs.TRANSIENT_ATTEMPTS - 1) == 60
+    assert external_runs.retry_delay(error, external_runs.TRANSIENT_ATTEMPTS) is None
+    slow = UpstreamError(502, "x", upstream=429, retry_after=45)
+    assert external_runs.retry_delay(slow, 1) == 45
+
+
+@pytest.mark.parametrize("upstream", [401, 403, 404])
+def test_auth_and_missing_resources_fail_fast(setup, monkeypatch, upstream):
+    from perfagent.api.provider_errors import UpstreamError
+    _, engine, *_ = setup
+    _projects(engine)
+    _job(engine, "a1", next_check=0.0)
+    delays, row = _drive(engine, monkeypatch, UpstreamError(404 if upstream == 404 else 502, "Denied.", upstream=upstream))
+    assert delays == [2, 4] and row.phase == "tracking_failed" and row.failures == external_runs.PERMANENT_ATTEMPTS
+
+
+def test_rate_limited_github_response_is_classified_transient(monkeypatch):
+    import httpx
+    from perfagent.api import github_actions
+    from perfagent.api.provider_errors import UpstreamError
+    responses = iter([httpx.Response(403, headers={"x-ratelimit-remaining": "0"}), httpx.Response(403)])
+    monkeypatch.setattr(github_actions.httpx, "request", lambda *a, **k: next(responses))
+    with pytest.raises(UpstreamError) as limited:
+        github_actions._github_request("GET", "o/r/actions/runs/1", token="fixture")
+    assert limited.value.upstream == 429 and external_runs.is_transient(limited.value)
+    with pytest.raises(UpstreamError) as denied:
+        github_actions._github_request("GET", "o/r/actions/runs/1", token="fixture")
+    assert denied.value.upstream == 403 and not external_runs.is_transient(denied.value)
+
+
+def test_failed_import_then_retry_endpoint_resumes_tracking(setup, monkeypatch):
+    from perfagent.api import github_actions
+    client, engine, *_ = setup
+    _projects(engine)
+    _job(engine, "a1", next_check=0.0)
+    monkeypatch.setattr(github_actions, "_run_status", lambda *_: {
+        "status": "completed", "conclusion": "failure", "commit": "a" * 40, "url": "u"})
+
+    async def missing_artifact(*_):
+        raise HTTPException(422, "No unique, unexpired artifact was found.")
+
+    monkeypatch.setattr(github_actions, "_import_run", missing_artifact)
+    clock = Clock()
+    monkeypatch.setattr(external_runs.time, "time", clock)
+    for _ in range(external_runs.PERMANENT_ATTEMPTS):
+        assert asyncio.run(external_runs.reconcile_one())
+        clock.now = _row(engine, "a1").next_check or clock.now
+    row = _row(engine, "a1")
+    assert row.phase == "import_failed" and row.conclusion == "failure" and "artifact" in row.detail
+    assert not asyncio.run(external_runs.reconcile_one())  # nothing due once terminal
+
+    retried = client.post("/api/projects/alpha/external-runs/a1/retry")
+    assert retried.status_code == 200 and retried.json()["status"] == "importing"
+    assert retried.json()["stage"] == "collecting" and retried.json()["detail"] == ""
+
+    async def imported(*_):
+        return {"run_id": "report-1"}
+
+    monkeypatch.setattr(github_actions, "_import_run", imported)
+    assert asyncio.run(external_runs.reconcile_one())
+    ready = client.get("/api/projects/alpha/external-runs/a1").json()
+    assert (ready["status"], ready["stage"], ready["report_id"]) == ("report_ready", "ready", "report-1")
+    assert ready["started_at"] is not None
+
+
 def _publisher(client, project, plan, provider="github"):
     created = client.post(f"/api/projects/{project}/ci-publishers", json={
         "name": "runner", "provider": provider, "plan_id": plan, "target": "http://fixture.test", "environment": "qa"})
