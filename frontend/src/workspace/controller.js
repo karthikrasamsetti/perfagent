@@ -37,6 +37,12 @@ function goStep(n){
     if(verification && verification.dataset.scriptId!==currentScriptId) verification.style.display='none';
     updateVerifyExecution();
     loadScriptHistory();
+    // Checks that send no traffic run on arrival, once per script version.
+    const validation=document.getElementById('validateResult');
+    if(currentScriptId&&!_scriptEdited&&validation&&validation.dataset.autoFor!==currentScriptId&&document.documentElement.dataset.tour!=='true'){
+      validation.dataset.autoFor=currentScriptId;
+      setTimeout(()=>{if(document.querySelector('#panel3.show')){doValidate();checkReadiness();}},0);
+    }
   }
   // the 5 panels live inside the Create view; make sure it is the visible view
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('show', s.id==='view-create'));

@@ -117,7 +117,7 @@ async function main(){
     {script_id:'version-first',filename:'products.js',tool:'k6',source:'generated',created_at:'2026-11-17T10:00:00'},
     {script_id:'version-latest',filename:'products.js',tool:'k6',source:'edited',created_at:'2026-11-18T10:00:00'},
    ];
-  }else if(p==='/api/plans')data={plans:runs.filter(r=>!url.searchParams.get('project_id')||r.project_id===url.searchParams.get('project_id')).map(r=>({plan_id:r.plan_id,test_name:r.test_name,target:r.target,script_count:1,created_at:r.created_at,latest_report:{run_id:r.run_id,verdict:r.verdict}}))};
+  }else if(p==='/api/plans')data={plans:runs.filter(r=>!url.searchParams.get('project_id')||r.project_id===url.searchParams.get('project_id')).map(r=>({plan_id:r.plan_id,test_name:r.test_name,target:r.target,script_count:1,created_at:r.created_at,latest_report:{run_id:r.run_id,verdict:r.verdict,release_status:r.plan_id==='plan-a'?'blocked':null}}))};
   else if(p==='/api/reporting/runs'||p==='/api/runs'){
    const visible=runs.filter(r=>(!url.searchParams.get('project_id')||r.project_id===url.searchParams.get('project_id'))&&(!url.searchParams.get('plan_id')||r.plan_id===url.searchParams.get('plan_id'))&&(!url.searchParams.get('target')||r.target.includes(url.searchParams.get('target'))));
    data={runs:visible.map(r=>url.searchParams.get('role')==='viewer'?{run_id:r.run_id,created_at:r.created_at,verdict:r.verdict,p95_ms:r.p95_ms,requests:r.requests,test_name:r.test_name,script_name:r.script_name,mode:r.mode}:{...r,has_report:true}),total:visible.length};
@@ -697,7 +697,7 @@ async function main(){
    await evaluate("document.getElementById('projectTestSearch').value='checkout';document.getElementById('projectTestSearch').dispatchEvent(new Event('input'))");
    await check('Workspace test search narrows the list',"document.querySelectorAll('#plansTable [data-open-test]').length===1&&document.querySelector('#plansTable tbody').textContent.includes('Checkout flow')");
    await evaluate("document.getElementById('projectTestSearch').value='';document.getElementById('projectTestSearch').dispatchEvent(new Event('input'))");
-   await check('Test Library shows the latest verdict beside its report action', "document.querySelector('[data-latest-test-report=saved-a]').closest('tr').querySelector('.project-test-verdict').textContent.includes('PASS')");
+   await check('Test Library leads with the release decision and keeps the k6 result beside it', "document.querySelector('[data-latest-test-report=saved-a]').closest('tr').querySelector('.project-test-verdict').textContent.includes('Blocked')&&document.querySelector('[data-latest-test-report=saved-a]').closest('tr').querySelector('.project-test-verdict').textContent.includes('k6 pass')");
    await evaluate("document.querySelector('[data-latest-test-report=saved-a]').click()");await pause(200);
    await check('Latest report shortcut opens the saved run', "location.pathname==='/projects/project-a/runs/saved-a' && document.querySelector('#panel5.show')!==null");
    await evaluate("showView('history');const reports=document.querySelector('.project-reports');reports.open=true;[...reports.querySelectorAll('button')].find(button=>button.textContent.includes('Recover interrupted')).click()");
@@ -743,6 +743,7 @@ async function main(){
  }
  await check('Dashboard scoped to project',"!document.querySelector('#sdTable tbody').textContent.includes('Hidden payment test')");
  await check('Names distinguish same-target tests',"document.querySelector('#sdTable tbody').textContent.includes('Product browsing')&&document.querySelector('#sdTable tbody').textContent.includes('Login flow')");
+ await check('Dashboard lists the release decision per test, blocked first', "document.querySelector('.test-decisions tbody tr').textContent.includes('Blocked')&&document.querySelectorAll('.test-decisions tbody tr').length>=2&&document.querySelector('.test-decisions').textContent.includes('Open report to set a baseline')");
  await check('Requests visible in default view',"document.getElementById('sdHead').textContent.includes('Requests')");
  await evaluate("document.getElementById('sdTest').value='plan-c';loadStakeholder()");await check('Test filter isolates a workload',"document.querySelectorAll('#sdTable tbody tr').length===1&&document.querySelector('#sdTable tbody').textContent.includes('Login flow')");
  await evaluate('resetDashboardFilters()');await pause(150);
@@ -887,7 +888,7 @@ async function main(){
  if(spaMode)await check('Validate marks the action busy and prevents duplicate clicks', "(()=>{const button=document.getElementById('validateBtn');button.click();button.click();return button.disabled && button.getAttribute('aria-busy')==='true';})()");
  else await evaluate("document.getElementById('validateBtn').click()");
  await pause(150);
- checks.push({name:'Validate click sends POST',result:validationCalls.length===1&&validationCalls[0]==='POST'});
+ checks.push({name:'Validate sends POST',result:validationCalls.length>=1&&validationCalls.every(method=>method==='POST')});
  await check('Validation result appears',"document.getElementById('validateResult').classList.contains('ok')");
  await evaluate("document.getElementById('preflightBtn').click()");await pause(150);
  checks.push({name:'Pre-flight click sends script identity',result:preflightCalls.length===1&&preflightCalls[0].method==='POST'&&preflightCalls[0].body.script_id==='script-a'});

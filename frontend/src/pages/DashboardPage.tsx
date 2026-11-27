@@ -1,4 +1,5 @@
 import { Icon } from '../components/Icon'
+import { TestDecisions } from '../components/TestDecisions'
 import { useState, type CSSProperties } from 'react'
 import { initializeDisabled } from '../components/initializeDisabled'
 import { handlers, openRunComparison, swapRunComparison, showView, openDashboardTrendPoint, refreshDashboardTrend } from '../workspace/controller'
@@ -34,6 +35,7 @@ return <>
   </div>
   <p id="sdRoleHelp">Release readiness, run outcomes, and key performance metrics.</p>
 </div>
+<TestDecisions />
 <details className="dashboard-filters">
 <summary>Filters</summary>
 <div className="grid3">
