@@ -51,6 +51,8 @@ def _prepare_scenarios(model: LoadModel) -> list[dict]:
                     "method_lower": st.method.value.lower(),
                     "path": st.path,
                     "body_literal": json.dumps(st.body or {}),
+                    # Locust form-encodes `data=` dicts; `json=` sends application/json.
+                    "body_kw": "data" if st.body_format == "form" else "json",
                 }
             )
         scenarios.append(

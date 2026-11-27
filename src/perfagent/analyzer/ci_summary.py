@@ -59,7 +59,7 @@ def ci_report_narrative(snapshot, verdict, provider=None, *, decision=None):
 
     checks = [check for check in verdict["checks"]
               if check["metric"] in {"error_rate", "p50_ms", "p90_ms", "p95_ms", "p99_ms",
-                                     "avg_ms", "max_ms", "HTTP requests", "Dropped iterations"}
+                                     "avg_ms", "max_ms", "checks_rate", "HTTP requests", "Dropped iterations"}
               and check["op"] in {"<", ">", "<=", ">=", "==", "!="}
               and all(value is None or type(value) in (int, float)
                       for value in (check["actual"], check["target"]))]

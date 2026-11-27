@@ -32,7 +32,7 @@ Migrations added: `0012_external_run_telemetry`, `0013_external_run_timestamps`.
 - **Not verified live:** GitHub and Azure dispatch, artifact import and retry against real accounts. Azure sandbox: organization `sbhargav122002`, project “AI Test setup”. The user enters the PAT in **More → Integrations**; an approved load target is still needed.
 - **Drafting quality:** the AI sees only method, path and body, so checks and captures are guesses and most plans have only the default status check. See phase A3/A4.
 - **Describe and Review** are still mostly built by `frontend/src/workspace/controller.js` (about 5,300 lines of DOM code). New screens (Runs, Run page, Home queue, release context, per-test decisions) are React.
-- **Scripts:** k6 output has no per-endpoint thresholds, `setup()` login or timeouts. Imported scripts cannot be verified, smoke-tested or exported. Locust, JMeter and Gatling exports lag far behind k6.
+- **Scripts:** D1 (branch `feat/d1-k6-output`) adds to the LoadModel `request_timeout_seconds`, `step.run_once` (login once in `setup()`), `step.body_format: "form"`, and pass rules with `step`, `journey`, `abort_on_fail` and the `checks_rate` metric. Every k6 script now has request timeouts, a `journey_duration` Trend per journey and `handleSummary` (stdout text plus `summary.json`; `-e PERFAGENT_SUMMARY_FILE=off` skips the file). Review has no UI for these fields yet. Imported scripts cannot be verified, smoke-tested or exported. Locust, JMeter and Gatling exports lag far behind k6.
 - **Hosted mode:** identity, MFA, managed execution and PostgreSQL row isolation still need deployment verification. Managed load execution stays disabled.
 
 ## What is next

@@ -17,6 +17,20 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 
 
+def _omit_defaults(data, model, defaults: dict) -> dict:
+    """Drop optional fields still at their default so older saved plans keep the
+    exact serialized form (and fingerprint) they had before the field existed."""
+    if isinstance(data, dict):
+        for name, default in defaults.items():
+            if getattr(model, name) == default:
+                data.pop(name, None)
+    return data
+
+
+# Characters k6 cannot read inside a tag filter such as http_req_duration{name:...}.
+_TAG_UNSAFE = re.compile(r"[{},]")
+
+
 class HttpMethod(str, Enum):
     GET = "GET"
     POST = "POST"
@@ -116,6 +130,30 @@ class Step(BaseModel):
         description="If set, this step is a GraphQL request: the body is sent as "
                     "{query, variables}. The method should be POST.",
     )
+    body_format: Literal["json", "form"] = Field(
+        default="json",
+        description="How the body is sent: 'json' (application/json) or 'form' "
+                    "(application/x-www-form-urlencoded, for classic login forms).",
+    )
+    run_once: bool = Field(
+        default=False,
+        description="Run this step once before the test (k6 setup()) instead of every "
+                    "iteration, and share what it captures with every virtual user. "
+                    "Only the first steps of a journey can run once, e.g. a login.",
+    )
+
+    @model_serializer(mode="wrap")
+    def serialize_step(self, serialize):
+        return _omit_defaults(serialize(self), self, {"body_format": "json", "run_once": False})
+
+    @model_validator(mode="after")
+    def check_body_format(self) -> Step:
+        if self.body_format == "form":
+            if self.graphql_query:
+                raise ValueError("A GraphQL step cannot send a form body.")
+            if any(isinstance(value, (dict, list)) for value in (self.body or {}).values()):
+                raise ValueError("A form body can only hold simple values, not nested objects or lists.")
+        return self
 
     @field_validator("path")
     @classmethod
@@ -141,6 +179,24 @@ class Scenario(BaseModel):
     weight: float = Field(1.0, gt=0)
     steps: list[Step] = Field(..., min_length=1)
     think_time: ThinkTime = Field(default_factory=ThinkTime)
+
+    @model_validator(mode="after")
+    def check_run_once(self) -> Scenario:
+        flags = [step.run_once for step in self.steps]
+        once = sum(flags)
+        if once and (any(flags[once:]) or once == len(flags)):
+            raise ValueError(
+                f"In journey {self.name!r}, steps that run once must come first, and at least "
+                "one step must still run on every iteration.")
+        return self
+
+    @property
+    def setup_steps(self) -> list[Step]:
+        return [step for step in self.steps if step.run_once]
+
+    @property
+    def iteration_steps(self) -> list[Step]:
+        return [step for step in self.steps if not step.run_once]
 
 
 class LoadProfileType(str, Enum):
@@ -237,9 +293,30 @@ class LoadProfile(BaseModel):
 
 
 class Threshold(BaseModel):
-    metric: str = Field(..., description="e.g. 'p95_ms', 'error_rate'.")
+    """A pass rule. Without `step` or `journey` it applies to the whole test.
+
+    metric: p50_ms | p90_ms | p95_ms | p99_ms | median_ms | avg_ms | max_ms | error_rate
+            | checks_rate (share of response checks that passed, 0..1)
+    step:    limit the rule to one request (by step name)
+    journey: limit the rule to one journey (latency rules use the journey's own
+             duration, excluding think time)
+    abort_on_fail: stop the test early once this rule is clearly broken
+    """
+
+    metric: str = Field(..., description="e.g. 'p95_ms', 'error_rate', 'checks_rate'.")
     op: str = Field(..., description="Comparison operator: '<', '<=', '>', '>='.")
     value: float
+    step: str = Field(default="", max_length=200,
+                      description="Apply the rule to one request only (its step name).")
+    journey: str = Field(default="", max_length=200,
+                         description="Apply the rule to one journey only (its name).")
+    abort_on_fail: bool = Field(default=False,
+                                description="Stop the test early when this rule fails.")
+
+    @model_serializer(mode="wrap")
+    def serialize_threshold(self, serialize):
+        return _omit_defaults(serialize(self), self,
+                              {"step": "", "journey": "", "abort_on_fail": False})
 
     @field_validator("op")
     @classmethod
@@ -247,6 +324,19 @@ class Threshold(BaseModel):
         if v not in {"<", "<=", ">", ">="}:
             raise ValueError(f"unsupported operator {v!r}")
         return v
+
+    @model_validator(mode="after")
+    def check_scope(self) -> Threshold:
+        if self.step and self.journey:
+            raise ValueError("A pass rule can target one request or one journey, not both.")
+        for label, name in (("request", self.step), ("journey", self.journey)):
+            if name and (_TAG_UNSAFE.search(name) or name != name.strip()):
+                raise ValueError(
+                    f"A {label} name used in a pass rule cannot contain commas or curly braces, "
+                    "or start or end with a space. Rename it first.")
+        if self.metric == "checks_rate" and not 0 <= self.value <= 1:
+            raise ValueError("A check pass-rate limit must be between 0 and 1 (for example 0.99).")
+        return self
 
 
 ROW_MODES = ("random", "sequential", "unique")
@@ -284,11 +374,20 @@ class LoadModel(BaseModel):
     headers: dict[str, str] = Field(default_factory=dict)
     environment: str = Field(default="", description="Environment label (dev/staging/prod).")
     insecure_tls: bool = Field(default=False, description="Skip TLS verification (test hosts only).")
+    request_timeout_seconds: int | None = Field(
+        default=None, ge=1, le=600,
+        description="How long one request may take before it is counted as failed. "
+                    "Defaults to 60 seconds.")
+
+    @model_serializer(mode="wrap")
+    def serialize_model(self, serialize):
+        return _omit_defaults(serialize(self), self, {"request_timeout_seconds": None})
 
     @property
     def iteration_time_unit_seconds(self) -> int:
         if self.load_profile.target_request_rate and len(self.scenarios) == 1:
-            return len(self.scenarios[0].steps)
+            # Steps that run once in setup() are not part of the per-iteration rate.
+            return len(self.scenarios[0].iteration_steps)
         return 1
 
     @property

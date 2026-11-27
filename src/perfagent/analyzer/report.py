@@ -15,7 +15,7 @@ from math import isfinite
 
 from perfagent.analyzer.narrator import Narrative
 from perfagent.analyzer.report_evidence import report_evidence
-from perfagent.analyzer.verdict import format_threshold_value
+from perfagent.analyzer.verdict import format_threshold_value, threshold_label
 
 
 def _badge(passed) -> str:
@@ -172,7 +172,7 @@ def render_report_html(
         f'<tbody>{service_rows}</tbody></table>' if service_rows else ""
     )
     checks_rows = "".join(
-        f"<tr><td>{esc(c['metric'])}</td><td>{esc(c['op'])} "
+        f"<tr><td>{esc(threshold_label(c) if c.get('step') or c.get('journey') else c['metric'])}</td><td>{esc(c['op'])} "
         f"{esc(format_threshold_value(c['metric'], c['target']))}</td>"
         f"<td>{esc(format_threshold_value(c['metric'], c['actual']))}</td>"
         f"<td>{_badge(c['passed'])}</td></tr>"

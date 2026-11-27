@@ -29,7 +29,7 @@ class {{ scenario.class_name }}(HttpUser):
         self.client.{{ step.method_lower }}(
             "{{ step.path }}",
             name="{{ step.name }}",
-            json={{ step.body_literal }},
+            {{ step.body_kw }}={{ step.body_literal }},
         )
 {% endif %}
 {% endfor %}

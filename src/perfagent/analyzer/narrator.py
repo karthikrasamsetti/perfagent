@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from perfagent.analyzer.verdict import format_threshold_value
+from perfagent.analyzer.verdict import format_threshold_value, threshold_label
 from perfagent.providers.base import LLMProvider
 
 
@@ -72,7 +72,7 @@ def _facts_block(target: str, snapshot: dict, verdict: dict) -> str:
     for c in verdict.get("checks", []):
         status = "PASS" if c["passed"] else "FAIL" if c["passed"] is False else "N/A"
         lines.append(
-            f"  - {c['metric']} {c['op']} {format_threshold_value(c['metric'], c['target'])}"
+            f"  - {threshold_label(c)} {c['op']} {format_threshold_value(c['metric'], c['target'])}"
             f" | actual {format_threshold_value(c['metric'], c['actual'])} | {status}"
         )
     lines.append("")
@@ -115,7 +115,7 @@ def _fallback_narrative(target: str, snapshot: dict, verdict: dict) -> Narrative
     display_checks = failed_checks if failed_checks else checks
     for check in display_checks[:4]:
         metric = check["metric"]
-        label = "Error rate" if metric == "error_rate" else metric.removesuffix("_ms")
+        label = threshold_label(check)
         target_value = format_threshold_value(metric, check["target"])
         actual_value = format_threshold_value(metric, check["actual"])
         outcome = {True: "passed", False: "failed", None: "was inconclusive"}[check["passed"]]

@@ -10,15 +10,28 @@
 {% endif %}
 // Override the target at runtime:
 //   k6 run -e BASE_URL={{ target_base_url }} {{ filename }}
+// Change how long one request may take (default {{ request_timeout }}):
+//   k6 run -e REQUEST_TIMEOUT=30s {{ filename }}
+// At the end, k6 prints a short summary and writes summary.json
+// (choose another file with -e PERFAGENT_SUMMARY_FILE=name.json, or "off").
 
 import http from 'k6/http';
 import { check, sleep, group } from 'k6';
-import { Rate } from 'k6/metrics';
+import { Rate, Trend } from 'k6/metrics';
 {% if data_on %}
 {{ data_loader }}
 {% endif %}
 const BASE_URL = __ENV.BASE_URL || {{ target_js }};
+const REQUEST_TIMEOUT = __ENV.REQUEST_TIMEOUT || '{{ request_timeout }}';
 const errorRate = new Rate('errors');
+// Time to complete one journey, without think time.
+const journeyDuration = new Trend('journey_duration', true);
+
+function perfagentThink(spread, min) {
+  const seconds = Math.random() * spread + min;
+  sleep(seconds);
+  return seconds * 1000;
+}
 {% if header_decls %}
 {{ header_decls }}
 {% endif %}
@@ -71,5 +84,52 @@ export const options = {
   },
 {% if insecure_tls %}  insecureSkipTLSVerify: true,
 {% endif %}};
+{% if setup_func %}
+
+{{ setup_func }}
+{% endif %}
 
 {{ scenario_funcs }}
+
+function perfagentNumber(value, unit) {
+  if (typeof value !== 'number' || !isFinite(value)) return 'n/a';
+  return (Math.round(value * 100) / 100) + (unit || '');
+}
+
+function perfagentTextSummary(data) {
+  const metrics = data.metrics || {};
+  const values = (name) => (metrics[name] && metrics[name].values) || {};
+  const lines = ['', 'PerfAgent summary'];
+  const reqs = values('http_reqs');
+  lines.push('  Requests:        ' + perfagentNumber(reqs.count) + ' (' + perfagentNumber(reqs.rate, '/s') + ')');
+  const latency = values('http_req_duration');
+  lines.push('  Response time:   avg ' + perfagentNumber(latency.avg, ' ms') + ', p95 ' +
+    perfagentNumber(latency['p(95)'], ' ms') + ', max ' + perfagentNumber(latency.max, ' ms'));
+  if (metrics.errors) lines.push('  Failed requests: ' + perfagentNumber(values('errors').rate * 100, '%'));
+  if (metrics.checks) lines.push('  Checks passed:   ' + perfagentNumber(values('checks').rate * 100, '%'));
+  // Per-journey entries look like journey_duration(journey:NAME) with curly braces.
+  const journeys = Object.keys(metrics).filter((name) =>
+    name.indexOf('journey_duration') === 0 && name.indexOf('journey:') > 0).sort();
+  if (journeys.length) lines.push('  Journeys (without think time):');
+  for (const name of journeys) {
+    const v = values(name);
+    lines.push('    ' + name.slice(name.indexOf('journey:') + 'journey:'.length, -1) + ': avg ' +
+      perfagentNumber(v.avg, ' ms') + ', p95 ' + perfagentNumber(v['p(95)'], ' ms'));
+  }
+  const rules = [];
+  for (const name of Object.keys(metrics).sort()) {
+    const thresholds = metrics[name].thresholds || {};
+    for (const rule of Object.keys(thresholds)) {
+      rules.push('    ' + (thresholds[rule].ok ? 'PASS ' : 'FAIL ') + name + ' ' + rule);
+    }
+  }
+  if (rules.length) lines.push('  Pass rules:', ...rules);
+  return lines.join('\n') + '\n\n';
+}
+
+export function handleSummary(data) {
+  const output = { stdout: perfagentTextSummary(data) };
+  const file = __ENV.PERFAGENT_SUMMARY_FILE || 'summary.json';
+  if (file !== 'off') output[file] = JSON.stringify(data, null, 2);
+  return output;
+}
