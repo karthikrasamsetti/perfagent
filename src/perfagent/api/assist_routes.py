@@ -1,0 +1,292 @@
+"""AI assistance for plans and scripts — every result is a proposal the user reviews.
+
+  POST /api/plan-diff                       -> readable changes between two plans (no AI)
+  POST /api/plan/{plan_id}/refine           -> AI proposes a changed plan; nothing is saved
+  POST /api/scripts/explain                 -> what a k6 script does (static; AI summary optional)
+  POST /api/scripts/extract-plan            -> a draft plan from a k6 script (no AI)
+  POST /api/scripts/{script_id}/extract-plan -> the same for an uploaded script; nothing is saved
+  POST /api/validation/explain              -> plain explanations and fixes for validation errors
+
+A proposal is accepted by saving it through the normal path: the edited plan is sent to
+``POST /api/plan/{plan_id}/generate`` (the approval step), exactly like a manual edit.
+"""
+
+from __future__ import annotations
+
+import json
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field, ValidationError
+
+from perfagent import audit, tracing
+from perfagent.api import access
+from perfagent.api.docs import doc
+from perfagent.contracts.load_model import LoadModel
+from perfagent.db import PlanRow, ScriptRow, get_session
+from perfagent.importers.k6_script import MAX_SCRIPT_CHARS, K6ParseError, explain_script, extract_plan
+from perfagent.logging_config import get_logger
+from perfagent.plan_summary import summarize_redactions, usage_summary
+from perfagent.planner.diff import change_counts, diff_dicts
+from perfagent.planner.refine import RefineRejected, check_instruction, refine_plan
+from perfagent.planner.review import blocking, review_plan
+from perfagent.planner.validation_help import (
+    VALIDATION_SYSTEM_PROMPT, AiValidationHelp, build_validation_prompt, explain_error,
+)
+from perfagent.providers import build_provider
+
+router = APIRouter()
+_log = get_logger("perfagent.assist")
+
+NO_AI = ("AI is not set up for this workspace, so PerfAgent can't change the plan for you. "
+         "Edit the plan in Review, or add an AI provider key and try again.")
+
+
+def _optional_provider():
+    """The guarded provider, or None when no AI is configured or the workspace is managed."""
+    if access.managed_execution_blocked():
+        return None
+    try:
+        return build_provider()
+    except ValueError:
+        return None
+
+
+def _findings(model: LoadModel) -> tuple[list[dict], int]:
+    findings = review_plan(model)
+    return [finding.to_dict() for finding in findings], len(blocking(findings))
+
+
+# ------------------------------------------------------------------------------- plan diff (B2)
+
+class PlanDiffBody(BaseModel):
+    before: LoadModel
+    after: LoadModel
+
+
+@router.post("/api/plan-diff", **doc("POST", "/api/plan-diff"))
+def plan_diff(body: PlanDiffBody) -> dict:
+    """Readable, deterministic list of what changed between two plans."""
+    changes = diff_dicts(body.before, body.after)
+    return {"changes": changes, "counts": change_counts(changes)}
+
+
+# ------------------------------------------------------------------------------- refine (B3)
+
+class RefineBody(BaseModel):
+    instruction: str = Field(..., max_length=2000)
+    load_model: LoadModel | None = None
+
+
+def _is_upload_placeholder(row: PlanRow, model: LoadModel) -> bool:
+    return (row.goal or "").startswith("Uploaded script") and model.scenarios[0].name == "uploaded"
+
+
+@router.post("/api/plan/{plan_id}/refine", **doc("POST", "/api/plan/{plan_id}/refine"))
+def refine(plan_id: str, body: RefineBody) -> dict:
+    """Ask the AI to change the plan. Returns a proposal and its changes; saves nothing."""
+    with get_session() as s:
+        row = s.get(PlanRow, plan_id)
+        if row is None:
+            raise HTTPException(404, "Plan not found.")
+        base = body.load_model or LoadModel.model_validate_json(row.load_model_json)
+        if _is_upload_placeholder(row, base):
+            raise HTTPException(400, "This test is an uploaded script without a plan. Turn the script into a "
+                                     "plan first, then ask the AI to change it.")
+    instruction = body.instruction.strip()
+    if not instruction:
+        raise HTTPException(400, "Describe the change you want, for example “add a check that the order id exists”.")
+    try:
+        check_instruction(instruction, base)
+    except RefineRejected as exc:
+        raise HTTPException(400, str(exc)) from exc
+    provider = _optional_provider()
+    if provider is None:
+        raise HTTPException(503, NO_AI)
+
+    tracing.set_step("refine")
+    try:
+        proposed, explanation, notes = refine_plan(base, instruction, provider)
+        proposed = LoadModel.model_validate(proposed.model_dump())
+    except RefineRejected as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except ValidationError as exc:
+        raise HTTPException(502, "The AI's proposal was not a valid plan. Try rephrasing the instruction.") from exc
+    except Exception as exc:  # noqa: BLE001 - provider/network failures become a plain message
+        _log.warning("refine.failed", plan_id=plan_id, error=f"{type(exc).__name__}: {exc}")
+        raise HTTPException(502, "The AI could not propose a change right now. Try again in a moment.") from exc
+
+    changes = diff_dicts(base, proposed)
+    findings, errors = _findings(proposed)
+    usage = usage_summary(provider)
+    audit.record("plan.refine_proposed", entity="plan", entity_id=plan_id, target=base.target_base_url,
+                 summary=f"AI proposed {len(changes)} change(s): {instruction[:120]}",
+                 tokens=usage.get("total_tokens", 0), cost_usd=usage.get("cost_usd", 0.0))
+    return {
+        "plan_id": plan_id,
+        "instruction": instruction,
+        "proposed": proposed.model_dump(mode="json"),
+        "changes": changes,
+        "counts": change_counts(changes),
+        "unchanged": not changes,
+        "findings": findings,
+        "errors": errors,
+        "explanation": explanation or ("No changes were needed." if not changes else ""),
+        "notes": notes,
+        "provider": getattr(provider, "name", ""),
+        "guardrail": summarize_redactions(getattr(provider, "last_redaction_counts", {}) or {}),
+        "usage": usage,
+    }
+
+
+# ------------------------------------------------------------------------------- scripts (D2)
+
+class ExplainScriptBody(BaseModel):
+    script: str = Field(..., max_length=MAX_SCRIPT_CHARS)
+    kind: str = "k6"
+
+
+class ScriptNarrative(BaseModel):
+    summary: str = Field(..., description="Three to five plain sentences for someone new to k6.")
+    risks: list[str] = Field(default_factory=list, description="Up to four things to check before running it.")
+
+
+SCRIPT_SYSTEM_PROMPT = """\
+You explain an existing k6 load-test script to someone who has never written k6. \
+You are given facts PerfAgent already extracted from the script, and the script itself. \
+In three to five plain sentences, say what the test does: which requests it sends, in \
+what order, how many users and for how long, and what makes it pass or fail. Then list \
+up to four things to check before running it (for example hard-coded credentials, no \
+checks on responses, no pauses, a host that may be production). Use the extracted facts \
+for every number. Do not invent hosts or values; <..._REDACTED> values are hidden on purpose.
+"""
+
+
+def _require_k6(kind: str) -> None:
+    if (kind or "k6").lower() != "k6":
+        raise HTTPException(400, "Only k6 scripts can be read for now.")
+
+
+@router.post("/api/scripts/explain", **doc("POST", "/api/scripts/explain"))
+def explain(body: ExplainScriptBody) -> dict:
+    """What a k6 script does, read statically; an AI summary is added when AI is set up."""
+    _require_k6(body.kind)
+    if not body.script.strip():
+        raise HTTPException(400, "Paste a k6 script first.")
+    try:
+        result = explain_script(body.script)
+    except K6ParseError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    result.update(ai_summary=None, ai_notes=[], provider="rules", guardrail=None, usage={})
+    provider = _optional_provider()
+    if provider is None:
+        return result
+    facts = json.dumps({key: result[key] for key in ("summary", "target", "requests", "load", "thresholds", "notes")},
+                       indent=1)
+    tracing.set_step("explain_script")
+    try:
+        narrative: ScriptNarrative = provider.structured(
+            response_model=ScriptNarrative, system=SCRIPT_SYSTEM_PROMPT,
+            user="Extracted facts:\n" + facts[:8000] + "\n\nScript:\n" + body.script[:12000])
+    except Exception as exc:  # noqa: BLE001 - the static explanation still stands
+        _log.warning("explain_script.ai_failed", error=f"{type(exc).__name__}: {exc}")
+        result["notes"].append("The AI summary is unavailable right now; the explanation above comes from the script itself.")
+        return result
+    result.update(ai_summary=narrative.summary.strip() or None, ai_notes=narrative.risks[:4],
+                  provider=getattr(provider, "name", ""),
+                  guardrail=summarize_redactions(getattr(provider, "last_redaction_counts", {}) or {}),
+                  usage=usage_summary(provider))
+    return result
+
+
+class ExtractPlanBody(BaseModel):
+    script: str = Field(..., max_length=MAX_SCRIPT_CHARS)
+    target_base_url: str = ""
+    test_name: str = Field(default="", max_length=120)
+    kind: str = "k6"
+
+
+def _extract(script: str, *, target: str = "", fallback_target: str = "", test_name: str = "") -> dict:
+    if target and not target.startswith(("http://", "https://")):
+        raise HTTPException(400, "The target must start with http:// or https://.")
+    try:
+        model, warnings = extract_plan(script, target_base_url=target, test_name=test_name,
+                                       fallback_target=fallback_target)
+    except K6ParseError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    findings, errors = _findings(model)
+    return {"load_model": model.model_dump(mode="json"), "findings": findings, "errors": errors,
+            "warnings": warnings}
+
+
+@router.post("/api/scripts/extract-plan", **doc("POST", "/api/scripts/extract-plan"))
+def extract(body: ExtractPlanBody) -> dict:
+    """A draft plan from a pasted k6 script. Deterministic; nothing is saved."""
+    _require_k6(body.kind)
+    if not body.script.strip():
+        raise HTTPException(400, "Paste a k6 script first.")
+    return _extract(body.script, target=body.target_base_url.strip(), test_name=body.test_name)
+
+
+@router.post("/api/scripts/{script_id}/extract-plan", **doc("POST", "/api/scripts/{script_id}/extract-plan"))
+def extract_saved(script_id: str) -> dict:
+    """Turn an uploaded k6 script's test into an editable plan proposal; nothing is saved."""
+    with get_session() as s:
+        script = s.get(ScriptRow, script_id)
+        if script is None:
+            raise HTTPException(404, "Script not found.")
+        if script.tool != "k6":
+            raise HTTPException(400, "Only k6 scripts can be turned into a plan for now.")
+        plan = s.get(PlanRow, script.plan_id)
+        if plan is None:
+            raise HTTPException(404, "The script's test is missing.")
+        stored = LoadModel.model_validate_json(plan.load_model_json)
+        content, plan_id, fallback = script.content, plan.id, plan.target_base_url
+    result = _extract(content, fallback_target=fallback, test_name=stored.test_name)
+    result["load_model"]["script_filename"] = ""
+    return {
+        "plan_id": plan_id,
+        "script_id": script_id,
+        **result,
+        "changes": diff_dicts(stored, LoadModel.model_validate(result["load_model"])),
+        "accept": {"method": "POST", "path": f"/api/plan/{plan_id}/generate",
+                   "note": "Approve the reviewed plan to save it and generate a PerfAgent k6 script for this "
+                           "test. The uploaded script is kept as an earlier version."},
+    }
+
+
+# ------------------------------------------------------------------------------- validation (D2)
+
+class ValidationExplainBody(BaseModel):
+    errors: list[str | dict] = Field(..., min_length=1, max_length=50)
+    load_model: dict | None = None
+
+
+@router.post("/api/validation/explain", **doc("POST", "/api/validation/explain"))
+def explain_validation(body: ValidationExplainBody) -> dict:
+    """Plain explanations and a suggested fix for each validation error."""
+    items = [explain_error(error, body.load_model) for error in body.errors]
+    unknown = [(index + 1, item) for index, item in enumerate(items) if item["source"] == "unknown"]
+    if not unknown:
+        return {"items": items, "ai_used": False}
+    provider = _optional_provider()
+    if provider is None:
+        return {"items": items, "ai_used": False}
+    tracing.set_step("explain_validation")
+    try:
+        result: AiValidationHelp = provider.structured(
+            response_model=AiValidationHelp, system=VALIDATION_SYSTEM_PROMPT,
+            user=build_validation_prompt(unknown, body.load_model))
+    except Exception as exc:  # noqa: BLE001 - rule-based items still stand
+        _log.warning("explain_validation.ai_failed", error=f"{type(exc).__name__}: {exc}")
+        return {"items": items, "ai_used": False}
+    wanted = {index for index, _ in unknown}
+    used = False
+    for help_ in result.items:
+        if help_.index in wanted and help_.explanation.strip():
+            item = items[help_.index - 1]
+            item.update(explanation=help_.explanation.strip(),
+                        suggested_fix=help_.suggested_fix.strip() or None, source="ai")
+            used = True
+    return {"items": items, "ai_used": used,
+            "guardrail": summarize_redactions(getattr(provider, "last_redaction_counts", {}) or {}),
+            "usage": usage_summary(provider)}

@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import json
 import re
 from urllib.parse import quote
 
@@ -37,7 +38,8 @@ def _expected_scripts(plan_id: str, script_id: str | None) -> tuple[str | None, 
         frozen = session.get(ScriptSnapshotRow, script.id)
         plan = session.get(PlanRow, plan_id)
         model_data = frozen.load_model_json if frozen else plan.load_model_json
-        if model_data and not (plan.goal or "").startswith("Uploaded script"):
+        generated = frozen is not None and json.loads(frozen.metadata_json).get("generated")
+        if model_data and (generated or not (plan.goal or "").startswith("Uploaded script")):
             model = LoadModel.model_validate_json(model_data)
             if render(model, "k6")[1] == script.content:
                 exported, _, _ = render_export_script(model)
