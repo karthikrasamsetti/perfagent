@@ -304,7 +304,9 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Gatling, attaching the data file and custom headers. Generation is "
         "deterministic — no AI. This is the human approval step: the edited plan is "
         "saved as the approved one.",
-        "write", returns="`script_id`, `plan_id`, `tool`, `filename`, `content`."),
+        "write", returns="`script_id`, `plan_id`, `tool`, `filename`, `content`, `reused`, "
+                         "`review_sources`, `experimental` and `known_gaps` (for Locust, JMeter "
+                         "and Gatling, which are experimental)."),
     ("POST", "/api/scripts/upload"): _e(
         "Scripts", "Use your own script",
         "Stores a hand-written or existing k6 script so it can be validated and run, "
@@ -530,7 +532,11 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         returns="`managed`."),
     ("GET", "/api/tools"): _e(
         "System", "Supported load tools",
-        "The load tools a script can be generated for.", returns="`tools`."),
+        "The load tools a script can be generated for, k6 first. `details` says, per tool, "
+        "whether it is the primary tool, whether PerfAgent can run it, and whether its output "
+        "is experimental, with a plain-language list of known gaps.",
+        returns="`tools` (names), `details` (list of `tool`, `label`, `filename`, `primary`, "
+                "`experimental`, `runs_in_perfagent`, `summary`, `known_gaps`)."),
 }
 
 
