@@ -1,0 +1,85 @@
+"""Run the plan-quality evaluation set from the command line.
+
+    python -m perfagent.evaluation.run                    # rules-only planner (no AI)
+    python -m perfagent.evaluation.run --planner ai       # the configured AI provider
+    python -m perfagent.evaluation.run --json out.json    # also write the full result
+    python -m perfagent.evaluation.run --case banking-login-balance --min-score 0.7
+
+The AI planner goes through ``build_provider`` (guardrails and redaction included).
+When no provider is configured, the command explains that and exits with code 2.
+Exit code 1 means the overall score is below ``--min-score``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from perfagent.evaluation.plan_set import (
+    format_table,
+    load_cases,
+    provider_planner,
+    rules_planner,
+    run_set,
+)
+
+
+def _build_ai_planner():
+    from perfagent.providers import build_provider
+
+    try:
+        provider = build_provider()
+    except ValueError as exc:
+        return None, (f"No AI provider is configured: {exc} Set the provider and key in .env, "
+                      "or run with --planner rules to score the drafting rules without AI.")
+    return provider_planner(provider), None
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m perfagent.evaluation.run",
+                                     description="Score a planner on the plan-quality evaluation set.")
+    parser.add_argument("--planner", choices=["rules", "ai"], default="rules",
+                        help="rules: draft without AI (default). ai: the configured AI provider.")
+    parser.add_argument("--cases", type=Path, default=None, help="Folder of case JSON files (default: built-in set).")
+    parser.add_argument("--case", action="append", default=[], help="Run only this case id (repeatable).")
+    parser.add_argument("--json", dest="json_path", default=None,
+                        help="Write the full result as JSON to this file, or '-' for standard output.")
+    parser.add_argument("--min-score", type=float, default=None, help="Exit 1 when the overall score is lower.")
+    args = parser.parse_args(argv)
+
+    cases = load_cases(args.cases)
+    if args.case:
+        wanted = set(args.case)
+        unknown = wanted - {case.id for case in cases}
+        if unknown:
+            print(f"Unknown case id: {', '.join(sorted(unknown))}", file=sys.stderr)
+            return 2
+        cases = [case for case in cases if case.id in wanted]
+
+    if args.planner == "ai":
+        planner, problem = _build_ai_planner()
+        if planner is None:
+            print(problem, file=sys.stderr)
+            return 2
+    else:
+        planner = rules_planner
+
+    result = run_set(planner, cases, name=args.planner)
+    if args.json_path == "-":
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        print(format_table(result))
+        if args.json_path:
+            Path(args.json_path).write_text(json.dumps(result.to_dict(), indent=2) + "\n")
+            print(f"Full result written to {args.json_path}")
+
+    if args.min_score is not None and result.score < args.min_score:
+        print(f"Overall score {result.score:.0%} is below the minimum {args.min_score:.0%}.", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

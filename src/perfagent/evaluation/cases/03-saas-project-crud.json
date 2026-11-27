@@ -1,0 +1,52 @@
+{
+  "id": "saas-project-crud",
+  "domain": "SaaS",
+  "description": "Create and list projects; the user already supplied response checks.",
+  "request": {
+    "target_base_url": "https://app.example.test",
+    "goal": "Soak the projects API overnight",
+    "max_users": 10,
+    "duration_seconds": 600,
+    "profile_type": "soak",
+    "endpoints": [
+      {
+        "method": "POST",
+        "path": "/api/projects",
+        "description": "Create project",
+        "example_body": {
+          "name": "load-${uuid}"
+        },
+        "assertions": [
+          {
+            "kind": "json_path",
+            "op": "exists",
+            "path": "id"
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/projects",
+        "description": "List projects",
+        "assertions": [
+          {
+            "kind": "status",
+            "op": "eq",
+            "value": "200"
+          }
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "grounding": true,
+    "profile": true,
+    "think_time": true,
+    "weights_sum": true,
+    "pass_rules": true,
+    "unique_step_names": true,
+    "checks_on_writes": true,
+    "no_blocking_findings": true,
+    "max_scenarios": 2
+  }
+}

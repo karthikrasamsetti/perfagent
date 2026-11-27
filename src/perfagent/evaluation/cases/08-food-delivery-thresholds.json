@@ -1,0 +1,85 @@
+{
+  "id": "food-delivery-thresholds",
+  "domain": "Food delivery",
+  "description": "Order food with the user's own pass rules and response checks.",
+  "request": {
+    "target_base_url": "https://food.example.test",
+    "goal": "Lunch-hour ordering stays under 800 ms",
+    "max_users": 60,
+    "duration_seconds": 300,
+    "thresholds": [
+      {
+        "metric": "p95_ms",
+        "op": "<=",
+        "value": 800
+      },
+      {
+        "metric": "error_rate",
+        "op": "<",
+        "value": 0.02
+      }
+    ],
+    "endpoints": [
+      {
+        "method": "GET",
+        "path": "/restaurants",
+        "description": "List restaurants",
+        "assertions": [
+          {
+            "kind": "json_path",
+            "op": "exists",
+            "path": "items"
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/restaurants/42/menu",
+        "description": "Read menu",
+        "assertions": [
+          {
+            "kind": "json_path",
+            "op": "exists",
+            "path": "dishes"
+          }
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/orders",
+        "description": "Place order",
+        "example_body": {
+          "restaurant_id": 42,
+          "items": [
+            {
+              "dish_id": 7,
+              "qty": 2
+            }
+          ]
+        },
+        "assertions": [
+          {
+            "kind": "json_path",
+            "op": "exists",
+            "path": "order_id"
+          }
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "grounding": true,
+    "profile": true,
+    "think_time": true,
+    "weights_sum": true,
+    "pass_rules": true,
+    "unique_step_names": true,
+    "checks_on_writes": true,
+    "no_blocking_findings": true,
+    "step_order": [
+      "GET /restaurants",
+      "GET /restaurants/42/menu",
+      "POST /orders"
+    ]
+  }
+}
