@@ -718,7 +718,7 @@ async function doPlan(){
     status.className='statusline info'; status.textContent='Drafting your test plan…';
     const r=await fetch('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const j=await r.json(); if(!r.ok) throw new Error(j.detail||'plan failed');
-    currentPlanId=j.plan_id; planModel=j.load_model; planRationale=j.rationale||'';
+    currentPlanId=j.plan_id; planModel=j.load_model; planRationale=(j.drafted_by==='rules'?'Drafted from your requests in the order given, without AI (no AI provider is configured). ':'')+(j.rationale||'');
     setReviewSources(j.review_sources);
     document.getElementById('importNote').style.display='none';
     applyIntegrations(j.plan_id);
@@ -1018,23 +1018,11 @@ function renderSummary(){
       sourceLabel(journeySources?.source,journeyFields(originalJourney),journeyFields(scenario))+'</div><ol>'+rows+'</ol></div>';
   }).join('')||'<p class="hint">Add a journey to define the requests.</p>';
   const reviewFindings=document.getElementById('reviewFindings');
-  if(reviewFindings){
-    reviewFindings.innerHTML=findings.map(({si,sti,label,messages})=>'<li><button type="button" class="btn ghost sm" data-review-step="'+si+':'+sti+
-      '">Review '+esc(label)+'</button> '+messages.map(esc).join(' · ')+'</li>').join('');
-    reviewFindings.hidden=!findings.length;
-  }
-  for(const container of [requests,reviewFindings]){
-    container?.querySelectorAll('[data-review-step]').forEach(button=>{
-      button.onclick=()=>{
-        const key=button.dataset.reviewStep;
-        const editor=document.getElementById('scenarios').closest('details');
-        if(editor) editor.open=true;
-        openSteps.add(key);
-        renderPlanForm();
-        document.getElementById('review-step-'+key)?.focus();
-      };
-    });
-  }
+  // Local findings show at once; the server's (the same checks approval runs) replace them.
+  localReviewFindings=findings.map(({si,sti,label,messages})=>({severity:'error',scenario:si,step:sti,label,message:messages.join(' · ')}));
+  if(reviewFindings)renderReviewFindings(localReviewFindings.concat((serverReviewFindings||[]).filter(item=>item.severity!=='error')));
+  scheduleServerReview();
+  bindReviewStepButtons(requests);
 
   const modes={random:'Random rows',sequential:'Read in order',unique:'Use each row once'};
   document.getElementById('reviewDataOverview').textContent=dataFileInfo
@@ -1046,6 +1034,61 @@ function renderSummary(){
     explanation.hidden=!planRationale;
     explanation.textContent=planRationale?'Why this plan was drafted — '+planRationale:'';
   }
+}
+
+/* ---------- review findings (server-checked, the same checks approval runs) ---------- */
+let localReviewFindings=[], serverReviewFindings=null, reviewBlocking=0, reviewRequestSeq=0, reviewTimer=null;
+const FINDING_LABEL={error:'Must fix',warning:'Check',info:'Suggestion'};
+function bindReviewStepButtons(container){
+  container?.querySelectorAll('[data-review-step]').forEach(button=>{
+    button.onclick=()=>{
+      const key=button.dataset.reviewStep;
+      const editor=document.getElementById('scenarios').closest('details');
+      if(editor) editor.open=true;
+      openSteps.add(key);
+      renderPlanForm();
+      document.getElementById('review-step-'+key)?.focus();
+    };
+  });
+}
+function renderReviewFindings(findings){
+  const list=document.getElementById('reviewFindings');
+  if(!list)return;
+  const order={error:0,warning:1,info:2};
+  const sorted=[...findings].sort((a,b)=>(order[a.severity]??3)-(order[b.severity]??3));
+  reviewBlocking=sorted.filter(item=>item.severity==='error').length;
+  list.innerHTML=sorted.map(item=>{
+    const step=item.scenario!=null&&item.step!=null?planModel?.scenarios?.[item.scenario]?.steps?.[item.step]:null;
+    const target=step?'<button type="button" class="btn ghost sm" data-review-step="'+item.scenario+':'+item.step+'">'+
+      esc(item.label||step.name||step.path||'Request')+'</button> ':'';
+    return '<li class="review-finding" data-severity="'+esc(item.severity)+'"><span class="finding-badge">'+
+      esc(FINDING_LABEL[item.severity]||item.severity)+'</span> '+target+'<span>'+esc(item.message)+'</span></li>';
+  }).join('');
+  list.hidden=!sorted.length;
+  bindReviewStepButtons(list);
+  const blocked=document.getElementById('genBlocked');
+  if(blocked){
+    blocked.hidden=!reviewBlocking;
+    blocked.textContent=reviewBlocking?reviewBlocking+' problem'+(reviewBlocking>1?'s':'')+' marked Must fix would send wrong requests. Fix them to approve.':'';
+  }
+}
+function scheduleServerReview(){
+  clearTimeout(reviewTimer);
+  reviewTimer=setTimeout(async()=>{
+    const sequence=++reviewRequestSeq;
+    if(!planModel)return;
+    try{
+      const result=await requestJson('/api/plan-review',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({load_model:planModel})});
+      if(sequence!==reviewRequestSeq||!Array.isArray(result?.findings))return;
+      serverReviewFindings=result.findings;
+      renderReviewFindings(serverReviewFindings);
+    }catch{
+      if(sequence!==reviewRequestSeq)return;
+      serverReviewFindings=null;
+      renderReviewFindings(localReviewFindings);
+    }
+  },250);
 }
 
 /* ---------- editable plan form (review step) ----------
@@ -1065,6 +1108,7 @@ function stepKey(si,sti){ return si+':'+sti; }
 
 /* A different plan was opened: start its review from a clean slate. */
 function resetReviewState(){
+  serverReviewFindings=null;localReviewFindings=[];reviewBlocking=0;
   openSteps=new Set(); jsonSteps=new Set(); advSteps=new Set(); dynUndo={}; _loadAsked=null;
   document.getElementById('previewBox').style.display='none';
   document.getElementById('journeyWeightCsv').value='';
@@ -1849,6 +1893,12 @@ async function doGenerate(){
   const status=document.getElementById('genStatus');
   const button=document.getElementById('genBtn');
   if(button.disabled) return;
+  if(reviewBlocking&&!document.getElementById('rawToggle').checked){
+    status.className='statusline err';
+    status.textContent='Fix the problems marked Must fix in “Before you approve” first.';
+    document.getElementById('reviewFindings')?.scrollIntoView({block:'center'});
+    return;
+  }
   // sync model from the active editor
   document.getElementById('pfTarget') && (planModel.target_base_url=document.getElementById('pfTarget').value.trim());
   if(document.getElementById('rawToggle').checked){

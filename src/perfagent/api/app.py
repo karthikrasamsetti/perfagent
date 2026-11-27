@@ -94,7 +94,8 @@ from perfagent.plan_summary import (
     usage_summary as _usage_summary,
 )
 from perfagent.planner import PlanRequest, draft_plan
-from perfagent.planner.planner import DraftEndpointMismatch
+from perfagent.planner.review import blocking, review_plan
+from perfagent.planner.planner import DraftEndpointMismatch, draft_plan_without_ai
 from perfagent.planner.profile import build_profile
 from perfagent.planner.review_sources import draft_review_sources, update_review_sources
 from perfagent.preflight import preflight
@@ -515,17 +516,20 @@ def create_plan(request: PlanRequest) -> dict:
             check_test_name(s, request.project_id, request.test_name)
     try:
         provider = build_provider()
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
+    except ValueError:
+        provider = None  # no AI configured: draft from the supplied requests only
 
     tracing.set_step("plan")
-    try:
-        plan = draft_plan(request, provider)
-    except DraftEndpointMismatch as exc:
-        raise HTTPException(422, str(exc)) from exc
+    if provider is None:
+        plan = draft_plan_without_ai(request)
+    else:
+        try:
+            plan = draft_plan(request, provider)
+        except DraftEndpointMismatch as exc:
+            raise HTTPException(422, str(exc)) from exc
     plan.load_model.test_name = request.test_name.strip() or plan.load_model.test_name
     review_sources = draft_review_sources(request, plan.load_model)
-    redaction_counts = getattr(provider, "last_redaction_counts", {}) or {}
+    redaction_counts = (getattr(provider, "last_redaction_counts", {}) or {}) if provider else {}
 
     with get_session() as s:
         begin_name_write(s)
@@ -543,10 +547,11 @@ def create_plan(request: PlanRequest) -> dict:
         s.add(row)
         s.commit()
 
-    _u = _usage_summary(provider)
+    _u = _usage_summary(provider) if provider else {}
     audit.record("plan.created", entity="plan", entity_id=plan.id,
                  target=plan.load_model.target_base_url,
-                 summary=f"AI drafted a plan with {len(plan.load_model.scenarios)} scenario(s)",
+                 summary=(f"AI drafted a plan with {len(plan.load_model.scenarios)} scenario(s)" if provider
+                          else "Drafted a plan from the supplied requests (no AI provider configured)"),
                  tokens=_u.get("total_tokens", 0), cost_usd=_u.get("cost_usd", 0.0))
 
     # Grade the drafted plan against the endpoints that were actually supplied.
@@ -554,13 +559,15 @@ def create_plan(request: PlanRequest) -> dict:
 
     return {
         "plan_id": plan.id,
-        "provider": provider.name,
+        "provider": provider.name if provider else "rules",
+        "drafted_by": "ai" if provider else "rules",
         "load_model": plan.load_model.model_dump(),
         "review_sources": review_sources,
         "guardrail": _summarize_redactions(redaction_counts),
         "evaluation": plan_eval,
         "rationale": _plan_rationale(plan.load_model),
-        "usage": _usage_summary(provider),
+        "findings": [finding.to_dict() for finding in review_plan(plan.load_model)],
+        "usage": _usage_summary(provider) if provider else {},
     }
 
 
@@ -667,6 +674,18 @@ class LoadProfileBody(BaseModel):
     duration_seconds: int = Field(gt=0, le=7 * 24 * 3600)
 
 
+class PlanReviewBody(BaseModel):
+    load_model: LoadModel
+
+
+@app.post("/api/plan-review", **doc("POST", "/api/plan-review"))
+def plan_review(body: PlanReviewBody) -> dict:
+    """Findings for a plan being edited; the same checks run again on approve."""
+    findings = review_plan(body.load_model)
+    return {"findings": [finding.to_dict() for finding in findings],
+            "errors": len(blocking(findings))}
+
+
 @app.post("/api/load-profile", **doc("POST", "/api/load-profile"))
 def load_profile(body: LoadProfileBody) -> dict:
     """Build the load stages for a test type, peak users and duration. No AI."""
@@ -748,6 +767,12 @@ def generate(plan_id: str, body: GenerateBody) -> dict:
         # Attach custom headers (tokens/API keys) — go to the runner, not the LLM.
         if body.headers:
             model.headers = {k: v for k, v in body.headers.items() if k and v}
+
+        # Refuse a script that would send empty values or use a capture before it exists.
+        problems = blocking(review_plan(model))
+        if problems:
+            more = f" ({len(problems) - 1} more problem{'s' if len(problems) > 2 else ''} in Review.)" if len(problems) > 1 else ""
+            raise HTTPException(422, "Fix this before approving: " + problems[0].message + more)
 
         # Persist source labels independently of the frozen execution model.
         review_sources = None

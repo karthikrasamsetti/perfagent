@@ -246,6 +246,9 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Planning", "Open a saved plan",
         "One saved plan with its full contents and the scripts generated from it.",
         returns="`plan_id`, `target`, `goal`, `load_model`, `scripts`."),
+    ("POST", "/api/plan-review"): _e(
+        "Planning", "Check a plan before approval",
+        "Return review findings (errors block approval) for an edited plan. Stores nothing."),
     ("POST", "/api/load-profile"): _e(
         "Planning", "Build the load shape",
         "Turns a test type (ramp, spike, soak, stress), a peak number of users and a "

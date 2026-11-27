@@ -12,6 +12,7 @@ _WORKSPACE_ROUTES = {
     ("GET", "/api/run/available"),
     ("GET", "/api/projects"),
     ("POST", "/api/preflight"),
+    ("POST", "/api/plan-review"),
     ("POST", "/api/scripts/{script_id}/run"),
     ("POST", "/api/jenkins/trigger"),
 }

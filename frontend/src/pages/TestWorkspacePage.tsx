@@ -739,6 +739,7 @@ return <>
 <div className={"spacer"}>
 
 </div>
+<p className="gen-blocked" id="genBlocked" role="status" hidden />
 <button className={"btn amber"} id={"genBtn"} onClick={handlers.h57}>
 {"Approve & continue to Verify"}
 </button>

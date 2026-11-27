@@ -88,6 +88,10 @@ async function main(){
    const key=p+url.search;
    if(req.method==='PUT'){workspaceDrafts.set(key,body.payload);data={saved:true};}
    else data={draft:workspaceDrafts.get(key)||null};
+  }else if(p==='/api/plan-review'){
+    const text=JSON.stringify(body.load_model||{});
+    const findings=text.includes('${missing}')?[{severity:'error',code:'unresolved_value',message:'${missing} in path has no source, so it would be sent empty.',scenario:0,step:0,field:'path'}]:[];
+    data={findings,errors:findings.length};
   }else if(p==='/api/plan'){
    const arrival=body.target_request_rate||body.target_iteration_rate;
    lastPlanRequest=body;data={plan_id:'named-plan',provider:'fixture',load_model:{test_name:body.test_name,target_base_url:body.target_base_url,scenarios:[{name:'Browse',weight:1,steps:[{name:'Products',method:'GET',path:'/products'}],think_time:{min_seconds:1,max_seconds:2}}],load_profile:arrival?{type:'ramp',arrival_rate:arrival,target_request_rate:body.target_request_rate,pre_allocated_vus:body.max_users,stages:[{duration_seconds:body.duration_seconds,target_users:body.max_users}]}:{type:'ramp',stages:[{duration_seconds:30,target_users:3}]},thresholds:[]}};
@@ -530,6 +534,20 @@ async function main(){
  await check('Reduced-motion preference disables workflow animation',"getComputedStyle(document.getElementById('panel2')).animationName==='none'");
  await send('Emulation.setEmulatedMedia',{features:[]});
  await check('Review loads with every editor collapsed', "document.querySelectorAll('.review-editor[open],.review-advanced[open]').length===0");
+ await check('Review blocks approval while a request value has no source', `(async()=>{
+   const original=planModel.scenarios[0].steps[0].path;
+   planModel.scenarios[0].steps[0].path='/items/${'$'}{missing}';
+   renderSummary();
+   for(let i=0;i<20&&document.getElementById('genBlocked').hidden;i++)await new Promise(resolve=>setTimeout(resolve,100));
+   const shown=document.getElementById('reviewFindings').textContent.includes('Must fix')&&!document.getElementById('genBlocked').hidden;
+   doGenerate();
+   const refused=document.getElementById('genStatus').textContent.includes('Must fix');
+   planModel.scenarios[0].steps[0].path=original;
+   renderSummary();
+   await new Promise(resolve=>setTimeout(resolve,450));
+   for(let i=0;i<20&&!document.getElementById('genBlocked').hidden;i++)await new Promise(resolve=>setTimeout(resolve,100));
+   return shown&&refused&&document.getElementById('genBlocked').hidden;
+ })()`);
  await evaluate("planModel.thresholds=[{metric:'p95_ms',op:'<=',value:500},{metric:'error_rate',op:'<',value:.01}]; renderPlanForm(); addHeader('Authorization','Bearer fixture-review-secret')");
  await check('Review shows exact target, requests, load, and pass rules', "document.getElementById('reviewTargetOverview').textContent.includes('http://fixture.test')&&document.getElementById('reviewRequestsOverview').textContent.includes('/products')&&document.getElementById('planSummary').textContent.includes('3 peak VUs')&&document.getElementById('planSummary').textContent.includes('< 1%')");
  await check('Review masks header values', "document.getElementById('reviewTargetOverview').textContent.includes('Authentication configured')&&!document.querySelector('.review-layout').textContent.includes('fixture-review-secret')&&document.querySelector('#headersList input[type=password]').value.includes('fixture-review-secret')");

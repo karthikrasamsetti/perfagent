@@ -195,4 +195,41 @@ def draft_plan(request: PlanRequest, provider: LLMProvider) -> PlanArtifact:
     raise DraftEndpointMismatch(feedback.strip())
 
 
-__all__ = ["draft_plan", "PlanRequest"]
+def _step_name(endpoint) -> str:
+    if endpoint.description and endpoint.description.strip():
+        return endpoint.description.strip()[:80]
+    path = endpoint.path.split("?")[0].strip("/") or "home"
+    return f"{endpoint.method.value} {path}"[:80]
+
+
+def draft_plan_without_ai(request: PlanRequest) -> PlanArtifact:
+    """A plan built only from what the user supplied, for workspaces without an AI provider.
+
+    One journey runs the requests in the order given, with a short realistic pause and
+    the same deterministic load, threshold and target controls as an AI draft. Nothing
+    is invented: no extra journeys, captures or checks beyond the user's own.
+    """
+    from perfagent.contracts.load_model import Scenario, Step, ThinkTime
+
+    seen: dict[str, int] = {}
+    steps = []
+    for endpoint in request.endpoints:
+        name = _step_name(endpoint)
+        seen[name] = seen.get(name, 0) + 1
+        steps.append(Step(
+            name=name if seen[name] == 1 else f"{name} ({seen[name]})",
+            method=endpoint.method, path=endpoint.path,
+            body=endpoint.example_body, assertions=endpoint.assertions or [],
+        ))
+    model = LoadModel(
+        target_base_url=request.target_base_url,
+        scenarios=[Scenario(name="Main journey", weight=1.0, steps=steps,
+                            think_time=ThinkTime(min_seconds=1.0, max_seconds=3.0))],
+        load_profile=build_profile(profile_type=request.profile_type, peak_users=request.max_users,
+                                   total_seconds=request.duration_seconds),
+        thresholds=[],
+    )
+    return PlanArtifact(load_model=_apply_deterministic_controls(model, request))
+
+
+__all__ = ["draft_plan", "draft_plan_without_ai", "PlanRequest"]

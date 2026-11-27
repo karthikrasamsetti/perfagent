@@ -344,13 +344,13 @@ def test_api_generate_applies_and_remembers_the_row_mode(client):
     up = _upload(client)
     with get_session() as s:
         plan = PlanRow(target_base_url="http://127.0.0.1:8000",
-                       load_model_json=json.dumps(_plan_json()))
+                       load_model_json=json.dumps(_plan_json(extract=True)))
         s.add(plan)
         s.commit()
         pid = plan.id
 
     g = client.post(f"/api/plan/{pid}/generate", json={
-        "tool": "k6", "load_model": _plan_json(), "data_file_id": up["data_file_id"],
+        "tool": "k6", "load_model": _plan_json(extract=True), "data_file_id": up["data_file_id"],
         "data_row_mode": "unique"})
     assert g.status_code == 200, g.text
     assert "exec.test.abort(" in g.json()["content"]
