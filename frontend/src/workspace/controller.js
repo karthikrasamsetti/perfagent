@@ -76,6 +76,8 @@ syncRunnerPicker();
 
 
 export function verifyScriptId(){ return currentScriptId || undefined; }
+/** Environment label the next local run records; release baselines are kept per test and environment. */
+export function verifyEnvironment(){ return (planModel?.environment||'').trim().toLowerCase(); }
 
 export function verifyExecutionPlanId(){
   return document.querySelector('#view-create.show #panel3.show') ? currentPlanId||undefined : undefined;
@@ -4531,11 +4533,11 @@ function showError(message){
 function getSelectedBaseline(){try{return localStorage.getItem('perfagent.baseline')||null;}catch(e){return null;}}
 function selectReportBaseline(){
   if(!reportContext?.savedId)return;
-  try{localStorage.setItem('perfagent.baseline',reportContext.savedId);document.getElementById('baselineSelection').textContent='Selected baseline: '+reportContext.savedId.slice(0,8);}
+  try{localStorage.setItem('perfagent.baseline',reportContext.savedId);document.getElementById('baselineSelection').textContent='Next run will be compared with '+reportContext.savedId.slice(0,8)+'.';}
   catch(e){showError('Baseline preference could not be saved.');}
 }
 function clearSelectedBaseline(){
-  try{localStorage.removeItem('perfagent.baseline');document.getElementById('baselineSelection').textContent='Automatic baseline: previous matching workload.';}
+  try{localStorage.removeItem('perfagent.baseline');document.getElementById('baselineSelection').textContent='Comparing with the previous matching run.';}
   catch(e){showError('Could not clear the selected baseline.');}
 }
 function setTrafficRate(){
@@ -4636,14 +4638,32 @@ function renderReleaseReport(report){
   const details=panel.querySelector('#reportReleasePolicy'), form=panel.querySelector('form');
   const status=panel.querySelector('#releasePolicyStatus'), button=form.querySelector('button');
   const id=reportContext.savedId;
-  details.open=false;
   const imported=report.execution?.source==='ci_summary'&&report.execution.mode==='external';
   const hasWorkload=Boolean(report.execution?.workload_version);
-  details.hidden=!(id&&report.plan_id&&report.status==='finished'&&report.verdict?.overall_passed===true&&
-    (imported||hasWorkload&&(report.execution?.mode||'full')==='full')&&report.snapshot?.requests>0&&
-    !report.snapshot?.dropped_iterations);
+  // Say why a run cannot be the baseline instead of hiding the option.
+  const mode=report.execution?.mode||'full';
+  const blockers=[
+    !id||!report.plan_id?'it is not saved to a test':null,
+    report.status!=='finished'?'it did not finish ('+(report.status||'unknown')+')':null,
+    mode==='smoke'?'it is a smoke test, not the full workload':null,
+    !imported&&mode!=='smoke'&&!hasWorkload?'it has no recorded workload version':null,
+    report.verdict?.overall_passed!==true?'it did not pass its k6 thresholds':null,
+    !(report.snapshot?.requests>0)?'it sent no requests':null,
+    report.snapshot?.dropped_iterations?report.snapshot.dropped_iterations+' iterations were dropped':null,
+  ].filter(Boolean);
+  const hasPolicy=Boolean(decision.baseline_id), isBaseline=hasPolicy&&decision.baseline_id===id;
+  details.hidden=blockers.length>0;
+  details.open=!hasPolicy&&!blockers.length;
+  panel.querySelector('#releaseHowTo').open=!hasPolicy;
+  panel.querySelector('#releasePolicySummary').textContent=isBaseline?'Edit the release budgets for this baseline':
+    hasPolicy?'Make this run the new baseline':'Make this run the baseline and set release budgets';
+  const blocked=panel.querySelector('#releasePolicyBlocked');
+  blocked.hidden=!blockers.length||isBaseline;
+  blocked.textContent=blockers.length?'This run cannot become the baseline because '+blockers.join(', ')+'. '+
+    (hasPolicy?'The current baseline stays in place.':'Run the full workload until it passes its k6 thresholds, then approve that run here.'):'';
   status.textContent='';
   button.disabled=false;
+  button.textContent=isBaseline?'Save budgets':'Approve as baseline and save budgets';
   panel.querySelector('#releasePolicyScope').textContent='Environment '+(decision.environment||'Unlabeled')+
     '. Set at least one limit. Saving replaces the current baseline and budgets for this test environment.'+
     (imported&&!hasWorkload?' This summary can use absolute limits. For a regression budget, re-export the workflow and run it again to record its workload identity.':'');
@@ -4784,7 +4804,7 @@ function renderReportDetails(j){
       }
     }catch{}
   }
-  document.getElementById('baselineSelection').textContent=getSelectedBaseline()?'Selected baseline: '+getSelectedBaseline().slice(0,8):'Automatic baseline: previous matching workload.';
+  document.getElementById('baselineSelection').textContent=getSelectedBaseline()?'Next run will be compared with '+getSelectedBaseline().slice(0,8)+'.':'Comparing with the previous matching run.';
   const endpoints=[...(snap.per_endpoint||[])].sort((a,b)=>(b.p95_ms||0)-(a.p95_ms||0));
   const formatThreshold=(metric,value)=>{
     if(value==null) return 'Unavailable';
@@ -5142,7 +5162,7 @@ h116(event){const result=(function(event){this.parentElement.style.display='none
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
 h117(event){const result=(function(event){closeMobNav()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;}};
-export const actions={goStep,setMode,convApi,convRemember,convRecall,initConversation,convLoadHistory,convPick,convOpen,convNew,convDelete,convShowError,convSetBusy,convBubble,convScroll,convRender,convRenderDraft,convSend,convBuild,convOpenPlan,addEndpoint,openBodyEditor,closeBodyEditor,saveBodyEditor,dynamizeBody,toggleGenMenu,closeGenMenus,insertGen,readEndpoints,loadTools,doPlan,showGuardrail,showPlanEval,refreshUsage,showUsage,openSuggestChecks,closeSuggestChecks,runSuggestChecks,checkLabel,applySuggestedChecks,loadSlaProfiles,applySla,saveSla,renderSummary,stepKey,resetReviewState,renderPlanForm,loadOfProfile,renderLoad,updateLoad,renderConnCount,renderDataCard,uploadData,removeDataFile,scenarioCard,setThink,toggleStep,stepRow,flattenBody,pathLabel,getAt,setAt,delAt,capturedVars,classifyValue,requestDataHtml,fieldRowHtml,genArgsHtml,rdTarget,rdSet,setFieldSource,setFieldFixed,setFieldType,setFieldToken,setFieldGen,setFieldGenArgs,setFieldRaw,delBodyField,addBodyField,setBodyJson,suggestSources,undoSuggest,fetchPreview,previewRequests,setGql,addGql,removeGql,assertRowHtml,setAssert,addAssertion,removeAssertion,setExtract,addExtract,removeExtract,thresholdRow,setRuleMetric,setRuleValue,setWeight,updateWeightBadges,addScenario,forgetOpenSteps,delScenario,addStep,delStep,addThreshold,delThreshold,renderRawFromModel,toggleRaw,esc,doGenerate,attachStoredDataFile,download,setFields,applyIntegrations,showSaved,forgetIntegrations,jkVal,fillIfEmpty,syncJenkinsDefaults,jkAuth,jkCheck,toggleJenkinsSetup,jkSetPill,jenkinsSetup,jenkinsRun,jenkinsPoll,jenkinsDone,renderJenkinsResults,jenkinsStop,setGitExport,loadExportSettings,exportBody,exportReady,secretsNote,exportGit,exportZip,gitSource,gitPost,gitBrowse,renderGitScan,gitImportStart,gitImport,importWholeFramework,gitViewScript,gitUseScript,toggleEditScript,regenScript,currentScriptText,ensureScriptId,runScript,pollRun,stopRun,loadReport,_lineChart,drawTsChart,loadTrend,renderReport,downloadRunLogs,downloadReport,loadTraces,loadAudit,sdFmt,sdVerdict,loadStakeholder,sdDrawTrend,resetDashboardFilters,populateRunComparison,renderRunComparison,rerunReport,loadRuns,openSavedReport,loadPlans,openPlan,importEndpoints,addHeader,readHeaders,loadExistingFile,uploadExisting,doValidate,doPreflight,resetChart,pushChart,drawChart,showView,toggleSidebar,openMobNav,closeMobNav,monLoad,monSave,monAdd,monRemove,monRender,_donut,_bars,projectQuery,projectGitDefaults,projectApi,loadProjects,renderProjectContext,selectProject,editProject,beginFrameworkImport,saveProject,showNewTestForm,startNamedTest,startProjectImport,attachCurrentTest,loadProjectSummary,loadAdminOverview,loadWorkloadProfiles,saveWorkloadProfile,applySavedWorkload,suggestScriptFilename,loadDashboardTests,showError,getSelectedBaseline,selectReportBaseline,clearSelectedBaseline,setTrafficRate,environmentPresets,renderEnvironmentPresets,saveEnvironmentPreset,useEnvironmentPreset,checkReadiness,renderReportDetails};
+export const actions={goStep,renderReleaseReport,setMode,convApi,convRemember,convRecall,initConversation,convLoadHistory,convPick,convOpen,convNew,convDelete,convShowError,convSetBusy,convBubble,convScroll,convRender,convRenderDraft,convSend,convBuild,convOpenPlan,addEndpoint,openBodyEditor,closeBodyEditor,saveBodyEditor,dynamizeBody,toggleGenMenu,closeGenMenus,insertGen,readEndpoints,loadTools,doPlan,showGuardrail,showPlanEval,refreshUsage,showUsage,openSuggestChecks,closeSuggestChecks,runSuggestChecks,checkLabel,applySuggestedChecks,loadSlaProfiles,applySla,saveSla,renderSummary,stepKey,resetReviewState,renderPlanForm,loadOfProfile,renderLoad,updateLoad,renderConnCount,renderDataCard,uploadData,removeDataFile,scenarioCard,setThink,toggleStep,stepRow,flattenBody,pathLabel,getAt,setAt,delAt,capturedVars,classifyValue,requestDataHtml,fieldRowHtml,genArgsHtml,rdTarget,rdSet,setFieldSource,setFieldFixed,setFieldType,setFieldToken,setFieldGen,setFieldGenArgs,setFieldRaw,delBodyField,addBodyField,setBodyJson,suggestSources,undoSuggest,fetchPreview,previewRequests,setGql,addGql,removeGql,assertRowHtml,setAssert,addAssertion,removeAssertion,setExtract,addExtract,removeExtract,thresholdRow,setRuleMetric,setRuleValue,setWeight,updateWeightBadges,addScenario,forgetOpenSteps,delScenario,addStep,delStep,addThreshold,delThreshold,renderRawFromModel,toggleRaw,esc,doGenerate,attachStoredDataFile,download,setFields,applyIntegrations,showSaved,forgetIntegrations,jkVal,fillIfEmpty,syncJenkinsDefaults,jkAuth,jkCheck,toggleJenkinsSetup,jkSetPill,jenkinsSetup,jenkinsRun,jenkinsPoll,jenkinsDone,renderJenkinsResults,jenkinsStop,setGitExport,loadExportSettings,exportBody,exportReady,secretsNote,exportGit,exportZip,gitSource,gitPost,gitBrowse,renderGitScan,gitImportStart,gitImport,importWholeFramework,gitViewScript,gitUseScript,toggleEditScript,regenScript,currentScriptText,ensureScriptId,runScript,pollRun,stopRun,loadReport,_lineChart,drawTsChart,loadTrend,renderReport,downloadRunLogs,downloadReport,loadTraces,loadAudit,sdFmt,sdVerdict,loadStakeholder,sdDrawTrend,resetDashboardFilters,populateRunComparison,renderRunComparison,rerunReport,loadRuns,openSavedReport,loadPlans,openPlan,importEndpoints,addHeader,readHeaders,loadExistingFile,uploadExisting,doValidate,doPreflight,resetChart,pushChart,drawChart,showView,toggleSidebar,openMobNav,closeMobNav,monLoad,monSave,monAdd,monRemove,monRender,_donut,_bars,projectQuery,projectGitDefaults,projectApi,loadProjects,renderProjectContext,selectProject,editProject,beginFrameworkImport,saveProject,showNewTestForm,startNamedTest,startProjectImport,attachCurrentTest,loadProjectSummary,loadAdminOverview,loadWorkloadProfiles,saveWorkloadProfile,applySavedWorkload,suggestScriptFilename,loadDashboardTests,showError,getSelectedBaseline,selectReportBaseline,clearSelectedBaseline,setTrafficRate,environmentPresets,renderEnvironmentPresets,saveEnvironmentPreset,useEnvironmentPreset,checkReadiness,renderReportDetails};
 let initialized=false,workspaceEvents=null;
 const originalBindings=new Map();
 export async function initialize(){

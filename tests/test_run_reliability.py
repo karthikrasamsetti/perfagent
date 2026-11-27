@@ -504,6 +504,13 @@ def test_release_policy_agrees_across_report_dashboard_and_download(setup, p95, 
     assert client.put(path, json={"budgets": {}}).status_code == 422
     assert client.put(path, json={"budgets": {"max_p95_ms": "300"}}).status_code == 422
     assert client.put(path, json=policy).status_code == 200
+    listed = client.get("/api/plans/plan/release-policies").json()["policies"]
+    assert listed == [{
+        "environment": "staging", "baseline_id": "release-baseline", "baseline_release": baseline_label,
+        "baseline_created_at": listed[0]["baseline_created_at"], "baseline_p95_ms": 224,
+        "approved_at": listed[0]["approved_at"], "budgets": {**dict.fromkeys(("max_error_percent",)), **policy["budgets"]},
+    }]
+    assert client.get("/api/plans/missing/release-policies").status_code == 404
     audit = client.get("/api/audit").json()["events"]
     assert any(event["action"] == "release.baseline_approved" and event["entity_id"] == "release-baseline"
                for event in audit)

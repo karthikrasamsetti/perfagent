@@ -115,7 +115,7 @@ Enter authorized authentication headers in the connection settings. Keep actual 
 
 ## Read the report and make a release decision
 
-Start with **Release readiness**, **k6 verdict**, and **What happened**. Then use the evidence below to explain the result to stakeholders.
+Start with the report header (the release decision, with the k6 threshold result beneath it), the **Release decision** panel, and **What happened**. Then use the evidence below to explain the result to stakeholders.
 
 | Evidence | How to read it |
 | --- | --- |
@@ -130,11 +130,14 @@ Start with **Release readiness**, **k6 verdict**, and **What happened**. Then us
 
 **Baseline exercise**
 
-1. Open a completed full run with passing thresholds and no dropped iterations. Under **Release readiness**, open **Set release budgets and approve this run as the baseline**.
+1. Open a completed full run with passing thresholds and no dropped iterations. When the test has no baseline for that environment, the **Release decision** panel opens **Make this run the baseline and set release budgets** for you, together with **How the release decision is made**. If the run cannot be a baseline (a smoke run, a k6 threshold failure, dropped iterations, a stopped run), the panel says which, and the current baseline stays in place.
 2. Choose limits that fit the environment. For the tutorial, try maximum p95 **500 ms** and maximum request errors **1%**. A relative p95 budget can be useful after repeat runs establish typical variance. Very small baselines amplify percent changes.
-3. Click **Run again** to open Verify with the saved script. Label the next run `demo-v2` and keep the environment and workload comparable. Start a new full run.
+3. Click **Run again** to open Verify with the saved script. The launch card’s **Release decision** box names the baseline and budgets this run will be judged against, or says there is no baseline yet. Label the next run `demo-v2` and keep the environment and workload comparable. Start a new full run.
 4. Open the candidate’s Report or project Dashboard. Review **Ready**, **Blocked**, or **Needs evidence** with the specific rule and its measured value. Opening the baseline itself will ask for a candidate.
-5. Download HTML after reviewing the decision. The export captures the policy decision at download time. Use the saved report link for reviewers with workspace access.
+5. To move the baseline later, open a newer passing full run and choose **Make this run the new baseline**. Opening the baseline itself offers **Edit the release budgets for this baseline**.
+6. Download HTML after reviewing the decision. The export captures the policy decision at download time. Use the saved report link for reviewers with workspace access.
+
+Baselines and budgets are kept per test and **environment** (the environment label in Review plan or the pipeline publisher). A run in another environment is judged against that environment’s baseline, or shows **Needs evidence** if it has none. The **Compare the next run with this one** option under the report is only a side-by-side comparison; it does not change the release baseline.
 
 Checks describe individual responses. Thresholds judge aggregate run metrics. Release budgets judge a candidate against release criteria and, when applicable, a comparable baseline. [k6 thresholds](https://grafana.com/docs/k6/latest/using-k6/thresholds/)
 

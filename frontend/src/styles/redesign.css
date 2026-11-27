@@ -190,3 +190,17 @@
   .app .stepper .step { padding: 6px 2px; }
   .app .stepper .step .lbl { font-size: 10.5px; line-height: 1.2; overflow-wrap: anywhere; }
 }
+
+/* ---------- Release decision: baseline visible before and after a run ---------- */
+.release-context { padding: 12px 14px; border-radius: 10px; border: 1px dashed var(--amber-line); background: var(--amber-l); }
+.release-context.has-baseline { border-style: solid; border-color: #b9cbe9; background: #fff; }
+.release-context h3 { margin: 0 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.release-context p { margin: 2px 0; }
+.release-howto { margin: 12px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.release-howto summary { cursor: pointer; font-weight: 650; }
+.release-howto ol { margin: 10px 0 6px; padding-left: 20px; display: grid; gap: 6px; }
+.release-howto .status-chip { margin: 0 2px; }
+.release-policy-setup { margin-top: 12px; padding: 12px 14px; border: 1px solid #b9cbe9; border-radius: 10px; background: #f6f9ff; }
+.release-policy-setup > summary { cursor: pointer; font-weight: 700; color: var(--teal-d); }
+#releasePolicyBlocked { margin-top: 12px; }
+#releasePolicyBlocked[hidden], .note[hidden] { display: none !important; }

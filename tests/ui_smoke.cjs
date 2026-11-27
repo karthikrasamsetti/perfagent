@@ -856,6 +856,29 @@ async function main(){
    } finally { renderReportDetails(report); }
  })()`);
  }
+ if(spaMode){
+ await check('Report explains how the release decision is made', "document.getElementById('releaseHowTo').textContent.includes('Pick a baseline')&&document.getElementById('releaseHowTo').textContent.includes('Blocked')");
+ await check('A run that cannot be the baseline says why', `(()=>{
+   const saved=reportContext.savedId;
+   try{
+     reportContext.savedId='saved-a';
+     renderReleaseReport({plan_id:'plan-a',status:'finished',execution:{mode:'smoke'},verdict:{overall_passed:false},snapshot:{requests:5},
+       release_readiness:{status:'needs_evidence',reason:'No baseline',environment:''}});
+     const note=document.getElementById('releasePolicyBlocked');
+     return !note.hidden&&note.textContent.includes('smoke test')&&note.textContent.includes('did not pass')&&document.getElementById('reportReleasePolicy').hidden;
+   }finally{reportContext.savedId=saved;}
+ })()`);
+ await check('Without a baseline, an eligible run opens the baseline setup', `(()=>{
+   const saved=reportContext.savedId;
+   try{
+     reportContext.savedId='saved-a';
+     renderReleaseReport({plan_id:'plan-a',status:'finished',execution:{mode:'full',workload_version:'v1'},verdict:{overall_passed:true},snapshot:{requests:30,dropped_iterations:0},
+       release_readiness:{status:'needs_evidence',reason:'No baseline',environment:'staging'}});
+     const setup=document.getElementById('reportReleasePolicy');
+     return !setup.hidden&&setup.open&&document.getElementById('releasePolicySummary').textContent.startsWith('Make this run the baseline')&&document.getElementById('releaseHowTo').open;
+   }finally{reportContext.savedId=saved;renderReleaseReport(${JSON.stringify(report)});}
+ })()`);
+ }
  await check('Report has own identity',"reportContext.savedId==='saved-a'&&currentRunId===null");await send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:os.tmpdir()});await evaluate('downloadReport()');await pause(200);checks.push({name:'Download uses displayed report',result:downloads.includes('/api/runs/saved-a/report/download')});
  await evaluate('selectReportBaseline()');await check('Baseline saved',"getSelectedBaseline()==='saved-a'");await evaluate('clearSelectedBaseline()');await check('Baseline cleared','getSelectedBaseline()===null');
  await evaluate("currentScriptId='script-a';checkReadiness()");await check('Readiness checklist shown',"document.getElementById('readinessResult').textContent.includes('Before you run')");
@@ -872,6 +895,11 @@ async function main(){
  if(spaMode){
    await evaluate("goStep(3);window.scrollTo(0,0)");
    await check('Verify separates local checks from target traffic', "document.getElementById('validateBtn').closest('.verify-check').getAttribute('aria-labelledby')==='verifyLocalHeading'&&document.getElementById('preflightBtn').closest('.verify-check').getAttribute('aria-labelledby')==='verifyTrafficHeading'&&document.getElementById('runBtn').closest('.verify-launch')!==null");
+   await pause(200);
+   await evaluate("currentPlanId='plan-a';window.dispatchEvent(new Event('perfagent:verify-execution'))");await pause(250);
+   await check('Verify states what the run will be judged against', "!!document.querySelector('#panel3 .release-context')&&document.querySelector('#panel3 .release-context').textContent.includes('No baseline yet')");
+   await capture('verify-release-context');
+   await evaluate("currentPlanId=null;window.dispatchEvent(new Event('perfagent:verify-execution'))");await pause(100);
    await capture('verify-redesign');
    await evaluate(`goStep(4);resetChart();pushChart(4,6,72,0);pushChart(8,12,86,0);
       pushChart(16,19,105,.003);pushChart(24,20,119,.004);currentRunId='fixture-live';pollRun()`);

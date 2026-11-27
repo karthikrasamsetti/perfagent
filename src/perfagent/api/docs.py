@@ -387,6 +387,9 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
     ("PUT", "/api/runs/{run_id}/release-policy"): _e(
         "Reports & history", "Approve a release baseline",
         "Set the reference run and release budgets for its test environment.", access="write"),
+    ("GET", "/api/plans/{plan_id}/release-policies"): _e(
+        "Reports & history", "List release baselines for a test",
+        "Show the approved baseline run and release budgets for each environment of one test."),
     ("GET", "/api/reporting/runs"): _e(
         "Reports & history", "Run history for a stakeholder role",
         "Past runs, newest first, with each run's fields limited to what the given role "

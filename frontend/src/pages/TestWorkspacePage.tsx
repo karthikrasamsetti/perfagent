@@ -1,5 +1,6 @@
 import { ExecutionLocation } from '../components/ExecutionLocation'
 import { RunLink } from '../components/RunLink'
+import { ReleaseContext } from '../components/ReleaseContext'
 import { Icon } from '../components/Icon'
 import type { CSSProperties } from 'react'
 import { applyTrafficRate, chooseProjectRunner, downloadReportJson, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
@@ -808,6 +809,7 @@ return <>
           <input id="releaseLabel" maxLength={100} placeholder="e.g. release-2.4" />
         </div>
       </div>
+      <ReleaseContext />
       <section className="verify-execution" aria-labelledby="verifyExecutionTitle">
         <h3 id="verifyExecutionTitle">Workload to run</h3>
         <p className="hint" id="verifyExecutionStatus" role="status" />
@@ -1175,8 +1177,20 @@ return <>
 </div>
 <section id="reportReleaseReadiness" className="release-panel" aria-labelledby="releaseReadinessTitle" hidden>
   <div id="reportReleaseDecision" />
-  <details id="reportReleasePolicy">
-    <summary>Set release budgets and approve this run as the baseline</summary>
+  <details className="release-howto" id="releaseHowTo">
+    <summary>How the release decision is made</summary>
+    <ol>
+      <li><strong>Pick a baseline.</strong> Approve a full run that passed its k6 thresholds as the reference for this test and environment.</li>
+      <li><strong>Set release budgets.</strong> Absolute limits (p95, error rate, throughput) and the allowed p95 increase over the baseline.</li>
+      <li><strong>Run a candidate.</strong> Every later run of this test in the same environment is judged against those budgets:
+        <span className="status-chip pass">Ready</span> all budgets met, <span className="status-chip fail">Blocked</span> any budget breached,
+        <span className="status-chip na">Needs evidence</span> no baseline yet, a different workload or target, or missing measurements.</li>
+    </ol>
+    <p className="hint">k6 thresholds and release budgets are separate. A run can pass every k6 threshold and still be blocked by a budget.</p>
+  </details>
+  <p className="note info" id="releasePolicyBlocked" hidden />
+  <details id="reportReleasePolicy" className="release-policy-setup">
+    <summary id="releasePolicySummary">Set release budgets and approve this run as the baseline</summary>
     <p className="hint" id="releasePolicyScope" />
     <form id="releasePolicyForm" aria-describedby="releasePolicyScope">
       <div className="release-grid">
@@ -1243,7 +1257,7 @@ return <>
 
 </span>
 </div>
-<details className="report-baseline-actions"><summary>One-off run comparison</summary><div className={"btnrow"}>
+<details className="report-baseline-actions"><summary>Compare the next run with this one</summary><p className="hint">For a side-by-side comparison only. The release decision uses the approved baseline above.</p><div className={"btnrow"}>
 <button className={"btn ghost sm"} onClick={handlers.h76}>
 {"Compare my next run to this one"}
 </button>
