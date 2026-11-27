@@ -13,7 +13,7 @@ from perfagent.contracts.load_model import LoadModel
 from perfagent.db import PlanRow, ScriptRow, get_session
 from perfagent.db.models import ScriptSnapshotRow
 from perfagent.generator import render
-from perfagent.gitexport.framework import render_export_script
+from perfagent.gitexport.framework import export_script_variants
 
 _SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -40,8 +40,8 @@ def _expected_scripts(plan_id: str, script_id: str | None) -> tuple[str | None, 
         if model_data and not (plan.goal or "").startswith("Uploaded script"):
             model = LoadModel.model_validate_json(model_data)
             if render(model, "k6")[1] == script.content:
-                exported, _, _ = render_export_script(model)
-                hashes.add(_blob_sha(exported))
+                # Current framework exports and older self-contained ones both match.
+                hashes.update(_blob_sha(exported) for exported in export_script_variants(model))
         return script.id, hashes
 
 

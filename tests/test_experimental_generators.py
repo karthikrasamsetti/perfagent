@@ -10,11 +10,20 @@ import xml.dom.minidom
 import pytest
 
 from perfagent.contracts.load_model import (
-    Assertion, DataFile, Extract, LoadModel, LoadProfile, Scenario, Stage, Step, ThinkTime, Threshold,
+    Assertion,
+    DataFile,
+    Extract,
+    LoadModel,
+    LoadProfile,
+    Scenario,
+    Stage,
+    Step,
+    ThinkTime,
+    Threshold,
 )
 from perfagent.generator import render
 from perfagent.generator.catalog import TOOLS, tool_details
-from tests.test_api import client  # noqa: F401  (isolated SQLite API client)
+from tests.test_api import client  # noqa: F401,F811  (isolated SQLite API client fixture)
 
 
 def _model(**kw) -> LoadModel:
@@ -124,10 +133,10 @@ def _load(tmp_path, monkeypatch, model, data="username\nalice\nbob\n"):
     return namespace, listeners
 
 
-def _journey(namespace, class_name, client):
+def _journey(namespace, class_name, fake):
     cls = namespace[class_name]
     journey = cls.__new__(cls)
-    journey.client = client
+    journey.client = fake
     journey.user = types.SimpleNamespace()
     tasks = [fn for fn in vars(cls).values() if getattr(fn, "locust_task", False)]
     journey.on_start()
@@ -155,14 +164,14 @@ def test_locust_runs_steps_in_order_with_captures_headers_and_data(tmp_path, mon
         _FakeResponse(200, {"items": [{"id": 77}]}),
         _FakeResponse(201, {}),
     ]
-    client = _FakeClient(responses)
-    journey, tasks = _journey(namespace, "CheckoutFlowJourney", client)
+    fake = _FakeClient(responses)
+    journey, tasks = _journey(namespace, "CheckoutFlowJourney", fake)
     for fn in tasks:
         fn(journey)
 
-    methods_paths = [(m, p) for m, p, _ in client.sent]
+    methods_paths = [(m, p) for m, p, _ in fake.sent]
     assert methods_paths == [("POST", "/login"), ("GET", "/cart/tok-1"), ("POST", "/pay")]
-    login, cart, pay = (kwargs for _, _, kwargs in client.sent)
+    login, cart, pay = (kwargs for _, _, kwargs in fake.sent)
     assert "Authorization" not in login["headers"]                             # no token yet
     assert login["json"] == {"user": "alice", "remember": True, "note": None}   # data row, types kept
     assert cart["headers"]["Authorization"] == "Bearer tok-1"                  # captured value in header
@@ -173,7 +182,7 @@ def test_locust_runs_steps_in_order_with_captures_headers_and_data(tmp_path, mon
     # The next iteration starts again at step 1 with the next data row and fresh captures.
     for fn in tasks[:1]:
         fn(journey)
-    assert client.sent[-1][2]["json"]["user"] == "bob"
+    assert fake.sent[-1][2]["json"]["user"] == "bob"
     assert journey.variables == {"username": "bob", "token": "tok-1"}
 
 
@@ -181,8 +190,8 @@ def test_locust_marks_failed_checks(tmp_path, monkeypatch):
     namespace, _ = _load(tmp_path, monkeypatch, _model())
     responses = [_FakeResponse(200, {"auth": {"token": "t"}}), _FakeResponse(200, {"items": []}),
                  _FakeResponse(500, {})]
-    client = _FakeClient(responses)
-    journey, tasks = _journey(namespace, "CheckoutFlowJourney", client)
+    fake = _FakeClient(responses)
+    journey, tasks = _journey(namespace, "CheckoutFlowJourney", fake)
     for fn in tasks:
         fn(journey)
     assert responses[1].outcome == "failure: items[0].id is missing"
@@ -192,8 +201,8 @@ def test_locust_marks_failed_checks(tmp_path, monkeypatch):
 def test_locust_unique_rows_stop_the_user_when_exhausted(tmp_path, monkeypatch):
     model = _model(data_file=DataFile(filename="users.csv", fields=["username"], row_mode="unique"))
     namespace, _ = _load(tmp_path, monkeypatch, model, data="username\nonly-one\n")
-    client = _FakeClient([_FakeResponse(200, {"auth": {"token": "t"}})])
-    journey, tasks = _journey(namespace, "CheckoutFlowJourney", client)
+    fake = _FakeClient([_FakeResponse(200, {"auth": {"token": "t"}})])
+    journey, tasks = _journey(namespace, "CheckoutFlowJourney", fake)
     tasks[0](journey)
     with pytest.raises(sys.modules["locust.exception"].StopUser):
         tasks[0](journey)
@@ -252,7 +261,7 @@ def test_catalog_lists_every_tool():
         assert not details[tool]["runs_in_perfagent"]
 
 
-def test_tools_api_exposes_experimental_details(client):
+def test_tools_api_exposes_experimental_details(client):  # noqa: F811
     body = client.get("/api/tools").json()
     assert body["tools"][0] == "k6"
     by_tool = {d["tool"]: d for d in body["details"]}
@@ -260,7 +269,7 @@ def test_tools_api_exposes_experimental_details(client):
     assert by_tool["k6"]["experimental"] is False
 
 
-def test_generate_api_says_when_output_is_experimental(client):
+def test_generate_api_says_when_output_is_experimental(client):  # noqa: F811
     from tests.test_api import _plan_body
 
     plan = client.post("/api/plan", json=_plan_body()).json()

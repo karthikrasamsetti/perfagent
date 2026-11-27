@@ -32,7 +32,7 @@ from pydantic import ValidationError
 from perfagent.contracts.load_model import LoadModel
 from perfagent.data import DataValidationError, load_data
 
-from .framework import ExportError, render_export_script
+from .framework import ExportError, export_script_variants
 
 MAX_FILE_BYTES = 1_000_000        # plan/test/script files we will read
 MAX_DATA_BYTES = 20_000_000       # committed test-data file
@@ -160,7 +160,7 @@ def _scan_test(repo: Path, fw_rel: str, test_dir: Path) -> TestInfo:
             info.data_committed = False
     try:
         script = read_text(repo, f"{rel}/loadtest.js")
-        info.edited_in_git = script != render_export_script(model)[0]
+        info.edited_in_git = script not in export_script_variants(model)
     except ExportError:
         info.edited_in_git = True
     return info
@@ -264,7 +264,7 @@ def import_test(repo: Path, framework_path: str, test: str,
                           test=test)
 
     try:
-        result.edited_in_git = read_text(repo, f"{test_rel}/loadtest.js") != render_export_script(model)[0]
+        result.edited_in_git = read_text(repo, f"{test_rel}/loadtest.js") not in export_script_variants(model)
     except ExportError:
         result.edited_in_git = True
     if result.edited_in_git:

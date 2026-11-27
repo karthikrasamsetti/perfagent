@@ -85,12 +85,34 @@ environment variables.
 ```
 <framework>/
   tests/<test>/loadtest.js · plan.json · test.json
+  lib/config.js                 applies config/<env>.json and the tier to every test
+  lib/http.js · data.js         helpers for tests written by hand
+  config/dev.json               budgets and smoke/load tiers per environment (yours to edit)
   environments/dev.env          BASE_URL (copy for uat.env, staging.env, …)
-  scripts/run-tests.sh · .ps1   run one test or all
+  scripts/run-tests.sh · .ps1   run one test or all, in a tier
+  scripts/validate-tests.sh     k6 inspect every test, no traffic
   ci/Jenkinsfile · azure-pipelines.yml · gitlab-ci.yml
   README.md · perfagent.json
 .github/workflows/perf-<framework>.yml
 ```
+
+* **Tiers:** `sh scripts/run-tests.sh <test|all> <env> smoke` runs 1 virtual user per
+  journey for 30 seconds and checks only error budgets; `load` (the default) runs the
+  approved plan. The tier comes from the third argument, else `PERF_TIER`. Every CI
+  file has a tier input (GitHub `tier`, Azure `tier`, Jenkins and GitLab `PERF_TIER`);
+  PerfAgent's own dispatches leave it at `load`.
+* **Per-environment config:** `config/<env>.json` (selected by `PERF_ENV`, which the run
+  script sets from the environment argument) can replace budgets by metric, change or add
+  tiers (`vus` + `duration`, or `scale`), and override either for one test. It is created
+  once and never overwritten. The target stays in `environments/<env>.env`.
+* **Validation:** GitHub Actions, Azure Pipelines, Jenkins and GitLab run
+  `scripts/validate-tests.sh` (`k6 inspect`) before the run, so a broken script, missing
+  secret, bad config or unknown tier fails fast without sending traffic.
+* The generated `loadtest.js` imports only `lib/config.js`; the single-file script used for
+  downloads and local runs is unchanged. Repositories exported before this layout still
+  match their saved script in the GitHub pre-launch check; export again to get `lib/`,
+  `config/` and the tiers. `README.md` is regenerated while it keeps its
+  "Managed by PerfAgent" first line.
 
 * Pushing into an existing repository only **adds** files; nothing else is touched.
   PerfAgent refuses to write into a folder it didn't create, so pick a new framework name.
