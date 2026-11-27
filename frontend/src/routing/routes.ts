@@ -1,7 +1,7 @@
 export type WorkspaceRoute = {
   kind: 'home' | 'projects' | 'project' | 'new-project' | 'settings' | 'new-test' | 'test' |
     'import-script' | 'import-git' | 'dashboard' | 'library' | 'report' | 'admin' |
-    'monitoring' | 'activity' | 'integrations' | 'compare' | 'not-found'
+    'external-run' | 'monitoring' | 'activity' | 'integrations' | 'compare' | 'not-found'
   projectId?: string
   testId?: string
   runId?: string
@@ -39,6 +39,8 @@ export function resolveRoute(location: string): WorkspaceRoute {
     return { ...base, projectId, kind: 'compare', baselineId: runId('baseline'), candidateId: runId('candidate') }
   }
   if (projectRoutes[tail]) return { ...base, projectId, kind: projectRoutes[tail] }
+  const external = tail.match(/^external-runs\/([a-zA-Z0-9_-]+)$/)
+  if (external) return { ...base, projectId, runId: external[1], kind: 'external-run' }
   const test = tail.match(/^tests\/([a-zA-Z0-9_-]+)$/)
   if (test) {
     const run = url.searchParams.get('run') || ''

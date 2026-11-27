@@ -67,6 +67,10 @@ window.dispatchEvent(new Event('perfagent:verify-execution'));
 syncRunnerPicker();
 }
 
+
+
+export function verifyScriptId(){ return currentScriptId || undefined; }
+
 export function verifyExecutionPlanId(){
   return document.querySelector('#view-create.show #panel3.show') ? currentPlanId||undefined : undefined;
 }
@@ -2691,14 +2695,27 @@ function renderReport(j){
     const total=j.evidence?.total_thresholds??checks.length;
     const passed=j.evidence?.passed_count??checks.filter(check=>check.passed===true).length;
     document.getElementById('verdictSub').textContent=total?passed+' of '+total+' thresholds passed':n.headline||'';
-    document.getElementById('reportSummary').textContent=(j.execution?.source==='ci_summary'?n.summary:j.release_readiness?.explanation||n.summary)||'No explanation was recorded for this run.';
+    document.getElementById('reportSummary').textContent=(j.release_readiness?.explanation || n.summary)||'No explanation was recorded for this run.';
     const ciAnalysis=document.getElementById('reportCiAnalysis');
     const ciButton=document.getElementById('reportCiAnalysisButton');
     const ciStatus=document.getElementById('reportCiAnalysisStatus');
     ciAnalysis.hidden=j.execution?.source!=='ci_summary';
+    ciAnalysis.querySelector('.hint').textContent=j.execution?.ci_evidence_version ?
+      'This runner included sampled timing, endpoint and check evidence. Percentile estimates use bounded samples.' :
+      'This CI summary contains aggregate measurements. Timeline and endpoint evidence were unavailable.';
+    if(j.execution?.source==='ci_summary' && j.release_readiness?.explanation && n.summary){
+      document.getElementById('reportSummary').textContent=j.release_readiness.explanation+' '+n.summary;
+    }
+    for(const [id,available] of Object.entries({reportTimeline: j.samples?.length,
+        reportEndpointDetails:s.per_endpoint?.length || s.checks?.length || s.iterations!=null,
+        reportDiagnosisDetails:j.baseline || j.diagnostics?.findings?.length || j.diagnostics?.server_metrics?.metrics?.length})){
+      const hide=j.execution?.source==='ci_summary'&&!available;
+      document.getElementById(id).hidden=hide;
+      document.querySelector('.workflow-jump-links a[href="#'+id+'"]').hidden=hide;
+    }
     ciButton.hidden=Boolean(j.ci_analysis);
     ciButton.disabled=false;
-    ciStatus.textContent=j.ci_analysis?'AI analysis saved with this report.':'';
+    ciStatus.textContent=j.ci_analysis ? n.summary || 'Analysis saved.' : '';
     ciButton.onclick=async()=>{
       const context=reportContext;
       ciButton.disabled=true;
@@ -2892,11 +2909,13 @@ async function loadAudit(background=false){
       'script.downloaded':'#6b7280','run.started':'#9a6412','run.finished':'#0f6e56'};
     if(!loading.accept(j.events||[]))return;
     loading.body.innerHTML=(j.events||[]).map(e=>{
-      const c=colors[e.action]||'#6b7280';
+      const c=e.action==='release.budget_breached'?'#b4342b':colors[e.action]||'#6b7280';
+      const alertLink=e.report_project_id && e.action==='release.budget_breached'
+        ? ' <a href="/projects/'+encodeURIComponent(e.report_project_id)+'/runs/'+encodeURIComponent(e.entity_id)+'">Open report</a>' : '';
       const tok = e.tokens ? (e.tokens.toLocaleString()+' tok'+(e.cost_usd?(' · $'+e.cost_usd.toFixed(4)):'')) : '';
       return `<tr><td>${new Date(e.created_at).toLocaleString()}</td>`+
              `<td><b style="color:${c}">${esc(e.action)}</b></td>`+
-             `<td>${esc(e.target||'')}</td><td>${esc(e.summary||'')}</td>`+
+             `<td>${esc(e.target||'')}</td><td>${esc(e.summary||'')}${alertLink}</td>`+
              `<td style="color:var(--muted);white-space:nowrap">${tok}</td></tr>`;
     }).join('')||'<tr><td colspan="5" class="muted">No activity yet.</td></tr>';
   }catch(e){
@@ -3991,6 +4010,7 @@ const VIEW_META={
   history:['Project workspace','Manage this project’s tests, Git framework, and reports.'],
   monitoring:['Monitoring','Your Grafana, Datadog and other dashboards in one place'],
   activity:['Activity','Audit log and AI call traces'],
+  'external-run':['External run','Runner status and report delivery'],
   integrations:['Integrations','Connect Git repositories and receive CI results'],
 };
 export function openHomeAction(action){
@@ -4248,6 +4268,8 @@ let connectedRunnerPlan;
 let connectionProject;
 let connectionRequest;
 let connectedRepository = '';
+let azureAvailable = false;
+export function azureRunnerAvailable(){return azureAvailable;}
 export function runnerProject(){ return currentProject; }
 export function githubRepository(){ return connectedRepository; }
 
@@ -4257,6 +4279,7 @@ function loadProjectConnection(force=false){
   connectionProject=id;
   connectionRequest?.abort();
   connectedRepository='';
+  azureAvailable=false;
   const notify=()=>{
     syncRunnerPicker();
     window.dispatchEvent(new Event('perfagent:runner-connections'));
@@ -4265,6 +4288,7 @@ function loadProjectConnection(force=false){
   if(!id)return;
   const request=new AbortController();
   connectionRequest=request;
+  fetch('/api/projects/'+encodeURIComponent(id)+'/azure-pipelines',{signal:request.signal}).then(r=>r.ok?r.json():null).then(link=>{if(!request.signal.aborted){azureAvailable=Boolean(link?.organization);notify();}}).catch(()=>{});
   fetch('/api/projects/'+encodeURIComponent(id)+'/github-connection',{signal:request.signal})
     .then(response=>response.ok?response.json():null)
     .then(link=>{
@@ -4289,7 +4313,9 @@ function syncRunnerPicker(){
   picker.options[0].textContent=connectedRepository ? 'Local · GitHub available' : 'Run on: Local';
   external.textContent=connectedRepository ? 'GitHub Actions · Connected' : 'GitHub Actions';
   picker.hidden=!currentProject;
-  picker.disabled=!available;
+  const azure=picker.querySelector('option[value="azure"]');
+  azure.hidden=azure.disabled=!azureAvailable;
+  picker.disabled=!available&&!azureAvailable;
   picker.value=preferredProjectRunner();
 }
 
@@ -4300,13 +4326,15 @@ export function setGithubRunnerAvailability(planId, available){
 }
 
 export function preferredProjectRunner(){
+  if(azureAvailable && projectRunnerChoices.get(currentProject?.project_id)==='azure')return 'azure';
   if(!githubRunnerAvailable())return 'local';
   const id=currentProject?.project_id;
-  return (id&&projectRunnerChoices.get(id))||currentProject?.default_runner||'local';
+  const choice=(id&&projectRunnerChoices.get(id))||currentProject?.default_runner;
+  return choice==='github'?'github':'local';
 }
 
 export function chooseProjectRunner(value){
-  if(!currentProject||!['local','github'].includes(value)||(value==='github'&&!githubRunnerAvailable()))return;
+  if(!currentProject||!['local','github','azure'].includes(value)||(value==='azure'&&!azureAvailable)||(value==='github'&&!githubRunnerAvailable()))return;
   projectRunnerChoices.set(currentProject.project_id,value);
   const picker=document.getElementById('workspaceRunner');
   if(picker)picker.value=value;
@@ -4543,6 +4571,7 @@ function releaseDecisionMarkup(decision,titleId){
   const metadata=decision.baseline_id?[
     ['Environment',decision.environment||'Unlabeled'],
     ['Baseline',decision.baseline_release||decision.baseline_id.slice(0,8)],
+    ['Baseline run', decision.baseline_id],
     ['Candidate',decision.candidate_id===decision.baseline_id?null:decision.candidate_release||decision.candidate_id.slice(0,8)],
     ['Average load',decision.candidate_rps==null?null:releaseNumber(decision.candidate_rps,'req/s')],
     ['Planned load',decision.target_rps==null?null:releaseNumber(decision.target_rps,'req/s')],
@@ -5291,6 +5320,7 @@ export async function applyRoute(path){
       case 'library':showView('history');break;
       case 'admin':showView('admin');break;
       case 'monitoring':showView('monitoring');break;
+      case 'external-run':showView('external-run');break;
       case 'activity':showView('activity');break;
       case 'integrations':showView('integrations');break;
     }

@@ -7,7 +7,7 @@ or raw bodies here — ids, targets, counts, and a short human summary only.
 
 from __future__ import annotations
 
-from perfagent.db import AuditRow, get_session
+from perfagent.db import AuditRow, PlanRow, RunResultRow, get_session
 from perfagent.logging_config import get_logger
 
 _log = get_logger("perfagent.audit")
@@ -38,6 +38,9 @@ def recent(limit: int = 100) -> list[dict]:
         rows = (s.query(AuditRow)
                 .order_by(AuditRow.created_at.desc())
                 .limit(limit).all())
+        alerts = [row.entity_id for row in rows if row.action == "release.budget_breached"]
+        projects = dict(s.query(RunResultRow.id, PlanRow.project_id).join(PlanRow, RunResultRow.plan_id == PlanRow.id)
+                        .filter(RunResultRow.id.in_(alerts)).all()) if alerts else {}
         return [
             {
                 "id": r.id,
@@ -45,6 +48,7 @@ def recent(limit: int = 100) -> list[dict]:
                 "action": r.action,
                 "entity": r.entity,
                 "entity_id": r.entity_id,
+                **({"report_project_id": projects[r.entity_id]} if r.entity_id in projects else {}),
                 "target": r.target,
                 "summary": r.summary,
                 "actor": r.actor,

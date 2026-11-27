@@ -21,6 +21,7 @@ export function Topbar() {
           <select id="workspaceRunner" aria-label="Run on" defaultValue="local" hidden
             onChange={event => chooseProjectRunner(event.target.value)}>
             <option value="local">Run on: Local</option>
+            <option value="azure" hidden disabled>Azure Pipelines</option>
             <option value="github" hidden disabled>Run on: GitHub Actions</option>
           </select>}
         <WorkspaceAccount />

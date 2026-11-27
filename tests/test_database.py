@@ -199,6 +199,28 @@ def test_partly_created_old_database_gets_its_missing_tables(empty_engine):
     assert set(Base.metadata.tables) <= set(sa.inspect(empty_engine).get_table_names())
 
 
+def test_draft_external_runs_table_is_repaired(empty_engine):
+    # An early draft of 0011 created external_runs with import_status and no
+    # latest_telemetry; databases stamped 0011 from that draft must be repaired.
+    from alembic import command
+    with empty_engine.connect() as conn:
+        command.upgrade(migrate.alembic_config(conn), "0010_ci_publishers")
+        conn.execute(sa.text(
+            "CREATE TABLE external_runs (id VARCHAR(32) PRIMARY KEY, project_id VARCHAR(32) NOT NULL,"
+            " plan_id VARCHAR(32) NOT NULL, created_at TIMESTAMP NOT NULL, configuration JSON NOT NULL,"
+            " release VARCHAR(100) NOT NULL, detail TEXT NOT NULL, next_check FLOAT, failures INTEGER NOT NULL,"
+            " report_id VARCHAR(32), provider_run VARCHAR(32), phase VARCHAR(32) NOT NULL,"
+            " conclusion VARCHAR(32), import_status VARCHAR(32))"))
+        command.stamp(migrate.alembic_config(conn), "0011_external_runs")
+        conn.commit()
+    migrate.prepare_database(empty_engine)
+    columns = {c["name"] for c in sa.inspect(empty_engine).get_columns("external_runs")}
+    assert "latest_telemetry" in columns and "import_status" not in columns
+    from perfagent.db.models import ExternalRunRow
+    with Session(empty_engine) as session:                 # the reconciler's query works again
+        assert session.scalars(sa.select(ExternalRunRow).where(ExternalRunRow.next_check <= 0)).all() == []
+
+
 def test_instances_starting_together_do_not_collide(empty_engine):
     errors: list[Exception] = []
 

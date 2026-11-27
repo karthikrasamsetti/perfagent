@@ -13,8 +13,20 @@ from perfagent.api import github_actions
 from tests.test_run_reliability import setup
 
 
+def _committed_fixture(url, model):
+    from perfagent.api.github_prelaunch import _blob_sha
+    from perfagent.gitexport.framework import render_export_script
+
+    if "/commits/" in url:
+        return httpx.Response(200, json={"sha": "a" * 40})
+    if "/contents/" in url:
+        script, _, _ = render_export_script(model)
+        return httpx.Response(200, json={"type": "file", "sha": _blob_sha(script) if url.endswith(".js") else "b" * 40})
+    return None
+
+
 def test_github_dispatch_and_status_use_the_configured_execution_only(setup, monkeypatch):
-    client, _, _, _, _ = setup
+    client, _, _, _, model = setup
     config = {
         "repository": "example/performance", "workflow": "perf-demo.yml", "ref": "main", "test": "checkout",
         "environment": "qa", "target": "http://127.0.0.1:8000", "runner": "GitHub-hosted Ubuntu",
@@ -27,6 +39,9 @@ def test_github_dispatch_and_status_use_the_configured_execution_only(setup, mon
 
     def request(method, url, **kwargs):
         captured.append((method, url, kwargs))
+        contents = _committed_fixture(url, model)
+        if contents is not None:
+            return contents
         if method == "POST":
             return httpx.Response(200, json={"workflow_run_id": 42})
         if url.endswith("/actions/workflows/perf-demo.yml"):
@@ -50,7 +65,7 @@ def test_github_dispatch_and_status_use_the_configured_execution_only(setup, mon
     result = client.post(path, json={"release": "v2", "repository": "other/target"})
     assert result.status_code == 200, result.text
     assert result.json()["url"] == "https://github.com/example/performance/actions/runs/42"
-    method, url, kwargs = captured[1]
+    method, url, kwargs = next(call for call in captured if call[0] == "POST")
     assert method == "POST" and url == "https://api.github.com/repos/example/performance/actions/workflows/perf-demo.yml/dispatches"
     assert kwargs["json"] == {"ref": "main", "inputs": {"test": "checkout", "environment": "qa", "release": "v2"}}
     assert client.get(path + "/42").json()["conclusion"] == "success"
@@ -127,7 +142,7 @@ def test_github_app_connection_authorizes_only_the_selected_repository(setup, mo
     from perfagent.api import github_connection
     from perfagent.config import Settings
 
-    client, _, _, _, _ = setup
+    client, _, _, _, model = setup
     settings = Settings(
         _env_file=None, perfagent_github_app_id=1, perfagent_github_app_slug="perfagent-test",
         perfagent_github_app_client_id="app-client", perfagent_github_app_client_secret="fixture-secret",
@@ -196,7 +211,7 @@ def test_ui_token_connection_verifies_encrypts_and_dispatches_without_env_token(
     from perfagent.db import get_session
     from perfagent.db.models import ProjectRow
 
-    client, _, _, _, _ = setup
+    client, _, _, _, model = setup
     settings = Settings(_env_file=None)
     monkeypatch.setattr(github_connection, "get_settings", lambda: settings)
     monkeypatch.setattr(github_actions, "get_settings", lambda: settings)
@@ -208,6 +223,9 @@ def test_ui_token_connection_verifies_encrypts_and_dispatches_without_env_token(
     def github_api(method, url, **kwargs):
         calls.append((method, url))
         request = httpx.Request(method, url)
+        contents = _committed_fixture(url, model)
+        if contents is not None:
+            return contents
         assert kwargs["headers"]["Authorization"] == "Bearer " + token
         if url.endswith("/user"):
             return httpx.Response(200, request=request, json={"login": "example"})
@@ -254,3 +272,44 @@ def test_ui_token_connection_verifies_encrypts_and_dispatches_without_env_token(
     assert client.post(launch, json={}).json()["run_id"] == 42
     assert client.delete(path).json()["disconnected"]
     assert client.get(launch).json()["configuration"] is None
+
+
+def test_prelaunch_blocks_missing_files_stale_script_and_changed_ref(setup, monkeypatch):
+    client, _, _, script_id, model = setup
+    config = dict(repository="example/performance", workflow="perf-demo.yml", ref="main", test="checkout",
+                  environment="staging", target="http://fixture.test", runner="fixture", workload="fixture")
+    monkeypatch.setattr(github_actions, "_configuration", lambda _: (config, None))
+    commit = "a" * 40
+    missing_env = stale_script = False
+    requests = []
+
+    def request(method, path, **kwargs):
+        requests.append((method, path, kwargs))
+        if "/commits/" in path:
+            return httpx.Response(200, json={"sha": commit})
+        assert kwargs["params"]["ref"] == commit
+        if path.endswith(".env") and missing_env:
+            return httpx.Response(404, json={"message": "Not found"})
+        if path.endswith(".js") and stale_script:
+            return httpx.Response(200, json={"type": "file", "sha": "9" * 40})
+        return _committed_fixture(path, model)
+
+    monkeypatch.setattr(github_actions, "_github_request", request)
+    route = "/api/plans/plan/github-actions"
+    checked = client.get(route + "/prelaunch", params={"script_id": script_id})
+    assert checked.status_code == 200, checked.text
+    evidence = checked.json()
+    assert evidence["ready"] and evidence["script_identity"] == "matched" and evidence["script_id"] == script_id
+    assert [entry["path"] for entry in evidence["files"]] == [
+        ".github/workflows/perf-demo.yml", "demo/tests/checkout/loadtest.js", "demo/environments/staging.env",
+    ]
+    assert client.get(route + "/prelaunch", params={"script_id": "other"}).status_code == 404
+    commit = "b" * 40
+    payload = {"script_id": script_id, "expected_commit": "a" * 40}
+    assert "ref moved" in client.post(route, json=payload).json()["detail"]
+    payload["expected_commit"] = commit
+    missing_env = True
+    assert "demo/environments/staging.env" in client.post(route, json=payload).json()["detail"]
+    missing_env, stale_script = False, True
+    assert "differs" in client.post(route, json=payload).json()["detail"]
+    assert all(method == "GET" for method, _, _ in requests)

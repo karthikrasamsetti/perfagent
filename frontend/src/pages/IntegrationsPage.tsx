@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react
 import { Link, useLocation, useNavigate } from 'react-router'
 import { api, requestJson, type Project } from '../api/client'
 import { resolveRoute } from '../routing/routes'
+import { AzureConnection } from '../components/PipelineAutomation'
 import { Icon } from '../components/Icon'
 import { githubRepository } from '../workspace/controller'
 import { subscribeConnections } from '../components/ExecutionLocation'
@@ -15,7 +16,7 @@ type RunPath = 'local' | 'github' | 'results' | 'vm' | 'repository' | 'monitorin
 const runPaths: { value: RunPath; title: string; description: string; capability: string; provider?: keyof typeof providers }[] = [
   { value: 'repository', title: 'Git repositories', description: 'Browse or import scripts from GitHub, Azure Repos, or another Git host.', capability: 'Source control' },
   { value: 'github', title: 'GitHub Actions', description: 'Authorize a repository, link a workflow, and launch from Verify.', capability: 'Launch and import' },
-  { value: 'results', provider: 'azure', title: 'Azure Pipelines', description: 'Receive k6 results from an Azure DevOps pipeline.', capability: 'Result publishing' },
+  { value: 'results', provider: 'azure', title: 'Azure Pipelines', description: 'Launch a pipeline on an agent pool and receive k6 results.', capability: 'Launch and import' },
   { value: 'results', provider: 'gitlab', title: 'GitLab CI', description: 'Send k6 results from a GitLab pipeline.', capability: 'Result publishing' },
   { value: 'results', provider: 'jenkins', title: 'Jenkins', description: 'Send results from an existing Jenkins job.', capability: 'Result publishing' },
   { value: 'results', provider: 'custom', title: 'Custom CI', description: 'Publish results from another CI system.', capability: 'Result publishing' },
@@ -147,6 +148,7 @@ function ExecutionSetup({ project, setup }: { project: Project; setup: string | 
         <p>Use your VM as a self-hosted CI runner, or run k6 directly on the VM and send its summary using the publisher below. Choose <strong>Custom CI</strong> for a standalone VM.</p>
         <p>Direct launch from PerfAgent requires a runner connection. You can start these runs from your pipeline or VM and receive the reports here.</p>
       </section>}
+      {path === 'results' && selectedProvider === 'azure' && <AzureConnection projectId={project.project_id} />}
       <ResultPublishers project={project} provider={selectedProvider} />
     </div>
     </div>

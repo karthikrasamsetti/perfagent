@@ -53,7 +53,7 @@ def parse_ci_summary(raw: bytes) -> tuple[dict, dict, dict]:
     return snapshot, verdict, metrics
 
 
-def ci_report_narrative(snapshot, verdict, provider=None):
+def ci_report_narrative(snapshot, verdict, provider=None, *, decision=None):
     """Explain only aggregate evidence available in an external summary."""
     from perfagent.analyzer.narrator import narrate
 
@@ -77,6 +77,12 @@ def ci_report_narrative(snapshot, verdict, provider=None):
                 f"was {p95}. {passed} of {len(verdict['checks'])} thresholds passed."
             ),
         }
+    measured["release_decision"] = decision
+    measured["per_endpoint"] = snapshot.get("per_endpoint", [])
+    measured["evidence_scope"] = (
+        "Endpoint timings are sampled client measurements. Server-side causes require service evidence."
+        if measured["per_endpoint"] else "Only aggregate evidence is available; no endpoint attribution."
+    )
     measured["latency"] = latency
     return narrate(
         "the configured CI target", measured, {**verdict, "checks": checks}, provider,

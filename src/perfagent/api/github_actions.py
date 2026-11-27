@@ -5,6 +5,7 @@ import hmac
 import io
 import json
 import re
+import time
 import zipfile
 from urllib.parse import quote, urlsplit
 
@@ -16,6 +17,8 @@ from starlette.concurrency import run_in_threadpool
 from perfagent.api.access import require_local_execution
 from perfagent.api.docs import doc
 from perfagent.api.github_connection import CONNECTION, _deployment, connection_token, receipt_key
+from perfagent.api.external_runs import record_dispatch, update_run
+from perfagent.api.github_prelaunch import inspect_workload
 from perfagent.api.projects import _import_ci_result
 from perfagent.config import get_settings
 from perfagent.db import PlanRow, get_session
@@ -28,6 +31,12 @@ class DispatchBody(BaseModel):
     release: str = Field(default="", max_length=100)
 
 
+class LaunchBody(DispatchBody):
+    expected_mapping: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    expected_commit: str | None = Field(default=None, pattern=r"^[0-9a-f]{40}$")
+    script_id: str | None = Field(default=None, max_length=64)
+
+
 class WorkflowConnection(BaseModel):
     repository: str = Field(max_length=150)
     workflow: str = Field(max_length=150)
@@ -38,6 +47,8 @@ class WorkflowConnection(BaseModel):
     runner: str = Field(max_length=120)
     workload: str = Field(max_length=500)
     artifact: str = Field(default="", max_length=255)
+    script_path: str = Field(default="", max_length=500)
+    environment_path: str = Field(default="", max_length=500)
 
 
 def _configuration(plan_id: str) -> tuple[dict, dict | None] | None:
@@ -81,6 +92,13 @@ def _validate_configuration(configured: dict) -> dict:
     ):
         raise HTTPException(503, "Configure a valid GitHub repository, workflow, test folder, and environment.")
     result = {key: configured[key] for key in fields}
+    for name in ("script_path", "environment_path"):
+        path = configured.get(name)
+        if path:
+            if len(path) > 500 or any(segment in {"", ".", ".."} or not re.fullmatch(r"[A-Za-z0-9_.-]+", segment)
+                                      for segment in path.split("/")):
+                raise HTTPException(422, "Use repository-relative script and environment paths with simple file names.")
+            result[name] = path
     artifact = configured.get("artifact") or _default_artifact(configured["workflow"])
     if not artifact or len(artifact) > 255:
         raise HTTPException(503, "Configure the GitHub results artifact name for this workflow.")
@@ -166,28 +184,54 @@ def github_execution_option(plan_id: str):
     return {"configuration": config}
 
 
+@router.get("/api/plans/{plan_id}/github-actions/prelaunch", **doc("GET", "/api/plans/{plan_id}/github-actions/prelaunch"))
+def github_prelaunch(plan_id: str, script_id: str | None = None):
+    configured = _configuration(plan_id)
+    if not configured:
+        raise HTTPException(409, "GitHub Actions is not configured for this test.")
+    config, connection = configured
+    return inspect_workload(plan_id, config, _token(config, connection), _github_request, script_id=script_id)
+
+
 @router.post("/api/plans/{plan_id}/github-actions", **doc("POST", "/api/plans/{plan_id}/github-actions"))
-def dispatch_github_run(plan_id: str, body: DispatchBody):
+def dispatch_github_run(plan_id: str, body: LaunchBody):
     configured = _configuration(plan_id)
     if configured is None:
         raise HTTPException(409, "GitHub Actions is not configured for this test.")
     config, connection = configured
+    if body.expected_mapping and hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest() != body.expected_mapping:
+        raise HTTPException(409, "The reviewed workflow mapping changed.")
+    checked = inspect_workload(plan_id, config, _token(config, connection), _github_request, script_id=body.script_id)
+    if body.expected_commit and checked["commit"] != body.expected_commit:
+        raise HTTPException(409, "The Git ref moved after review. Recheck the committed workload before starting.")
+    if not checked["ready"]:
+        raise HTTPException(409, " ".join(checked["problems"]))
     repo = config["repository"]
     workflow = quote(config["workflow"], safe="")
     inputs = {"test": config["test"], "environment": config["environment"]}
     if body.release.strip():
         inputs["release"] = body.release.strip()
-    response = _github_request("POST", f"{repo}/actions/workflows/{workflow}/dispatches",
-                               json={"ref": config["ref"], "inputs": inputs}, token=_token(config, connection))
+    tracking_id = record_dispatch(plan_id, {**config, "reviewed_commit": checked["commit"],
+                                         "uses_saved_connection": bool(connection)}, body.release.strip())
+    try:
+        response = _github_request("POST", f"{repo}/actions/workflows/{workflow}/dispatches",
+                                   json={"ref": config["ref"], "inputs": inputs}, token=_token(config, connection))
+    except HTTPException as exc:
+        update_run(tracking_id, phase="dispatch_error", detail=str(exc.detail)[:500])
+        raise
     if response.status_code == 204:
-        return {"run_id": None, "url": f"https://github.com/{repo}/actions", "status": "accepted"}
+        update_run(tracking_id, phase="accepted", detail="GitHub accepted dispatch without returning a run ID. Open Actions to inspect it.")
+        return {"tracking_id": tracking_id, "run_id": None, "url": f"https://github.com/{repo}/actions", "status": "accepted"}
     try:
         run_id = response.json()["workflow_run_id"]
         if type(run_id) is not int or run_id <= 0:
             raise ValueError
     except (KeyError, TypeError, ValueError) as error:
-        raise HTTPException(502, "GitHub accepted the request but the run ID was unavailable. Check Actions before retrying.") from error
-    return {"run_id": run_id, "url": f"https://github.com/{repo}/actions/runs/{run_id}", "status": "queued",
+        message = "GitHub accepted the request but the run ID was unavailable. Check Actions before retrying."
+        update_run(tracking_id, phase="dispatch_error", detail=message)
+        raise HTTPException(502, message) from error
+    update_run(tracking_id, provider_run=str(run_id), phase="queued", detail="", next_check=time.time())
+    return {"tracking_id": tracking_id, "run_id": run_id, "url": f"https://github.com/{repo}/actions/runs/{run_id}", "status": "queued",
             "receipt": _receipt(plan_id, run_id, config, body.release.strip(), connection)}
 
 
@@ -197,6 +241,10 @@ def github_run_status(plan_id: str, run_id: int):
     if configured is None or run_id <= 0:
         raise HTTPException(404, "GitHub workflow run not found.")
     config, connection = configured
+    return _run_status(config, connection, run_id)
+
+
+def _run_status(config, connection, run_id):
     repo = config["repository"]
     response = _github_request("GET", f"{repo}/actions/runs/{run_id}", token=_token(config, connection))
     try:
@@ -276,6 +324,10 @@ async def import_github_run(plan_id: str, run_id: int, body: ImportBody):
     status = await run_in_threadpool(github_run_status, plan_id, run_id)
     if status["status"] != "completed":
         raise HTTPException(409, "Wait for the GitHub workflow to finish.")
+    return await _import_run(plan_id, run_id, config, connection, release, status)
+
+
+async def _import_run(plan_id, run_id, config, connection, release, status):
     repo = config["repository"]
     token = await run_in_threadpool(_token, config, connection)
     artifact_path = f"{repo}/actions/runs/{run_id}/artifacts"

@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { AzureRun, RegressionSchedule } from './PipelineAutomation'
 import { GitHubWorkflow } from './GitHubWorkflow'
 import { Link, useNavigate } from 'react-router'
 import { Icon } from './Icon'
 import { createPortal } from 'react-dom'
 import { requestJson } from '../api/client'
-import { githubRepository, runnerProject, chooseProjectRunner, preferredProjectRunner, setGithubRunnerAvailability, verifyExecutionPlanId } from '../workspace/controller'
+import { azureRunnerAvailable, githubRepository, runnerProject, chooseProjectRunner, preferredProjectRunner, setGithubRunnerAvailability, verifyScriptId, verifyExecutionPlanId } from '../workspace/controller'
 
 type Configuration = Record<'repository' | 'workflow' | 'ref' | 'test' | 'environment' | 'target' | 'runner' | 'workload' | 'artifact', string>
-type Job = { run_id: number | null; url: string; status: string; conclusion?: string; receipt?: string }
+type CommittedWorkload = {
+  commit: string; script_id: string | null; script_identity: 'matched' | 'different' | 'unavailable'; ready: boolean
+  files: { label: string; path: string; present: boolean }[]; problems: string[]
+}
+type Job = { tracking_id?: string; run_id: number | null; url: string; status: string; conclusion?: string; receipt?: string }
 type Report = { run_id: string; project_id: string }
 
 function subscribe(update: () => void) {
@@ -35,6 +40,7 @@ export function ExecutionLocation({ children }: { children: ReactNode }) {
 function RunOptions({ planId }: { planId: string }) {
   const navigate = useNavigate()
   const repository = useSyncExternalStore(subscribeConnections, githubRepository)
+  const azureAvailable = useSyncExternalStore(subscribeConnections, azureRunnerAvailable)
   const project = runnerProject()
   const statusSlot = document.getElementById('verifyGitHubProgress')
   const endpoint = '/api/plans/' + encodeURIComponent(planId) + '/github-actions'
@@ -43,6 +49,10 @@ function RunOptions({ planId }: { planId: string }) {
   const allowLocal = useRef(false)
   const [destination, setDestination] = useState('local')
   const [configuration, setConfiguration] = useState<Configuration | null>(null)
+  const [review, setReview] = useState<CommittedWorkload | null>(null)
+  const [reviewError, setReviewError] = useState('')
+  const [reviewAttempt, setReviewAttempt] = useState(0)
+  const scriptId = useSyncExternalStore(subscribe, verifyScriptId)
   const [editWorkflow, setEditWorkflow] = useState(false)
   const githubAvailable = Boolean(configuration || repository)
   const [access, setAccess] = useState('')
@@ -73,11 +83,25 @@ function RunOptions({ planId }: { planId: string }) {
   }, [endpoint, planId])
 
   useEffect(() => {
+    setReview(null)
+    setReviewError('')
+    if (destination !== 'github' || !configuration || editWorkflow || !dialog.current?.open) return
+    const controller = new AbortController()
+    const query = scriptId ? '?script_id=' + encodeURIComponent(scriptId) : ''
+    requestJson<CommittedWorkload>(endpoint + '/prelaunch' + query, { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) setReview(result) })
+      .catch(error => { if (!controller.signal.aborted) setReviewError(error.message) })
+    return () => controller.abort()
+  }, [destination, configuration, endpoint, editWorkflow, reviewAttempt, scriptId])
+
+  useEffect(() => {
     function choose(event: MouseEvent) {
       if (allowLocal.current) return
       event.preventDefault()
       event.stopImmediatePropagation()
       if (dialog.current?.open) return
+      setReview(null)
+      setReviewAttempt(n => n + 1)
       setDestination(preferredProjectRunner())
       dialog.current?.showModal()
     }
@@ -126,14 +150,19 @@ function RunOptions({ planId }: { planId: string }) {
   }, [report, navigate, planId])
 
   async function launch() {
-    if (!configuration || busy || job) return
+    if (!configuration || !review?.ready || busy || job) return
     const label = (document.getElementById('githubReleaseLabel') as HTMLInputElement).value.trim()
     setBusy(true)
     setStatus('Requesting GitHub Actions run…')
     try {
       const result = await requestJson<Job>(endpoint, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ release: label }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ release: label, expected_commit: review.commit, script_id: review.script_id }),
       })
+      if (result.tracking_id && project) {
+        dialog.current?.close()
+        void navigate(`/projects/${project.project_id}/external-runs/${result.tracking_id}`)
+        return
+      }
       setRelease(label)
       setJob(result)
       setStatus('')
@@ -152,19 +181,20 @@ function RunOptions({ planId }: { planId: string }) {
   return (
     <>
       <dialog ref={dialog} className="card execution-dialog" aria-labelledby="executionDialogTitle">
-        <header className="launch-heading"><Icon name="pulse" /><h2 id="executionDialogTitle">{githubAvailable ? 'Where should k6 run?' : 'Start local load test?'}</h2></header>
-        {githubAvailable && <div className="field execution-picker">
+        <header className="launch-heading"><Icon name="pulse" /><h2 id="executionDialogTitle">{githubAvailable || azureAvailable ? 'Where should k6 run?' : 'Start local load test?'}</h2></header>
+        {(githubAvailable || azureAvailable) && <div className="field execution-picker">
           <label htmlFor="executionLocation">Run on</label>
           <select id="executionLocation" value={destination} onChange={event => {
             setDestination(event.target.value)
             chooseProjectRunner(event.target.value)
           }}>
             <option value="local">Local · PerfAgent backend</option>
-            <option value="github">GitHub Actions</option>
+            {githubAvailable && <option value="github">GitHub Actions</option>}
+            {azureAvailable && <option value="azure">Azure Pipelines</option>}
           </select>
         </div>}
-        {!githubAvailable && project && <Link className="btn ghost sm" to={'/projects/'+encodeURIComponent(project.project_id)+'/integrations?setup=github'} onClick={() => dialog.current?.close()}>Connect an external runner</Link>}
-        {destination === 'local' ? (
+        {!githubAvailable && !azureAvailable && project && <Link className="btn ghost sm" to={'/projects/'+encodeURIComponent(project.project_id)+'/integrations?setup=github'} onClick={() => dialog.current?.close()}>Connect an external runner</Link>}
+        {destination === 'azure' && project ? <AzureRun projectId={project.project_id} planId={planId} /> : destination === 'local' ? (
           <>
             <p className="hint">Uses the workload and release shown on Verify. k6 runs on the machine hosting PerfAgent.</p>
             {!configuration && access && <p role="status" className="hint">{access}</p>}
@@ -189,6 +219,17 @@ function RunOptions({ planId }: { planId: string }) {
               <dl className="verify-execution-summary">
                 {Object.entries(configuration).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
               </dl>
+              <section aria-labelledby="githubCommitTitle" className="github-commit-check">
+                <h3 id="githubCommitTitle">Committed workload</h3>
+                <p role="status">{reviewError || (review ? 'Checked commit ' + review.commit.slice(0, 12) : 'Checking files at the selected Git ref…')}</p>
+                {review && <>
+                  <ul>{review.files.map(file => <li key={file.label}>{file.label} · <code>{file.path}</code> · {file.present ? 'Found' : 'Missing'}</li>)}</ul>
+                  <p>Saved script comparison · {review.script_identity === 'matched' ? 'Matches' : review.script_identity === 'different' ? 'Differs' : 'Unavailable'}</p>
+                  {review.problems.map(problem => <p className="note err" key={problem}>{problem}</p>)}
+                </>}
+                <button type="button" className="btn ghost sm" onClick={() => { setReview(null); setReviewAttempt(n => n + 1) }}>Recheck files</button>
+              </section>
+              {project && <RegressionSchedule projectId={project.project_id} planId={planId} commit={review?.ready && review.script_identity === 'matched' ? review.commit : undefined} scriptId={scriptId} />}
               <label htmlFor="githubReleaseLabel">Release or commit (optional)</label>
               <input id="githubReleaseLabel" maxLength={100} />
               <p role="status">{status}</p>
@@ -198,7 +239,7 @@ function RunOptions({ planId }: { planId: string }) {
         <div className="btnrow">
           {destination === 'local'
             ? <button type="button" className="btn" onClick={startLocal}>Start locally</button>
-            : <button type="button" className="btn" disabled={busy || !!job || !configuration || editWorkflow} onClick={() => void launch()}>Start on GitHub Actions</button>}
+            : destination !== 'azure' && <button type="button" className="btn" disabled={busy || !!job || !configuration || !review?.ready || editWorkflow} onClick={() => void launch()}>Start on GitHub Actions</button>}
           <button type="button" className="btn ghost" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button>
         </div>
       </dialog>

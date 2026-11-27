@@ -46,6 +46,25 @@ class ProjectRow(Base):
     settings_json: Mapped[str] = mapped_column(Text, default="{}")
 
 
+class ExternalRunRow(Base):
+    __tablename__ = "external_runs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    plan_id: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+    configuration: Mapped[dict] = mapped_column(JSON)
+    release: Mapped[str] = mapped_column(String(100))
+    latest_telemetry: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    provider_run: Mapped[str | None] = mapped_column(String(32))
+    phase: Mapped[str] = mapped_column(String(32), default="dispatching")
+    conclusion: Mapped[str | None] = mapped_column(String(32))
+    report_id: Mapped[str | None] = mapped_column(String(32))
+    detail: Mapped[str] = mapped_column(Text, default="")
+    failures: Mapped[int] = mapped_column(Integer, default=0)
+    next_check: Mapped[float | None] = mapped_column(Float, index=True)
+
+
 class CiPublisherRow(Base):
     __tablename__ = "ci_publishers"
 

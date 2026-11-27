@@ -7,6 +7,7 @@ import { TestWorkspacePage } from '../pages/TestWorkspacePage'
 import { DashboardPage } from '../pages/DashboardPage'
 import { TestLibraryPage } from '../pages/TestLibraryPage'
 import { MonitoringPage } from '../pages/MonitoringPage'
+import { ExternalRunPage } from '../pages/ExternalRunPage'
 import { ActivityPage } from '../pages/ActivityPage'
 import { AdminPage } from '../pages/AdminPage'
 import { Sidebar } from './Sidebar'
@@ -51,6 +52,7 @@ return <>
 <MonitoringPage />
 <IntegrationsPage />
 <ActivityPage />
+<ExternalRunPage />
 </main>
 </div>
 </div>

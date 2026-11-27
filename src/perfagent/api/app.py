@@ -111,7 +111,12 @@ from perfagent.runner.admission import admission_checks
 from perfagent.runner.isolated_validation import validate_isolated
 from perfagent.runner.validator import preflight_script, validate_script
 
+from perfagent.api.azure_pipelines import router as azure_router
+from perfagent.api.schedules import router as schedule_router
+from perfagent.api.external_runs import router as external_runs_router, tracker_lifespan
+
 app = FastAPI(
+    lifespan=tracker_lifespan,
     title=API_TITLE,
     description=API_DESCRIPTION,
     version=__version__,
@@ -129,6 +134,9 @@ app.include_router(reporting_router)
 app.include_router(release_policy_router)
 app.include_router(projects_router)
 app.include_router(github_actions_router)
+app.include_router(external_runs_router)
+app.include_router(schedule_router)
+app.include_router(azure_router)
 app.include_router(github_connection_router)
 _configure_logging()
 _log = get_logger("perfagent.api")

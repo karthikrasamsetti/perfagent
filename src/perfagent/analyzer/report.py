@@ -96,7 +96,7 @@ def _release_section(decision: dict | None) -> str:
         scope = f"<p>Environment {escape(decision['environment'] or 'Unlabeled')} · Baseline {escape(baseline)}"
         if decision["candidate_id"] != decision["baseline_id"]:
             scope += f" · Candidate {escape(candidate)}"
-        scope += "</p>"
+        scope += f" · Baseline run {escape(decision['baseline_id'])}</p>"
     comparison = decision.get("comparison") or {}
     endpoints = "".join(
         f"<tr><th scope='row'>{escape(item['name'])}</th><td>{number(item['baseline_ms'], 'ms')}</td>"
@@ -143,7 +143,9 @@ def render_report_html(
     server_metrics: dict | None = None,
 ) -> str:
     release_explanation = (release_readiness or {}).get("explanation")
-    report_summary = narrative.summary if execution.get("source") == "ci_summary" else release_explanation or narrative.summary
+    report_summary = release_explanation or narrative.summary
+    if (execution or {}).get("source") == "ci_summary" and release_explanation:
+        report_summary += " " + narrative.summary
     lat = snapshot.get("latency", {})
     execution = execution or {}
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")

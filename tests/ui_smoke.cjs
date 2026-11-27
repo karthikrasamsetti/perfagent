@@ -97,10 +97,12 @@ async function main(){
   else if(p==='/api/usage/total')data={tokens:820,cost_usd:.002};
   else if(p==='/api/workspace/session')data={managed:false};
   else if(p==='/api/tools')data={tools:['k6','locust','jmeter','gatling']};
+  else if(p==='/api/plans/plan-a/github-actions/prelaunch')data={ready:true,commit:'a'.repeat(40),script_id:'version-latest',script_identity:'matched',files:[{label:'Script',path:'commerce/tests/checkout/loadtest.js',present:true}],problems:[]};
   else if(p==='/api/plans/plan-a/github-actions')data=req.method==='POST'
-   ?{run_id:42,url:'https://github.com/example/performance/actions/runs/42',status:'queued',receipt:'fixture-receipt'}
+   ?{tracking_id:'github-42',run_id:42,url:'https://github.com/example/performance/actions/runs/42',status:'queued',receipt:'fixture-receipt'}
    :{configuration:githubConnected ? {repository:'example/performance',workflow:'perf.yml',ref:'main',test:'checkout',
       environment:'qa',target:'http://fixture.test',runner:'GitHub-hosted Ubuntu',workload:'One iteration'} : null};
+  else if(p==='/api/projects/project-a/external-runs/github-42')data={id:'github-42',project_id:'project-a',plan_id:'plan-a',provider:'GitHub Actions',configuration:{test:'checkout',target:'http://fixture.test',environment:'qa'},status:'report_ready',release:'fixture',conclusion:'success',report_id:'saved-a',created_at:'2026-11-22T12:00:00',url:'https://github.com/example/performance/actions/runs/42'};
   else if(p==='/api/plans/plan-a/github-actions/42')data={run_id:42,url:'https://github.com/example/performance/actions/runs/42',status:'completed',conclusion:'success'};
   else if(p==='/api/plans/plan-a/github-actions/42/import')data={run_id:'saved-a',project_id:'project-a'};
   else if(p.startsWith('/api/plans/')){
@@ -1087,15 +1089,15 @@ async function main(){
  await check('Start opens the run location chooser before sending load', "document.querySelector('.execution-dialog').open&&document.getElementById('executionLocation').value==='local'");
  await evaluate("document.getElementById('executionLocation').value='github';document.getElementById('executionLocation').dispatchEvent(new Event('change',{bubbles:true}))");await pause(150);
  await capture('launch-destination');
+ await check('Verify checks the selected saved script against the resolved Git commit', "document.querySelector('.github-commit-check').textContent.includes('aaaaaaaaaaaa') && document.querySelector('.github-commit-check').textContent.includes('Matches')");
  await check('GitHub execution validates and shows its configured runner', "document.querySelector('.github-execution').textContent.includes('GitHub-hosted Ubuntu')&&document.querySelector('.execution-dialog').textContent.includes('workflow are accessible')");
  await evaluate("Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'})");
  await evaluate("[...document.querySelectorAll('.execution-dialog button')].find(button=>button.textContent==='Start on GitHub Actions').click()");await pause(150);
- await check('GitHub execution links to the exact dispatched job', "document.querySelector('.github-job a').href.endsWith('/actions/runs/42')&&!document.querySelector('.execution-dialog').open");
- for(let attempt=0;attempt<80;attempt++){
-   if(await evaluate("location.pathname.endsWith('/runs/saved-a') && Boolean(document.querySelector('#panel5.show'))"))break;
-   await pause(100);
- }
- await check('A completed GitHub job opens the saved report', "location.pathname.endsWith('/runs/saved-a') && Boolean(document.querySelector('#panel5.show'))");
+ await check('Dispatch opens the durable Run page', "location.pathname.endsWith('/external-runs/github-42') && !!document.querySelector('#view-external-run.show a[href$=\"/42\"]')");
+ await send('Page.reload');await pause(500);
+ await check('Run page reopens the imported report after reload', "!!document.querySelector('#view-external-run.show a[href$=\"/runs/saved-a\"]')");
+ await evaluate("document.querySelector('#view-external-run a.btn').click()");await pause(450);
+ await check('A completed GitHub run links to its saved report', "location.pathname.endsWith('/runs/saved-a') && Boolean(document.querySelector('#panel5.show'))");
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/plan-a'});await pause(600);
  await check('Verify avoids applying planned load numbers to edited scripts', "!document.getElementById('verifyExecutionSummary').textContent.includes('Planned duration') && document.getElementById('verifyExecutionStatus').textContent.includes('own execution settings')");
  await evaluate("document.getElementById('editBtn').click();const editor=document.getElementById('scriptEdit');editor.value+='\\n// pending edit';editor.dispatchEvent(new Event('input',{bubbles:true}))");

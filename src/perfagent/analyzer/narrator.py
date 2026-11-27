@@ -57,7 +57,7 @@ def _facts_block(target: str, snapshot: dict, verdict: dict) -> str:
     lines = [
         f"Target: {target}",
         f"Total requests: {snapshot.get('requests', 0)}",
-        f"Failed requests: {snapshot.get('failed', 0)}",
+        f"Failed requests: {snapshot.get('failed', 'unavailable')}",
         f"Error rate: {snapshot.get('error_rate', 0) * 100:.2f}%",
         f"Throughput: {snapshot.get('rps', 0)} requests/sec",
         f"Latency avg: {lat.get('avg_ms', 0)} ms",
@@ -82,6 +82,13 @@ def _facts_block(target: str, snapshot: dict, verdict: dict) -> str:
             f"  - {e['name']}: {e['requests']} reqs, {e['failed']} failed, "
             f"avg {e['avg_ms']}ms, p95 {e['p95_ms']}ms"
         )
+    if decision := snapshot.get("release_decision"):
+        lines.append("Release decision: " + str(decision.get("status")))
+        lines.append(str(decision.get("reason", "")))
+        for rule in decision.get("rules", []):
+            lines.append(f"{rule['name']}: {rule.get('actual')} {rule['unit']}; budget {rule['op']} {rule['limit']} {rule['unit']}.")
+    if snapshot.get("evidence_scope"):
+        lines.append(snapshot["evidence_scope"])
     return "\n".join(lines)
 
 

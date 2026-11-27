@@ -100,7 +100,11 @@ for t in $TESTS; do
     continue
   fi
   echo "=== $t (environment: $ENVIRONMENT) ==="
-  k6 run --summary-trend-stats "avg,min,med,max,p(90),p(95),p(99)" --summary-export "results/$t-summary.json" "tests/$t/loadtest.js"
+  if [ "${PERFAGENT_COLLECT_EVIDENCE:-0}" = 1 ]; then
+    python3 scripts/collect_k6.py "$t" "$ENVIRONMENT"
+  else
+    k6 run --summary-trend-stats "avg,min,med,max,p(90),p(95),p(99)" --summary-export "results/$t-summary.json" "tests/$t/loadtest.js"
+  fi
   rc=$?
   case $rc in
     0)  echo "PASS   $t" ;;
@@ -221,6 +225,11 @@ jobs:
 @@INSTALL@@
 
       - name: Run performance tests
+        env:
+          PERFAGENT_COLLECT_EVIDENCE: "1"
+          PERFAGENT_TELEMETRY_URL: ${{ vars.PERFAGENT_TELEMETRY_URL }}
+          PERFAGENT_TELEMETRY_TOKEN: ${{ secrets.PERFAGENT_TELEMETRY_TOKEN }}
+          CI_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: sh scripts/run-tests.sh "$TEST" "$PERF_ENV"
 
       - name: Record workload identity
@@ -240,7 +249,7 @@ jobs:
           root = Path("tests") / test
           inputs = [p for p in root.rglob("*") if p.is_file()
                     and p.name not in {"test.json", "plan.json"}]
-          inputs += [Path("environments") / f"{environment}.env", Path("scripts/run-tests.sh")]
+          inputs += [Path("environments") / f"{environment}.env", Path("scripts/run-tests.sh"), Path("scripts/collect_k6.py")]
           digest = hashlib.sha256()
           for path in sorted(inputs):
               digest.update(str(path).encode() + bytes(1))
@@ -404,13 +413,35 @@ steps:
 @@INSTALL@@
     displayName: Install k6 @@K6_VERSION@@ (pinned, checksum-verified)
 
-  - bash: sh scripts/run-tests.sh "$TEST" "$PERF_ENV"
+  - bash: |
+      export CI_RUN_URL=$(python3 -c 'import os,urllib.parse as u; print(os.environ["SYSTEM_COLLECTIONURI"].rstrip("/")+"/"+u.quote(os.environ["SYSTEM_TEAMPROJECT"],safe="")+"/_build/results?buildId="+os.environ["BUILD_BUILDID"])')
+      sh scripts/run-tests.sh "$TEST" "$PERF_ENV"
     displayName: Run performance tests
     workingDirectory: @@FW@@
     env:
       TEST: ${{ parameters.test }}
       PERF_ENV: ${{ parameters.environment }}
+      PERFAGENT_COLLECT_EVIDENCE: "1"
+      PERFAGENT_TELEMETRY_URL: $(PERFAGENT_TELEMETRY_URL)
+      PERFAGENT_TELEMETRY_TOKEN: $(PERFAGENT_PUBLISH_TOKEN)
 @@SECRETS@@
+
+  - bash: |
+      set -eu
+      case "$PUBLISH_URL" in https://*) ;; *) echo "Result publishing is not configured."; exit 0 ;; esac
+      test -s "results/$TEST-summary.json"
+      RUN_URL=$(python3 -c 'import os,urllib.parse as u; print(os.environ["SYSTEM_COLLECTIONURI"].rstrip("/")+"/"+u.quote(os.environ["SYSTEM_TEAMPROJECT"],safe="")+"/_build/results?buildId="+os.environ["BUILD_BUILDID"])')
+      curl --fail --silent --show-error --max-time 30 -o /dev/null \\
+        -H "Authorization: Bearer $PUBLISH_TOKEN" \\
+        -F "file=@results/$TEST-summary.json" -F "release=$BUILD_SOURCEVERSION" \\
+        -F "pipeline_url=$RUN_URL" "$PUBLISH_URL"
+    displayName: Publish result to PerfAgent
+    condition: succeededOrFailed()
+    workingDirectory: @@FW@@
+    env:
+      TEST: ${{ parameters.test }}
+      PUBLISH_URL: $(PERFAGENT_PUBLISH_URL)
+      PUBLISH_TOKEN: $(PERFAGENT_PUBLISH_TOKEN)
 
   - task: PublishPipelineArtifact@1
     displayName: Publish k6 results

@@ -47,6 +47,8 @@ export function GitHubWorkflow({ project, repository, testId, initial, onSaved }
             <div className="field"><label htmlFor="githubConnectRunner">Expected runner</label><input id="githubConnectRunner" name="runner" required maxLength={120} defaultValue={initial?.runner || "GitHub-hosted Ubuntu"} /></div>
             <div className="field"><label htmlFor="githubConnectWorkload">Committed workload description</label><input id="githubConnectWorkload" name="workload" required maxLength={500} defaultValue={initial?.workload} placeholder="One checkout iteration" /></div>
             </div>
+            <div className="field"><label htmlFor="githubScriptPath">Committed script path</label><input id="githubScriptPath" name="script_path" maxLength={500} defaultValue={initial?.script_path} placeholder="Inferred for exported PerfAgent workflows" /><small className="hint">For a custom workflow, enter the k6 script path from the repository root.</small></div>
+            <div className="field"><label htmlFor="githubEnvironmentPath">Committed environment file (optional)</label><input id="githubEnvironmentPath" name="environment_path" maxLength={500} defaultValue={initial?.environment_path} placeholder="Inferred for exported PerfAgent workflows" /></div>
             <div className="field"><label htmlFor="githubConnectArtifact">Results artifact name</label><input id="githubConnectArtifact" name="artifact" maxLength={255} defaultValue={initial?.artifact} placeholder="Inferred for exported PerfAgent workflows" /></div>
           </details>
           <button className="btn sm" type="submit" disabled={busy}>Check access and save</button>

@@ -2,6 +2,8 @@
 import hashlib
 import json
 import secrets
+import re
+import time
 from typing import Literal
 from urllib.parse import parse_qsl, urlsplit
 
@@ -10,14 +12,16 @@ from pydantic import BaseModel, Field, JsonValue, ValidationError, field_validat
 from sqlalchemy import case, func, text
 from sqlalchemy.exc import IntegrityError
 
+from perfagent.analyzer.ci_evidence import CiEvidence, Sample
 from perfagent.analyzer.ci_summary import ci_report_narrative, parse_ci_summary
 from perfagent.providers import build_provider
+from perfagent.api import azure_urls
 from perfagent.api.project_access import project_grants
 from perfagent.api.docs import doc
 from perfagent.config import get_settings
 from perfagent.contracts.load_model import LoadModel, LoadProfile, Threshold
 from perfagent.db import PlanRow, RunResultRow, get_session
-from perfagent.db.models import CiPublisherRow, ProjectRow, WorkloadRow, WorkspaceDraftRow
+from perfagent.db.models import ExternalRunRow, CiPublisherRow, ProjectRow, WorkloadRow, WorkspaceDraftRow
 from perfagent.gitexport import slugify, ALL_CI
 
 router = APIRouter()
@@ -151,8 +155,15 @@ async def _import_ci_result(project_id, file, plan_id, target, environment, rele
         raise HTTPException(413, "The k6 summary exceeds 2 MB.")
     try:
         snapshot, verdict, metrics = parse_ci_summary(raw)
+        supplied = json.loads(raw).get("perfagent_evidence")
+        evidence = CiEvidence.model_validate(supplied).model_dump() if supplied is not None else None
+        if evidence:
+            if sum(item["requests"] for item in evidence["per_endpoint"]) > snapshot["requests"]:
+                raise ValueError("Unexpected CI evidence request total.")
+            snapshot.update(per_endpoint=evidence["per_endpoint"], checks=evidence["checks"])
         fingerprint = json.dumps(
-            [project_id, plan_id, {"pipeline_url": pipeline_url} if pipeline_url else {"metrics": metrics}],
+            [project_id, plan_id, {"pipeline_url": azure_urls.run_key(pipeline_url) or pipeline_url}
+             if pipeline_url else {"metrics": metrics}],
             sort_keys=True, allow_nan=False,
         )
     except (ValueError, TypeError, OverflowError, RecursionError) as error:
@@ -169,12 +180,15 @@ async def _import_ci_result(project_id, file, plan_id, target, environment, rele
         model = LoadModel.model_validate_json(plan.load_model_json)
         execution = {"test_name": model.test_name, "mode": "external", "environment": environment,
                      "release_label": release, "source": "ci_summary", "pipeline_url": pipeline_url}
+        if evidence:
+            execution.update(ci_evidence_version=1, sampled_percentiles=evidence["sampled_percentiles"],
+                             omitted_labels=evidence["omitted_labels"])
         if workload:
             execution.update(workload_version="github:" + workload["version"],
                              commit=workload["commit"], script_name="loadtest.js")
         payload = {
             "run_id": run_id, "plan_id": plan_id, "target": target, "tool": "k6", "status": "finished",
-            "execution": execution, "snapshot": snapshot, "samples": [], "verdict": verdict,
+            "execution": execution, "snapshot": snapshot, "samples": evidence["samples"] if evidence else [], "verdict": verdict,
             "narrative": ci_report_narrative(snapshot, verdict),
         }
         outcome = {True: "pass", False: "fail", None: "inconclusive"}[verdict["overall_passed"]]
@@ -202,6 +216,8 @@ def analyze_ci_report(run_id: str):
         report = json.loads(row.report_json) if row and row.report_json else {}
         if report.get("execution", {}).get("source") != "ci_summary":
             raise HTTPException(404, "Imported CI report not found.")
+        from perfagent.api.release_policies import release_readiness
+        decision = release_readiness(session, row, report)
         if report.get("ci_analysis"):
             return {"narrative": report["narrative"]}
     try:
@@ -209,7 +225,7 @@ def analyze_ci_report(run_id: str):
     except ValueError as error:
         raise HTTPException(409, "Configure an AI provider to generate report analysis.") from error
     try:
-        narrative = ci_report_narrative(report["snapshot"], report["verdict"], provider)
+        narrative = ci_report_narrative(report["snapshot"], report["verdict"], provider, decision=decision)
     except Exception as error:
         raise HTTPException(502, "The AI provider could not generate an analysis. Try again.") from error
     with get_session() as session:
@@ -300,9 +316,48 @@ async def publish_ci_result(
     return result
 
 
+class TelemetryBody(BaseModel):
+    pipeline_url: str = Field(max_length=512)
+    test: str = Field(min_length=1, max_length=120)
+    environment: str = Field(min_length=1, max_length=100)
+    sample: Sample
+
+
+@router.post("/api/ci-publishers/{publisher_id}/telemetry", **doc("POST", "/api/ci-publishers/{publisher_id}/telemetry"))
+def publish_telemetry(publisher_id: str, body: TelemetryBody, authorization: str = Header(default="", max_length=128)):
+    scheme, _, token = authorization.partition(" ")
+    github = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+)/actions/runs/([1-9]\d{0,19})", body.pipeline_url)
+    with get_session() as session:
+        begin_name_write(session)
+        publisher = session.get(CiPublisherRow, publisher_id)
+        if scheme.lower() != "bearer" or not token or not publisher or not secrets.compare_digest(
+            publisher.token_hash, hashlib.sha256(token.encode()).hexdigest()
+        ):
+            raise HTTPException(401, "Invalid publisher token.")
+        config = json.loads(publisher.configuration_json)
+        azure = azure_urls.run_key(body.pipeline_url)
+        run_number = github[2] if github and config["provider"] == "github" else azure.rsplit("=", 1)[1] if azure and config["provider"] == "azure" else None
+        if not run_number or config["environment"] != body.environment:
+            raise HTTPException(404, "No matching pipeline run for this publisher.")
+        jobs = session.query(ExternalRunRow).filter_by(project_id=publisher.project_id, plan_id=config["plan_id"],
+                                                        provider_run=run_number).with_for_update()
+        job = next((row for row in jobs if (azure_urls.run_key(row.configuration.get("pipeline_url", "")) == azure if azure else row.configuration.get("repository", "").casefold() == github[1].casefold())
+                    and row.configuration.get("test") == body.test and row.configuration.get("target") == config["target"]
+                    and row.configuration.get("environment") == body.environment), None)
+        if job is None or job.phase not in {"queued", "in_progress", "waiting", "requested", "pending"}:
+            raise HTTPException(409, "The tracked run is unavailable or already complete.")
+        previous = job.latest_telemetry or {}
+        now = time.time()
+        if previous and (previous["t"] >= body.sample.t or now - previous["received_at"] < 1):
+            return {"accepted": False}
+        job.latest_telemetry = {**body.sample.model_dump(), "received_at": now}
+        session.commit()
+    return {"accepted": True}
+
+
 def project_dict(project):
     return {"project_id": project.id, "name": project.name, "description": project.description,
-            "created_at": project.created_at.isoformat(), **{key: value for key, value in json.loads(project.settings_json).items() if key not in {"github_workflows", "github_connection"}}}
+            "created_at": project.created_at.isoformat(), **{key: value for key, value in json.loads(project.settings_json).items() if key not in {"github_workflows", "github_connection", "azure_pipeline_connection", "regression_schedules"}}}
 
 
 def require_project(session, project_id):
@@ -398,12 +453,12 @@ def update_project(project_id: str, body: ProjectBody):
     with get_session() as s:
         begin_name_write(s)
         require_project(s, project_id)
-        row = s.get(ProjectRow, project_id)
+        row = s.get(ProjectRow, project_id, with_for_update=True, populate_existing=True)
         if row.name.casefold() != body.name.casefold():
             check_project_name(s, body.name, project_id=project_id)
         settings = body.model_dump(exclude={"name", "description"})
         existing = json.loads(row.settings_json)
-        for key in ("github_workflows", "github_connection"):
+        for key in ("github_workflows", "github_connection", "azure_pipeline_connection", "regression_schedules"):
             if key in existing:
                 settings[key] = existing[key]
         try:
