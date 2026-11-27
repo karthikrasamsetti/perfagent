@@ -439,7 +439,7 @@ return <>
           <h3 id="reviewTargetTitle">Target</h3>
           <div id="reviewTargetOverview" />
           <details className="review-editor" name="review-editors">
-            <summary>Edit target and connection</summary>
+            <summary className="edit-toggle"><span className="sr-only">Edit target and connection</span></summary>
             <div className="review-editor-content">
 <div className={"grid2"}>
 <div className={"field"}>
@@ -534,7 +534,6 @@ return <>
           </details>
           <nav className="review-flow-links" aria-label="Journey setup">
             <button type="button" className="btn ghost sm" onClick={() => openReviewEditor('dataFile', 'dz')}>Attach test data</button>
-            <button type="button" className="btn ghost sm" onClick={() => openReviewEditor('scenarios')}>Edit requests, checks &amp; captures</button>
           </nav>
           <details className="review-advanced journey-weighting">
             <summary>Suggest journey weights from traffic</summary>
@@ -555,7 +554,7 @@ return <>
           <div id="previewBox" style={{display: 'none'}} />
           </aside>
           <details className="review-editor" name="review-editors">
-            <summary>Edit journeys and requests</summary>
+            <summary className="edit-toggle"><span className="sr-only">Edit journeys and requests</span></summary>
             <div className="review-editor-content">
 <div id={"scenarios"}>
 
@@ -572,7 +571,7 @@ return <>
         <section className="review-section" aria-labelledby="reviewWorkloadTitle">
           <h3 id="reviewWorkloadTitle">Load &amp; pass rules</h3>
           <details className="review-editor" name="review-editors">
-            <summary>Edit load and pass rules</summary>
+            <summary className="edit-toggle"><span className="sr-only">Edit load and pass rules</span></summary>
             <div className="review-editor-content">
 <div className={"btnrow"}>
 <select id={"savedWorkload"} aria-label={"Saved workload"} style={{"width": "auto"} as CSSProperties} onChange={handlers.h31}>
@@ -684,7 +683,7 @@ return <>
           <h3 id="reviewDataTitle">Test data</h3>
           <p id="reviewDataOverview" className="hint" />
           <details className="review-editor" name="review-editors">
-            <summary>Manage dataset</summary>
+            <summary className="edit-toggle"><span className="sr-only">Manage dataset</span></summary>
             <div className="review-editor-content">
 <p className={"hint"} style={{"margin": "0 0 8px"} as CSSProperties}>
 {"Real values your API expects, such as user names or branch codes. Each column can then be used in a request below."}

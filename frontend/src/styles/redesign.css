@@ -174,3 +174,19 @@
 .home-workspace:has(.home-queue) > .home-queue { order: -1; margin-top: 0; }
 .home-workspace:has(.home-queue) .home-lead { padding-block: clamp(20px, 3vw, 32px); }
 .home-workspace:has(.home-queue) .home-lead h2 { font-size: clamp(24px, 2.8vw, 34px); }
+
+/* ---------- Review: each section has one Edit button in its header row ---------- */
+.review-section { position: relative; }
+.review-section > h3 { padding-right: 90px; }
+.review-section > .review-editor > summary.edit-toggle { position: absolute; top: 0; right: 0; list-style: none; cursor: pointer; padding: 5px 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font-size: 13px; font-weight: 640; color: var(--ink); }
+.review-section > .review-editor > summary.edit-toggle::-webkit-details-marker { display: none; }
+.review-section > .review-editor > summary.edit-toggle::before { content: "Edit"; }
+.review-section > .review-editor[open] > summary.edit-toggle { background: var(--teal); border-color: var(--teal); color: #fff; }
+.review-section > .review-editor[open] > summary.edit-toggle::before { content: "Done"; }
+.review-section > .review-editor > summary.edit-toggle:hover { border-color: #9586d9; }
+.review-section > .review-editor > summary.edit-toggle:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.review-section > .review-editor[open] > .review-editor-content { margin-top: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #fafbfd; }
+@media (max-width: 560px) {
+  .app .stepper .step { padding: 6px 2px; }
+  .app .stepper .step .lbl { font-size: 10.5px; line-height: 1.2; overflow-wrap: anywhere; }
+}

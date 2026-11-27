@@ -17,7 +17,7 @@ The publisher uses the same summary format as manual import. Its token only subm
 
 ## Run a saved test on GitHub Actions
 
-When creating a project, choose an external runner or select **Set up later · run locally**. Local remains available regardless of the connection. The top-bar **Run on** selection applies to the next run in the current browser session. **Start load test** in Verify opens a confirmation dialog with that selection. Verify and the top bar offer GitHub Actions for every test in a project with a saved GitHub connection. A results publisher receives reports from externally started jobs and does not add a launch option.
+When creating a project, choose an external runner or select **Set up later · run locally**. Local remains available regardless of the connection. **Runs on** in Verify’s launch card sets where this project’s runs go by default in the current browser session. **Start load test** opens a confirmation dialog preselected with that choice; changing it there applies to that run only. Verify offers GitHub Actions for every test in a project with a saved GitHub connection. A results publisher receives reports from externally started jobs and does not add a launch option.
 
 ### Connect with a repository URL and token
 
@@ -165,7 +165,7 @@ API: `GET /api/integrations?plan_id=…`, `DELETE /api/integrations?plan_id=…&
 
 ## Follow a run after closing Verify
 
-Starting a connected pipeline opens its Run page. Bookmark the page or reopen it from **Activity → External runs**. The local backend persists the dispatch and polls independently of browser tabs. It resumes eligible jobs after restart. A retry imports the same pipeline URL into the same report. If GitHub accepts a dispatch without returning a run ID, use the pipeline link to identify it before starting another workload.
+Starting a connected pipeline opens its Run page. Bookmark the page or reopen it from **Runs** under Results. The local backend persists the dispatch and polls independently of browser tabs. It resumes eligible jobs after restart. A retry imports the same pipeline URL into the same report. If GitHub accepts a dispatch without returning a run ID, use the pipeline link to identify it before starting another workload.
 
 Each run reports a provider-neutral stage: dispatching, queued, running, collecting, ready or attention. When GitHub or Azure is unreachable, rate limited or returns a server error, tracking retries with growing waits of up to one minute for about ten minutes. Rejected credentials and missing runs or artifacts stop after three attempts. The run detail names the cause; fix it and choose **Retry** to resume tracking without starting new load.
 
