@@ -9,6 +9,7 @@ import '@fontsource/ibm-plex-mono/latin-400.css'
 import './styles/workspace.css'
 import './styles/spa.css'
 import './styles/workbench.css'
+import './styles/redesign.css'
 
 const PublicPage = lazy(async () => {
   const { LandingPage } = await import('./pages/LandingPage')

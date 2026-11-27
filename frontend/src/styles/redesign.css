@@ -1,0 +1,99 @@
+/* Redesign layer (loaded last). Structure over decoration: one header per page,
+   one primary action per screen, release decision before supporting evidence. */
+
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ---------- Shell ---------- */
+.app .maintop { min-height: 72px; padding-block: 12px; }
+.app .maintop .sub { overflow-wrap: anywhere; }
+
+/* The page header names the test; the banner only repeated it. */
+#view-create .test-focus { display: none; }
+/* Step position is announced, not printed under the stepper. */
+#view-create .workflow-location { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); margin: 0; }
+
+/* Slim stepper: number + label in one row. */
+.app .stepper { margin-top: 14px; gap: 4px; }
+.app .stepper .step { padding: 8px 12px; min-height: 0; border-radius: 9px; box-shadow: none; }
+.app .stepper .step .sub { display: none; }
+.app .stepper .step .lbl { font-size: 13.5px; font-weight: 640; }
+.app .stepper .step .num { width: 22px; height: 22px; font-size: 11.5px; }
+.app .stepper .step.active { box-shadow: inset 0 -2px #267466; }
+.app .wrap { margin-top: 16px; }
+
+/* ---------- Verify: checklist + one launch card ---------- */
+.verify-checklist { list-style: none; margin: 4px 0 18px; padding: 0; border: 1px solid var(--surface-line, var(--line)); border-radius: 12px; overflow: hidden; background: #fff; }
+.verify-check { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; padding: 16px 18px; }
+.verify-check + .verify-check { border-top: 1px solid var(--line); }
+.verify-check h3 { margin: 1px 0 2px; font-size: 15px; }
+.verify-check .hint { margin: 0; }
+.verify-check-body > .note { margin: 10px 0 0; }
+.verify-check-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+
+.verify-check-icon { width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; border: 2px solid #c5cfdb; background: #fff; position: relative; }
+.verify-check-optional .verify-check-icon { border-style: dashed; }
+.verify-check-icon::after { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; font-weight: 800; line-height: 1; }
+.verify-check:has(.note.info:not([style*="none"])) .verify-check-icon { border-color: var(--teal); border-right-color: transparent; animation: verify-spin .9s linear infinite; }
+.verify-check:has(.note.ok:not([style*="none"])) .verify-check-icon { background: #1f8a5b; border-color: #1f8a5b; animation: none; }
+.verify-check:has(.note.ok:not([style*="none"])) .verify-check-icon::after { content: "✓"; color: #fff; }
+.verify-check:has(.note.warn:not([style*="none"])) .verify-check-icon { background: var(--amber-l); border-color: var(--amber); animation: none; }
+.verify-check:has(.note.warn:not([style*="none"])) .verify-check-icon::after { content: "!"; color: var(--amber); }
+.verify-check:has(.note.err:not([style*="none"])) .verify-check-icon { background: var(--red); border-color: var(--red); animation: none; }
+.verify-check:has(.note.err:not([style*="none"])) .verify-check-icon::after { content: "×"; color: #fff; font-size: 15px; }
+@keyframes verify-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .verify-check-icon { animation: none !important; } }
+
+.app .verify-launch { display: grid; gap: 16px; padding: 18px; margin: 0; border-radius: 12px; border: 1px solid #b9cbe9; background: linear-gradient(180deg, #f6f9ff, #fff); grid-template-columns: none; }
+.verify-launch-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 16px; }
+.verify-launch-fields .field { margin: 0; }
+.verify-launch-fields .field:has(#workspaceRunner[hidden]) { display: none; }
+.verify-launch .verify-execution { margin: 0; padding: 0; border: 0; background: none; }
+.verify-launch .verify-execution h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 6px; }
+.verify-launch-actions { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.verify-launch-actions #runBtn { min-width: 180px; }
+
+@media (max-width: 640px) {
+  .verify-check { grid-template-columns: 24px minmax(0, 1fr); }
+  .verify-check-actions { grid-column: 2; justify-content: flex-start; }
+  .verify-launch-actions { flex-direction: column-reverse; }
+  .verify-launch-actions .btn { width: 100%; }
+}
+
+.pf-result { display: inline-block; min-width: 46px; text-align: center; padding: 0 6px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+.pf-result.ok { background: #dff3e8; color: #17623f; }
+.pf-result.fail { background: var(--red-l); color: var(--red); }
+#readinessResult ul { margin: 4px 0; padding-left: 18px; }
+#readinessResult p { margin: 4px 0 0; }
+
+/* ---------- Live run: progress first, four primary measurements ---------- */
+.run-progress { height: 8px; border-radius: 999px; background: #e7ecf3; overflow: hidden; margin: 10px 0 14px; }
+.run-progress > span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #2563eb, #267466); transition: width .4s ease; }
+@media (prefers-reduced-motion: reduce) { .run-progress > span { transition: none; } }
+.app .tiles.live-primary { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.app .tiles.live-primary .tile .v { font-size: clamp(22px, 2.6vw, 30px); }
+.app .tiles.live-secondary { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); margin-top: 8px; }
+.app .tiles.live-secondary .tile { padding: 8px 12px; background: #f7f9fc; box-shadow: none; }
+.app .tiles.live-secondary .tile .v { font-size: 16px; }
+.app .tiles.live-secondary .tile .l { font-size: 11.5px; }
+.live-run-header .btn.danger { min-width: 110px; }
+
+/* ---------- Menus ---------- */
+.menu-button { position: relative; }
+.menu-button > summary { list-style: none; cursor: pointer; }
+.menu-button > summary::-webkit-details-marker { display: none; }
+.menu-button > summary::after { content: "▾"; margin-left: 6px; font-size: 11px; }
+.menu-popover { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; display: grid; gap: 4px; min-width: 180px; padding: 6px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-lg); }
+.menu-popover .btn { justify-content: flex-start; width: 100%; border: 0; }
+
+/* ---------- Segmented tabs ---------- */
+.segmented { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 10px; background: #eef1f6; border: 1px solid var(--line); }
+.segmented > button { border: 0; background: transparent; padding: 6px 14px; border-radius: 8px; font: inherit; font-weight: 600; font-size: 13px; color: var(--muted); cursor: pointer; }
+.segmented > button[aria-selected="true"] { background: #fff; color: var(--ink); box-shadow: var(--shadow-sm); }
+.segmented > button:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
+
+/* ---------- Dashboard: one light header, then the decision ---------- */
+.app .dashboard-heading { background: none; color: var(--ink); padding: 4px 0 10px; border-radius: 0; }
+.app .dashboard-heading :is(h2, .refresh-caption) { color: inherit; }
+.app .dashboard-heading .btn { background: #fff; color: var(--ink); }
+.app .dashboard-audience { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 0; background: none; border: 0; margin-bottom: 12px; }
+.app .dashboard-audience #sdRoleHelp { margin: 0; color: var(--muted); font-size: 13px; }

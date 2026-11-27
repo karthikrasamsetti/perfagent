@@ -867,7 +867,7 @@ async function main(){
  await check('Pre-flight endpoint result appears',"document.getElementById('preflightResult').textContent.includes('1/1 endpoints responded OK')&&document.getElementById('preflightResult').textContent.includes('/products')");
  if(spaMode){
    await evaluate("goStep(3);window.scrollTo(0,0)");
-   await check('Verify separates local checks from target traffic', "document.getElementById('validateBtn').closest('section').getAttribute('aria-labelledby')==='verifyLocalHeading'&&document.getElementById('preflightBtn').closest('section').getAttribute('aria-labelledby')==='verifyTrafficHeading'&&document.getElementById('runBtn').closest('.verify-launch')!==null");
+   await check('Verify separates local checks from target traffic', "document.getElementById('validateBtn').closest('.verify-check').getAttribute('aria-labelledby')==='verifyLocalHeading'&&document.getElementById('preflightBtn').closest('.verify-check').getAttribute('aria-labelledby')==='verifyTrafficHeading'&&document.getElementById('runBtn').closest('.verify-launch')!==null");
    await capture('verify-redesign');
    await evaluate(`goStep(4);resetChart();pushChart(4,6,72,0);pushChart(8,12,86,0);
       pushChart(16,19,105,.003);pushChart(24,20,119,.004);currentRunId='fixture-live';pollRun()`);

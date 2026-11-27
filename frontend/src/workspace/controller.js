@@ -22,6 +22,12 @@ export function updateTestFocus(n){
   const focusTarget=document.getElementById('focusTarget');
   focusTarget.hidden=!target;
   focusTarget.textContent=target ? 'Target · '+target : '';
+  // The page header names the test, its project and target; no separate banner repeats it.
+  if(document.getElementById('view-create')?.classList.contains('show')){
+    document.getElementById('viewTitle').textContent=(title||(n===1?'New test':'Test workspace'))+(n===5?' · Report':'');
+    document.getElementById('viewSub').textContent=[currentProject?.name,target].filter(Boolean).join(' · ')||
+      'Describe, review, verify, and run your workload.';
+  }
 }
 function goStep(n){
   const priorPanel=document.querySelector('#view-create.show .panel.show');
@@ -2396,6 +2402,8 @@ async function runScript(smoke=false){
     document.getElementById(id).textContent='—';
   }
   document.getElementById('mIterationsTile').hidden=true;
+  const progress=document.getElementById('runProgress');
+  if(progress){progress.hidden=true;progress.firstElementChild.style.width='0%';}
   document.querySelector('#epTable tbody').replaceChildren();
   document.getElementById('runLogs').textContent='';
   document.getElementById('logCount').textContent='';
@@ -2427,9 +2435,17 @@ async function pollRun(existing){
     };
     pill.textContent=({running:'Running',finished:'Finished',stopped:'Stopped',error:'Run error'})[j.status]||j.status; pill.className='pill '+(j.status==='running'?'pass':j.status==='finished'?'pass':j.status==='error'?'fail':'ghost');
     const s=j.snapshot||{}; const lat=s.latency||{}; window._lastSnap=s; window._lastElapsed=j.elapsed_s;
-    document.getElementById('mElapsed').textContent=(j.elapsed_s??0)+'s';
-    document.getElementById('mReqs').textContent=s.requests??0;
     const planned=j.planned_load||{};
+    const elapsed=j.elapsed_s??0, plannedSeconds=planned.duration_seconds;
+    document.getElementById('mElapsed').textContent=elapsed+'s'+(plannedSeconds?' / '+plannedSeconds+'s':'');
+    const progress=document.getElementById('runProgress');
+    if(progress){
+      const percent=plannedSeconds?Math.min(100,Math.round(elapsed/plannedSeconds*100)):0;
+      progress.hidden=!plannedSeconds;
+      progress.setAttribute('aria-valuenow',String(j.status==='finished'?100:percent));
+      progress.firstElementChild.style.width=(j.status==='finished'?100:percent)+'%';
+    }
+    document.getElementById('mReqs').textContent=s.requests??0;
     renderTrafficDelivery('liveTrafficDelivery',j.traffic_delivery);
     const runScope=[j.mode==='smoke'?'Smoke test':'Full workload'];
     if(j.target)runScope.push(j.target);
@@ -3864,12 +3880,12 @@ async function doValidate(){
     if(!r.ok) throw new Error(j.detail||j.message||'Script validation failed');
     if(j.ok){
       el.className='note ok';
-      el.innerHTML='✅ <b>Script validation passed</b> — syntax and configuration checked without sending traffic. Use Verify test to exercise the configured journeys.';
+      el.innerHTML='<b>Syntax and configuration are valid.</b> No traffic was sent.';
     } else if(j.status==='k6_missing'){
-      el.className='note warn'; el.textContent='⚠ '+j.message;
+      el.className='note warn'; el.textContent=j.message;
     } else {
       el.className='note err';
-      el.innerHTML='🔴 <b>Script failed validation</b> — fix this before a full run:<br><pre style="margin:6px 0 0;max-height:160px;font-size:11px">'+esc(j.detail||j.message)+'</pre>';
+      el.innerHTML='<b>Script failed validation.</b> Fix this before a full run:<br><pre style="margin:6px 0 0;max-height:160px;font-size:11px">'+esc(j.detail||j.message)+'</pre>';
     }
   }catch(e){ el.className='note err'; el.textContent='Validation error: '+e.message; }
   finally{ setWorkflowBusy(button,false); }
@@ -3966,13 +3982,12 @@ async function doPreflight(){
       return;
     }
     const rows=j.results.map(x=>{
-      const dot = x.ok ? '🟢' : '🔴';
       const status = [x.status, x.error].filter(Boolean).join(' · ') || 'no response';
-      return `${dot} <b>${esc(x.method)}</b> ${esc(x.path)} → ${esc(status)}`;
+      return `<span class="pf-result ${x.ok?'ok':'fail'}">${x.ok?'OK':'Failed'}</span> <b>${esc(x.method)}</b> ${esc(x.path)} → ${esc(status)}`;
     }).join('<br>');
     el.className = j.all_ok ? 'note ok' : 'note warn';
-    el.innerHTML = `<div><b>Pre-flight: ${j.ok}/${j.total} endpoints responded OK</b>` +
-      (j.all_ok ? ' — endpoint requests succeeded; review authentication and response checks before running.' : ' — check the failures below before a full run.') +
+    el.innerHTML = `<div><b>${j.ok}/${j.total} endpoints responded OK.</b>` +
+      (j.all_ok ? '' : ' Check the failures below before a full run.') +
       `<div style="margin-top:6px">${rows}</div></div>`;
   }catch(e){ el.className='note err'; el.textContent='Verification error: '+e.message; }
   finally{
@@ -4324,8 +4339,8 @@ function syncRunnerPicker(){
   const external=picker.querySelector('option[value="github"]');
   external.hidden=external.disabled=!available;
   picker.title=connectedRepository ? 'Connected to '+connectedRepository : 'Run destination';
-  picker.options[0].textContent=connectedRepository ? 'Local · GitHub available' : 'Run on: Local';
-  external.textContent=connectedRepository ? 'GitHub Actions · Connected' : 'GitHub Actions';
+  picker.options[0].textContent='Local · this PerfAgent machine';
+  external.textContent=connectedRepository ? 'GitHub Actions · '+connectedRepository : 'GitHub Actions';
   picker.hidden=!currentProject;
   const azure=picker.querySelector('option[value="azure"]');
   azure.hidden=azure.disabled=!azureAvailable;
@@ -4562,13 +4577,14 @@ async function checkReadiness(){
     await ensureScriptId();if(!currentScriptId)throw Error('Generate or import a script first.');
     const r=await fetch('/api/scripts/'+encodeURIComponent(currentScriptId)+'/readiness'),j=await r.json();if(!r.ok)throw Error(j.detail||'Readiness check failed.');
     const x=j.execution;
+    el.className=j.checks.every(c=>c.ok)?'note ok':'note warn';
     el.innerHTML='<b>Before you run</b><ul>'+j.checks.map(c=>'<li>'+esc(c.name)+': '+(c.ok?'Ready':'Review')+' — '+esc(c.detail)+'</li>').join('')+'</ul><p>'+
       (x.generated&&!x.script_edited&&x.executor?esc(x.executor)+' · ':'')+esc(x.duration_seconds)+' seconds'+
       (x.planned_iterations!=null&&!x.script_edited?' max · '+esc(x.planned_iterations)+' planned iterations':'')+
       ' · '+esc(x.peak_users)+(x.executor==='ramping-arrival-rate'?' preallocated VUs':' peak users')+
       (x.arrival_rate?' · '+esc(formatJourneyRate(x.arrival_rate))+' journey starts/s':'')+
       (x.target_request_rate?' · '+esc(x.target_request_rate)+' target HTTP requests/s':'')+
-      '</p><p>Verify test exercises the configured k6 journeys and checks with one virtual user. Validate checks script syntax without sending traffic.</p>';
+      '</p>';
   }catch(e){el.className='note err';el.textContent=e.message;}
 }
 const releaseStates={ready:'Ready',blocked:'Blocked',needs_evidence:'Needs evidence'};
@@ -4593,7 +4609,7 @@ function releaseDecisionMarkup(decision,titleId){
   const p95=decision.p95_comparison;
   const endpoint=decision.largest_endpoint_increase;
   return `<div class="release-hero">
-    <div class="release-heading"><h2 id="${titleId}">Release readiness</h2><span class="pill ${resultClass}">${state}</span></div>
+    <div class="release-heading"><h2 id="${titleId}">Release decision</h2><span class="pill ${resultClass}">${state}</span></div>
     <p class="release-headline">${esc(decision.reason)}</p>
     </div>
     ${p95||endpoint?`<dl class="release-evidence">

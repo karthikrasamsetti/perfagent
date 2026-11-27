@@ -2,7 +2,7 @@ import { ExecutionLocation } from '../components/ExecutionLocation'
 import { RunLink } from '../components/RunLink'
 import { Icon } from '../components/Icon'
 import type { CSSProperties } from 'react'
-import { applyTrafficRate, downloadReportJson, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
+import { applyTrafficRate, chooseProjectRunner, downloadReportJson, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
 import { initializeDisabled } from '../components/initializeDisabled'
 
 import { TrafficImport } from '../components/TrafficImport'
@@ -751,54 +751,75 @@ return <>
   <section className="card verify-card" aria-labelledby="verifyHeading">
     <header className="section-header">
       <div>
-        <h2 id="verifyHeading">Verify and run</h2>
+        <h2 id="verifyHeading">Ready to run?</h2>
         <p className="hint" id="scriptMeta">Generate a script from the approved test to continue.</p>
       </div>
       <span className="pill ghost" id="scriptPill" style={{display: 'none'}} />
     </header>
-    <div className="verify-choices">
-      <section aria-labelledby="verifyLocalHeading">
-        <h3 id="verifyLocalHeading">1. Inspect the setup</h3>
-        <p className="hint">Review execution inputs or validate k6 syntax. These actions send no requests to the target.</p>
-        <div className="btnrow">
-          <button className="btn ghost sm" type="button" onClick={handlers.h58}>Check readiness</button>
+    <ol className="verify-checklist" aria-label="Checks before the load test">
+      <li className="verify-check" aria-labelledby="verifyLocalHeading">
+        <span className="verify-check-icon" aria-hidden="true" />
+        <div className="verify-check-body">
+          <h3 id="verifyLocalHeading">Script and setup</h3>
+          <p className="hint">Checks k6 syntax and the execution inputs. Sends no traffic.</p>
+          <div id="readinessResult" className="note info" style={{display: 'none'}} role="status" />
+          <div className="note" id="validateResult" role="status" style={{display: 'none'}} />
+        </div>
+        <div className="verify-check-actions">
           <button className="btn ghost sm" type="button" id="validateBtn" onClick={handlers.h64} ref={initializeDisabled}>Validate syntax</button>
+          <button className="btn ghost sm" type="button" onClick={handlers.h58}>Check readiness</button>
         </div>
-        <div id="readinessResult" className="note info" style={{display: 'none'}} role="status" />
-        <div className="note" id="validateResult" role="status" style={{display: 'none'}} />
-      </section>
-      <section aria-labelledby="verifyTrafficHeading">
-        <h3 id="verifyTrafficHeading">2. Verify against the target</h3>
-        <p className="hint">Verify exercises the journey and checks with a lightweight workload. Smoke sends a short k6 workload.</p>
-        <div className="btnrow">
+      </li>
+      <li className="verify-check" aria-labelledby="verifyTrafficHeading">
+        <span className="verify-check-icon" aria-hidden="true" />
+        <div className="verify-check-body">
+          <h3 id="verifyTrafficHeading">Requests reach the target</h3>
+          <p className="hint">Sends each journey once with one virtual user and evaluates its checks.</p>
+          <div className="note" id="preflightResult" role="status" style={{display: 'none'}} />
+        </div>
+        <div className="verify-check-actions">
           <button className="btn ghost sm" id="preflightBtn" onClick={handlers.h65} ref={initializeDisabled}>Verify test</button>
-          <button className="btn ghost sm" onClick={handlers.h59}>Run 10-second smoke test</button>
         </div>
-        <div className="note" id="preflightResult" role="status" style={{display: 'none'}} />
-      </section>
-    </div>
+      </li>
+      <li className="verify-check verify-check-optional">
+        <span className="verify-check-icon" aria-hidden="true" />
+        <div className="verify-check-body">
+          <h3>Smoke test <span className="muted">(optional)</span></h3>
+          <p className="hint">Runs a short 10-second k6 workload before the full load.</p>
+        </div>
+        <div className="verify-check-actions">
+          <button className="btn ghost sm" onClick={handlers.h59}>Run smoke test</button>
+        </div>
+      </li>
+    </ol>
     <p id="verifyRerunNotice" className="note info" hidden>Saved workload loaded. Enter a new release label, then select Start load test.</p>
     <ExecutionLocation>
-    <section className="verify-execution" aria-labelledby="verifyExecutionTitle">
-      <h3 id="verifyExecutionTitle">Workload to run</h3>
-      <p className="hint" id="verifyExecutionStatus" role="status" />
-      <dl id="verifyExecutionSummary" className="verify-execution-summary" hidden />
-    </section>
     <div className="verify-launch">
-      <div>
-        <h3>3. Start the planned workload</h3>
-        <p className="hint">Send the full approved load to the target.</p>
+      <div className="verify-launch-fields">
+        <div className="field">
+          <label htmlFor="workspaceRunner">Runs on</label>
+          <select id="workspaceRunner" defaultValue="local" onChange={event => chooseProjectRunner(event.target.value)}>
+            <option value="local">Local · this PerfAgent machine</option>
+            <option value="azure" hidden disabled>Azure Pipelines</option>
+            <option value="github" hidden disabled>GitHub Actions</option>
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="releaseLabel">Release or commit <span className="muted">(optional)</span></label>
+          <input id="releaseLabel" maxLength={100} placeholder="e.g. release-2.4" />
+        </div>
       </div>
-      <div className="field">
-        <label htmlFor="releaseLabel">Release or commit <span className="muted">(optional)</span></label>
-        <input id="releaseLabel" maxLength={100} placeholder="e.g. release-2.4" />
+      <section className="verify-execution" aria-labelledby="verifyExecutionTitle">
+        <h3 id="verifyExecutionTitle">Workload to run</h3>
+        <p className="hint" id="verifyExecutionStatus" role="status" />
+        <dl id="verifyExecutionSummary" className="verify-execution-summary" hidden />
+      </section>
+      <div className="verify-launch-actions">
+        <button className="btn ghost" onClick={handlers.h60}>Back to plan</button>
+        <button className="btn" id="runBtn" aria-describedby="verifyExecutionTitle verifyExecutionStatus" onClick={handlers.h66} ref={initializeDisabled}>Start load test</button>
       </div>
-      <button className="btn" id="runBtn" aria-describedby="verifyExecutionTitle verifyExecutionStatus" onClick={handlers.h66} ref={initializeDisabled}>Start load test</button>
     </div>
     </ExecutionLocation>
-    <div className="verify-secondary btnrow">
-      <button className="btn ghost sm" onClick={handlers.h60}>Back to plan</button>
-    </div>
     <div className="note warn" id="runHint" style={{display: 'none'}} />
   </section>
   <details className="card script-details">
@@ -818,7 +839,7 @@ return <>
     <div id="scriptVersionList" />
     <pre id="scriptVersionPreview" hidden />
   </details>
-<details className="card verify-integrations"><summary>Git and Jenkins integrations</summary>
+<details className="card verify-integrations"><summary>Export to Git or run in Jenkins</summary>
 <div className={"card"} id={"gitCard"}>
 <div style={{"display": "flex", "alignItems": "center", "gap": "10px", "flexWrap": "wrap"} as CSSProperties}>
 <h2 style={{"margin": "0"} as CSSProperties}>
@@ -1056,78 +1077,25 @@ return <>
     </div>
   </header>
   <div className="statusline" id="runStatus" role="status" />
+  <div className="run-progress" id="runProgress" role="progressbar" aria-label="Run progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={0} hidden><span /></div>
+  <div className="tiles live-primary">
+    <div className="tile"><div className="v" id="mElapsed">0s</div><div className="l">Elapsed</div></div>
+    <div className="tile"><div className="v" id="mRps">0</div><div className="l">Requests/s · achieved / target</div></div>
+    <div className="tile"><div className="v" id="mP95">0 ms</div><div className="l">p95 latency</div></div>
+    <div className="tile"><div className="v" id="mErr">0%</div><div className="l">Error rate</div></div>
+  </div>
+  <div className="tiles live-secondary" aria-label="More measurements">
+    <div className="tile"><div className="v" id="mReqs">0</div><div className="l">Requests</div></div>
+    <div className="tile"><div className="v" id="mP99">0 ms</div><div className="l">p99 latency</div></div>
+    <div className="tile"><div className="v" id="mActiveVus">—</div><div className="l">Active VUs / planned peak</div></div>
+    <div className="tile"><div className="v" id="mIterationRate">—</div><div className="l">Iterations/s / target</div></div>
+    <div className="tile" id="mIterationsTile" hidden><div className="v" id="mIterations">—</div><div className="l" id="mIterationsLabel">Iterations completed / planned</div></div>
+    <div className="tile"><div className="v" id="mDroppedIterations">—</div><div className="l">Dropped iterations</div></div>
+  </div>
 <section className="live-traffic" aria-labelledby="liveTrafficTitle">
   <h3 id="liveTrafficTitle">Traffic delivery</h3>
   <div id="liveTrafficDelivery" className="traffic-delivery" hidden />
-  <div className="tiles">
-<div className={"tile"}>
-<div className={"v"} id={"mRps"}>
-{"0"}
-</div>
-<div className={"l"}>
-{"Requests/s · achieved / target"}
-</div>
-</div>
-<div className="tile">
-  <div className="v" id="mActiveVus">—</div>
-  <div className="l">Active VUs / planned peak</div>
-</div>
-<div className="tile">
-  <div className="v" id="mIterationRate">—</div>
-  <div className="l">Iterations/s / target</div>
-</div>
-<div className="tile" id="mIterationsTile" hidden>
-  <div className="v" id="mIterations">—</div>
-  <div className="l" id="mIterationsLabel">Iterations completed / planned</div>
-</div>
-<div className="tile">
-  <div className="v" id="mDroppedIterations">—</div>
-  <div className="l">Dropped iterations</div>
-</div>
-  </div>
 </section>
-<div className={"tiles"}>
-<div className={"tile"}>
-<div className={"v"} id={"mElapsed"}>
-{"0s"}
-</div>
-<div className={"l"}>
-{"Elapsed"}
-</div>
-</div>
-<div className={"tile"}>
-<div className={"v"} id={"mReqs"}>
-{"0"}
-</div>
-<div className={"l"}>
-{"Requests"}
-</div>
-</div>
-<div className={"tile"}>
-<div className={"v"} id={"mErr"}>
-{"0%"}
-</div>
-<div className={"l"}>
-{"Error rate"}
-</div>
-</div>
-<div className={"tile"}>
-<div className={"v"} id={"mP95"}>
-{"0 ms"}
-</div>
-<div className={"l"}>
-{"p95 latency"}
-</div>
-</div>
-<div className={"tile"}>
-<div className={"v"} id={"mP99"}>
-{"0 ms"}
-</div>
-<div className={"l"}>
-{"p99 latency"}
-</div>
-</div>
-</div>
 <section className="live-run-chart" aria-labelledby="liveChartTitle">
   <div className="section-header">
     <h3 id="liveChartTitle">Measurements over time</h3>
@@ -1196,11 +1164,14 @@ return <>
     </div>
   </div>
   <div className="report-header-actions">
-    <button className="btn ghost sm" type="button" onClick={handlers.h74}>
-      <Icon name="download" /> Download HTML
-    </button>
-    <button className="btn ghost sm" type="button" onClick={downloadReportJson}>Download JSON</button>
     <RunLink kind="report" />
+    <details className="menu-button">
+      <summary className="btn ghost sm"><Icon name="download" /> Download</summary>
+      <div className="menu-popover" role="group" aria-label="Download report">
+        <button className="btn ghost sm" type="button" onClick={handlers.h74}>Download HTML</button>
+        <button className="btn ghost sm" type="button" onClick={downloadReportJson}>Download JSON</button>
+      </div>
+    </details>
   </div>
 </div>
 <section id="reportReleaseReadiness" className="release-panel" aria-labelledby="releaseReadinessTitle" hidden>

@@ -1,5 +1,5 @@
 import { Icon } from '../components/Icon'
-import type { CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { initializeDisabled } from '../components/initializeDisabled'
 import { handlers, openRunComparison, swapRunComparison, showView, openDashboardTrendPoint, refreshDashboardTrend } from '../workspace/controller'
 
@@ -22,9 +22,10 @@ return <>
   <button className="btn ghost sm" id="openRunComparison" type="button" onClick={() => openRunComparison()}>Compare runs</button>
 </header>
 <div className="dashboard-audience">
-  <div className="field">
+  <AudienceTabs />
+  <div className="field sr-only">
     <label htmlFor="sdRole">Dashboard view</label>
-    <select id="sdRole" aria-describedby="sdRoleHelp" onChange={handlers.h80}>
+    <select id="sdRole" aria-describedby="sdRoleHelp" onChange={handlers.h80} tabIndex={-1}>
       <option value="executive">Executive overview</option>
       <option value="qa_lead">QA results</option>
       <option value="engineer">Engineering details</option>
@@ -221,4 +222,30 @@ return <>
 </div>
 </section>
 </>
+}
+
+const audiences: [string, string][] = [
+  ['executive', 'Release overview'], ['qa_lead', 'QA results'], ['engineer', 'Engineering'], ['viewer', 'Summary'],
+]
+
+function AudienceTabs() {
+  const [active, setActive] = useState('executive')
+  function choose(value: string) {
+    const select = document.getElementById('sdRole') as HTMLSelectElement | null
+    if (!select) return
+    select.value = value
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    setActive(value)
+  }
+  return <div className="segmented" role="tablist" aria-label="Dashboard view">
+    {audiences.map(([value, label], index) =>
+      <button key={value} type="button" role="tab" aria-selected={active === value} tabIndex={active === value ? 0 : -1}
+        onClick={() => choose(value)}
+        onKeyDown={event => {
+          if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+          const next = audiences[(index + (event.key === 'ArrowRight' ? 1 : audiences.length - 1)) % audiences.length][0]
+          choose(next)
+          ;(event.currentTarget.parentElement?.querySelector(`[data-value="${next}"]`) as HTMLButtonElement | null)?.focus()
+        }} data-value={value}>{label}</button>)}
+  </div>
 }
