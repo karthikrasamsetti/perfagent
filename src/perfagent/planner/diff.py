@@ -75,6 +75,7 @@ def _threshold_text(threshold) -> str:
 
 
 _FIELD_LABELS = {
+    "request_timeout_seconds": "Request timeout",
     "test_name": "Test name",
     "script_filename": "Script file name",
     "target_base_url": "Target",
@@ -166,8 +167,10 @@ def _diff_profile(d: _Diff, before: LoadModel, after: LoadModel) -> None:
 
 
 def _diff_thresholds(d: _Diff, before: LoadModel, after: LoadModel) -> None:
-    old = {t.metric: t for t in before.thresholds}
-    new = {t.metric: t for t in after.thresholds}
+    def scope(rule):
+        return rule.metric + (f" (step {rule.step})" if rule.step else f" (journey {rule.journey})" if rule.journey else "")
+    old = {scope(t): t for t in before.thresholds}
+    new = {scope(t): t for t in after.thresholds}
     for metric, threshold in old.items():
         if metric not in new:
             d.add(f"thresholds.{metric}", "removed", threshold, None,
@@ -227,6 +230,10 @@ def _diff_step(d: _Diff, journey: str, path: str, index: int, old: Step, new: St
     if _step_key(old) != _step_key(new):
         d.add(f"{path}.endpoint", "changed", f"{old.method.value} {old.path}", f"{new.method.value} {new.path}",
               f"{where}: request changed from {old.method.value} {old.path} to {new.method.value} {new.path}")
+    for field in ("headers", "query_params", "think_time", "run_once", "body_format"):
+        before, after = getattr(old, field), getattr(new, field)
+        if before != after:
+            d.add(f"{path}.{field}", "changed", before, after, f"{where}: {field.replace('_', ' ')} changed")
     if old.body != new.body:
         kind = "added" if old.body is None else "removed" if new.body is None else "changed"
         d.add(f"{path}.body", kind, old.body, new.body, f"{where}: body {kind}")

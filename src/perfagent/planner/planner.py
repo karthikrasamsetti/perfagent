@@ -114,6 +114,8 @@ def _apply_endpoint_inputs(model: LoadModel, request: PlanRequest) -> None:
     for scenario in model.scenarios:
         for step in scenario.steps:
             endpoint = endpoints[(step.method, step.path)]
+            step.headers.update(endpoint.headers)
+            step.query_params.update(endpoint.query_params)
             if endpoint.example_body is not None:
                 step.body = endpoint.example_body
             if endpoint.assertions is not None:
@@ -233,7 +235,7 @@ def draft_plan_without_ai(request: PlanRequest) -> PlanArtifact:
         steps.append(Step(
             name=name if seen[name] == 1 else f"{name} ({seen[name]})",
             method=endpoint.method, path=endpoint.path,
-            body=endpoint.example_body, assertions=endpoint.assertions or [],
+            body=endpoint.example_body, headers=endpoint.headers, query_params=endpoint.query_params, assertions=endpoint.assertions or [],
         ))
     think_time = ThinkTime(min_seconds=1.0, max_seconds=3.0)
     scenarios = [Scenario(name="Main journey", weight=1.0, steps=steps, think_time=think_time)]

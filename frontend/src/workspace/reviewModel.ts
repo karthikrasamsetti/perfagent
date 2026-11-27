@@ -6,6 +6,8 @@ export type Assertion = { kind: string, op?: string, path?: string, value?: stri
 export type Capture = { var: string, source?: string, path?: string }
 export type PlanStep = {
   name?: string, method?: string, path?: string, body?: Record<string, Json> | null,
+  headers?: Record<string,string>, query_params?: Record<string,string>, think_time?: {min_seconds:number,max_seconds:number},
+  run_once?: boolean, body_format?: "json" | "form",
   assertions?: Assertion[], extract?: Capture[], graphql_query?: string,
 }
 export type Journey = {
@@ -14,7 +16,7 @@ export type Journey = {
 }
 export type Plan = {
   test_name?: string, target_base_url?: string, scenarios: Journey[],
-  load_profile?: unknown, thresholds?: unknown[], headers?: Record<string, string>,
+  request_timeout_seconds?: number, load_profile?: unknown, thresholds?: unknown[], headers?: Record<string, string>,
   data_file?: { fields?: string[] } | null,
 }
 export type Severity = 'error' | 'warning' | 'info'

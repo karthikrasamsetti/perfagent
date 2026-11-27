@@ -45,6 +45,8 @@ class EndpointSpec(BaseModel):
     example_body: dict | None = None
     assertions: list[Assertion] | None = None
 
+    headers: dict[str, str] = Field(default_factory=dict)
+    query_params: dict[str, str] = Field(default_factory=dict)
     evidence_source: Literal["openapi", "postman", "har"] | None = None
     expected_statuses: list[int] | None = Field(default=None, max_length=20)
     response_fields: list[str] | None = Field(default=None, max_length=50)

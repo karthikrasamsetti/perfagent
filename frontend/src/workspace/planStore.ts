@@ -11,6 +11,7 @@ import type { Finding, Plan } from './reviewModel'
 export const PLAN_CHANGED = 'perfagent:plan-changed'
 
 export type ReviewState = {
+  draftEvidence?: { original?: Plan, assumptions: { source:string, text:string }[] } | null,
   version: number,
   planId: string | null,
   plan: Plan | null,

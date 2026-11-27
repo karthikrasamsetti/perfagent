@@ -183,6 +183,11 @@ def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEAD
     p = path_expr(step.path, cap, has_data)
     url = f"`${{BASE_URL}}{p}`"
 
+    if step.query_params:
+        query = body_expr(step.query_params, cap, has_data)
+        separator = "&" if "?" in step.path else "?"
+        url += f" + '{separator}' + Object.entries({query}).map(([key,value]) => encodeURIComponent(key) + '=' + encodeURIComponent(value)).join('&')"
+
     # headers param
     if has_headers and dynamic:
         hdr = "DYN_HEADERS(vars, typeof row !== 'undefined' ? row : {})"
@@ -191,13 +196,18 @@ def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEAD
     else:
         hdr = None
 
+    if step.headers:
+        local_headers = headers_expr(step.headers, cap, has_data)
+        hdr = f"Object.assign({{}}, {hdr}, {local_headers})" if hdr else local_headers
     tags = f"tags: {{ name: {json.dumps(name)} }}, timeout: REQUEST_TIMEOUT"
     capture = extract_code(step, indent="      ")
 
     lines = ["    {"]
-    if method in ("GET", "DELETE"):
+    if method in ("GET", "HEAD", "OPTIONS", "DELETE"):
         params_obj = "{ " + (f"headers: {hdr}, " if hdr else "") + tags + " }"
-        if method == "GET":
+        if method in ("HEAD", "OPTIONS"):
+            lines.append(f"      const res = http.request({json.dumps(method)}, {url}, null, {params_obj});")
+        elif method == "GET":
             lines.append(f"      const res = http.get({url}, {params_obj});")
         else:
             lines.append(f"      const res = http.del({url}, null, {params_obj});")
@@ -263,11 +273,12 @@ def _scenario_js(sc, si, cap, data_on, needs_vars, has_headers, dynamic,
     out.append("  const journeyStart = Date.now();")
     out.append("  let thinkMs = 0;")
     out.append(f"  group({json.dumps(sc.name)}, function () {{")
-    think = round(sc.think_time.max_seconds - sc.think_time.min_seconds, 3)
-    lo = sc.think_time.min_seconds
+
 
     def emit(index, step, indent="    "):
         out.append(_step_js(step, cap, dynamic, has_headers, data_on, indent=indent))
+        pause = step.think_time or sc.think_time
+        think, lo = round(pause.max_seconds - pause.min_seconds, 3), pause.min_seconds
         if not arrival or index < len(sc.steps) - 1:
             out.append(f"{indent}thinkMs += perfagentThink({think}, {lo});")
 

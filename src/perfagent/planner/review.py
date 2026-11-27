@@ -123,7 +123,7 @@ def review_plan(model: LoadModel) -> list[Finding]:
     for si, scenario in enumerate(model.scenarios):
         available: set[str] = set()
         for sti, step in enumerate(scenario.steps):
-            fields = [("path", step.path)]
+            fields = [("path", step.path), *step.headers.items(), *step.query_params.items()]
             fields += list(_strings(step.body, "body")) if step.body else []
             if step.graphql_query:
                 fields.append(("GraphQL query", step.graphql_query))

@@ -335,3 +335,8 @@
   .review-field > span:nth-child(4) { grid-column: 2; grid-row: 1; }
   .review-step-editor { padding: 12px; }
 }
+
+.traffic-presets { display:flex; flex-wrap:wrap; gap:.5rem; border:0; padding:0; margin:1rem 0; }
+.traffic-presets legend { margin-bottom:.5rem; font-weight:600; }
+.traffic-presets button { display:grid; gap:.2rem; text-align:left; }
+.traffic-presets small { font-weight:400; }

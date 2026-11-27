@@ -348,19 +348,22 @@ async function convOpenPlan(p){
 
 
 /* ---------- endpoints (step 1) ---------- */
-function addEndpoint(method="GET",path="",body=""){
+function addEndpoint(method="GET",path="",body="", evidence=null){
   const d=document.createElement('div');d.className='endpoint';
-  d.innerHTML=`<select>${["GET","POST","PUT","PATCH","DELETE"].map(m=>`<option ${m===method?'selected':''}>${m}</option>`).join('')}</select>
+  d.innerHTML=`<select>${["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS"].map(m=>`<option ${m===method?'selected':''}>${m}</option>`).join('')}</select>
     <input placeholder="/path" aria-label="Endpoint path" />
     <input class="bodyInput" aria-label="JSON request body" placeholder='body JSON e.g. {"user":"demo"}' />
     <button class="iconbtn gbtn" type="button" aria-label="Edit request body" title="Edit request body" onclick="openBodyEditor(this)">⋯</button>
     <button class="iconbtn" type="button" aria-label="Remove endpoint" onclick="this.parentElement.remove()">×</button>
     <details style="grid-column:1 / -1">
-      <summary>Require a JSON field in the response</summary>
+      <summary>Parameters, headers and expected response</summary>
+      <label>Query parameters (JSON object)<textarea class="draftQuery" placeholder='{"page":"1"}'></textarea></label>
+      <label>Request headers (JSON object)<textarea class="draftHeaders" placeholder='{"Accept":"application/json"}'></textarea></label>
       <label>JSON field path <input class="draftJsonPath" placeholder="e.g. order.id" /></label>
       <p class="hint">Use this when a field must be present, even when the endpoint returns a successful status.</p>
     </details>`;
   const [pathInput, bodyInput]=d.querySelectorAll('input');
+  d.importEvidence=evidence;
   pathInput.value=path;
   bodyInput.value=body;
   d.querySelector('select').setAttribute('aria-label', 'HTTP method');
@@ -487,6 +490,17 @@ function readEndpoints(){
       return null;
     }
     const ep={method,path};
+    const imported=d.importEvidence;
+    if(imported && imported.method===method && imported.path===path){
+      for(const key of ["description","evidence_source","expected_statuses","response_fields","call_count","correlations"]) if(imported[key]!=null) ep[key]=imported[key];
+    }
+    for(const [key,selector] of [['query_params','.draftQuery'],['headers','.draftHeaders']]){
+      const raw=d.querySelector(selector).value.trim();
+      if(!raw)continue;
+      let fields;try{fields=JSON.parse(raw);}catch{throw Error(method+' '+path+': '+key+' must be a JSON object.');}
+      if(!fields||Array.isArray(fields)||typeof fields!=='object'||Object.values(fields).some(v=>typeof v!=='string'))throw Error(key+' must contain string values.');
+      ep[key]=fields;
+    }
     if(jsonPath) ep.assertions=[{kind:'json_path',op:'exists',path:jsonPath}];
     if(bodyRaw){ try{ep.example_body=JSON.parse(bodyRaw)}catch(e){throw new Error(`Body for ${method} ${path} isn't valid JSON: ${e.message}`)} }
     return ep;
@@ -563,7 +577,7 @@ export async function saveWorkspaceDraft(stage,button){
       fields:Object.fromEntries(describeDraftFields.map(id=>[id,document.getElementById(id).value])),
       endpoints:[...document.querySelectorAll('#endpoints .endpoint')].map(row=>({
         method:row.querySelector('select').value,path:row.querySelector('[aria-label="Endpoint path"]').value,
-        body:row.querySelector('.bodyInput').value,check:row.querySelector('.draftJsonPath').value,
+        query:row.querySelector('.draftQuery').value,headers:row.querySelector('.draftHeaders').value,evidence:row.importEvidence||undefined,body:row.querySelector('.bodyInput').value,check:row.querySelector('.draftJsonPath').value,
       })),
       sampledRate:document.getElementById('draftRequestRate').dataset.trafficRate,
     }:{
@@ -604,7 +618,9 @@ export async function restoreWorkspaceDraft(stage,button){
       if(typeof draft.sampledRate==='string')document.getElementById('draftRequestRate').dataset.trafficRate=draft.sampledRate;
       document.getElementById('endpoints').replaceChildren();
       for(const endpoint of draft.endpoints){
-        addEndpoint(endpoint.method,endpoint.path,endpoint.body);
+        addEndpoint(endpoint.method,endpoint.path,endpoint.body,endpoint.evidence);
+        const row=document.querySelector('#endpoints .endpoint:last-child');
+        row.querySelector('.draftQuery').value=endpoint.query||'';row.querySelector('.draftHeaders').value=endpoint.headers||'';
         document.querySelector('#endpoints .endpoint:last-child .draftJsonPath').value=endpoint.check||'';
       }
       updateDescribeWorkload();
@@ -716,10 +732,12 @@ async function doPlan(){
       ...(executorOptions?{executor_options:executorOptions}:{}), ...(rules.length?{thresholds:rules}:{})};
     const moveFocus=document.activeElement===button;
     setWorkflowBusy(button,true);
-    status.className='statusline info'; status.textContent='Drafting your test plan…';
+    status.className='statusline info'; status.textContent='Inputs checked · Drafting your test plan…';
     const r=await fetch('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const j=await r.json(); if(!r.ok) throw new Error(j.detail||'plan failed');
+    status.textContent='Draft received · Preparing Review…';
     currentPlanId=j.plan_id; planModel=j.load_model; planRationale=(j.drafted_by==='rules'?'Drafted from your requests in the order given, without AI (no AI provider is configured). ':'')+(j.rationale||'');
+    draftEvidence={id:currentPlanId,original:j.ai_draft,assumptions:j.assumptions||[]};
     setReviewSources(j.review_sources);
     document.getElementById('importNote').style.display='none';
     applyIntegrations(j.plan_id);
@@ -857,6 +875,7 @@ async function saveSla(){
 }
 
 /* ---------- plain-English plan summary ---------- */
+let draftEvidence=null;
 let planRationale = "";   // the AI's "why", set when a plan is drafted
 let reviewDraftInputs=null;
 function formatJourneyRate(rate){
@@ -994,7 +1013,7 @@ function publishPlan(){
 /** What the React Review components read. The plan object is the live, mutable planModel. */
 export function reviewSnapshot(){
   const inputs=reviewDraftInputs?.planId===currentPlanId?reviewDraftInputs:null;
-  return {version:planVersion,planId:currentPlanId,plan:planModel,findings:reviewFindings,blocking:reviewBlocking,
+  return {draftEvidence:draftEvidence?.id===currentPlanId?draftEvidence:null,version:planVersion,planId:currentPlanId,plan:planModel,findings:reviewFindings,blocking:reviewBlocking,
     dataColumns:[...(dataColumns||[])],dataFileId:currentDataFileId,headers:planModel?readHeaders():{},
     sources:inputs?{snapshot:inputs.snapshot,sources:inputs.sources}:null};
 }
@@ -1293,11 +1312,31 @@ const RULES=[
   ['avg_ms','The average response is faster than','ms'],
   ['max_ms','The slowest response is faster than','ms'],
   ['error_rate','The error rate stays under','%'],
+  ['checks_rate','At least this share of checks pass','%'],
 ];
+function addRuleScope(row,rule){
+  const options=document.createElement('details');
+  const summary=document.createElement('summary');summary.textContent=rule.step||rule.journey||'Rule scope and early stop';options.append(summary);
+  const select=document.createElement('select');select.setAttribute('aria-label','Apply pass rule to');
+  select.add(new Option('Entire test',''));
+  for(const journey of planModel.scenarios){
+    select.add(new Option('Journey · '+journey.name,'journey:'+journey.name));
+    for(const step of journey.steps)select.add(new Option('Request · '+step.name,'step:'+step.name));
+  }
+  select.value=rule.step?'step:'+rule.step:rule.journey?'journey:'+rule.journey:'';
+  select.onchange=()=>{
+    delete rule.step;delete rule.journey;
+    if(select.value){const separator=select.value.indexOf(':');rule[select.value.slice(0,separator)]=select.value.slice(separator+1);}
+    summary.textContent=rule.step||rule.journey||'Rule scope and early stop';renderSummary();
+  };
+  const label=document.createElement('label'),abort=document.createElement('input');abort.type='checkbox';abort.checked=!!rule.abort_on_fail;
+  abort.onchange=()=>{rule.abort_on_fail=abort.checked;renderSummary();};
+  label.append(abort,' Stop early if this rule fails');options.append(select,label);row.append(options);return row;
+}
 function thresholdRow(t,ti){
   const el=document.createElement('div');
   const rule=RULES.find(r=>r[0]===t.metric);
-  if(rule && (t.op==='<'||t.op==='<=')){
+  if(rule && (t.metric==='checks_rate'?t.op==='>=':t.op==='<'||t.op==='<=')){
     // a sentence: only the number needs editing
     el.className='rule';
     const pct=rule[2]==='%';
@@ -1307,7 +1346,7 @@ function thresholdRow(t,ti){
       <input type="number" step="any" min="0" value="${shown}" aria-label="Limit" oninput="setRuleValue(${ti},this.value)"/>
       <span class="unit">${pct?'%':'ms'}</span>
       <button class="iconbtn" title="Remove this rule" onclick="delThreshold(${ti})">×</button>`;
-    return el;
+    return addRuleScope(el,t);
   }
   // anything unusual (a custom metric, or a "greater than" rule) keeps the full editor
   el.className='thr';
@@ -1320,17 +1359,19 @@ function thresholdRow(t,ti){
       ${["<","<=",">",">="].map(o=>`<option ${o===t.op?'selected':''}>${o}</option>`).join('')}</select>
     <input type="number" step="any" value="${t.value}" oninput="planModel.thresholds[${ti}].value=parseFloat(this.value);renderSummary()"/>
     <button class="iconbtn" onclick="delThreshold(${ti})">×</button>`;
-  return el;
+  return addRuleScope(el,t);
 }
 function setRuleMetric(ti,metric){
   const t=planModel.thresholds[ti]; const wasPct=t.metric==='error_rate', isPct=metric==='error_rate';
   t.metric=metric;
-  if(wasPct!==isPct) t.value = isPct ? 0.05 : 500;      // the old number was in the other unit
+  if(metric==='checks_rate'){t.op='>=';t.value=.99;}
+  else if(t.op==='>='){t.op='<';t.value=isPct?.05:500;}
+  else if(wasPct!==isPct) t.value = isPct ? 0.05 : 500;      // the old number was in the other unit
   renderPlanForm();
 }
 function setRuleValue(ti,text){
   const t=planModel.thresholds[ti]; const n=parseFloat(text); if(isNaN(n)) return;
-  t.value = t.metric==='error_rate' ? n/100 : n;
+  t.value = ['checks_rate','error_rate'].includes(t.metric) ? n/100 : n;
   renderSummary();
 }
 export async function previewJourneyWeights(file){
@@ -3283,7 +3324,7 @@ async function openPlan(id, saved){
   document.getElementById('editNote').style.display='none';
   document.getElementById('scriptOut').style.display='';
   document.getElementById('reviewDraftStatus').textContent='';
-  currentPlanId=id; planModel=j.load_model; planRationale=''; setReviewSources(j.review_sources);
+  currentPlanId=id; planModel=j.load_model; planRationale=''; draftEvidence={id,original:j.ai_draft,assumptions:j.assumptions||[]}; setReviewSources(j.review_sources);
   renderPlanForm(); renderRawFromModel();
   document.getElementById('guardrailBadge').style.display='none';
   document.getElementById('planEval').style.display='none';
@@ -3408,13 +3449,13 @@ async function importEndpoints(){
     if(j.base_url){ document.getElementById('target').value=j.base_url; }
     // clear existing endpoints and add imported
     document.getElementById('endpoints').innerHTML='';
-    (j.endpoints||[]).forEach(e=>addEndpoint(e.method, e.path, e.example_body?JSON.stringify(e.example_body):''));
+    (j.endpoints||[]).forEach(e=>addEndpoint(e.method, e.path, e.example_body?JSON.stringify(e.example_body):'',e));
     info.className='note ok';
     let msg=`📥 Imported <b>${j.endpoints.length}</b> endpoints from ${j.source}`;
     if(j.base_url) msg+=` · target set to <code class="k">${esc(j.base_url)}</code>`;
-    if(j.warnings&&j.warnings.length) msg+=`<br><span class="muted">${j.warnings.join('; ')}</span>`;
+    if(j.warnings&&j.warnings.length) msg+=`<br><span class="muted">${esc(j.warnings.join('; '))}</span>`;
     info.innerHTML=msg;
-    document.getElementById('impdz').innerHTML='📥 '+input.files[0].name+' — click to re-import';
+    document.getElementById('impdz').textContent='📥 '+input.files[0].name+' — click to re-import';
   }catch(e){ info.className='note err'; info.textContent='Import error: '+e.message; }
 }
 
@@ -3480,6 +3521,38 @@ async function uploadExisting(){
 }
 
 /* ---------- validate script (syntax/configuration; no traffic) ---------- */
+export function applyDescribePreset(name){
+  const presets={Smoke:['constant-vus','ramp',1,10],Average:['users','ramp',10,60],Stress:['users','stress',20,120],Spike:['users','spike',20,60],Soak:['users','soak',5,600]};
+  const values=presets[name];
+  if(!values)return;
+  ['draftSchedule','profileType','maxUsers','duration'].forEach((id,i)=>document.getElementById(id).value=values[i]);
+  for(const id of ['draftRampUp','draftHold','draftRampDown'])document.getElementById(id).value='';
+  updateDescribeWorkload();
+}
+export async function assistScript(action){
+  const planId=currentPlanId, scriptId=currentScriptId, script=currentScriptText();
+  const out=document.getElementById('scriptAssistantOutput');
+  out.textContent='Reading the script…';
+  try{
+    const result=await requestJson(action==='extract'?'/api/scripts/extract-plan':'/api/scripts/explain',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({script,kind:'k6',target_base_url:planModel?.target_base_url,test_name:planModel?.test_name})
+    });
+    if(scriptId!==currentScriptId||planId!==currentPlanId||script!==currentScriptText())return;
+    out.textContent=[result.ai_summary||result.summary,...(result.notes||[]),...(result.warnings||[])].filter(Boolean).join(' ');
+    if(action==='extract'){
+      out.append(document.createTextNode(' Review the extracted requests and assumptions before generating a new version. '));
+      const review=document.createElement('button');
+      review.className='btn ghost sm';review.textContent='Open extracted draft in Review';
+      review.onclick=()=>{
+        if(scriptId!==currentScriptId||planId!==currentPlanId||script!==currentScriptText())return;
+        planModel=result.load_model;resetReviewState();renderPlanForm();goStep(2);out.replaceChildren();
+      };
+      out.append(review);
+    }
+  }catch(e){out.textContent=e.message;}
+}
+
 async function doValidate(){
   const button=document.getElementById('validateBtn');
   if(button.disabled) return;
@@ -3500,6 +3573,16 @@ async function doValidate(){
     } else {
       el.className='note err';
       el.innerHTML='<b>Script failed validation.</b> Fix this before a full run:<br><pre style="margin:6px 0 0;max-height:160px;font-size:11px">'+esc(j.detail||j.message)+'</pre>';
+      const help=document.createElement('button');
+      help.className='btn ghost sm';help.textContent='Explain validation error';
+      help.onclick=async()=>{
+        help.disabled=true;
+        try{
+          const result=await requestJson('/api/validation/explain',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({errors:[j.detail||j.message]})});
+          help.replaceWith(document.createTextNode(result.items.map(item=>[item.explanation,item.suggested_fix].filter(Boolean).join(' ')).join(' ')));
+        }catch(error){help.disabled=false;help.textContent=error.message+' · Retry';}
+      };
+      el.append(help);
     }
   }catch(e){ el.className='note err'; el.textContent='Validation error: '+e.message; }
   finally{ setWorkflowBusy(button,false); }

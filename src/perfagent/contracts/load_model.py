@@ -37,6 +37,8 @@ class HttpMethod(str, Enum):
     PUT = "PUT"
     PATCH = "PATCH"
     DELETE = "DELETE"
+    HEAD = "HEAD"
+    OPTIONS = "OPTIONS"
 
 
 class Extract(BaseModel):
@@ -106,6 +108,17 @@ class Assertion(BaseModel):
         return v
 
 
+class ThinkTime(BaseModel):
+    min_seconds: float = Field(1.0, ge=0)
+    max_seconds: float = Field(3.0, ge=0)
+
+    @model_validator(mode="after")
+    def check_order(self) -> ThinkTime:
+        if self.max_seconds < self.min_seconds:
+            raise ValueError("max_seconds must be >= min_seconds")
+        return self
+
+
 class Step(BaseModel):
     """A single request within a scenario (one call in a user journey).
 
@@ -130,6 +143,9 @@ class Step(BaseModel):
         description="If set, this step is a GraphQL request: the body is sent as "
                     "{query, variables}. The method should be POST.",
     )
+    headers: dict[str, str] = Field(default_factory=dict)
+    query_params: dict[str, str] = Field(default_factory=dict)
+    think_time: ThinkTime | None = None
     body_format: Literal["json", "form"] = Field(
         default="json",
         description="How the body is sent: 'json' (application/json) or 'form' "
@@ -144,7 +160,7 @@ class Step(BaseModel):
 
     @model_serializer(mode="wrap")
     def serialize_step(self, serialize):
-        return _omit_defaults(serialize(self), self, {"body_format": "json", "run_once": False})
+        return _omit_defaults(serialize(self), self, {"body_format": "json", "run_once": False, "query_params": {}, "headers": {}, "think_time": None})
 
     @model_validator(mode="after")
     def check_body_format(self) -> Step:
@@ -161,17 +177,6 @@ class Step(BaseModel):
         if not v.startswith("/"):
             raise ValueError(f"path must start with '/': got {v!r}")
         return v
-
-
-class ThinkTime(BaseModel):
-    min_seconds: float = Field(1.0, ge=0)
-    max_seconds: float = Field(3.0, ge=0)
-
-    @model_validator(mode="after")
-    def check_order(self) -> ThinkTime:
-        if self.max_seconds < self.min_seconds:
-            raise ValueError("max_seconds must be >= min_seconds")
-        return self
 
 
 class Scenario(BaseModel):

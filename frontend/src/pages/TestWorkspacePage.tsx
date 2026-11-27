@@ -3,10 +3,11 @@ import { RunLink } from '../components/RunLink'
 import { ReleaseContext } from '../components/ReleaseContext'
 import { Icon } from '../components/Icon'
 import type { CSSProperties } from 'react'
-import { applyTrafficRate, chooseProjectRunner, downloadReportJson, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
+import { actions, applyDescribePreset, assistScript, applyTrafficRate, chooseProjectRunner, downloadReportJson, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
 import { initializeDisabled } from '../components/initializeDisabled'
 
 import { TrafficImport } from '../components/TrafficImport'
+import { PlanAssistant } from "../components/review/PlanAssistant"
 import { ApprovalBlocked, ReviewFindings, ReviewJourneys } from '../components/review/ReviewJourneys'
 
 export function TestWorkspacePage() {
@@ -139,7 +140,7 @@ return <>
 </div>
 <div role="tabpanel" aria-labelledby="modeManualBtn" id={"modeManual"}>
 <p className={"hint"}>
-{"Start with the target and the actions you want to measure."}
+{"Describe the user journey, choose the requests it needs, then set the traffic and pass rules."}
 </p>
 <div className="describe-section">
   <h3>Target and journey</h3>
@@ -157,7 +158,10 @@ return <>
 <div className="describe-endpoints">
   <div className="section-header">
     <h4>Requests in this journey</h4>
-    <button type="button" className="btn ghost sm" id="impdz" onClick={handlers.h22}><Icon name="upload" /> Import endpoints</button>
+    <details><summary>Import requests or a test</summary><div className="btnrow">
+    <button type="button" className="btn ghost sm" id="impdz" onClick={handlers.h22}><Icon name="upload" /> OpenAPI, Postman or HAR</button>
+    <button className="btn ghost sm" type="button" onClick={()=>actions.startProjectImport("script")}>Import k6 script</button>
+    <button className="btn ghost sm" type="button" onClick={()=>actions.startProjectImport("git")}>Browse Git framework</button></div></details>
   </div>
   <p className="hint">For a single page test, the target URL is enough. For a journey, list requests in the order they run.</p>
   <input type="file" id="importFile" accept=".json,.har" hidden onChange={handlers.h23} />
@@ -167,6 +171,9 @@ return <>
 </div>
 <div className="describe-section describe-load" onInput={updateDescribeWorkload} onChange={updateDescribeWorkload}>
   <h3>Traffic and duration</h3>
+  <fieldset className="traffic-presets"><legend>Choose a starting workload</legend>
+    {Object.entries({Smoke:'1 user · 10 seconds',Average:'10 users · 1 minute',Stress:'20 users · 2 minutes',Spike:'20 users · 1 minute',Soak:'5 users · 10 minutes'}).map(([name,detail])=><button className="btn ghost" key={name} type="button" onClick={()=>applyDescribePreset(name)}><strong>{name}</strong><small>{detail}</small></button>)}
+  </fieldset>
   <div className="grid2">
     <div className="field">
       <label htmlFor="draftSchedule">How should traffic be scheduled?</label>
@@ -548,6 +555,7 @@ return <>
             <button type="button" className="btn ghost sm" onClick={() => openReviewEditor('dataFile', 'dz')}>Attach test data</button>
           </nav>
           <ReviewJourneys />
+          <PlanAssistant />
           <aside className="review-request-preview" aria-label="Sample request preview">
           <div className="btnrow">
             <button className="btn ghost sm" id="previewBtn" onClick={handlers.h51}>Preview sample requests</button>
@@ -829,6 +837,8 @@ return <>
       <button className="btn ghost sm" id="regenBtn" onClick={handlers.h62} style={{display: 'none'}}>Regenerate</button>
       <button className="btn ghost sm" id="dlBtn" onClick={handlers.h63} ref={initializeDisabled}>Download</button>
     </div>
+    <div className="btnrow"><button className="btn ghost sm" onClick={() => void assistScript("explain")}>Explain k6 script</button><button className="btn ghost sm" onClick={() => void assistScript("extract")}>Extract editable draft</button></div>
+    <p role="status" id="scriptAssistantOutput" />
     <pre id="scriptOut">The generated script appears here.</pre>
     <textarea id="scriptEdit" aria-label="Edit generated script" onInput={updateVerifyExecution} style={{display: 'none'}} />
     <div className="note info" id="editNote" style={{display: 'none'}}>Edits create a new script version when you verify, validate, or run.</div>

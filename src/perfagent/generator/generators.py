@@ -71,7 +71,7 @@ def needs_uuid_import(model) -> bool:
     """Whether any body/path uses ${uuid} (so the script imports uuidv4)."""
     for sc in model.scenarios:
         for st in sc.steps:
-            blob = st.path + (str(st.body) if st.body else "")
+            blob = st.path + str(st.body or {}) + str(st.query_params) + str(st.headers)
             for m in _TOKEN.findall(blob):
                 if m.strip() == "uuid":
                     return True
@@ -132,7 +132,7 @@ def needs_faker(model) -> bool:
     """True if any body/path uses a realistic generator (so we emit the helpers)."""
     for sc in model.scenarios:
         for st in sc.steps:
-            blob = st.path + (str(st.body) if st.body else "")
+            blob = st.path + str(st.body or {}) + str(st.query_params) + str(st.headers)
             for m in _TOKEN.findall(blob):
                 base = m.strip().split("(")[0]
                 if base in _REALISTIC_TOKENS:

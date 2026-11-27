@@ -122,7 +122,16 @@ def render_export_script(model: LoadModel) -> tuple[str, dict[str, str], LoadMod
             export_headers[name] = value
             plan_headers[name] = value
 
-    render_model = model.model_copy(update={"headers": export_headers})
+    render_model = model.model_copy(deep=True, update={"headers": export_headers})
+    portable_model = model.model_copy(deep=True)
+    for si, scenario in enumerate(model.scenarios):
+        for index, step in enumerate(scenario.steps):
+            for name, value in step.headers.items():
+                if is_secret_header(name, value):
+                    env = f"{secret_env_name(name)}_S{si + 1}_{index + 1}"
+                    secrets[env] = name
+                    render_model.scenarios[si].steps[index].headers[name] = _SENTINEL.format(env)
+                    portable_model.scenarios[si].steps[index].headers[name] = f"<from environment variable {env}>"
     _filename, script = render(render_model, "k6")
 
     for env in secrets:
@@ -146,7 +155,7 @@ def render_export_script(model: LoadModel) -> tuple[str, dict[str, str], LoadMod
     portable_data = model.data_file
     if portable_data is not None:
         portable_data = portable_data.model_copy(update={"data_file_id": None})
-    sanitized = model.model_copy(update={"headers": plan_headers, "data_file": portable_data})
+    sanitized = portable_model.model_copy(update={"headers": plan_headers, "data_file": portable_data})
     return script, secrets, sanitized
 
 

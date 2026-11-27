@@ -173,7 +173,7 @@ def test_k6_applies_tiers_and_config(tmp_path):
     assert code == 0, load
     assert load["scenarios"]["browse"]["executor"] == "ramping-vus"
     assert load["scenarios"]["browse"]["stages"][0]["target"] == 10
-    assert set(load["thresholds"]) == {"http_req_duration", "errors"}
+    assert set(load["thresholds"]) == {"http_req_duration", "errors", "journey_duration{journey:browse}"}
 
     code, smoke = _inspect(fw, k6, PERF_TIER="smoke")
     assert code == 0, smoke

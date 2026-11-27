@@ -786,6 +786,14 @@ def parse_script(script: str) -> ParsedScript:
     for request in requests:
         owner = _innermost(functions, request.pos)
         events.setdefault(owner.name if owner else "", []).append((request.pos, "request", request))
+    for match in re.finditer(r"\bperfagentThink\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\)", src):
+        owner = _innermost(functions, match.start())
+        if owner and "perfagentThink" in function_names:
+            try:
+                spread, minimum = map(float, match.groups())
+            except ValueError:
+                continue
+            events[owner.name].append((match.start(), "sleep", (minimum, minimum + spread)))
     for match in _SLEEP.finditer(src):
         owner = _innermost(functions, match.start())
         args, _ = _call_args(src, match.end() - 1)
@@ -1072,6 +1080,8 @@ def plan_thresholds(rules: list[tuple[str, str]], notes: list[str]) -> list[Thre
                             {"avg": "avg_ms", "med": "median_ms", "max": "max_ms"}.get(agg))
                     if name:
                         threshold = Threshold(metric=name, op=op, value=value)
+                elif metric == "checks" and agg == "rate" and 0 <= value <= 1:
+                    threshold = Threshold(metric="checks_rate", op=op, value=value)
                 elif metric in ("http_req_failed", "errors") and agg == "rate" and 0 <= value <= 1:
                     threshold = Threshold(metric="error_rate", op=op, value=value)
         if threshold is None:
@@ -1190,6 +1200,8 @@ def extract_plan(script: str, *, target_base_url: str = "", test_name: str = "",
         others = [origin for origin in origins if origin != script_target]
         warnings.append("Requests to other hosts were left out (a plan tests one host): " + ", ".join(others) + ".")
 
+    headers = _common_headers(parsed, script_target, warnings)
+
     def steps_for(function: str) -> tuple[list[Step], list[tuple[float, float]]]:
         items = flatten(parsed, function)
         steps, pauses = [], []
@@ -1206,6 +1218,7 @@ def extract_plan(script: str, *, target_base_url: str = "", test_name: str = "",
             try:
                 step = Step(name=_step_name(item, path), method=item.method, path=path,
                             body=item.body if item.method != "GET" else None,
+                            headers={k:v for k,v in item.headers.items() if k != "__unread__" and k.lower() != "content-type" and headers.get(k) != v},
                             extract=item.captures, assertions=item.checks)
             except ValidationError:
                 warnings.append(f"{item.method} {path} could not be read as a request and was left out.")
@@ -1262,7 +1275,6 @@ def extract_plan(script: str, *, target_base_url: str = "", test_name: str = "",
         warnings.append("No load settings were found; the plan uses 1 user for 30 seconds. Set the load in Review.")
     profile = _profile(load, warnings)
     thresholds = plan_thresholds(threshold_rules(parsed.options), warnings)
-    headers = _common_headers(parsed, script_target, warnings)
     if re.search(r"\bSharedArray\b|\bopen\s*\(", script):
         warnings.append("The script reads a data file; upload it and attach it in Review so ${column} values resolve.")
     model = LoadModel(
@@ -1361,9 +1373,6 @@ def _common_headers(parsed: ParsedScript, target: str, warnings: list[str]) -> d
         first = next(i for i, s in enumerate(sets) if k_in(s, key, value))
         if all(k_in(s, key, value) for s in sets[first:]) and (first == 0 or "${" in value):
             common[key] = value
-    others = sorted({k for s in sets for k in s if k not in common})
-    if others:
-        warnings.append("Headers sent by only some requests were not carried over: " + ", ".join(others) + ".")
     return common
 
 

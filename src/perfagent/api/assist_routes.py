@@ -119,7 +119,7 @@ def refine(plan_id: str, body: RefineBody) -> dict:
     findings, errors = _findings(proposed)
     usage = usage_summary(provider)
     audit.record("plan.refine_proposed", entity="plan", entity_id=plan_id, target=base.target_base_url,
-                 summary=f"AI proposed {len(changes)} change(s): {instruction[:120]}",
+                 summary=f"AI proposed {len(changes)} change(s)",
                  tokens=usage.get("total_tokens", 0), cost_usd=usage.get("cost_usd", 0.0))
     return {
         "plan_id": plan_id,

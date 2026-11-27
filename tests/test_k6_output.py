@@ -288,7 +288,8 @@ def test_form_body_is_url_encoded():
     assert "perfagentForm" not in _k6(_model())
 
     _, locust = render(LoadModel.model_validate(plan), "locust")
-    assert 'data={"username": "ada", "password": "s3cret&x"}' in locust
+    assert "'body_format': 'form'" in locust
+    assert 'kwargs["data" if step["body_format"] == "form" else "json"]' in locust
 
 
 def test_form_body_must_be_flat():
@@ -417,3 +418,20 @@ def test_verify_runs_run_once_steps_inside_the_journey(local_target):
     assert result["all_ok"], result
     journey = next(item for item in result["journeys"] if item["name"] == "checkout_flow")
     assert len(journey["requests"]) == 3  # log in, view cart, pay — all visible to Verify
+
+
+def test_step_headers_query_pause_and_bodyless_methods():
+    from perfagent.gitexport.framework import render_export_script
+
+    plan = _plan()
+    step = plan["scenarios"][0]["steps"][0]
+    step.update(method="HEAD", headers={"Authorization": "private-demo-credential"},
+                query_params={"term": "two words"}, think_time={"min_seconds": 4, "max_seconds": 5})
+    model = LoadModel.model_validate(plan)
+    script = _k6(model)
+    assert 'http.request("HEAD"' in script
+    assert 'encodeURIComponent(value)' in script and '"term": "two words"' in script
+    assert 'perfagentThink(1.0, 4.0)' in script
+    exported, secrets, sanitized = render_export_script(model)
+    assert secrets and "private-demo-credential" not in exported
+    assert "private-demo-credential" not in sanitized.model_dump_json()

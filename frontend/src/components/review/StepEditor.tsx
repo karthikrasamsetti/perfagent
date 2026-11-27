@@ -7,7 +7,7 @@ import {
 import { DraftInput } from './DraftInput'
 import { RequestData } from './RequestData'
 
-const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
+const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
 const validName = (name: string) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)
 
 export function openConnectionOptions() {
@@ -90,6 +90,28 @@ export function StepEditor({ state, si, sti, insight }: Props) {
 
     <div className="review-step-part">
       <h5>What it sends</h5>
+      <details><summary>Request execution options</summary>
+        {(['query_params','headers'] as const).map(field=><label key={field}>{field==='headers'?'Request headers':'Query parameters'} (JSON object)
+          <textarea key={JSON.stringify(step[field] || {})} defaultValue={JSON.stringify(step[field]||{})} onBlur={event=>{
+            try {
+              const fields=JSON.parse(event.currentTarget.value||'{}')
+              if(!fields||Array.isArray(fields)||typeof fields!=='object'||Object.values(fields).some(v=>typeof v!=='string'))throw Error()
+              event.currentTarget.setCustomValidity('')
+              editStep(current=>{current[field]=fields})
+            } catch {event.currentTarget.setCustomValidity('Enter a JSON object with text values.');event.currentTarget.reportValidity()}
+          }}/></label>)}
+        <label>Pause after this step (seconds, overrides journey pause)<DraftInput type="number" min="0" step="any" value={String(step.think_time?.min_seconds??'')} onCommit={text=>editStep(current=>{
+          if(!text.trim())delete current.think_time
+          else if(Number.isFinite(Number(text))&&Number(text)>=0)current.think_time={min_seconds:Number(text),max_seconds:Number(text)}
+        })}/></label>
+        <label>Body encoding<select value={step.body_format || 'json'} onChange={event=>editStep(current=>{current.body_format=event.target.value as 'json'|'form'})}>
+          <option value="json">JSON</option><option value="form">URL-encoded form</option></select></label>
+        <label><input type="checkbox" checked={!!step.run_once} onChange={event=>editStep(current=>{current.run_once=event.target.checked})}/> Run once in setup and share captured values</label>
+        <label>Request timeout for this test (seconds)<DraftInput type="number" min="1" max="600" value={String(plan.request_timeout_seconds??'')} onCommit={text=>editPlan(model=>{
+          if(!text.trim())delete model.request_timeout_seconds
+          else if(Number.isInteger(Number(text)) && Number(text)>=1 && Number(text)<=600) model.request_timeout_seconds=Number(text)
+        })}/></label>
+      </details>
       <RequestData key={si + ':' + sti} plan={plan} si={si} sti={sti} dataColumns={state.dataColumns} dataFileId={state.dataFileId} />
       {origin.body && <small className="review-source">Request body · {origin.body}</small>}
     </div>

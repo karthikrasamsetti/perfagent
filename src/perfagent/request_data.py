@@ -20,6 +20,7 @@ time (generator/generators.py); they are not the values a run will use.
 
 from __future__ import annotations
 
+from urllib.parse import urlencode
 import json
 import random
 import re
@@ -261,11 +262,13 @@ def preview_requests(model, rows: list[dict] | None = None, samples: int = 3,
     for si, sc in enumerate(model.scenarios):
         chosen = pick_rows(rows, samples, row_mode, rng)
         for sti, st in enumerate(sc.steps):
-            dynamic = bool(_TOKEN.search(st.path)) or bool(
+            dynamic = bool(_TOKEN.search(json.dumps(st.query_params))) or bool(_TOKEN.search(st.path)) or bool(
                 st.body and _TOKEN.search(json.dumps(st.body)))
             requests = []
             for i, row in enumerate(chosen):
                 path = resolve_text(st.path, row, rng, i)
+                if st.query_params:
+                    path += ("&" if "?" in path else "?") + urlencode(resolve(st.query_params, row, rng, i))
                 body = resolve(st.body, row, rng, i) if st.body else None
                 requests.append({
                     "method": st.method.value,

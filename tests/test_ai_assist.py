@@ -217,19 +217,21 @@ def test_extract_plan_from_a_hand_written_script():
     assert model.target_base_url == "https://api.acme.io" and model.test_name == "Shop"
     [journey] = model.scenarios
     assert [(s.method.value, s.path) for s in journey.steps] == [
-        ("POST", "/auth/login"), ("GET", "/products?page=1"), ("DELETE", "/cart/${id}")]
-    login, products, _ = journey.steps
+        ("POST", "/auth/login"), ("GET", "/products?page=1"), ("DELETE", "/cart/${id}"), ("HEAD", "/health")]
+    login, products, _, _ = journey.steps
     assert login.body == {"user": "demo", "pass": "x"}
     assert login.extract == [Extract(var="token", source="json", path="access_token")]
     assert products.extract == [Extract(var="id", source="json", path="items[0].id")]
     assert {(a.kind, a.value) for a in products.assertions} == {
         ("status", "200"), ("body_contains", "items"), ("response_time", "400"), ("not_contains", "error")}
-    assert model.headers == {"Authorization": "Bearer ${token}"}
+    assert model.headers == {}
+    assert products.headers == {"Authorization": "Bearer ${token}"}
+    assert journey.steps[-1].headers == {}
     assert (journey.think_time.min_seconds, journey.think_time.max_seconds) == (1.0, 4.0)
     assert [s.target_users for s in model.load_profile.stages] == [20, 20, 0]
-    assert {t.metric for t in model.thresholds} == {"p95_ms", "avg_ms", "error_rate"}
-    assert any("HEAD /health" in w for w in warnings)
-    assert any("checks: rate>0.99" in w for w in warnings)
+    assert {t.metric for t in model.thresholds} == {"p95_ms", "avg_ms", "error_rate", "checks_rate"}
+    assert all("HEAD /health" not in w for w in warnings)
+    assert all("checks: rate>0.99" not in w for w in warnings)
 
 
 def test_generated_scripts_round_trip():
@@ -473,8 +475,8 @@ def test_explain_script_endpoint(api):
 
 def test_extract_plan_endpoint(api):
     body = api.post("/api/scripts/extract-plan", json={"script": HAND, "test_name": "Shop"}).json()
-    assert body["load_model"]["test_name"] == "Shop" and len(body["load_model"]["scenarios"][0]["steps"]) == 3
-    assert isinstance(body["findings"], list) and body["warnings"]
+    assert body["load_model"]["test_name"] == "Shop" and len(body["load_model"]["scenarios"][0]["steps"]) == 4
+    assert isinstance(body["findings"], list) and isinstance(body["warnings"], list)
     empty = api.post("/api/scripts/extract-plan", json={"script": "export default function () {}"})
     assert empty.status_code == 422 and "No HTTP requests" in empty.json()["detail"]
     bad = api.post("/api/scripts/extract-plan", json={"script": HAND, "target_base_url": "shop.test"})
