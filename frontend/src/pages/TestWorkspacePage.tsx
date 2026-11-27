@@ -435,6 +435,15 @@ return <>
     </nav>
     <div className="review-layout">
       <aside id="planSummary" className="review-summary" aria-label="What will run" />
+      <div className="note warn raw-mode-note" id="rawModeNote" role="status" hidden>
+        <span>You are editing the whole plan as raw JSON, so the review sections are hidden. The JSON editor is under <strong>Advanced plan details</strong>.</span>
+        <button type="button" className="btn ghost sm" onClick={() => {
+          const toggle = document.getElementById('rawToggle') as HTMLInputElement | null
+          if (!toggle) return
+          toggle.checked = false
+          toggle.dispatchEvent(new Event('change', { bubbles: true }))
+        }}>Back to the review sections</button>
+      </div>
       <div id="planForm" className="review-sections">
         <section className="review-section" aria-labelledby="reviewTargetTitle">
           <h3 id="reviewTargetTitle">Target</h3>
@@ -724,7 +733,7 @@ return <>
 </textarea>
 <label className={"toggle"} style={{"margin": "14px 0 4px"} as CSSProperties}>
 <input type={"checkbox"} id={"rawToggle"} style={{"width": "auto"} as CSSProperties} onChange={handlers.h55} />
-{" Advanced: edit the whole plan as raw JSON\n      "}
+{" Edit the whole plan as raw JSON (hides the review sections until you switch back)\n      "}
 </label>
       </div>
     </details>

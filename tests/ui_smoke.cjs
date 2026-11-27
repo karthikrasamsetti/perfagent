@@ -534,6 +534,15 @@ async function main(){
  await check('Reduced-motion preference disables workflow animation',"getComputedStyle(document.getElementById('panel2')).animationName==='none'");
  await send('Emulation.setEmulatedMedia',{features:[]});
  await check('Review loads with every editor collapsed', "document.querySelectorAll('.review-editor[open],.review-advanced[open]').length===0");
+ await check('Raw JSON mode says the review sections are hidden and resets for the next plan', `(()=>{
+   const toggle=document.getElementById('rawToggle');
+   toggle.checked=true;toggleRaw();
+   const announced=!document.getElementById('rawModeNote').hidden&&document.getElementById('planForm').style.display==='none';
+   resetReviewState();
+   const restored=!toggle.checked&&document.getElementById('rawModeNote').hidden&&document.getElementById('planForm').style.display!=='none';
+   renderPlanForm();
+   return announced&&restored;
+ })()`);
  await check('Review blocks approval while a request value has no source', `(async()=>{
    const original=planModel.scenarios[0].steps[0].path;
    planModel.scenarios[0].steps[0].path='/items/${'$'}{missing}';

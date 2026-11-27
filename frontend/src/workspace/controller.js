@@ -1109,6 +1109,8 @@ function stepKey(si,sti){ return si+':'+sti; }
 /* A different plan was opened: start its review from a clean slate. */
 function resetReviewState(){
   serverReviewFindings=null;localReviewFindings=[];reviewBlocking=0;
+  // A raw-JSON session belongs to the plan it was opened on; a new plan starts in the review sections.
+  if(document.getElementById('rawToggle')?.checked) setRawMode(false);
   openSteps=new Set(); jsonSteps=new Set(); advSteps=new Set(); dynUndo={}; _loadAsked=null;
   document.getElementById('previewBox').style.display='none';
   document.getElementById('journeyWeightCsv').value='';
@@ -1878,13 +1880,27 @@ function delThreshold(ti){ planModel.thresholds.splice(ti,1); renderPlanForm(); 
 
 /* raw <-> form sync */
 function renderRawFromModel(){ document.getElementById('planJson').value=JSON.stringify(planModel,null,2); }
+function setRawMode(raw){
+  document.getElementById('rawToggle').checked=raw;
+  document.getElementById('planForm').style.display=raw?'none':'block';
+  document.getElementById('planJson').style.display=raw?'block':'none';
+  const note=document.getElementById('rawModeNote');
+  if(note) note.hidden=!raw;
+}
 function toggleRaw(){
   const raw=document.getElementById('rawToggle').checked;
-  if(raw){ renderRawFromModel(); document.getElementById('planForm').style.display='none';
-           document.getElementById('planJson').style.display='block'; }
-  else{ try{ planModel=JSON.parse(document.getElementById('planJson').value); }catch(e){ alert('Raw JSON is invalid — fix it before switching back.'); document.getElementById('rawToggle').checked=true; return; }
-        document.getElementById('planForm').style.display='block';
-        document.getElementById('planJson').style.display='none'; _loadAsked=null; renderPlanForm(); }
+  if(raw){ renderRawFromModel(); setRawMode(true); }
+  else{
+    try{ planModel=JSON.parse(document.getElementById('planJson').value); }
+    catch(e){
+      document.getElementById('rawToggle').checked=true;
+      const status=document.getElementById('genStatus');
+      status.className='statusline err';
+      status.textContent='The raw JSON is invalid ('+e.message+'). Fix it before returning to the review sections.';
+      return;
+    }
+    setRawMode(false); _loadAsked=null; renderPlanForm();
+  }
 }
 function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
