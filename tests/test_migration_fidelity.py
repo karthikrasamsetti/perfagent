@@ -105,12 +105,11 @@ def test_stages_become_the_load_profile():
     assert [s.target_users for s in model.load_profile.stages] == [10, 10]
 
 
-def test_sleep_becomes_think_time_and_reports_where_pacing_moved():
+def test_sleep_preserves_position_and_reports_unrepresentable_pacing():
     fidelity = rows(MIGRATE)
     pacing = find(fidelity, "pacing", "Main journey: think time")
-    assert pacing["status"] == "changed"
-    assert "2 pause(s)" in pacing["source"] and "1–2 s after each of 2 step(s)" in pacing["result"]
-    assert "stays about 3 s" in pacing["note"]
+    assert pacing["status"] == "preserved"
+    assert "Login: 1 s" in pacing["result"] and "Cart: 2 s" in pacing["result"]
 
     once = ("import http from 'k6/http';\nimport { sleep } from 'k6';\nexport default function () {\n"
             "  http.get('http://h.test/a'); sleep(1);\n  http.get('http://h.test/b'); sleep(1);\n}\n")
@@ -121,8 +120,11 @@ def test_sleep_becomes_think_time_and_reports_where_pacing_moved():
     end_only = ("import http from 'k6/http';\nimport { sleep } from 'k6';\nexport default function () {\n"
                 "  http.get('http://h.test/a'); http.get('http://h.test/b'); http.get('http://h.test/c');\n"
                 "  sleep(3);\n}\n")
-    moved = find(rows(end_only), "pacing", "think time")
-    assert moved["status"] == "changed" and "9 s of think time per iteration instead of 3 s" in moved["note"]
+    model, _, report = extract_plan_report(end_only)
+    assert find(report, "pacing", "think time")["status"] == "preserved"
+    assert [step.think_time.max_seconds for step in model.scenarios[0].steps] == [0, 0, 3]
+    leading = end_only.replace("  http.get", "  sleep(1); http.get", 1)
+    assert find(rows(leading), "pacing", "think time")["status"] == "changed"
 
     runtime = ("import http from 'k6/http';\nimport { sleep } from 'k6';\nexport default function () {\n"
                "  http.get('http://h.test/a'); sleep(pace());\n}\n")
@@ -174,9 +176,13 @@ def test_thresholds_rows():
         ("http_req_duration: p(75)<300", "unsupported"),
         ("errors: rate<0.05", "changed"),
         ("cart_time: p(95)<200", "unsupported"),
-        ("http_req_duration{name:Cart}: p(99)<900", "unsupported"),
+        ("http_req_duration{name:Cart}: p(99)<900", "preserved"),
     }
-    assert {t.metric for t in model.thresholds} == {"p95_ms", "error_rate"}
+    assert {(t.metric, t.step) for t in model.thresholds} == {("p95_ms", ""), ("error_rate", ""), ("p99_ms", "Cart")}
+    same_metric, _, _ = extract_plan_report(MIGRATE.replace("p(99)<900", "p(95)<900"))
+    assert [t.step for t in same_metric.thresholds if t.metric == "p95_ms"] == ["", "Cart"]
+    ambiguous = rows(MIGRATE.replace("name: 'Login'", "name: 'Cart'"))
+    assert find(ambiguous, "thresholds", "name:Cart")["status"] == "unsupported"
 
 
 def test_abort_on_fail_is_carried_over():

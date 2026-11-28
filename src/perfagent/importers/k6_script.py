@@ -1143,9 +1143,10 @@ def threshold_meaning(metric: str, condition: str) -> str:
     return f"{metric} {condition}."
 
 
-def plan_thresholds(rules: list[tuple], notes: list[str], report: FidelityReport | None = None) -> list[Threshold]:
+def plan_thresholds(rules: list[tuple], notes: list[str], report: FidelityReport | None = None,
+                    endpoint_tags: set[str] | None = None) -> list[Threshold]:
     """Plan pass rules from (metric, condition[, abortOnFail]) entries; the rest become notes."""
-    out: dict[str, Threshold] = {}
+    out: dict[tuple[str, str], Threshold] = {}
     skipped = []
     for rule in rules:
         metric, condition = rule[0], rule[1]
@@ -1153,17 +1154,23 @@ def plan_thresholds(rules: list[tuple], notes: list[str], report: FidelityReport
         match = _RULE.match(condition)
         threshold = None
         reason = "PerfAgent has no equivalent for this metric or condition."
-        if match and "{" in metric:
-            reason = "Rules scoped to a tag are not converted; add a step or journey rule in Review."
+        step = ""
+        base_metric = metric
+        selector = re.fullmatch(r"http_req_duration\{name:([^,{}]+)\}", metric)
+        if selector and selector[1] in (endpoint_tags or set()):
+            step = selector[1]
+            base_metric = "http_req_duration"
+        if match and "{" in metric and not step:
+            reason = "This selector could not be mapped to one uniquely named request. Review its scope."
         elif match and match.group(3) == "==":
             reason = "Plans compare with <, <=, > or >=, not ==."
         elif match:
             agg, pct, op, value = match.group(1), match.group(2), match.group(3), float(match.group(4))
-            if metric == "http_req_duration":
+            if base_metric == "http_req_duration":
                 name = (_PERCENTILE_METRICS.get(f"{float(pct):g}") if pct else
                         {"avg": "avg_ms", "med": "median_ms", "max": "max_ms"}.get(agg))
                 if name:
-                    threshold = Threshold(metric=name, op=op, value=value, abort_on_fail=abort)
+                    threshold = Threshold(metric=name, op=op, value=value, step=step, abort_on_fail=abort)
                 else:
                     reason = "Plans keep p50, p90, p95, p99, average, median and maximum request times."
             elif metric == "checks" and agg == "rate" and 0 <= value <= 1:
@@ -1175,17 +1182,18 @@ def plan_thresholds(rules: list[tuple], notes: list[str], report: FidelityReport
             skipped.append(f"{metric}: {condition}")
             if report is not None:
                 report.add("thresholds", metric, "unsupported", source, "Not carried over.", reason)
-        elif threshold.metric not in out:
-            out[threshold.metric] = threshold
+        elif (threshold.metric, step) not in out:
+            out[threshold.metric, step] = threshold
             if report is not None:
                 changed = metric == "errors"
                 report.add("thresholds", metric, "changed" if changed else "preserved", source,
                            f"{threshold.metric} {threshold.op} {threshold.value:g}"
+                           + (f" for request {step}" if step else "")
                            + (", stops the test early" if abort else ""),
                            "The custom errors rate becomes the plan's error rate (failed requests and checks)."
                            if changed else "")
         elif report is not None:
-            kept = out[threshold.metric]
+            kept = out[threshold.metric, step]
             report.add("thresholds", metric, "changed", source,
                        f"Dropped; the plan keeps {kept.metric} {kept.op} {kept.value:g}.",
                        "A plan has one rule per metric, so the first rule for it is used.")
@@ -1534,6 +1542,7 @@ def extract_plan_report(script: str, *, target_base_url: str = "", test_name: st
     headers = _common_headers(parsed, script_target, warnings)
     headers_unread = len(warnings) > header_start
     reported: set[int] = set()
+    tagged_steps: list[tuple[str, Step]] = []
 
     def report_left_out(item: Request, path: str, reason: str) -> None:
         if id(item) in reported:
@@ -1570,10 +1579,18 @@ def extract_plan_report(script: str, *, target_base_url: str = "", test_name: st
     def steps_for(function: str) -> tuple[list[Step], list[tuple[float, float]]]:
         items = flatten(parsed, function)
         steps, pauses = [], []
+        by_step = {}
+        preceding_step = None
+        exact = True
         for kind, item in items:
             if kind == "sleep":
                 pauses.append(item)
+                if preceding_step is None or preceding_step in by_step:
+                    exact = False
+                else:
+                    by_step[preceding_step] = item
                 continue
+            preceding_step = None
             origin, path, _ = _split_url(item.url)
             if origin and script_target and origin != script_target:
                 report_left_out(item, path, f"It calls another host ({origin}); a plan tests one host.")
@@ -1596,8 +1613,15 @@ def extract_plan_report(script: str, *, target_base_url: str = "", test_name: st
             if item.unread_checks:
                 warnings.append(f"Step '{step.name}': checks not converted ({', '.join(item.unread_checks[:4])}); "
                                 "add them in Review.")
+            preceding_step = len(steps)
             steps.append(step)
+            if item.name:
+                tagged_steps.append((item.name, step))
             report_step(item, step)
+        if pauses and exact:
+            for index, step in enumerate(steps):
+                low, high = by_step.get(index, (0, 0))
+                step.think_time = ThinkTime(min_seconds=low, max_seconds=high)
         return steps, pauses
 
     def think(pauses) -> ThinkTime:
@@ -1615,9 +1639,16 @@ def extract_plan_report(script: str, *, target_base_url: str = "", test_name: st
         source = f"{len(pauses)} pause(s) per iteration: " + ", ".join(
             dict.fromkeys(_seconds_range(lo, hi) for lo, hi in pauses))
         result = f"{_seconds_range(think_time.min_seconds, think_time.max_seconds)} after each of {len(steps)} step(s)."
-        same = len(set(pauses)) == 1 and len(pauses) in (len(steps), len(steps) - 1) and len(steps) > 0
-        if same:
-            report.add("pacing", f"{name}: think time", "preserved", source, result, "")
+        if all(step.think_time is not None for step in steps):
+            result = ", ".join(f"{step.name}: {_seconds_range(step.think_time.min_seconds, step.think_time.max_seconds)}"
+                               for step in steps)
+            trailing = load.executor.endswith("arrival-rate") and steps[-1].think_time.max_seconds > 0
+            report.add("pacing", f"{name}: think time", "changed" if trailing else "preserved", source, result,
+                       "The generated arrival-rate workload omits the final pause." if trailing else "")
+            # A uniform journey pause remains editable as a single journey setting.
+            if all(step.think_time == think_time for step in steps):
+                for step in steps:
+                    step.think_time = None
         else:
             planned = len(steps) * (think_time.min_seconds + think_time.max_seconds) / 2
             scripted = sum((lo + hi) / 2 for lo, hi in pauses)
@@ -1714,7 +1745,12 @@ def extract_plan_report(script: str, *, target_base_url: str = "", test_name: st
     else:
         report.add("load", "Load profile", "changed", load_description(load), _profile_text(profile),
                    "Set the load you mean to test in Review.")
-    thresholds = plan_thresholds(_threshold_entries(parsed.options), warnings, report)
+    tag_counts = Counter(request.name for request in parsed.requests if request.name)
+    step_counts = Counter(step.name for scenario in scenarios for step in scenario.steps)
+    retained_tags = Counter(tag for tag, _ in tagged_steps)
+    endpoint_tags = {tag for tag, step in tagged_steps if step.name == tag
+                     and retained_tags[tag] == tag_counts[tag] == step_counts[tag] == 1}
+    thresholds = plan_thresholds(_threshold_entries(parsed.options), warnings, report, endpoint_tags)
     if re.search(r"\bSharedArray\b|\bopen\s*\(", script):
         warnings.append("The script reads a data file; upload it and attach it in Review so ${column} values resolve.")
     if headers:

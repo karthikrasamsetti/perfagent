@@ -9,8 +9,8 @@ const runs=[
  {run_id:'saved-b',plan_id:'plan-b',project_id:'project-a',created_at:'2026-11-19T10:00:00',target:'https://second.test',verdict:'fail',p95_ms:240,error_rate:.04,requests:200,rps:25,test_name:'Checkout flow',script_name:'checkout.js',mode:'full',endpoint_summary:'POST /checkout'},
  {run_id:'saved-c',plan_id:'plan-c',project_id:'project-a',created_at:'2026-11-19T11:00:00',target:'https://example.test',verdict:'pass',p95_ms:100,error_rate:0,requests:150,rps:20,test_name:'Login flow',script_name:'login.js',mode:'full',endpoint_summary:'POST /login'},
  {run_id:'other-project-run',plan_id:'plan-d',project_id:'project-b',created_at:'2026-11-19T12:00:00',target:'https://payment.test',verdict:'pass',p95_ms:100,requests:100,test_name:'Hidden payment test'}];
-const report={run_id:'original-a',plan_id:'plan-a',script_id:'script-a',target:'https://example.test',execution:{test_name:'Product browsing',script_name:'products.js',endpoint_summary:'GET /products'},verdict:{overall_passed:true,checks:[{metric:'p95_ms',op:'<=',target:150,actual:120,passed:true}]},narrative:{headline:'The run met its k6 thresholds',summary:'Product browsing sustained its request target. Tail latency rose during steady load and exceeded the release budget.',observations:[],recommendations:[]},snapshot:{requests:100,error_rate:.01,rps:20,latency:{p95_ms:120,p99_ms:149,avg_ms:81}},logs:['fixture log'],
- evidence:{question:{intent:'peak',label:'Peak event',question:'Will we handle the planned peak?'},success_criteria_summary:'1 of 2 met · 1 not met',success_criteria:[
+const report={run_id:'original-a',plan_id:'plan-a',script_id:'script-a',target:'https://example.test',execution:{test_name:'Product browsing',script_name:'products.js',endpoint_summary:'GET /products'},verdict:{overall_passed:true,checks:[{metric:'p95_ms',step:'Product search',op:'<',target:130,actual:110,passed:true},{metric:'p95_ms',op:'<=',target:150,actual:120,passed:true}]},narrative:{headline:'The run met its k6 thresholds',summary:'Product browsing sustained its request target. Tail latency rose during steady load and exceeded the release budget.',observations:[],recommendations:[]},snapshot:{requests:100,error_rate:.01,rps:20,latency:{p95_ms:120,p99_ms:149,avg_ms:81}},logs:['fixture log'],
+ evidence:{requirements:[{id:'search-p95',scope:'Product search',requirement:'p95 latency',limit:'< 130 ms',measured:'110 ms',result:'Met'}],question:{intent:'peak',label:'Peak event',question:'Will we handle the planned peak?'},success_criteria_summary:'1 of 2 met · 1 not met',success_criteria:[
   {text:'Product search p95 under 150 ms',result:'Met',evidence:[{id:'r1',description:'GET /products · p95 < 150 ms',measured:'120 ms',result:'Met'}]},
   {text:'Search returns <b>results</b>',result:'Not met',evidence:[{id:'r2',description:'GET /products · results exists',measured:'97% passed (3 of 100 failed)',result:'Breached'}]}],
   capacity:{intent:'peak',answer:'The 20 req/s peak stage held within your p95 and error-rate rules.',note:'Stage values are sampled from the run timeline.',rules:[{label:'p95 <= 150 ms'}],stages:[
@@ -107,7 +107,7 @@ async function main(){
       if(!item.links.length)findings.push({severity:'warning',code:'criterion_uncovered',message:'Nothing in this plan measures “'+item.text+'”.',field:'success_criteria['+index+']'});
       else if(item.links.some(link=>!refs.has(link)))findings.push({severity:'warning',code:'criterion_link_missing',message:'“'+item.text+'” is linked to something that no longer exists.',field:'success_criteria['+index+']'});
     });
-    data={findings,errors:findings.filter(item=>item.severity==='error').length,catalog,requirements:[]};
+    data={findings,errors:findings.filter(item=>item.severity==='error').length,catalog,requirements:(body.load_model?.thresholds||[]).map((rule,i)=>({...rule,id:"rule-"+i,target:rule.value,kind:"threshold"}))};
   }else if(p==='/api/plan-criteria/suggest'){
     const steps=(body.load_model?.scenarios||[]).flatMap(journey=>journey.steps||[]);
     const status=/\b([1-5]\d\d)\b/.exec(body.text||'');
@@ -567,6 +567,20 @@ async function main(){
    const restored=!toggle.checked&&document.getElementById('rawModeNote').hidden&&document.getElementById('planForm').style.display!=='none';
    renderPlanForm();
    return announced&&restored;
+ })()`);
+ if(spaMode)await check('Review identifies endpoint and whole-test latency rules independently', `(async()=>{
+   const original=planModel.thresholds;
+   try{
+     planModel.thresholds=[{metric:'p95_ms',op:'<',value:130,step:'Product search'},{metric:'p95_ms',op:'<=',value:150}];
+     renderSummary();
+     for(let i=0;i<30;i++){
+       const rows=[...document.querySelectorAll('[aria-label="Approval summary"] tbody tr')];
+       if(rows.some(r=>r.textContent.includes('Request · Product search')&&r.textContent.includes('130 ms'))&&
+          rows.some(r=>r.textContent.includes('Whole test')&&r.textContent.includes('150 ms')))return true;
+       await new Promise(resolve=>setTimeout(resolve,100));
+     }
+     return false;
+   }finally{planModel.thresholds=original;renderSummary();}
  })()`);
  await check('Review blocks approval while a request value has no source', `(async()=>{
    const original=planModel.scenarios[0].steps[0].path;
@@ -1204,6 +1218,7 @@ async function main(){
  await check('Report copy action provides a canonical workspace link', "window.fixtureCopiedLink===location.origin+'/projects/project-a/runs/saved-a' && document.querySelector('.report-header .run-link-status').textContent==='Link copied'");
 
  await check('Run again is aligned with report content', "document.getElementById('rerunBtn').getBoundingClientRect().left>document.querySelector('.report-result').getBoundingClientRect().left+8");
+ await check('Report keeps endpoint evidence beside its own limit', "document.querySelector('[data-requirement=search-p95]')?.textContent.includes('Product searchp95 latency< 130 ms110 msMet')");
  await check('Report summary, evidence links, and metrics share an inset', `(()=>{
    const left=selector=>document.querySelector(selector).getBoundingClientRect().left;
    // The KPI band runs edge to edge across the report card, directly under the verdict.

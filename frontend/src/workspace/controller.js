@@ -2459,7 +2459,7 @@ function renderReport(j){
     if(erEl){ erEl.textContent=er==null?'Unavailable':er.toFixed(2)+'%'; erEl.classList.toggle('bad', er>0); }
     const targetRps=j.evidence?.metrics?.target_rps??(j.execution?.script_edited?null:j.execution?.target_request_rate);
     setK('kRps', s.rps==null?'Unavailable':s.rps.toFixed(2)+(targetRps!=null?' / '+targetRps:'')+' req/s');
-    const p95Rule=(j.verdict.checks||[]).find(check=>check.metric==='p95_ms'&&check.target!=null);
+    const p95Rule=(j.verdict.checks||[]).find(check=>check.metric==='p95_ms'&&!check.step&&!check.journey&&check.target!=null);
     setK('kP95',lat.p95_ms==null?'Unavailable':Number(lat.p95_ms.toFixed(2))+' ms');
     const limit=document.getElementById('reportP95Limit');
     limit.hidden=!p95Rule;

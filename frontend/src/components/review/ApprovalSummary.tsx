@@ -108,7 +108,7 @@ export function ApprovalSummary() {
       <tbody>{rules.map((rule, index) => {
         const percent = ['error_rate', 'checks_rate'].includes(rule.metric)
         const unit = percent ? '%' : rule.metric.endsWith('_ms') ? ' ms' : ''
-        return <tr key={rule.id + index} data-requirement={rule.id}><td>{rule.step || rule.journey || 'Whole test'}</td>
+        return <tr key={rule.id + index} data-requirement={rule.id}><td>{rule.step ? 'Request · ' + rule.step : rule.journey ? 'Journey · ' + rule.journey : 'Whole test'}</td>
           <td>{rule.metric.replace(/_ms$/, '').replaceAll('_', ' ')}</td>
           <td>{rule.op} {Number(((rule.target ?? 0) * (percent ? 100 : 1)).toPrecision(8))}{unit}</td></tr>
       })}</tbody></table></div>
