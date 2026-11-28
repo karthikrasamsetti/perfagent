@@ -232,6 +232,9 @@ async def _import_ci_result(project_id, file, plan_id, target, environment, rele
         if workload:
             execution.update(workload_version="github:" + workload["version"],
                              commit=workload["commit"], script_name="loadtest.js")
+            # The verified generated workload ran, so its planned stages describe the timeline.
+            from perfagent.api.run_inputs import planned_stages
+            execution.update(test_intent=model.test_intent, planned_stages=planned_stages(model))
         payload = {
             "run_id": run_id, "plan_id": plan_id, "target": target, "tool": "k6", "status": "finished",
             "execution": execution, "snapshot": snapshot, "samples": evidence["samples"] if evidence else [], "verdict": verdict,

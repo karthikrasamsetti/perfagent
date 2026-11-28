@@ -9,7 +9,14 @@ const runs=[
  {run_id:'saved-b',plan_id:'plan-b',project_id:'project-a',created_at:'2026-11-19T10:00:00',target:'https://second.test',verdict:'fail',p95_ms:240,error_rate:.04,requests:200,rps:25,test_name:'Checkout flow',script_name:'checkout.js',mode:'full',endpoint_summary:'POST /checkout'},
  {run_id:'saved-c',plan_id:'plan-c',project_id:'project-a',created_at:'2026-11-19T11:00:00',target:'https://example.test',verdict:'pass',p95_ms:100,error_rate:0,requests:150,rps:20,test_name:'Login flow',script_name:'login.js',mode:'full',endpoint_summary:'POST /login'},
  {run_id:'other-project-run',plan_id:'plan-d',project_id:'project-b',created_at:'2026-11-19T12:00:00',target:'https://payment.test',verdict:'pass',p95_ms:100,requests:100,test_name:'Hidden payment test'}];
-const report={run_id:'original-a',plan_id:'plan-a',script_id:'script-a',target:'https://example.test',execution:{test_name:'Product browsing',script_name:'products.js',endpoint_summary:'GET /products'},verdict:{overall_passed:true,checks:[{metric:'p95_ms',op:'<=',target:150,actual:120,passed:true}]},narrative:{headline:'The run met its k6 thresholds',summary:'Product browsing sustained its request target. Tail latency rose during steady load and exceeded the release budget.',observations:[],recommendations:[]},snapshot:{requests:100,error_rate:.01,rps:20,latency:{p95_ms:120,p99_ms:149,avg_ms:81}},logs:['fixture log']};
+const report={run_id:'original-a',plan_id:'plan-a',script_id:'script-a',target:'https://example.test',execution:{test_name:'Product browsing',script_name:'products.js',endpoint_summary:'GET /products'},verdict:{overall_passed:true,checks:[{metric:'p95_ms',op:'<=',target:150,actual:120,passed:true}]},narrative:{headline:'The run met its k6 thresholds',summary:'Product browsing sustained its request target. Tail latency rose during steady load and exceeded the release budget.',observations:[],recommendations:[]},snapshot:{requests:100,error_rate:.01,rps:20,latency:{p95_ms:120,p99_ms:149,avg_ms:81}},logs:['fixture log'],
+ evidence:{question:{intent:'peak',label:'Peak event',question:'Will we handle the planned peak?'},success_criteria_summary:'1 of 2 met · 1 not met',success_criteria:[
+  {text:'Product search p95 under 150 ms',result:'Met',evidence:[{id:'r1',description:'GET /products · p95 < 150 ms',measured:'120 ms',result:'Met'}]},
+  {text:'Search returns <b>results</b>',result:'Not met',evidence:[{id:'r2',description:'GET /products · results exists',measured:'97% passed (3 of 100 failed)',result:'Breached'}]}],
+  capacity:{intent:'peak',answer:'The 20 req/s peak stage held within your p95 and error-rate rules.',note:'Stage values are sampled from the run timeline.',rules:[{label:'p95 <= 150 ms'}],stages:[
+   {index:1,planned_load:'0 → 20 req/s',covered:true,rps:9.8,p95_ms:96,error_rate:0,active_vus:4,within_rules:true,breaches:[]},
+   {index:2,planned_load:'20 req/s',covered:true,rps:20.1,p95_ms:121,error_rate:.01,active_vus:9,within_rules:true,breaches:[]},
+   {index:3,planned_load:'20 → 0 req/s',covered:true,rps:8.7,p95_ms:88,error_rate:0,active_vus:3,within_rules:true,breaches:[]}]}}};
 const releaseDecision={status:'blocked',reason:'p95 change from baseline breached its release budget.',
  environment:'staging',baseline_id:'saved-b',candidate_id:'saved-a',candidate_rps:20,target_rps:20,
  baseline_release:'v1.4.0',candidate_release:'v1.5.0',p95_comparison:{baseline_ms:100,candidate_ms:120},
@@ -112,7 +119,7 @@ async function main(){
    lastGenerateRequest=body;res.statusCode=409;data={detail:'Fixture: generation request recorded.'};
   }else if(p==='/api/plan'){
    const arrival=body.target_request_rate||body.target_iteration_rate;
-   lastPlanRequest=body;data={plan_id:'named-plan',provider:'fixture',load_model:{test_name:body.test_name,target_base_url:body.target_base_url,scenarios:[{name:'Browse',weight:1,steps:[{name:'Products',method:'GET',path:'/products'}],think_time:{min_seconds:1,max_seconds:2}}],load_profile:arrival?{type:'ramp',arrival_rate:arrival,target_request_rate:body.target_request_rate,pre_allocated_vus:body.max_users,stages:[{duration_seconds:body.duration_seconds,target_users:body.max_users}]}:{type:'ramp',stages:[{duration_seconds:30,target_users:3}]},thresholds:[]}};
+   lastPlanRequest=body;data={plan_id:'named-plan',provider:'fixture',load_model:{test_name:body.test_name,target_base_url:body.target_base_url,scenarios:[{name:'Browse',weight:1,steps:[{name:'Products',method:'GET',path:'/products'}],think_time:{min_seconds:1,max_seconds:2}}],...(body.test_intent?{test_intent:body.test_intent}:{}),load_profile:arrival?{type:'ramp',arrival_rate:arrival,target_request_rate:body.target_request_rate,pre_allocated_vus:body.max_users,stages:[{duration_seconds:body.duration_seconds,target_users:body.max_users}]}:{type:'ramp',stages:[{duration_seconds:30,target_users:3}]},thresholds:[]}};
   }else if(p.endsWith('/workloads')){
    if(req.method==='POST'){data={...body,workload_id:'profile-one'};profiles[p]=[data];}else data={workloads:profiles[p]||[]};
   }else if(p.endsWith('/project'))data={plan_id:'named-plan',project_id:body.project_id};
@@ -768,6 +775,21 @@ async function main(){
  checks.push({name:'Journey-rate choice submits journey starts without an HTTP target',
   result:lastPlanRequest?.target_iteration_rate===5&&lastPlanRequest?.target_request_rate===undefined});
  await check('Review shows the journey rate in iterations per second', "document.getElementById('planSummary').textContent.includes('5 iterations/s')&&document.getElementById('planSummary').textContent.includes('Constant journey rate')");
+ await evaluate(`document.getElementById('newTestName').value='Capacity';startNamedTest();
+   document.getElementById('target').value='http://fixture.test/products';
+   document.querySelector('input[name="draftTestIntentChoice"][value="breaking_point"]').click();`);
+ await pause(50);
+ await check('Breaking point fills a stepped workload and requirement lines', "document.querySelector('input[name=\"draftTestIntentChoice\"][value=\"breaking_point\"]').checked&&document.getElementById('draftSchedule').value==='users'&&document.getElementById('profileType').value==='stress'&&document.getElementById('draftCheckGoal').value.split('\\n').length>=2&&document.getElementById('draftCheckGoal').value.includes('p95 under 800 ms')");
+ await evaluate("document.getElementById('planBtn').click()");await pause(250);
+ checks.push({name:'Describe sends the test intent with its workload and requirement lines',
+  result:lastPlanRequest?.test_intent==='breaking_point'&&lastPlanRequest?.profile_type==='stress'&&lastPlanRequest?.success_criteria?.includes('Error rate below 1%')});
+ await check('Review states the question the test answers', "document.getElementById('planSummary').textContent.includes('How much load can we take before requirements break?')");
+ await evaluate("goStep(1);document.getElementById('draftCheckGoal').value='Checkout returns an order ID';document.querySelector('input[name=\"draftTestIntentChoice\"][value=\"spike\"]').click()");
+ await check('Choosing another intent keeps typed requirement lines', "document.getElementById('draftCheckGoal').value==='Checkout returns an order ID'&&document.getElementById('profileType').value==='spike'");
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await pause(100);
+ await check('Intent cards keep the radio small and the text readable', "[...document.querySelectorAll('.intent-card')].every(card=>card.querySelector('input').getBoundingClientRect().width<=24&&card.querySelector('.intent-card-body').getBoundingClientRect().width>=card.getBoundingClientRect().width*0.6)");
+ await check('Intent picker fits a 390px screen', "document.querySelector('.intent-picker').offsetWidth>0&&document.documentElement.scrollWidth<=390");
+ await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
  }
  await evaluate("selectProject('project-a');startProjectImport('script')");
  await check('Script import is separate',"document.getElementById('modeScript').style.display==='block'&&document.querySelector('#panel1 .modeswitch').style.display==='none'");
@@ -869,6 +891,9 @@ async function main(){
  await evaluate("document.getElementById('sdTarget').value='second';loadStakeholder()");await check('Target filter',"document.querySelectorAll('#sdTable tbody tr').length===1");
  await evaluate('resetDashboardFilters()');await pause(150);await evaluate("document.querySelector('#sdTable [data-report-id]').click()");await pause(150);
  await check('Saved report opens',"document.getElementById('panel5').classList.contains('show')&&document.getElementById('reportSummary').textContent.startsWith('Product browsing sustained')");
+ await check('Report answers the question and shows capacity by stage', "document.getElementById('reportAnswer').textContent.startsWith('The 20 req/s peak stage held')&&!document.getElementById('reportCapacity').hidden&&document.querySelectorAll('#reportCapacity tbody tr').length===3");
+ if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.getElementById('reportCapacity').scrollIntoView({block:'start'})");await capture('report-capacity');await evaluate("window.scrollTo(0,0)");}
+ await check('Report leads with the question and a card per requirement, escaped', "document.getElementById('reportQuestion').textContent==='Peak event · Will we handle the planned peak?'&&!document.getElementById('reportScorecard').hidden&&document.querySelectorAll('#reportScorecardCards > li').length===2&&document.querySelector('#reportScorecardCards .req-card.fail').textContent.includes('Search returns <b>results</b>')&&!document.querySelector('#reportScorecardCards b')&&document.getElementById('reportScorecardSummary').classList.contains('fail')");
  if(spaMode){
  await check('Release decision, comparison, and escaped endpoint are visible',
    "document.getElementById('reportReleaseDecision').textContent.includes('Blocked')&&document.querySelectorAll('#reportReleaseComparison canvas').length===1&&document.getElementById('reportReleaseComparison').textContent.includes('<img src=x')&&!document.querySelector('#reportReleaseComparison img')");

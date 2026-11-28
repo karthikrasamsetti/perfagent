@@ -91,6 +91,7 @@ class PlanRequest(BaseModel):
     traffic_sample_rate: bool = Field(default=False, description="Request rate selected from a local aggregate sample.")
     target_request_rate: int | None = Field(default=None, ge=1, le=1_000_000)
     ramp_request_rate: bool = False
+    test_intent: Literal["release", "peak", "breaking_point", "spike", "endurance", "rate_limit", "smoke"] | None = None
     success_criteria: list[str] = Field(
         default_factory=list, max_length=30,
         description="Business statements the test must prove, one per item, e.g. "

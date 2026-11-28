@@ -106,7 +106,7 @@ from perfagent.preflight import preflight
 from perfagent.providers import build_provider
 from perfagent.request_data import preview_requests
 from perfagent.api.run_checkpoints import checkpoint_run, discard_launch, expired_project_runs, record_launch, saved_checkpoint
-from perfagent.api.run_inputs import freeze_script, planned_phases, script_workload_version
+from perfagent.api.run_inputs import freeze_script, planned_phases, planned_stages, script_workload_version
 from perfagent.api.test_identity import saved_identity
 from perfagent.api.projects import (begin_name_write, check_test_name, is_imported_result_plan, require_project,
                                     router as projects_router)
@@ -1322,6 +1322,7 @@ def run_script(script_id: str, body: RunOptions | None = None) -> dict:
                      "verification": _latest_verification(s, row.id)}
         if row.tool == "k6" and metadata.get("generated") and not metadata.get("script_edited"):
             execution["planned_phases"] = planned_phases(model)
+            execution.setdefault("planned_stages", planned_stages(model))
         run_id = uuid.uuid4().hex
         record_launch(run_id, row.id, model.target_base_url, execution)
         try:

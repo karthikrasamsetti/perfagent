@@ -3,10 +3,11 @@ import { RunLink } from '../components/RunLink'
 import { ReleaseContext } from '../components/ReleaseContext'
 import { Icon } from '../components/Icon'
 import type { CSSProperties } from 'react'
-import { actions, applyDescribePreset, assistScript, applyTrafficRate, chooseProjectRunner, downloadReportJson, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
+import { actions, applyDescribePreset, applyTestIntent, assistScript, clearTestIntent, applyTrafficRate, chooseProjectRunner, downloadReportJson, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
 import { initializeDisabled } from '../components/initializeDisabled'
 
 import { TrafficImport } from '../components/TrafficImport'
+import { TEST_INTENTS, TEST_INTENT_ORDER } from '../workspace/testIntents'
 import { ApprovalSummary } from "../components/review/ApprovalSummary"
 import { PlanAssistant } from "../components/review/PlanAssistant"
 import { ApprovalBlocked, ReviewFindings, ReviewJourneys } from '../components/review/ReviewJourneys'
@@ -143,6 +144,30 @@ return <>
 <p className={"hint"}>
 {"Describe the user journey, choose the requests it needs, then set the traffic and pass rules."}
 </p>
+<fieldset className="intent-picker" aria-describedby="draftTestIntentHint">
+  <legend>What do you need to prove?</legend>
+  <p className="hint" id="draftTestIntentHint">Pick the question this test should answer. PerfAgent sets a starting workload and requirement lines you can edit below.</p>
+  <div className="intent-options">
+    {TEST_INTENT_ORDER.map(id => { const intent = TEST_INTENTS[id]; return (
+      <label className="intent-card" key={id}>
+        <input type="radio" name="draftTestIntentChoice" value={id} onChange={() => applyTestIntent(id)} aria-labelledby={'intentLabel-' + id + ' intentQuestion-' + id} aria-describedby={'intentDetail-' + id} />
+        <span className="intent-card-body">
+          <strong id={'intentLabel-' + id}>{intent.label}</strong>
+          <span className="intent-question" id={'intentQuestion-' + id}>{intent.question}</span>
+          <span className="intent-detail" id={'intentDetail-' + id}>
+            <small><b>Use it</b> {intent.whenToUse}</small>
+            <small><b>Report answers</b> {intent.reportAnswers}</small>
+            <small className="muted">{intent.workloadSummary}</small>
+          </span>
+        </span>
+      </label>) })}
+  </div>
+  <input type="hidden" id="draftTestIntent" defaultValue="" />
+  <div className="intent-picker-footer">
+    <p id="draftTestIntentStatus" className="hint" role="status" />
+    <button type="button" className="btn ghost sm" id="draftTestIntentClear" hidden onClick={clearTestIntent}>Clear choice</button>
+  </div>
+</fieldset>
 <div className="describe-section">
   <h3>Target and journey</h3>
   <div className="grid2">
@@ -177,7 +202,8 @@ return <>
 </div>
 <div className="describe-section describe-load" onInput={updateDescribeWorkload} onChange={updateDescribeWorkload}>
   <h3>Traffic and duration</h3>
-  <fieldset className="traffic-presets"><legend>Choose a starting workload</legend>
+  <fieldset className="traffic-presets" aria-describedby="trafficPresetsHint"><legend>Choose a starting workload</legend>
+    <p className="hint" id="trafficPresetsHint">Choosing what to prove above already sets one. Use these to fine-tune; your choice above stays.</p>
     {Object.entries({Smoke:'1 user · 10 seconds',Average:'10 users · 1 minute',Stress:'20 users · 2 minutes',Spike:'20 users · 1 minute',Soak:'5 users · 10 minutes'}).map(([name,detail])=><button className="btn ghost" key={name} type="button" onClick={()=>applyDescribePreset(name)}><strong>{name}</strong><small>{detail}</small></button>)}
   </fieldset>
   <div className="grid2">
@@ -1190,7 +1216,9 @@ return <>
   <div className="rpt-hero na" id="verdictHero">
     <span className="report-run-dot" aria-hidden="true" />
     <div>
+      <p className="report-question" id="reportQuestion" hidden />
       <h2 className="rpt-hero-title" id="verdictHeadline">Waiting for a finished run…</h2>
+      <p className="report-answer" id="reportAnswer" hidden />
       <ul id="reportImpact" className="report-impact" hidden />
       <div className="rpt-hero-sub" id="verdictSub" />
       <a id="reportFailureJump" className="report-failure-jump" href="#reportFailureEvidence" hidden onClick={event => {
@@ -1225,6 +1253,14 @@ return <>
     </div>
   ))}
 </div>
+<section id="reportScorecard" className="report-scorecard" aria-labelledby="reportScorecardTitle" hidden>
+  <div className="section-header">
+    <h2 id="reportScorecardTitle">Release requirements</h2>
+    <span className="pill" id="reportScorecardSummary" />
+  </div>
+  <p className="hint">Each statement from the test description is judged only by the checks, pass rules and rate linked to it at approval.</p>
+  <ul className="req-cards" id="reportScorecardCards" />
+</section>
 <section id="reportReleaseReadiness" className="release-panel" aria-labelledby="releaseReadinessTitle" hidden>
   <div id="reportReleaseDecision" />
   <details className="release-howto" id="releaseHowTo">
@@ -1272,6 +1308,7 @@ return <>
 <aside className="report-evidence-summary" id="reportEvidenceSummary" aria-label="Key evidence" hidden />
 </div>
 <section id="reportTrafficDelivery" className="traffic-delivery" hidden />
+<section id="reportCapacity" className="capacity-report" aria-label="Capacity by stage" hidden />
 <section id="reportReleaseComparison" className="release-comparison" aria-label="Baseline comparison" hidden />
 <nav className="workflow-jump-links" aria-label="Report evidence">
   <a href="#reportHighlights">Threshold results</a>

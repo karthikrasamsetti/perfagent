@@ -403,6 +403,19 @@ class DataFile(BaseModel):
         return v
 
 
+TestIntent = Literal["release", "peak", "breaking_point", "spike", "endurance", "rate_limit", "smoke"]
+"""The question a test answers. Reports frame their answer around it.
+
+release         Does the release meet its requirements at expected traffic?
+peak            Will a planned peak or seasonal event be handled?
+breaking_point  What is the highest load that still meets the requirements?
+spike           Does the system survive and recover from a sudden burst?
+endurance       Does performance hold steady over a long run?
+rate_limit      Does throttling start where expected, without other failures?
+smoke           Does the journey work at all before a bigger test?
+"""
+
+
 class SuccessCriterion(BaseModel):
     """A business statement from Describe and the executable evidence that proves it.
 
@@ -431,6 +444,7 @@ class LoadModel(BaseModel):
     thresholds: list[Threshold] = Field(default_factory=list)
     data_file: DataFile | None = None
     success_criteria: list[SuccessCriterion] = Field(default_factory=list, max_length=30)
+    test_intent: TestIntent | None = None
     headers: dict[str, str] = Field(default_factory=dict)
     environment: str = Field(default="", description="Environment label (dev/staging/prod).")
     insecure_tls: bool = Field(default=False, description="Skip TLS verification (test hosts only).")
@@ -441,7 +455,7 @@ class LoadModel(BaseModel):
 
     @model_serializer(mode="wrap")
     def serialize_model(self, serialize):
-        return _omit_defaults(serialize(self), self, {"request_timeout_seconds": None, "success_criteria": []})
+        return _omit_defaults(serialize(self), self, {"request_timeout_seconds": None, "success_criteria": [], "test_intent": None})
 
     @property
     def iteration_time_unit_seconds(self) -> int:

@@ -51,6 +51,9 @@ class Aggregator:
         self._failed_checks_by_scope = Counter()
         self._failure_examples = defaultdict(dict)
         self._phases: dict[str, dict[str, list[float]]] = {}
+        self.throttled = 0                  # HTTP 429 responses (rate limited)
+        self._window_from = 0
+        self._window_started = self._start
 
     def add_point(self, obj: dict) -> None:
         metric = obj.get("metric")
@@ -104,6 +107,8 @@ class Aggregator:
             status = str(tags.get("status", ""))
             if status.isascii() and status.isdigit() and len(status) <= 3:
                 self._status_codes[name][status] += int(value)
+            if status == "429":
+                self.throttled += int(value)
 
         elif metric == "http_req_failed":
             if value:
@@ -137,6 +142,20 @@ class Aggregator:
                     if phase not in {"Ramp up", "Steady state", "Ramp down", "Graceful stop"}:
                         phase = ""
                     self._failed_checks_by_scope[(endpoint, check_name, phase)] += 1
+
+    def latency_window(self, min_seconds: float) -> dict | None:
+        """p95 of the requests completed since the previous window, once it spans min_seconds.
+
+        Live samples otherwise hold running totals; windows let reports describe each stage.
+        """
+        now = time.time()
+        if now - self._window_started < min_seconds:
+            return None
+        window = self._durations[self._window_from:]
+        result = {"seconds": round(now - self._window_started, 2), "requests": len(window),
+                  "p95": self._pctl(window, 95) if window else None}
+        self._window_from, self._window_started = len(self._durations), now
+        return result
 
     def _pctl(self, arr: list[float], p: float) -> float:
         if not arr:

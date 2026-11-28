@@ -13,6 +13,12 @@ class EvidenceModel(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
 
+class SampleWindow(EvidenceModel):
+    seconds: Number
+    requests: Count
+    p95: Number | None
+
+
 class Sample(EvidenceModel):
     t: Number
     rps: Number
@@ -20,6 +26,18 @@ class Sample(EvidenceModel):
     err: Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)] | None
     active_vus: Count | None
     dropped_iterations: Count
+    # Running totals and the latency window since the previous sample (newer collectors).
+    requests: Count | None = None
+    failed: Count | None = None
+    throttled: Count | None = None
+    window: SampleWindow | None = None
+
+    @model_validator(mode="after")
+    def valid_totals(self):
+        if self.requests is not None and any(value is not None and value > self.requests
+                                             for value in (self.failed, self.throttled)):
+            raise ValueError("Unexpected CI sample counts.")
+        return self
 
 
 class Endpoint(EvidenceModel):

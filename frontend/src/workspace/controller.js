@@ -7,8 +7,10 @@
 import { ApiError, requestJson } from '../api/client'
 import { resolveRoute } from '../routing/routes'
 import { maxTrafficBytes, summarizeTraffic } from './trafficSummary'
+import { renderCapacityReport } from './capacityReport'
 import { journeyRouteOptions, normalizedJourneyWeights } from './journeyWeights'
 import { analyzePlan, sortFindings } from './reviewModel'
+import { TEST_INTENTS, intentQuestion, intentTemplateText, isReplaceableRequirementText, isTestIntent } from './testIntents'
 
 let projects=[],currentProject=null,editingProjectId=null,newTestName='',importAfterProject=false,savedWorkloads=[];
 let currentPlanId=null, currentScriptId=null, currentDataFileId=null, currentRunId=null, pollTimer=null;
@@ -539,6 +541,74 @@ export function updateDescribeWorkload(){
   }[schedule];
   const userLabel=['rate','journey-rate','ramping-arrival-rate'].includes(schedule)?'preallocated VUs':'VUs';
   output.textContent=[settings?.[0] !== undefined&&settings[0]!==''?settings.join(' '):'',users?users+' '+userLabel:'',duration?duration+' s':''].filter(Boolean).join(' · ');
+  refreshIntentTemplate();
+}
+
+/* ---------- "What do you need to prove?" (test intent) ---------- */
+function intentRequestRate(){
+  return document.getElementById('draftSchedule')?.value==='rate'?document.getElementById('draftRequestRate').valueAsNumber:null;
+}
+function selectedTestIntent(){
+  const value=document.getElementById('draftTestIntent')?.value;
+  return isTestIntent(value)?value:null;
+}
+export function syncTestIntentChoice(){
+  const intent=selectedTestIntent();
+  for(const radio of document.querySelectorAll('input[name="draftTestIntentChoice"]'))radio.checked=radio.value===intent;
+  const clear=document.getElementById('draftTestIntentClear');
+  if(clear)clear.hidden=!intent;
+}
+// Rewrite the requirement lines only while they are still exactly what the picker wrote.
+function refreshIntentTemplate(){
+  const intent=selectedTestIntent(), box=document.getElementById('draftCheckGoal');
+  if(!intent||!box||!box.dataset.intentTemplate||box.value.trim()!==box.dataset.intentTemplate.trim())return;
+  const text=intentTemplateText(intent,intentRequestRate());
+  if(text!==box.value){box.value=text;box.dataset.intentTemplate=text;}
+}
+export function applyTestIntent(intent){
+  const info=TEST_INTENTS[intent];
+  if(!info)return;
+  document.getElementById('draftTestIntent').value=intent;
+  syncTestIntentChoice();
+  const workload=info.workload;
+  const set=(id,value)=>{document.getElementById(id).value=String(value);};
+  if(workload.kind==='preset')applyDescribePreset(workload.preset);
+  else{
+    for(const id of ['draftRampUp','draftHold','draftRampDown'])set(id,'');
+    set('profileType','ramp');set('duration',workload.duration);set('maxUsers',workload.maxUsers);
+    if(workload.kind==='rate'){
+      set('draftSchedule','rate');
+      document.getElementById('draftRampRate').checked=true;
+      // Point the tester at the seasonal calculator when no target is set yet.
+      if(!document.getElementById('draftRequestRate').value){
+        const calculator=document.getElementById('historicalPeakRate')?.closest('details');
+        if(calculator)calculator.open=true;
+      }
+    }else{
+      set('draftSchedule','ramping-arrival-rate');set('draftStartRate',workload.startRate);
+      workload.stages.forEach(([duration,target],index)=>{set('draftRateDuration'+index,duration);set('draftRateTarget'+index,target);});
+    }
+  }
+  const box=document.getElementById('draftCheckGoal');
+  const replace=isReplaceableRequirementText(box.value,box.dataset.intentTemplate||'');
+  if(replace){
+    const text=intentTemplateText(intent,intentRequestRate());
+    box.value=text;box.dataset.intentTemplate=text;
+  }
+  updateDescribeWorkload();
+  const status=document.getElementById('draftTestIntentStatus');
+  if(status)status.textContent=info.label+' selected. Workload set to '+info.workloadSummary+'. '+
+    (replace?'Requirement lines added below; edit them to match your release.':'Your requirement lines were kept.')+
+    (workload.kind==='rate'&&!document.getElementById('draftRequestRate').value?' Enter or calculate the target requests per second.':'');
+}
+export function clearTestIntent(){
+  document.getElementById('draftTestIntent').value='';
+  const box=document.getElementById('draftCheckGoal');
+  if(box.dataset.intentTemplate&&box.value.trim()===box.dataset.intentTemplate.trim())box.value='';
+  delete box.dataset.intentTemplate;
+  syncTestIntentChoice();
+  const status=document.getElementById('draftTestIntentStatus');
+  if(status)status.textContent='';
 }
 
 function setWorkflowBusy(button, busy){
@@ -557,7 +627,7 @@ function invalidWorkflowField(input, message, feedbackId){
 }
 
 const describeDraftFields=[
-  'target','goal','draftCheckGoal','draftSchedule','duration','profileType','draftRequestRate','draftJourneyRate',
+  'draftTestIntent','target','goal','draftCheckGoal','draftSchedule','duration','profileType','draftRequestRate','draftJourneyRate',
   'draftIterations','draftStartRate','draftRampUp','draftHold','draftRampDown','maxUsers',
   'draftP95','draftErrorRate',...[0,1,2].flatMap(index=>['draftRateDuration'+index,'draftRateTarget'+index]),
 ];
@@ -620,6 +690,8 @@ export async function restoreWorkspaceDraft(stage,button){
         if(typeof draft.fields?.[id]==='string')document.getElementById(id).value=draft.fields[id];
       }
       document.getElementById('draftRampRate').checked=draft.rampRequestRate===true;
+      if(!isTestIntent(document.getElementById('draftTestIntent').value))document.getElementById('draftTestIntent').value='';
+      syncTestIntentChoice();
       if(typeof draft.sampledRate==='string')document.getElementById('draftRequestRate').dataset.trafficRate=draft.sampledRate;
       document.getElementById('endpoints').replaceChildren();
       for(const endpoint of draft.endpoints){
@@ -734,6 +806,7 @@ async function doPlan(){
       goal:[document.getElementById('goal').value.trim(),document.getElementById('draftCheckGoal').value.trim()].filter(Boolean).join('\n'),
       success_criteria:document.getElementById('draftCheckGoal').value.split('\n').map(line=>line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/,'').trim()).filter(Boolean).slice(0,30),
       max_users:users, duration_seconds:duration, profile_type:profileType, endpoints:eps,
+      ...(selectedTestIntent()?{test_intent:selectedTestIntent()}:{}),
       ...(rate?{target_request_rate:rate, ramp_request_rate:document.getElementById("draftRampRate").checked, ...(document.getElementById('draftRequestRate').dataset.trafficRate===String(rate)?{traffic_sample_rate:true}:{})}:{}), ...(journeyRate?{target_iteration_rate:journeyRate}:{}), ...(stages?{stages}:{}),
       ...(executorOptions?{executor_options:executorOptions}:{}), ...(rules.length?{thresholds:rules}:{})};
     const moveFocus=document.activeElement===button;
@@ -957,7 +1030,8 @@ function renderSummary(){
     const value=rule.metric==='error_rate'?Number((rule.value*100).toPrecision(15))+'%':rule.value+' ms';
     return '<li><span>'+esc(labels[rule.metric]||rule.metric)+'</span><strong>'+esc(rule.op+' '+value)+'</strong></li>';
   }).join('');
-  summary.innerHTML='<h3>What will run</h3><p>'+esc(requestCount)+' '+(requestCount===1?'request':'requests')+' across '+
+  const question=intentQuestion(planModel.test_intent);
+  summary.innerHTML='<h3>What will run</h3>'+(question?'<p class="review-intent"><strong>Question this test answers:</strong> '+esc(question)+'</p>':'')+'<p>'+esc(requestCount)+' '+(requestCount===1?'request':'requests')+' across '+
     esc(scenarios.length)+' '+(scenarios.length===1?'journey':'journeys')+'</p><div class="review-summary-load"><strong>'+
     esc(requestRate?requestRate+' requests/s':arrival?arrival+' iterations/s':
       iterations!=null?plannedIterations+' planned iterations':
@@ -1025,6 +1099,24 @@ export function reviewSnapshot(){
   return {requirements:approvalRequirements,catalog:approvalCatalog,draftEvidence:draftEvidence?.id===currentPlanId?draftEvidence:null,version:planVersion,planId:currentPlanId,plan:planModel,findings:reviewFindings,blocking:reviewBlocking,
     dataColumns:[...(dataColumns||[])],dataFileId:currentDataFileId,headers:planModel?readHeaders():{},
     sources:inputs?{snapshot:inputs.snapshot,sources:inputs.sources}:null};
+}
+/** The tester's own requirements, one card each, directly under the headline numbers. */
+function renderRequirementScorecard(evidence,outcomeTone){
+  const section=document.getElementById('reportScorecard');
+  if(!section)return;
+  const criteria=evidence?.success_criteria||[];
+  section.hidden=!criteria.length;
+  if(!criteria.length)return;
+  const met=criteria.filter(row=>row.result==='Met').length;
+  const badge=document.getElementById('reportScorecardSummary');
+  badge.textContent=evidence.success_criteria_summary||(met+' of '+criteria.length+' met');
+  badge.className='pill '+(met===criteria.length?'pass':criteria.some(row=>row.result==='Not met')?'fail':'na');
+  document.getElementById('reportScorecardCards').innerHTML=criteria.map(row=>{
+    const tone=outcomeTone(row.result);
+    return '<li class="req-card '+tone+'"><span class="pill '+tone+'">'+esc(row.result)+'</span><strong>'+esc(row.text)+'</strong>'+
+      (row.evidence.length?'<ul>'+row.evidence.map(item=>'<li><span>'+esc(item.description)+'</span><span class="req-measure">'+esc(item.measured)+
+        ' · '+esc(item.result)+'</span></li>').join('')+'</ul>':'<p class="muted">No linked check, pass rule or rate.</p>')+'</li>';
+  }).join('');
 }
 /** Links to checks, pass rules or the rate already in the plan that measure a requirement. */
 export async function suggestCriterionLinks(text){
@@ -2365,7 +2457,7 @@ function renderReport(j){
     setK('kRequests', s.requests==null?'Unavailable':s.requests.toLocaleString());
     const er=s.error_rate==null?null:s.error_rate*100; const erEl=document.getElementById('kErr');
     if(erEl){ erEl.textContent=er==null?'Unavailable':er.toFixed(2)+'%'; erEl.classList.toggle('bad', er>0); }
-    const targetRps=j.evidence?.metrics.target_rps??(j.execution?.script_edited?null:j.execution?.target_request_rate);
+    const targetRps=j.evidence?.metrics?.target_rps??(j.execution?.script_edited?null:j.execution?.target_request_rate);
     setK('kRps', s.rps==null?'Unavailable':s.rps.toFixed(2)+(targetRps!=null?' / '+targetRps:'')+' req/s');
     const p95Rule=(j.verdict.checks||[]).find(check=>check.metric==='p95_ms'&&check.target!=null);
     setK('kP95',lat.p95_ms==null?'Unavailable':Number(lat.p95_ms.toFixed(2))+' ms');
@@ -2375,6 +2467,7 @@ function renderReport(j){
     setK('kP99', lat.p99_ms==null?'Unavailable':Number(lat.p99_ms.toFixed(2))+' ms');
     setK('kAvg', lat.avg_ms==null?'Unavailable':Number(lat.avg_ms.toFixed(2))+' ms');
     renderTrafficDelivery('reportTrafficDelivery',j.evidence?.traffic_delivery);
+    renderCapacityReport(document.getElementById('reportCapacity'),j.evidence?.capacity,j.evidence?.throttling);
     const outcomes=document.getElementById('reportTrafficDelivery');
     const requirements=j.evidence?.requirements||[];
     const outcomeTone=result=>result==='Met'?'pass':result==='Breached'||result==='Not met'?'fail':'na';
@@ -2386,19 +2479,7 @@ function renderReport(j){
         requirements.map(rule=>'<tr data-requirement="'+esc(rule.id)+'">'+['scope','requirement','limit','measured'].map(key=>'<td>'+esc(rule[key]??rule.metric??'')+'</td>').join('')+outcomeCell(rule.result)+'</tr>').join('')+'</tbody></table></div>';
       outcomes.prepend(panel);
     }
-    const criteria=j.evidence?.success_criteria||[];
-    if(criteria.length){
-      outcomes.hidden=false;
-      const panel=document.createElement('section');
-      panel.className='report-criteria';
-      panel.innerHTML='<h2 id="reportCriteriaTitle">Release requirements</h2><p class="hint">'+esc(j.evidence.success_criteria_summary||'')+
-        '. Each statement from the test description is judged only by the checks, pass rules and rate linked to it at approval.</p>'+
-        '<div class="table-scroll"><table aria-labelledby="reportCriteriaTitle"><thead><tr><th>Requirement</th><th>Outcome</th><th>Evidence</th></tr></thead><tbody>'+
-        criteria.map(row=>'<tr><td>'+esc(row.text)+'</td>'+outcomeCell(row.result)+'<td>'+(row.evidence.length?'<ul class="plain">'+row.evidence.map(item=>
-          '<li>'+esc(item.description)+' · '+esc(item.measured)+' · <strong>'+esc(item.result)+'</strong></li>').join('')+'</ul>':'<span class="muted">No linked check, pass rule or rate.</span>')+'</td></tr>').join('')+
-        '</tbody></table></div>';
-      outcomes.prepend(panel);
-    }
+    renderRequirementScorecard(j.evidence,outcomeTone);
     if(j.evidence?.http_statuses?.length){
       outcomes.hidden=false;
       const summary=document.createElement('p');
@@ -2475,6 +2556,12 @@ function renderReport(j){
       v===true?'k6 PASS — all thresholds met':v===false?'k6 FAIL — a threshold was breached':'Inconclusive — no final verdict';
     hero.className='rpt-hero '+(summary?.tone || (v===false||release==='blocked'?'fail':v===true?'pass':'na'));
     document.getElementById('verdictHeadline').textContent=summary?.headline || outcomeLabel;
+    const question=document.getElementById('reportQuestion');
+    question.textContent=j.evidence?.question?j.evidence.question.label+' · '+j.evidence.question.question:'';
+    question.hidden=!j.evidence?.question;
+    const answer=document.getElementById('reportAnswer');
+    answer.textContent=j.evidence?.capacity?.answer||'';
+    answer.hidden=!answer.textContent;
     const impact=document.getElementById('reportImpact');
     impact.replaceChildren(...(summary?.reasons||[]).map(reason=>{
       const line=document.createElement('li');
@@ -3752,6 +3839,7 @@ export async function updateVerifyExecution(){
     const execution=result.execution||{};
     const generated=execution.generated===true&&!execution.script_edited;
     const label=[
+      ['Question this test answers',generated&&currentPlanId&&planModel?intentQuestion(planModel.test_intent):null],
       ['Saved script',document.getElementById('scriptMeta').textContent],
       ['Target configured in the plan',result.target],
       ['Environment',execution.environment],
@@ -4290,6 +4378,10 @@ function startNamedTest(){
   document.getElementById('draftErrorRate').value='';
   window.dispatchEvent(new Event('perfagent:reset-traffic'));
   document.getElementById('draftCheckGoal').value='';
+  delete document.getElementById('draftCheckGoal').dataset.intentTemplate;
+  document.getElementById('draftTestIntent').value='';
+  syncTestIntentChoice();
+  document.getElementById('draftTestIntentStatus').textContent='';
   document.getElementById('draftRampRate').checked=true;
   delete document.getElementById('draftRequestRate').dataset.trafficRate;
   document.getElementById('draftSchedule').value='users';

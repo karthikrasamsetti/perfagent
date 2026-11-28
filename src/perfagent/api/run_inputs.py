@@ -45,6 +45,39 @@ def planned_phases(model: LoadModel) -> list[dict]:
     return phases
 
 
+def planned_stages(model: LoadModel) -> list[dict]:
+    """Planned load per stage, for stage-by-stage capacity findings.
+
+    Each stage ramps linearly from `start_load` to `target_load` in `unit`
+    (VUs, req/s or iterations/s) between `start_s` and `end_s`.
+    """
+    profile = model.load_profile
+    options = profile.executor_options
+    stages = []
+    if options and options.executor == "ramping-arrival-rate":
+        unit = "req/s" if profile.target_request_rate else "iterations/s"
+        elapsed, load = 0, options.start_rate
+        for stage in options.rate_stages:
+            stages.append({"index": len(stages) + 1, "start_s": elapsed, "end_s": elapsed + stage.duration_seconds,
+                           "unit": unit, "start_load": load, "target_load": stage.target_rate})
+            elapsed, load = elapsed + stage.duration_seconds, stage.target_rate
+        return stages
+    if options:
+        return [{"index": 1, "start_s": 0, "end_s": profile.total_seconds, "unit": "VUs",
+                 "start_load": profile.peak_users, "target_load": profile.peak_users}]
+    if profile.arrival_rate:
+        rate = profile.target_request_rate or model.planned_iteration_rate
+        unit = "req/s" if profile.target_request_rate else "iterations/s"
+        return [{"index": 1, "start_s": 0, "end_s": profile.total_seconds, "unit": unit,
+                 "start_load": rate, "target_load": rate}]
+    elapsed, users = 0, profile.start_users
+    for stage in profile.stages:
+        stages.append({"index": len(stages) + 1, "start_s": elapsed, "end_s": elapsed + stage.duration_seconds,
+                       "unit": "VUs", "start_load": users, "target_load": stage.target_users})
+        elapsed, users = elapsed + stage.duration_seconds, stage.target_users
+    return stages
+
+
 def script_workload_version(content: str, model_json: str, data_content: str) -> str:
     return hashlib.sha256((content + model_json + data_content).encode()).hexdigest()
 
@@ -72,6 +105,7 @@ def freeze_script(session, script, model: LoadModel, *, generated=False):
         "workload_version": signature,
         "data_version": hashlib.sha256(content.encode()).hexdigest() if content else None,
         "environment": model.environment,
+        "test_intent": model.test_intent,
         "duration_seconds": model.load_profile.total_seconds,
         "peak_users": model.load_profile.peak_users,
         "arrival_rate": model.load_profile.arrival_rate,
@@ -83,6 +117,7 @@ def freeze_script(session, script, model: LoadModel, *, generated=False):
         "executor": model.load_profile.executor,
         "planned_iterations": model.load_profile.planned_iterations,
         "generated": generated,
+        **({"planned_stages": planned_stages(model)} if generated else {}),
     }
     saved = ScriptSnapshotRow(script_id=script.id, load_model_json=model_json,
                               data_filename=filename, data_content=content,

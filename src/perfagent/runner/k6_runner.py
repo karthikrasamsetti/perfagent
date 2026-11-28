@@ -449,6 +449,8 @@ def _collect_run(
 
 def _stream_metrics(run: RunState, proc: subprocess.Popen, sink: MetricsSink | None = None) -> None:
     last_snapshot = 0.0
+    planned = (run.metadata or {}).get("duration_seconds")
+    window_seconds = max(5.0, planned / 200) if type(planned) in (int, float) and planned > 0 else 5.0
     assert proc.stdout is not None
     for line in proc.stdout:
         line = line.strip()
@@ -481,10 +483,19 @@ def _stream_metrics(run: RunState, proc: subprocess.Popen, sink: MetricsSink | N
                                 "p95": run.snapshot.get("latency", {}).get("p95_ms"),
                                 "active_vus": run.snapshot.get("active_vus"),
                                 "err": run.snapshot.get("error_rate", 0) * 100,
-                                "dropped_iterations": run.snapshot.get("dropped_iterations")})
+                                "dropped_iterations": run.snapshot.get("dropped_iterations"),
+                                # Running totals and a latency window let reports split the run by stage.
+                                "requests": run.snapshot.get("requests"),
+                                "failed": run.snapshot.get("failed"),
+                                "throttled": run._agg.throttled})
+            window = run._agg.latency_window(window_seconds)
+            if window:
+                run.samples[-1]["window"] = window
             if len(run.samples) > 1200:
                 first_drop = next((index for index, sample in enumerate(run.samples)
                                    if sample.get("dropped_iterations")), None)
+                # Planned runs record about 200 latency windows; keep each one while that holds.
+                keep_windows = sum("window" in sample for sample in run.samples) <= 400
                 run.samples = [sample for index, sample in enumerate(run.samples)
-                               if index % 2 == 0 or index == first_drop]
+                               if index % 2 == 0 or index == first_drop or keep_windows and "window" in sample]
             last_snapshot = now

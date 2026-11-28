@@ -155,8 +155,10 @@ def test_html_export_lists_release_requirements():
         target="https://shop.test", tool="k6", status="finished", execution=_execution(model),
         snapshot={"checks_by_scope": [{"endpoint": "Checkout", "check": "orderId exists", "passed": 5, "failed": 0}]},
         verdict={"overall_passed": True, "checks": []}, narrative=Narrative(headline="Passed", summary="ok"))
-    assert "<h2>Release requirements</h2>" in html
+    assert '<h2 id="release-requirements">Release requirements</h2>' in html
+    assert html.index("Release requirements") < html.index("What happened")
     assert "1 of 2 met · 1 not measured" in html
+    assert "Not measured: “Customers love the new theme”" in html
     assert "Checkout · orderId exists · 100% passed (0 of 5 failed) · Met" in html
     assert "No linked check, pass rule or rate." in html
 
@@ -165,3 +167,25 @@ def test_catalog_deduplicates_and_describes_kinds():
     model = _drafted(["Checkout must return an order ID at 125 req/s"])
     kinds = {item["kind"] for item in requirement_catalog(model)}
     assert kinds == {"threshold", "check", "traffic"}
+
+
+def test_headline_leads_with_requirements_and_states_the_question():
+    from perfagent.analyzer.report_evidence import report_evidence
+    model = _drafted(["Checkout must return an order ID", "Checkout p95 under 800 ms"])
+    execution = {**_execution(model), "test_intent": "peak"}
+    snapshot = {"checks_by_scope": [{"endpoint": "Checkout", "check": "orderId exists", "passed": 90, "failed": 10}]}
+    verdict = {"overall_passed": True, "checks": [
+        {"metric": "p95_ms", "op": "<", "target": 800.0, "actual": 640, "passed": True, "step": "Checkout"}]}
+    evidence = report_evidence({"execution": execution, "snapshot": snapshot, "verdict": verdict, "status": "finished"})
+    summary = evidence["stakeholder_summary"]
+    assert (summary["headline"], summary["tone"]) == ("1 of 2 requirements not met", "fail")
+    assert summary["reasons"][0] == ("Not met: “Checkout must return an order ID” "
+                                     "(Checkout · orderId exists · 90% passed (10 of 100 failed))")
+    assert evidence["question"] == {"intent": "peak", "label": "Peak event",
+                                    "question": "Will we handle the planned peak?"}
+    snapshot["checks_by_scope"][0].update(passed=100, failed=0)
+    evidence = report_evidence({"execution": execution, "snapshot": snapshot, "verdict": verdict, "status": "finished"})
+    assert evidence["stakeholder_summary"]["headline"] == "All 2 requirements met"
+    # A stopped run keeps the partial-results headline; requirements never read as met.
+    evidence = report_evidence({"execution": execution, "snapshot": snapshot, "verdict": verdict, "status": "stopped"})
+    assert evidence["stakeholder_summary"]["headline"].startswith("Run stopped")

@@ -198,6 +198,8 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
             headers["Authorization"] = "Bearer ${" + auth_var + "}"
             model.headers = headers
 
+    model.test_intent = request.test_intent
+
     # 6. Trace the tester's success criteria to checks and pass rules.
     from perfagent.planner.criteria import link_success_criteria
     link_success_criteria(model, request.success_criteria, request.endpoints,

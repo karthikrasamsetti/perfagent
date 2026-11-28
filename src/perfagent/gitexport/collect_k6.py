@@ -62,6 +62,9 @@ class Evidence:
         self.requests = self.failed = self.drops = 0
         self.vus = None
         self.durations = Durations()
+        self.window = Durations()
+        self.window_started = self.started
+        self.throttled = 0
         self.endpoints = {}
         self.checks = {}
         self.failed_scopes = {}
@@ -89,10 +92,13 @@ class Evidence:
             return
         if metric == "http_reqs":
             self.requests += int(value)
+            if str(tags.get("status", "")) == "429":
+                self.throttled += int(value)
         elif metric == "http_req_failed":
             self.failed += int(value)
         elif metric == "http_req_duration":
             self.durations.add(value)
+            self.window.add(value)
         elif metric == "vus":
             self.vus = int(value)
         elif metric == "dropped_iterations":
@@ -137,10 +143,15 @@ class Evidence:
             item["checks_failed"] = (item["checks_failed"] or 0) + int(not value)
 
     def sample(self):
-        elapsed = max(.001, time.monotonic() - self.started)
+        now = time.monotonic()
+        elapsed = max(.001, now - self.started)
+        # Running totals plus one latency window since the previous sample let reports split stages.
+        window = {"seconds": round(max(0, now - self.window_started), 3), "requests": self.window.count, "p95": self.window.p95()}
+        self.window, self.window_started = Durations(), now
         return {"t": round(elapsed, 3), "rps": round(self.requests / elapsed, 4),
                 "p95": self.durations.p95(), "err": round(min(1, self.failed / self.requests) * 100, 4) if self.requests else None,
-                "active_vus": self.vus, "dropped_iterations": self.drops}
+                "active_vus": self.vus, "dropped_iterations": self.drops,
+                "requests": self.requests, "failed": min(self.failed, self.requests), "throttled": self.throttled, "window": window}
 
     def record(self, sample):
         if len(self.samples) >= 120:

@@ -436,3 +436,49 @@
   .migration-fidelity { padding: 12px; }
   .migration-fidelity th, .migration-fidelity td { padding: 6px; }
 }
+
+/* Report: the tester's requirements lead the evidence */
+.report-question { margin: 0 0 .35rem; font-size: .82rem; font-weight: 650; letter-spacing: .01em; color: var(--blue, #2563a8); }
+.report-question[hidden], .report-answer[hidden] { display: none; }
+.report-answer { margin: .45rem 0 .2rem; max-width: 70ch; font-size: 1rem; font-weight: 600; line-height: 1.45; }
+.report-scorecard { padding: clamp(1rem, 2.5vw, 1.75rem) clamp(1rem, 3vw, 2.5rem) .5rem; }
+.report-scorecard[hidden] { display: none; }
+.report-scorecard .section-header { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.report-scorecard h2 { margin: 0; font-size: 1.15rem; }
+.req-cards { list-style: none; margin: .75rem 0 0; padding: 0; display: grid; gap: .75rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); }
+.req-card { display: flex; flex-direction: column; gap: .45rem; padding: .9rem 1rem; border: 1px solid var(--line, #dfe6ef);
+  border-inline-start: 4px solid var(--amber, #9a6412); border-radius: .7rem; background: var(--card, #fff); min-width: 0; }
+.req-card.pass { border-inline-start-color: var(--teal-d, #0f766e); }
+.req-card.fail { border-inline-start-color: var(--red, #b4342b); }
+.req-card > .pill { align-self: flex-start; }
+.req-card strong { font-size: .98rem; line-height: 1.35; overflow-wrap: anywhere; }
+.req-card ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; font-size: .82rem; }
+.req-card li { display: grid; gap: .1rem; padding-top: .35rem; border-top: 1px dashed var(--line, #dfe6ef); overflow-wrap: anywhere; }
+.req-card .req-measure { color: var(--muted, #596b82); font-variant-numeric: tabular-nums; }
+.req-card p { margin: 0; font-size: .82rem; }
+
+/* Describe: "What do you need to prove?" test intent picker */
+.intent-picker { border:0; padding:0; margin:0 0 1rem; min-width:0; }
+.intent-picker legend { font-size:16px; font-weight:650; letter-spacing:-.015em; padding:0; margin-bottom:.25rem; }
+.intent-options { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap:.5rem; margin-top:.5rem; }
+.intent-card { display:flex; gap:.6rem; align-items:flex-start; padding:.7rem .8rem; border:1px solid var(--line); border-radius:.6rem; background:var(--card, #fff); cursor:pointer; min-width:0; }
+.intent-card input[type="radio"] { width:1.05rem; height:1.05rem; min-width:0; margin:.2rem 0 0; padding:0; flex:0 0 auto; accent-color:var(--teal); }
+.intent-card-body { flex:1 1 auto; }
+.intent-card:hover { border-color:var(--teal); }
+.intent-card:has(input:checked) { border-color:var(--teal); box-shadow:inset 0 0 0 1px var(--teal); }
+.intent-card:has(input:focus-visible) { outline:2px solid var(--teal); outline-offset:2px; }
+.intent-card-body { display:grid; gap:.2rem; min-width:0; overflow-wrap:anywhere; }
+.intent-question { font-weight:500; }
+.intent-detail { display:grid; gap:.15rem; color:var(--muted); }
+.intent-detail small { font-size:12.5px; }
+.intent-picker-footer { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; justify-content:space-between; }
+.intent-picker-footer .hint:empty { display:none; }
+.traffic-presets > .hint { flex-basis:100%; margin:0; }
+.review-intent { margin:.25rem 0 .5rem; }
+
+/* Report: capacity by stage (tracker #41) */
+.capacity-report { margin-block: 1rem; }
+.capacity-report .capacity-answer { max-width: 70ch; }
+.capacity-report td .pill { white-space: nowrap; }
+.capacity-report .capacity-breach { font-size: .85em; overflow-wrap: anywhere; }

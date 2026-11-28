@@ -22,7 +22,15 @@ Main path: **Describe → Review plan → Verify → Run → Report**.
 
 ## Where we are
 
-### Latest batch (2026-11-28, uncommitted on top of `92c0ae2`)
+### Latest batch (2026-11-28, uncommitted on top of `b4f6a8f`)
+
+| Area | What now works |
+| --- | --- |
+| **Test purpose** | `LoadModel.test_intent` (release, peak, breaking_point, spike, endurance, rate_limit or smoke). The Describe picker (`frontend/src/workspace/testIntents.ts`, mirrored by `planner/intents.py`; a test keeps the two in sync) sets the workload and requirement templates. Review and Verify show the question; run metadata stores it. |
+| **Capacity by stage (#41)** | `analyzer/capacity.py` judges each planned stage (`planned_stages` in run metadata) from windowed samples against the whole-test p95 and error-rate rules. It gives an answer tailored to the intent and counts HTTP 429 separately. Samples now carry running totals and a latency window, locally and in CI. |
+| **Requirement-led report** | When a plan has requirements, the headline leads with them (“1 of 2 requirements not met”, “All N requirements met”). The question and the capacity answer sit in the hero. A requirement scorecard follows the KPI band on the web, and the requirements come first in the HTML export. |
+
+### Previous batch (committed as `b4f6a8f`)
 
 | Area | What now works |
 | --- | --- |

@@ -1,5 +1,7 @@
 """Presentation evidence derived from saved run measurements."""
 
+from perfagent.analyzer.capacity import stage_findings, throttling
+from perfagent.analyzer.intent import test_question
 from perfagent.analyzer.requirements import criteria_results, criteria_summary, requirement_results
 from perfagent.analyzer.verdict import format_threshold_value, threshold_label
 from math import isfinite
@@ -140,7 +142,26 @@ def failure_groups(snapshot):
     return sorted(rows, key=lambda row: -row["count"])
 
 
-def stakeholder_summary(payload):
+def _requirement_headline(criteria, status, verdict_passed, blocked):
+    """Lead with the tester's own requirements when the plan recorded them."""
+    if not criteria or status not in (None, "finished"):
+        return None
+    failed = [row for row in criteria if row["result"] == "Not met"]
+    total = len(criteria)
+    if failed:
+        headline = (f"{len(failed)} of {total} requirements not met"
+                    + (" · release blocked" if blocked else ""))
+        def proof(row):
+            item = next((e for e in row["evidence"] if e["result"] == "Breached"), None)
+            return f" ({item['description']} · {item['measured']})" if item else ""
+        return headline, "fail", [f"Not met: “{row['text']}”{proof(row)}" for row in failed[:3]]
+    if all(row["result"] == "Met" for row in criteria) and verdict_passed is not False and not blocked:
+        return f"All {total} requirements met", "pass", []
+    open_rows = [row for row in criteria if row["result"] != "Met"]
+    return None, None, [f"{row['result']}: “{row['text']}”" for row in open_rows[:3]]
+
+
+def stakeholder_summary(payload, criteria=None):
     verdict = payload.get("verdict") or {}
     snapshot = payload.get("snapshot") or {}
     release = payload.get("release_readiness") or {}
@@ -160,12 +181,17 @@ def stakeholder_summary(payload):
 
     reasons = []
     failed, total = snapshot.get("failed"), snapshot.get("requests")
+    limited = (throttling(snapshot) or {}).get("count") or 0
     if failed and total:
-        reasons.append(f"{failed:,} of {total:,} requests failed.")
+        # HTTP 429 means the service rate limited the request, which is not a generic failure.
+        expected = " (expected for a rate-limit test)" if (payload.get("execution") or {}).get("test_intent") == "rate_limit" else ""
+        reasons.append(f"{failed:,} of {total:,} requests failed, including {min(limited, failed):,} rate limited (HTTP 429){expected}."
+                       if limited else f"{failed:,} of {total:,} requests failed.")
     outcomes = sorted((row for row in status_breakdown(snapshot) if int(row["status"]) >= 400),
                       key=lambda row: -row["count"])
     if outcomes:
-        reasons.append(" · ".join(f'HTTP {r["status"]} × {r["count"]:,}' for r in outcomes[:3]))
+        reasons.append(" · ".join(f'HTTP {r["status"]}{" rate limited" if r["status"] == "429" else ""} × {r["count"]:,}'
+                                  for r in outcomes[:3]))
     for check in verdict.get("checks") or []:
         if check.get("passed") is False:
             metric = check["metric"]
@@ -178,6 +204,12 @@ def stakeholder_summary(payload):
             if rule.get("passed") is False:
                 reasons.append(f"{rule['name']}: {rule['actual']:.4g} {rule['unit']} "
                                f"(allowed {rule['op']} {rule['limit']:.4g} {rule['unit']}).")
+    leading = _requirement_headline(criteria or [], status, passed, blocked)
+    if leading:
+        lead_headline, lead_tone, lead_reasons = leading
+        if lead_headline:
+            headline, tone = lead_headline, lead_tone
+        reasons = lead_reasons + reasons
     return {"headline": headline, "tone": tone, "reasons": reasons}
 
 
@@ -220,8 +252,13 @@ def report_evidence(payload: dict) -> dict:
     attach_failure_logs(groups, payload.get("logs") or snapshot.get("logs") or [])
     requirements = requirement_results(execution, checks, status, snapshot, delivery)
     criteria = criteria_results(execution, requirements)
+    capacity = stage_findings(execution, snapshot, samples, verdict, status)
     return {
-        "stakeholder_summary": stakeholder_summary(payload),
+        "capacity": capacity,
+        "throttling": throttling(snapshot, samples, [
+            {"index": s["index"], "start_s": s["start_s"], "end_s": s["end_s"]} for s in (capacity or {}).get("stages", [])]),
+        "stakeholder_summary": stakeholder_summary(payload, criteria),
+        "question": test_question(execution),
         "thresholds": ordered,
         "passed_count": sum(check.get("passed") is True for check in checks),
         "failed_count": sum(check.get("passed") is False for check in checks),

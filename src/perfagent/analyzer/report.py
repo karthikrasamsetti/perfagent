@@ -15,6 +15,7 @@ from math import isfinite
 
 from perfagent.analyzer.narrator import Narrative
 from perfagent.analyzer.report_evidence import report_evidence
+from perfagent.analyzer.capacity import capacity_html
 from perfagent.analyzer.verdict import format_threshold_value, threshold_label
 
 
@@ -280,18 +281,22 @@ def render_report_html(
         delivery_section = ("<h2>Approved requirements</h2><table><thead><tr><th>Scope</th><th>Requirement</th>"
                             "<th>Limit</th><th>Measured</th><th>Outcome</th></tr></thead><tbody>"
                             + requirement_rows + "</tbody></table>" + delivery_section)
+    delivery_section += capacity_html(evidence["capacity"], evidence["throttling"])
+    criteria_section = ""
     if evidence.get("success_criteria"):
-        criteria_rows = "".join(
-            f"<tr><td>{esc(row['text'])}</td><td>{esc(row['result'])}</td><td>"
+        tone = {"Met": "pass", "Not met": "fail"}
+        cards = "".join(
+            f'<li class="req-card {tone.get(row["result"], "na")}"><span class="badge {tone.get(row["result"], "na")}">'
+            f'{esc(row["result"])}</span><strong>{esc(row["text"])}</strong>'
             + ("<ul>" + "".join(f"<li>{esc(item['description'])} · {esc(item['measured'])} · {esc(item['result'])}</li>"
                                 for item in row["evidence"]) + "</ul>" if row["evidence"]
-               else "No linked check, pass rule or rate.")
-            + "</td></tr>" for row in evidence["success_criteria"])
-        delivery_section = ("<h2>Release requirements</h2>"
-                            f"<p>{esc(evidence['success_criteria_summary'])}. Each statement from the test description "
-                            "is judged only by the checks, pass rules and rate linked to it at approval.</p>"
-                            "<table><thead><tr><th>Requirement</th><th>Outcome</th><th>Evidence</th></tr></thead><tbody>"
-                            + criteria_rows + "</tbody></table>" + delivery_section)
+               else "<p>No linked check, pass rule or rate.</p>")
+            + "</li>" for row in evidence["success_criteria"])
+        criteria_section = (
+            '<section class="scorecard" aria-labelledby="release-requirements"><h2 id="release-requirements">Release requirements</h2>'
+            f"<p>{esc(evidence['success_criteria_summary'])}. Each statement from the test description "
+            "is judged only by the checks, pass rules and rate linked to it at approval.</p>"
+            f'<ul class="req-cards">{cards}</ul></section>')
 
     def rows(records, keys):
         return "".join(
@@ -395,6 +400,12 @@ def render_report_html(
   .timeline-chart .phase-line {{ top:0; bottom:0; height:auto; width:0; border-left:1px dashed #777; border-radius:0; transform:none; }}
   .timeline-chart .drop-line {{ border-left:2px solid #a32d2d; }}
   @media (max-width:540px) {{ .timeline-charts {{ grid-template-columns:1fr; }} }}
+  .question {{ margin:18px 0 -12px; font-size:13px; font-weight:650; color:#3d3b8e; text-transform:none; }}
+  .req-cards {{ list-style:none; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:10px; }}
+  .req-card {{ border:1px solid #e2e0d8; border-left:5px solid #b9b6aa; border-radius:10px; padding:10px 12px; break-inside:avoid; }}
+  .req-card.pass {{ border-left-color:#0f6e56; }} .req-card.fail {{ border-left-color:#a32d2d; }}
+  .req-card strong {{ display:block; margin:6px 0 4px; }}
+  .req-card ul {{ padding-left:18px; font-size:12.5px; color:#4b4a45; }}
   footer {{ margin-top:36px; color:#9a988f; font-size:11px; }}
 </style></head><body>
 
@@ -404,8 +415,11 @@ def render_report_html(
 <div class="meta">Target: {esc(target)} &nbsp;|&nbsp; Tool: {esc(tool)} &nbsp;|&nbsp; Generated: {now}
 {f'&nbsp;|&nbsp; Plan: {esc(plan_id[:8])}' if plan_id else ''}</div>
 
+{f'<p class="question">{esc(evidence["question"]["label"])} · {esc(evidence["question"]["question"])}</p>' if evidence.get("question") else ""}
 <h2>{esc(evidence["stakeholder_summary"]["headline"])}</h2>
+{f'<p class="headline">{esc(evidence["capacity"]["answer"])}</p>' if (evidence.get("capacity") or {}).get("answer") else ""}
 {''.join(f"<p>{esc(reason)}</p>" for reason in evidence["stakeholder_summary"]["reasons"])}
+{criteria_section}
 {_release_section(release_readiness)}
 <p>k6 thresholds {_badge(verdict.get('overall_passed'))}</p>
 {f'<div class="headline">{esc(narrative.headline)}</div>' if not release_explanation else ""}
