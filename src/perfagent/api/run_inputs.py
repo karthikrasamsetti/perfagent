@@ -106,6 +106,7 @@ def freeze_script(session, script, model: LoadModel, *, generated=False):
         "data_version": hashlib.sha256(content.encode()).hexdigest() if content else None,
         "environment": model.environment,
         "test_intent": model.test_intent,
+        "step_names": [step.name for scenario in model.scenarios for step in scenario.steps],
         "duration_seconds": model.load_profile.total_seconds,
         "peak_users": model.load_profile.peak_users,
         "arrival_rate": model.load_profile.arrival_rate,

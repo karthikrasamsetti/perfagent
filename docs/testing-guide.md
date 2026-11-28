@@ -1,0 +1,183 @@
+# Hands-on testing guide
+
+[Back to PerfAgent](../README.md) · [Local setup](local-setup.md) · [Feature tracker](feature-tracker.md)
+
+Use this guide to try every PerfAgent feature yourself in about 45 minutes. Load is sent only to the **built-in sample target** on your machine. DummyJSON is used for one-user checks only (section 9). Never load-test a public site you do not own.
+
+## 0. Start everything (5 minutes)
+
+You need three terminals, all in the project folder with the virtual environment active (`source .venv/bin/activate`). k6 must be installed (`k6 version`).
+
+| Terminal | Command | Expect |
+| --- | --- | --- |
+| 1 · PerfAgent | `uv run uvicorn perfagent.api.app:app --reload --port 8080` | `Application startup complete` |
+| 2 · Sample target | `uv run python -m perfagent.sample_target.app` | `PerfAgent sample target on http://127.0.0.1:8000` |
+| 3 · Spare | `curl http://127.0.0.1:8000/health` | `{"status": "ok"}` |
+
+Open **http://127.0.0.1:8080/workspace**. Create a project called `Guide` (Projects → New project) and select it in the header.
+
+### What the sample target does
+
+| Endpoint | Behaviour | Use it to try |
+| --- | --- | --- |
+| `GET /health` | Always fast | Smoke test |
+| `GET /products`, `GET /products/{id}` | Product list and one product | Release check, correlation |
+| `POST /login` → `GET /account` | Login returns `token`; `/account` needs `Authorization: Bearer <token>` | Captured values and auth |
+| `GET /search?q=…` | Fast until about **15 req/s**, then about 250 ms slower | Breaking point |
+| `GET /limited` | HTTP **429** above about **8 req/s** | Rate limit |
+| `POST /orders` | Omits `orderId` on **every 10th** order | A requirement that fails |
+| `GET /flash-sale` | About 300 ms slower above about 20 req/s | Sudden spike |
+
+### Colours you will see
+
+| Colour | Means |
+| --- | --- |
+| **Violet** | The next thing to do: the main button, the current step and focus |
+| **Green** | Passed, ready, measured or done (completed steps show ✓) |
+| **Red** | Failed, blocked or must fix; Stop run |
+| **Amber** | Needs attention: not measured yet, inconclusive, partial |
+| **Blue** | Neutral information and work in progress |
+
+---
+
+## 1. Smoke test: does the journey work at all? (3 minutes)
+
+1. **Create test** → name it `Smoke health`.
+2. Under **What do you need to prove?**, choose **Smoke**. The workload becomes 1 user for 10 seconds, and the requirement box fills with `No errors` and `p95 under 2000 ms`.
+3. **Target URL:** `http://127.0.0.1:8000`. Under **Requests in this journey**, set the request to `GET /health`.
+4. Click **Draft plan**.
+5. **Review plan:** under *What must be true?*, both requirements show a green **Measured** badge. Click **Approve & continue to Verify**.
+6. **Verify:** each check turns green. Click **Start load test**.
+7. **Report** (opens when the run finishes): the header reads *SMOKE TEST · Does the journey work at all?*, then **All 2 requirements met**. The scorecard shows two green cards.
+
+✅ Pass if: two green requirement cards and a green "Test passed" or "All requirements met" headline.
+
+## 2. Requirements tracing: a requirement that fails (6 minutes)
+
+1. **Create test** → `Orders release`. Choose **Release check**.
+2. Target `http://127.0.0.1:8000`, request `POST /orders`, body `{"sku": "A1"}`. Under the request, set the check field to `orderId`.
+3. Replace the requirement lines with:
+   ```text
+   Orders return an order ID
+   Orders p95 under 800 ms
+   Customers love the new checkout
+   ```
+4. **Draft plan.** In **Review plan → What must be true?**:
+   - the first two lines are green **Measured**, linked to *Response check · orderId exists* and a p95 pass rule;
+   - `Customers love the new checkout` is amber **Not measured yet**, and a *Check* finding explains why.
+5. Try **Add requirement**: type `orders return status 201` and press **Add requirement**. It links only if a matching check already exists. Otherwise it stays amber, and you can link something from the dropdown.
+6. Approve → Verify → **Start load test**. Release check runs 10 users for 1 minute.
+7. **Report:**
+   - Headline: **1 of 3 requirements not met** (red).
+   - Red card: *Orders return an order ID*, with evidence *about 90% passed (N of M failed)*. Every 10th order has no ID.
+   - Green card: the p95 requirement. Amber card: **Not measured** for the customer statement.
+8. **Download → Download HTML.** The exported page starts with the same *Release requirements* cards.
+
+✅ Pass if: the order-ID requirement is **Not met** with about 10% failed, latency is **Met**, and the vague statement is **Not measured**. Nothing is silently counted as a pass.
+
+## 3. Breaking point: how much load can we take? (5 minutes)
+
+1. **Create test** → `Search capacity`. Choose **Breaking point**.
+2. Target `http://127.0.0.1:8000`, request `GET /search`, query parameters `{"q": "item"}`.
+3. Set the requirement lines to `Search p95 under 200 ms` and `Error rate below 1%`.
+4. Under **Traffic and duration**, set *How to schedule* to **Ramp journey starts per second**:
+   - Starting journeys per second `4`
+   - Stage 1: duration `10`, rate `8`
+   - Stage 2: duration `10`, rate `8`
+   - Stage 3: duration `20`, rate `30`
+   - Duration `40`, preallocated virtual users `40`
+5. Draft → Approve → Verify → **Start load test**.
+6. **Report:**
+   - Header question: *How much load can we take before requirements break?*
+   - Answer sentence: *Highest tested load meeting your requirements: 8 … (stage 2); requirements were first breached at stage 3 … where p95 < 200 ms measured about 255 ms.*
+   - **Capacity by stage:** stages 1–2 show **Yes** (green), stage 3 shows **No** (red) with the breached rule.
+
+✅ Pass if: the highest passing stage is 2 and the breach is at stage 3. The answer says "highest tested" and never predicts beyond the tested load.
+
+## 4. Rate limit: does throttling start where expected? (4 minutes)
+
+1. **Create test** → `Gateway limit`. Choose **Rate limit**. The schedule becomes journey starts per second, 10/s then 30/s.
+2. Target `http://127.0.0.1:8000`, request `GET /limited`. Keep the template requirement lines.
+3. Draft → Approve → Verify → **Start load test**.
+4. **Report:**
+   - Answer: *Throttling began at stage N (~8–12 req/s measured …); no other failures.*
+   - HTTP outcomes list `HTTP 429 rate limited × …` separately.
+   - Failure reasons say *…including N rate limited (HTTP 429) (expected for a rate-limit test)*.
+
+✅ Pass if: 429s are counted apart from other failures and the throttling point is about 8 req/s.
+
+## 5. Planned peak with the seasonal calculator (5 minutes)
+
+1. **Create test** → `Holiday peak`. Choose **Planned peak**. The schedule becomes requests per second with a ramp, and *Calculate from a previous peak* opens.
+2. In the calculator, enter last year's peak `4` req/s and a multiplier `2.5`, then apply it. The target becomes `10` req/s, and the requirement line `Sustains 10 req/s` appears.
+3. Target `http://127.0.0.1:8000`, request `GET /products`.
+4. Draft → Approve → Verify → Start load test (5 minutes; set the duration to `60` to save time).
+5. **Report:**
+   - The answer sentence says whether the 10 req/s hold stage met your rules.
+   - **Traffic delivery** shows time meeting target, coverage and the longest shortfall.
+   - The *Sustains 10 req/s* card is green when the rate was achieved.
+
+## 6. Sudden spike and endurance (optional, 5–12 minutes)
+
+- **Sudden spike:** choose **Sudden spike**, request `GET /flash-sale`, then run. The answer compares the stage after the burst with the stage before it ("recovered" or "did not recover").
+- **Endurance:** choose **Endurance**, request `GET /products`, then run. Keep the 10-minute default or shorten it. The answer reports *Stable* or *Drift detected* between the first and last thirds of the hold.
+
+## 7. Correlation and auth: a two-step journey (5 minutes)
+
+1. **Create test** → `Account journey`, choose **Release check**.
+2. Requests in order:
+   1. `POST /login`, body `{"username": "ada", "password": "x"}`. Capture `token` from the JSON response.
+   2. `GET /account`, header `{"Authorization": "Bearer ${token}"}`.
+3. **Review plan:** the step editor shows `token` captured in step 1 and used in step 2. Move step 2 above step 1 and a red **Must fix** finding blocks approval. Move it back.
+4. Use **Preview two iterations** to see the real values before any traffic is sent.
+5. Verify: both requests show green **OK**.
+
+## 8. Bring your own result or script (5 minutes)
+
+- **Import a k6 result:**
+  1. In terminal 3, run any k6 script with `--summary-export=summary.json`, or use a summary from CI.
+  2. Go to **Test Library → Import k6 result**, choose the file and fill in target, environment and release.
+  3. You get a report-only test, with measured results and the script's own thresholds but no invented targets.
+- **Migrate a k6 script:**
+  1. In Describe, choose **Import requests or a test → Import k6 script**.
+  2. In Verify, choose **Extract editable draft**.
+  3. The **Migration fidelity** table lists what was preserved (green), changed (amber) or unsupported (red).
+
+## 9. A real public API, one user only: DummyJSON (3 minutes)
+
+DummyJSON (`https://dummyjson.com`) is a free public fake API. Use it for **Verify** and the **Smoke** scenario only, because its operators have not agreed to load tests.
+
+1. **Create test** → `DummyJSON smoke`, choose **Smoke**, target `https://dummyjson.com`.
+2. Requests:
+   1. `POST /auth/login`, body `{"username": "emilys", "password": "emilyspass"}`. These are DummyJSON's published demo credentials. Capture `accessToken`.
+   2. `GET /auth/me`, header `{"Authorization": "Bearer ${accessToken}"}`. Check field `id`.
+   3. `GET /products/1`. Check field `title`.
+3. Draft → Approve → **Verify test** (one request each) → optionally a 10-second, 1-user smoke run.
+
+✅ Pass if: Verify shows three green OK rows and the captured token is used in step 2.
+
+## 10. Results across runs (3 minutes)
+
+1. Open the passing report from section 1 and choose **Make this run the baseline**. Set a release budget such as *p95 may increase by up to 10%*.
+2. Run the same test again with release `rc-2`. The report shows **Ready**, **Blocked** or **Needs evidence** against the baseline.
+3. **Dashboard → Release decision by test** lists every test, blocked first.
+4. **Runs** lists local runs and imported results, with *In progress* and *Needs attention* filters.
+
+---
+
+## What to report back
+
+For each section, note:
+
+- **Pass or fail** against the ✅ line.
+- **Confusing moments:** a label, colour or step that made you hesitate.
+- **Screenshots** of anything that looks wrong. Desktop and phone width both matter.
+
+## Automated checks you can run
+
+```bash
+.venv/bin/python -m pytest -q                                      # backend, including real-k6 acceptance
+.venv/bin/python -m pytest -q tests/test_real_k6_acceptance.py     # peak, breaking point and rate limit on real k6 (about 90 s)
+cd frontend && npm test && npx tsc --noEmit                        # frontend unit tests and types
+PERFAGENT_EDGE_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" node tests/ui_smoke.cjs  # 300 browser checks
+```

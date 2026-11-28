@@ -22,7 +22,14 @@ Main path: **Describe → Review plan → Verify → Run → Report**.
 
 ## Where we are
 
-### Latest batch (2026-11-28, uncommitted on top of `b4f6a8f`)
+### Design system and hands-on testing (2026-11-28)
+
+- `frontend/src/styles/theme.css` is loaded last. It defines semantic tokens (brand violet = next action, ok green, danger red, warn amber, info blue) and remaps legacy `--teal` names; status classes use the semantic tokens.
+- `docs/testing-guide.md` walks through every scenario against the extended sample target. That target now has `/search` (slow above 15/s), `/limited` (429 above 8/s), `/orders` (missing ID every 10th), `/flash-sale`, `/health`, and login with `/account`. DummyJSON is used for one-user checks only.
+- `tests/test_real_k6_acceptance.py` runs peak, breaking point and rate limit on real k6 when it is installed.
+- A real run found that capacity skipped step-scoped p95 rules. It now judges rules scoped to the only request, and lists the other scoped rules as not judged per stage.
+
+### Earlier batch (committed as `4230cfd`)
 
 | Area | What now works |
 | --- | --- |

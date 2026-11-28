@@ -143,17 +143,33 @@ def _measure(points: list[dict], start: float, end: float) -> dict | None:
     }
 
 
-def _rules(execution: dict, verdict: dict) -> tuple[list[dict], list[str]]:
-    """Whole-test p95 and error-rate pass rules; other whole-test rules are listed, not judged."""
+def _only_request(execution: dict, snapshot: dict) -> str | None:
+    """The single request a plan sends, when there is exactly one; its scoped rules are whole-test rules."""
+    names = execution.get("step_names")
+    if isinstance(names, list):
+        return names[0] if len(set(names)) == 1 else None
+    endpoints = [item.get("name") for item in (snapshot or {}).get("per_endpoint") or [] if isinstance(item, dict)]
+    return endpoints[0] if len(endpoints) == 1 else None
+
+
+def _rules(execution: dict, verdict: dict, only_request: str | None = None) -> tuple[list[dict], list[str]]:
+    """Whole-test p95 and error-rate pass rules; anything else is listed as not judged per stage.
+
+    A rule scoped to the plan's only request measures the same traffic as a whole-test rule.
+    """
     approved = execution.get("approved_requirements")
     source = ([row for row in approved if isinstance(row, dict) and row.get("kind") == "threshold"]
               if isinstance(approved, list) else list((verdict or {}).get("checks") or []))
     rules, unjudged = [], []
     for row in source:
         metric, op, limit = row.get("metric"), row.get("op"), _num(row.get("target"))
-        if row.get("step") or row.get("journey") or op not in _OPS or limit is None or not isinstance(metric, str):
+        if op not in _OPS or limit is None or not isinstance(metric, str):
             continue
         label = f"{'p95' if metric == 'p95_ms' else metric.removesuffix('_ms').replace('_', ' ')} {op} {format_threshold_value(metric, limit)}"
+        scope = row.get("step") or row.get("journey")
+        if scope and not (row.get("step") and row["step"] == only_request):
+            unjudged.append(f"{label} ({scope})")
+            continue
         if metric in _JUDGED:
             rules.append({"metric": metric, "op": op, "limit": limit, "label": label})
         else:
@@ -357,7 +373,7 @@ def stage_findings(execution: dict, snapshot: dict, samples: list[dict] | None,
         return None
     intent = execution.get("test_intent")
     points, derived = _points(samples or [])
-    rules, unjudged = _rules(execution, verdict or {})
+    rules, unjudged = _rules(execution, verdict or {}, _only_request(execution, snapshot))
     for stage in stages:
         measured = _measure(points, stage["start_s"], stage["end_s"]) if points else None
         stage["covered"] = measured is not None
@@ -386,6 +402,10 @@ def stage_findings(execution: dict, snapshot: dict, samples: list[dict] | None,
     else:
         answer = _answer_target(stages, rules)
     finished = status == "finished"
+    if unjudged and rules and not answer.startswith(INSUFFICIENT):
+        # Say which rules the stage verdicts used, so "met" never implies an unjudged rule held.
+        answer += (f" Judged per stage on {', '.join(rule['label'] for rule in rules)} only; "
+                   f"{', '.join(unjudged)} applied to the whole run, see Release requirements.")
     return {
         "intent": intent,
         "sampled": True,

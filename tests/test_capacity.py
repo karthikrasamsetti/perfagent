@@ -270,3 +270,13 @@ def test_html_export_includes_capacity_section():
                               verdict={"checks": []}, narrative=Narrative(headline="h", summary="s"),
                               execution=execution(STEPPED, "breaking_point"), status="finished", samples=stepped_samples())
     assert 'id="capacity-by-stage"' in page and "Highest tested load meeting your requirements: 100 VUs" in page
+
+
+def test_rule_scoped_to_the_only_request_is_judged_per_stage():
+    """Regression from a real run: 'Search p95 under 200 ms' was scoped to the step and silently skipped."""
+    from perfagent.analyzer.capacity import _rules
+    rule = {"kind": "threshold", "metric": "p95_ms", "op": "<", "target": 200, "step": "Perform Search", "journey": ""}
+    judged, unjudged = _rules({"approved_requirements": [rule]}, {}, "Perform Search")
+    assert [item["metric"] for item in judged] == ["p95_ms"] and unjudged == []
+    judged, unjudged = _rules({"approved_requirements": [rule]}, {}, None)
+    assert judged == [] and unjudged == ["p95 < 200 ms (Perform Search)"]
