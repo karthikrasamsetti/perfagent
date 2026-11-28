@@ -435,3 +435,57 @@ def test_step_headers_query_pause_and_bodyless_methods():
     exported, secrets, sanitized = render_export_script(model)
     assert secrets and "private-demo-credential" not in exported
     assert "private-demo-credential" not in sanitized.model_dump_json()
+
+
+@pytest.mark.parametrize("ramp", [False, True])
+def test_independent_http_rates_preserve_ordered_journey_pacing(ramp):
+    plan = _plan()
+    plan["scenarios"][0]["target_request_rate"] = 30
+    plan["scenarios"][1]["target_request_rate"] = 95
+    profile = plan["load_profile"]
+    profile["target_request_rate"] = 125
+    if ramp:
+        profile["executor_options"] = {"executor": "ramping-arrival-rate", "rate_stages": [
+            {"duration_seconds": seconds, "target_rate": rate}
+            for seconds, rate in [(1, 125), (3, 125), (1, 0)]]}
+    else:
+        profile["arrival_rate"] = 125
+    model = LoadModel.model_validate(plan)
+    script = _k6(model)
+    assert "timeUnit: '3s'" in script and "timeUnit: '1s'" in script
+    if ramp:
+        assert "target: 95" in script and "target: 30" in script
+        assert 'steady_http_requests{scenario:browse}' in script and 'count>=285' in script
+    else:
+        assert model.planned_iteration_rate == 105
+        assert 'rate: 95,' in script and 'rate: 30,' in script
+        assert 'http_reqs{scenario:browse}' in script and 'count>=475' in script
+    plan["scenarios"][1]["target_request_rate"] = 96
+    with pytest.raises(ValidationError, match="sum must equal"):
+        LoadModel.model_validate(plan)
+
+
+def test_ramped_summary_preserves_hold_windows(tmp_path, local_target):
+    from perfagent.analyzer.ci_summary import parse_ci_summary
+    from perfagent.analyzer.report_evidence import traffic_delivery
+
+    k6 = find_k6()
+    if not k6:
+        pytest.skip("k6 is not installed")
+    base, _ = local_target
+    model = LoadModel.model_validate({
+        "target_base_url": base,
+        "scenarios": [{"name": "browse", "steps": [{"name": "cart", "path": "/cart"}]}],
+        "load_profile": {"target_request_rate": 3, "stages": [{"duration_seconds": 5, "target_users": 10}],
+                         "executor_options": {"executor": "ramping-arrival-rate", "rate_stages": [
+                             {"duration_seconds": length, "target_rate": target}
+                             for length, target in [(1, 3), (3, 3), (1, 0)]]}},
+    })
+    (tmp_path / "loadtest.js").write_text(_k6(model))
+    proc = subprocess.run([k6, "run", "--quiet", "--address=", "--no-usage-report", "loadtest.js"],
+                          cwd=tmp_path, capture_output=True, text=True, timeout=45)
+    assert proc.returncode in (0, 99), proc.stderr
+    snapshot, _, _ = parse_ci_summary((tmp_path / "summary.json").read_bytes())
+    result = traffic_delivery({}, snapshot, [], "finished")["consistency"]
+    assert result["covered"] == 3
+    assert sum(window["rate"] for window in result["windows"]) == snapshot["steady_requests"]

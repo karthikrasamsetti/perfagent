@@ -90,12 +90,27 @@ class PlanRequest(BaseModel):
 
     traffic_sample_rate: bool = Field(default=False, description="Request rate selected from a local aggregate sample.")
     target_request_rate: int | None = Field(default=None, ge=1, le=1_000_000)
+    ramp_request_rate: bool = False
+    success_criteria: list[str] = Field(
+        default_factory=list, max_length=30,
+        description="Business statements the test must prove, one per item, e.g. "
+                    "'checkout returns an order ID at 125 req/s'.")
     target_iteration_rate: int | None = Field(default=None, ge=1, le=1_000_000)
     stages: list[Stage] | None = Field(default=None, min_length=1, max_length=20)
     executor_options: ExecutorOptions | None = None
 
+    @field_validator("success_criteria")
+    @classmethod
+    def bounded_criteria(cls, values: list[str]) -> list[str]:
+        cleaned = [" ".join(value.split()) for value in values]
+        if any(len(value) > 300 for value in cleaned):
+            raise ValueError("Keep each success criterion under 300 characters.")
+        return [value for value in cleaned if value]
+
     @model_validator(mode="after")
     def validate_workload(self) -> "PlanRequest":
+        if self.ramp_request_rate and (not self.target_request_rate or self.duration_seconds < 5):
+            raise ValueError("A staged HTTP rate needs a target and at least five seconds.")
         if self.target_iteration_rate is not None and self.target_request_rate is not None:
             raise ValueError("Choose requests per second or journey starts per second.")
         if self.executor_options:

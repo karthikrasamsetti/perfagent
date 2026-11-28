@@ -5,8 +5,10 @@ import json
 from fastapi import HTTPException
 
 from perfagent.contracts.load_model import LoadModel
+from perfagent.generator.k6_renderer import scenario_key
 from perfagent.db import DataFileRow
 from perfagent.db.models import ScriptSnapshotRow
+from perfagent.analyzer.requirements import approved_requirements
 from perfagent.api.test_identity import model_identity
 
 
@@ -21,6 +23,12 @@ def planned_phases(model: LoadModel) -> list[dict]:
         phases = []
         for stage in options.rate_stages:
             end = elapsed + stage.duration_seconds
+            if profile.target_request_rate:
+                previous = options.start_rate if not phases else phases[-1]["target_rps"]
+                label = "Ramp up" if stage.target_rate > previous else "Ramp down" if stage.target_rate < previous else "Steady state"
+                phases.append({"label": label, "start_s": elapsed, "end_s": end, "target_rps": stage.target_rate})
+                elapsed = end
+                continue
             phases.append({"label": f"Target {stage.target_rate} iterations/s", "start_s": elapsed, "end_s": end})
             elapsed = end
         return phases
@@ -58,6 +66,8 @@ def freeze_script(session, script, model: LoadModel, *, generated=False):
     model_json = model.model_dump_json()
     signature = script_workload_version(script.content, model_json, content)
     metadata = {
+        **({"approved_requirements": approved_requirements(model),
+           "success_criteria": [item.model_dump() for item in model.success_criteria]} if generated else {}),
         **model_identity(model, script.filename),
         "workload_version": signature,
         "data_version": hashlib.sha256(content.encode()).hexdigest() if content else None,
@@ -66,8 +76,10 @@ def freeze_script(session, script, model: LoadModel, *, generated=False):
         "peak_users": model.load_profile.peak_users,
         "arrival_rate": model.load_profile.arrival_rate,
         "planned_iteration_rate": model.planned_iteration_rate,
-        "requests_per_iteration": model.iteration_time_unit_seconds if model.load_profile.target_request_rate else None,
+        "requests_per_iteration": model.iteration_time_unit_seconds if model.load_profile.target_request_rate and len(model.scenarios) == 1 else None,
         "target_request_rate": model.load_profile.target_request_rate,
+        "journey_rate_targets": {scenario_key(sc, i): sc.target_request_rate for i, sc in enumerate(model.scenarios)
+                                 if sc.target_request_rate and model.load_profile.request_hold},
         "executor": model.load_profile.executor,
         "planned_iterations": model.load_profile.planned_iterations,
         "generated": generated,

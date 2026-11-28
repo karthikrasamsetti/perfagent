@@ -6,12 +6,14 @@
    server review update exactly as they did for the old editors. */
 import { useSyncExternalStore } from 'react'
 import { editPlan as controllerEditPlan, reviewSnapshot } from './controller'
-import type { Finding, Plan } from './reviewModel'
+import type { Finding, Plan, RequirementRef } from './reviewModel'
 
 export const PLAN_CHANGED = 'perfagent:plan-changed'
 
 export type ReviewState = {
   draftEvidence?: { original?: Plan, assumptions: { source:string, text:string }[] } | null,
+  requirements: {id:string,kind?:'threshold'|'check'|'traffic',metric:string,op:string,target:number|null,step:string,journey:string,check?:string}[],
+  catalog: RequirementRef[],
   version: number,
   planId: string | null,
   plan: Plan | null,

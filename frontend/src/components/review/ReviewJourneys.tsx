@@ -46,7 +46,7 @@ export function ReviewJourneys() {
       {plan.scenarios.map((journey, journeyIndex) => <div className="review-outline-journey" key={journeyIndex}>
         <div className="review-outline-journey-head">
           <strong>{journey.name || 'Journey ' + (journeyIndex + 1)}</strong>
-          <span>{Math.round((journey.weight || 0) / totalWeight * 100)}% of traffic</span>
+          <span>{journey.target_request_rate ? journey.target_request_rate + ' req/s' : Math.round((journey.weight || 0) / totalWeight * 100) + '% of traffic'}</span>
         </div>
         <ol>
           {journey.steps.map((step, stepIndex) => {

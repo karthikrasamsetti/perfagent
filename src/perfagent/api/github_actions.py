@@ -343,6 +343,8 @@ async def import_github_run(plan_id: str, run_id: int, body: ImportBody):
 async def _import_run(plan_id, run_id, config, connection, release, status):
     repo = config["repository"]
     token = await run_in_threadpool(_token, config, connection)
+    conclusion = status.get("conclusion")
+    interrupted = conclusion if conclusion in {"cancelled", "timed_out", "stale"} else None
     artifact_path = f"{repo}/actions/runs/{run_id}/artifacts"
     configured_name = config["artifact"]
     default_name = _default_artifact(config["workflow"])
@@ -367,7 +369,8 @@ async def _import_run(plan_id, run_id, config, connection, release, status):
         if default_name and default_name != configured_name:
             expected += f' or "{default_name}"'
         raise HTTPException(
-            422, f"No unique, unexpired artifact named {expected} was found. Check the GitHub run.",
+            422, (f"GitHub reported {interrupted}. " if interrupted else "")
+            + f"No unique, unexpired artifact named {expected} was found. Check the GitHub run.",
         ) from error
     with get_session() as session:
         plan = session.get(PlanRow, plan_id)
@@ -388,5 +391,5 @@ async def _import_run(plan_id, run_id, config, connection, release, status):
         workload = None
     result = await _import_ci_result(project_id, UploadFile(io.BytesIO(raw), filename=filename), plan_id,
                                      config["target"], config["environment"],
-                                     release or f"GitHub run {run_id}", status["url"], workload=workload)
+                                     release or f"GitHub run {run_id}", status["url"], workload=workload, interrupted=interrupted)
     return {**result, "project_id": project_id, "commit": workload["commit"] if workload else None}

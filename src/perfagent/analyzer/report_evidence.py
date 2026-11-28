@@ -1,6 +1,9 @@
 """Presentation evidence derived from saved run measurements."""
 
+from perfagent.analyzer.requirements import criteria_results, criteria_summary, requirement_results
+from perfagent.analyzer.verdict import format_threshold_value, threshold_label
 from math import isfinite
+import re
 
 
 def _first_dropped_sample(samples: list[dict]) -> dict | None:
@@ -14,12 +17,48 @@ def _measurement(value):
     return value if type(value) in (int, float) and isfinite(value) and value >= 0 else None
 
 
+def steady_consistency(snapshot, hold, status):
+    """Compare fixed windows within the hold using completed request counters."""
+    duration = hold["end_s"] - hold["start_s"]
+    target = hold["target_rps"]
+    if status != "finished" or duration != int(duration):
+        return None
+    duration = int(duration)
+    width = (duration + 29) // 30
+    counts = snapshot.get("steady_buckets") or {}
+    complete_counts = bool(counts) and sum(counts.values()) == snapshot.get("steady_requests")
+    windows = []
+    covered = met = streak = longest = 0
+    for start in range(0, duration, width):
+        seconds = min(width, duration - start)
+        count = counts.get(str(start // width), 0 if complete_counts else None)
+        if count is not None:
+            covered += seconds
+        below = count is not None and count < seconds * target
+        if count is not None and not below:
+            met += seconds
+        streak = streak + seconds if below else 0
+        longest = max(longest, streak)
+        windows.append({"start": start, "end": start + seconds,
+                        "rate": round(count / seconds, 3) if count is not None else None})
+    return {"duration": duration, "covered": covered, "met": met, "longest": longest,
+            "width": width, "windows": windows, "target": target}
+
+
 def traffic_delivery(execution: dict, snapshot: dict, samples: list[dict], status: str | None) -> dict | None:
     """Separate delivered load from threshold verdicts. Rates are cumulative averages."""
     rates = []
+    hold = next((p for p in execution.get("planned_phases") or [] if p.get("label") == "Steady state"
+                 and p.get("target_rps") and p["end_s"] > p["start_s"]), None)
+    if hold is None and _measurement(snapshot.get("steady_window_seconds")) and _measurement(snapshot.get("steady_target_rps")):
+        hold = {"start_s": 0, "end_s": snapshot["steady_window_seconds"], "target_rps": snapshot["steady_target_rps"]}
+    measured_rate = snapshot.get("rps")
+    if hold:
+        count = _measurement(snapshot.get("steady_requests"))
+        measured_rate = count / (hold["end_s"] - hold["start_s"]) if count is not None and status == "finished" else None
     if execution.get("mode") != "smoke" and not execution.get("script_edited") and execution.get("generated") is not False:
         for label, unit, planned, actual in (
-            ("HTTP request rate", "req/s", execution.get("target_request_rate"), snapshot.get("rps")),
+            ("Steady-state HTTP request rate" if hold else "HTTP request rate", "req/s", hold["target_rps"] if hold else execution.get("target_request_rate"), measured_rate),
             ("Journey rate", "journeys/s", execution.get("planned_iteration_rate", execution.get("arrival_rate")),
              snapshot.get("iterations_per_second")),
         ):
@@ -27,6 +66,14 @@ def traffic_delivery(execution: dict, snapshot: dict, samples: list[dict], statu
             if target:
                 rates.append({"label": label, "unit": unit, "target": target, "achieved": achieved,
                               "shortfall": max(0, round(target - achieved, 4)) if achieved is not None else None})
+    objective = None
+    if rates and rates[0]["unit"] == "req/s":
+        rate = rates[0]
+        outcome = ("Insufficient evidence" if status != "finished" or rate["achieved"] is None else
+                   "Target met" if rate["achieved"] >= rate["target"] else "Below target")
+        window = f" during the {hold['end_s'] - hold['start_s']} s steady state" if hold else " across the run"
+        observed = f" · measured {rate['achieved']:.2f} req/s" if rate["achieved"] is not None else ""
+        objective = f"{outcome} · goal {rate['target']} req/s{window}{observed}."
     first = _first_dropped_sample(samples)
     drops = _measurement(snapshot.get("dropped_iterations"))
     if not rates and not first and not drops:
@@ -41,11 +88,119 @@ def traffic_delivery(execution: dict, snapshot: dict, samples: list[dict], statu
         first_drop = {"elapsed_s": elapsed, "count": first["dropped_iterations"], "phase": phase,
                       "active_vus": _measurement(first.get("active_vus")), "p95_ms": _measurement(first.get("p95")),
                       "rps": _measurement(first.get("rps"))}
-    return {"rates": rates, "first_drop": first_drop, "dropped_iterations": drops,
+    journeys = []
+    if hold and objective and status == "finished":
+        by_journey = snapshot.get("journey_buckets") or {}
+        observed_total = sum(sum(counts.values()) for counts in by_journey.values())
+        complete = bool(by_journey) and observed_total == snapshot.get("steady_requests")
+        targets = execution.get("journey_rate_targets") or snapshot.get("journey_rate_targets") or {}
+        for journey, target in targets.items():
+            counts = by_journey.get(journey, {})
+            if complete:
+                counts = {"0": 0, **counts}
+            evidence = {"steady_buckets": counts, "steady_requests": sum(counts.values()) if complete else None}
+            result = steady_consistency(evidence, {**hold, "target_rps": target}, status)
+            if result:
+                journeys.append({"journey": journey, **result})
+    return {"journeys": journeys, "objective": objective, "consistency": steady_consistency(snapshot, hold, status) if hold and objective else None, "rates": rates, "first_drop": first_drop, "dropped_iterations": drops,
             "planned_vus": _measurement(execution.get("peak_users")) if not execution.get("script_edited") else None,
             "observed_vus": _measurement(snapshot.get("observed_peak_vus")),
             "p95_ms": _measurement((snapshot.get("latency") or {}).get("p95_ms")),
             "status": status}
+
+
+def status_breakdown(snapshot: dict) -> list[dict]:
+    total = snapshot.get("requests") or 0
+    counts = {}
+    for endpoint in snapshot.get("per_endpoint") or []:
+        for status, count in (endpoint.get("status_codes") or {}).items():
+            if len(str(status)) == 3 and str(status).isascii() and str(status).isdigit() and 100 <= int(status) <= 599 and type(count) is int and count >= 0:
+                counts[str(status)] = counts.get(str(status), 0) + count
+    return [{"status": code, "count": count, "percent": round(100 * count / total, 2)}
+            for code, count in sorted(counts.items(), reverse=True) if total > 0]
+
+
+def failure_groups(snapshot):
+    rows = []
+    for endpoint in snapshot.get("per_endpoint") or []:
+        total = endpoint.get("requests")
+        for code, count in (endpoint.get("status_codes") or {}).items():
+            status = str(code)
+            if not (status == "0" or status.isascii() and status.isdigit() and len(status) == 3 and 400 <= int(status) <= 599):
+                continue
+            if type(count) is not int or count <= 0:
+                continue
+            label = "No HTTP response" if status == "0" else f"HTTP {status}"
+            share = f"{round(100 * count / total, 2):g}% of endpoint requests" if total else "Endpoint total unavailable"
+            rows.append({"endpoint": endpoint.get("name") or "Unknown endpoint", "signal": label, "phase": "", "count": count, "share": share,
+                         "example_ms": _measurement((endpoint.get("failure_example_ms") or {}).get(status))})
+    for check in snapshot.get("failed_checks_by_scope") or []:
+        rows.append({"endpoint": check["endpoint"], "signal": check["check"], "phase": check["phase"],
+                     "count": check["count"], "share": "Failed check evaluations"})
+    return sorted(rows, key=lambda row: -row["count"])
+
+
+def stakeholder_summary(payload):
+    verdict = payload.get("verdict") or {}
+    snapshot = payload.get("snapshot") or {}
+    release = payload.get("release_readiness") or {}
+    status = payload.get("status")
+    passed = verdict.get("overall_passed")
+    blocked = release.get("status") == "blocked"
+    if status and status != "finished":
+        headline, tone = f"Run {status} · partial results", "na"
+    elif passed is False:
+        headline, tone = ("Test failed · release blocked" if blocked else "Test failed"), "fail"
+    elif blocked:
+        headline, tone = "Release blocked", "fail"
+    elif passed is True:
+        headline, tone = "Test passed", "pass"
+    else:
+        headline, tone = "Test result inconclusive", "na"
+
+    reasons = []
+    failed, total = snapshot.get("failed"), snapshot.get("requests")
+    if failed and total:
+        reasons.append(f"{failed:,} of {total:,} requests failed.")
+    outcomes = sorted((row for row in status_breakdown(snapshot) if int(row["status"]) >= 400),
+                      key=lambda row: -row["count"])
+    if outcomes:
+        reasons.append(" · ".join(f'HTTP {r["status"]} × {r["count"]:,}' for r in outcomes[:3]))
+    for check in verdict.get("checks") or []:
+        if check.get("passed") is False:
+            metric = check["metric"]
+            reasons.append(f"{threshold_label(check)} measured {format_threshold_value(metric, check.get('actual'))} "
+                           f"(required {check.get('op', '')} {format_threshold_value(metric, check.get('target'))}).")
+            break
+    if blocked:
+        reasons.append(release.get("explanation") or release.get("reason") or "Release budget breached.")
+        for rule in release.get("rules") or []:
+            if rule.get("passed") is False:
+                reasons.append(f"{rule['name']}: {rule['actual']:.4g} {rule['unit']} "
+                               f"(allowed {rule['op']} {rule['limit']:.4g} {rule['unit']}).")
+    return {"headline": headline, "tone": tone, "reasons": reasons}
+
+
+_FAILURE_LINE = re.compile(
+    r"\[FAIL\]\[VU (\d{1,9})\] ([^\r\n]{1,256}?) — (GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) "
+    r"status (0|[45][0-9]{2}) · ([0-9]{1,12}(?:\.[0-9]{1,12})?) ms · error code (\d{1,8})"
+)
+
+
+def attach_failure_logs(groups, logs):
+    by_scope = {(row["endpoint"], row["signal"]): row for row in groups
+                if "example_ms" in row}
+    for index, line in enumerate(logs):
+        match = _FAILURE_LINE.search(line) if isinstance(line, str) else None
+        if match:
+            vu, endpoint, method, status, duration, code = match.groups()
+            signal = "No HTTP response" if status == "0" else f"HTTP {status}"
+            row = by_scope.pop((endpoint, signal), None)
+            if row is not None:
+                row["log_example"] = {"line": index + 1, "detail":
+                    f"VU {vu} · {method} · status {status} · {duration} ms · error code {code}"}
+        if not by_scope:
+            break
 
 
 def report_evidence(payload: dict) -> dict:
@@ -61,11 +216,21 @@ def report_evidence(payload: dict) -> dict:
     samples = payload.get("samples") or []
     delivery = traffic_delivery(execution, snapshot, samples, status)
     first_drop = delivery["first_drop"] if delivery else None
+    groups = failure_groups(snapshot)
+    attach_failure_logs(groups, payload.get("logs") or snapshot.get("logs") or [])
+    requirements = requirement_results(execution, checks, status, snapshot, delivery)
+    criteria = criteria_results(execution, requirements)
     return {
+        "stakeholder_summary": stakeholder_summary(payload),
         "thresholds": ordered,
         "passed_count": sum(check.get("passed") is True for check in checks),
         "failed_count": sum(check.get("passed") is False for check in checks),
         "total_thresholds": len(checks),
+        "requirements": requirements,
+        "success_criteria": criteria,
+        "success_criteria_summary": criteria_summary(criteria),
+        "http_statuses": status_breakdown(snapshot),
+        "failure_groups": groups,
         "partial": bool(status and status != "finished"),
         "first_dropped_sample": {key: first_drop[key] for key in ("elapsed_s", "count")} if first_drop else None,
         "traffic_delivery": delivery,

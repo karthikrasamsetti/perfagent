@@ -107,6 +107,20 @@ class Assertion(BaseModel):
             raise ValueError(f"unsupported assertion op {v!r}")
         return v
 
+    @property
+    def label(self) -> str:
+        """The k6 check name. Reports match measured results to the plan by this label."""
+        op, val, path = self.op, self.value, self.path
+        if self.kind == "status":
+            return f"status {op} {val}"
+        if self.kind == "json_path":
+            return f"{path} {op}" if op == "exists" else f"{path} {op} {val}"
+        if self.kind == "body_contains":
+            return f"body contains {val}"
+        if self.kind == "not_contains":
+            return f"body does NOT contain {val}"
+        return f"response under {val}ms"
+
 
 class ThinkTime(BaseModel):
     min_seconds: float = Field(1.0, ge=0)
@@ -180,6 +194,12 @@ class Step(BaseModel):
 
 
 class Scenario(BaseModel):
+    target_request_rate: int | None = Field(default=None, ge=1, le=1_000_000)
+
+    @model_serializer(mode="wrap")
+    def serialize_scenario(self, serialize):
+        return _omit_defaults(serialize(self), self, {"target_request_rate": None})
+
     name: str
     weight: float = Field(1.0, gt=0)
     steps: list[Step] = Field(..., min_length=1)
@@ -265,8 +285,11 @@ class LoadProfile(BaseModel):
         options = self.executor_options
         if not options:
             return self
-        if self.arrival_rate or self.target_request_rate or len(self.stages) != 1 or not self.peak_users:
+        if self.arrival_rate or (self.target_request_rate and options.executor != "ramping-arrival-rate") or len(self.stages) != 1 or not self.peak_users:
             raise ValueError("This executor uses one duration and one positive VU allocation.")
+        if self.target_request_rate and (options.start_rate != 0 or [s.target_rate for s in options.rate_stages] !=
+                                         [self.target_request_rate, self.target_request_rate, 0]):
+            raise ValueError("Staged HTTP traffic must ramp to the target, hold it, then return to zero.")
         if options.executor == "shared-iterations" and options.iterations < self.peak_users:
             raise ValueError("Shared iterations must be at least the number of virtual users.")
         if options.executor == "ramping-arrival-rate" and sum(
@@ -280,6 +303,18 @@ class LoadProfile(BaseModel):
         if self.executor_options:
             return self.executor_options.executor
         return "constant-arrival-rate" if self.arrival_rate else "ramping-vus"
+
+    @property
+    def request_hold(self) -> tuple[int, int] | None:
+        if not self.target_request_rate or not self.executor_options:
+            return None
+        elapsed, rate = 0, self.executor_options.start_rate
+        for stage in self.executor_options.rate_stages:
+            if rate == stage.target_rate == self.target_request_rate:
+                return elapsed, stage.duration_seconds
+            elapsed += stage.duration_seconds
+            rate = stage.target_rate
+        return None
 
     @property
     def planned_iterations(self) -> int | None:
@@ -368,6 +403,25 @@ class DataFile(BaseModel):
         return v
 
 
+class SuccessCriterion(BaseModel):
+    """A business statement from Describe and the executable evidence that proves it.
+
+    links are stable references: ``check:<step>:<check label>``,
+    ``threshold:<metric>:<test|step|journey>:<name>`` or ``traffic``.
+    """
+
+    text: str = Field(..., min_length=1, max_length=300)
+    links: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator("text")
+    @classmethod
+    def strip_text(cls, v: str) -> str:
+        v = " ".join(v.split())
+        if not v:
+            raise ValueError("A success criterion cannot be empty.")
+        return v
+
+
 class LoadModel(BaseModel):
     test_name: str = Field(default="", max_length=120)
     script_filename: str = Field(default="", max_length=120)
@@ -376,6 +430,7 @@ class LoadModel(BaseModel):
     load_profile: LoadProfile
     thresholds: list[Threshold] = Field(default_factory=list)
     data_file: DataFile | None = None
+    success_criteria: list[SuccessCriterion] = Field(default_factory=list, max_length=30)
     headers: dict[str, str] = Field(default_factory=dict)
     environment: str = Field(default="", description="Environment label (dev/staging/prod).")
     insecure_tls: bool = Field(default=False, description="Skip TLS verification (test hosts only).")
@@ -386,7 +441,7 @@ class LoadModel(BaseModel):
 
     @model_serializer(mode="wrap")
     def serialize_model(self, serialize):
-        return _omit_defaults(serialize(self), self, {"request_timeout_seconds": None})
+        return _omit_defaults(serialize(self), self, {"request_timeout_seconds": None, "success_criteria": []})
 
     @property
     def iteration_time_unit_seconds(self) -> int:
@@ -395,8 +450,18 @@ class LoadModel(BaseModel):
             return len(self.scenarios[0].iteration_steps)
         return 1
 
+    @model_validator(mode="after")
+    def validate_journey_rates(self):
+        rates = [sc.target_request_rate for sc in self.scenarios]
+        if any(rate is not None for rate in rates):
+            if None in rates or sum(rates) != self.load_profile.target_request_rate:
+                raise ValueError("Set every journey's HTTP requests/s. Their sum must equal the workload target.")
+        return self
+
     @property
     def planned_iteration_rate(self) -> float | None:
+        if self.load_profile.arrival_rate and all(sc.target_request_rate for sc in self.scenarios):
+            return sum(sc.target_request_rate / len(sc.iteration_steps) for sc in self.scenarios)
         rate = self.load_profile.arrival_rate
         return rate / self.iteration_time_unit_seconds if rate is not None else None
 

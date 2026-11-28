@@ -16,7 +16,7 @@ from perfagent.api import azure_urls
 from perfagent.api.access import require_local_execution
 from perfagent.api.docs import doc
 from perfagent.api.github_connection import _credential_key
-from perfagent.api.projects import begin_name_write
+from perfagent.api.projects import begin_name_write, correct_interrupted_ci_row
 from perfagent.api.provider_errors import UpstreamError, rate_limited, retry_after
 from perfagent.db import PlanRow, RunResultRow, get_session
 from perfagent.db.models import CiPublisherRow, ProjectRow
@@ -253,6 +253,9 @@ async def reconcile_azure(job):
     with get_session() as session:
         report = session.get(RunResultRow, report_id)
         if report and report.plan_id == job["plan_id"]:
+            if data.get("result") in {"canceled", "cancelled"}:
+                correct_interrupted_ci_row(report, data["result"])
+                session.commit()
             return {"phase": "report_ready", "next_check": None, "failures": 0, "report_id": report_id, "conclusion": data.get("result"), "detail": ""}
     failures = job["failures"] + 1
     return {"phase": "import_failed" if failures >= 12 else "importing", "failures": failures,

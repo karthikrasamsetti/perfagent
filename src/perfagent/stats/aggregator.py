@@ -26,6 +26,9 @@ _HTTP_PHASES = {"http_req_blocked", "http_req_connecting", "http_req_tls_handsha
 class Aggregator:
     def __init__(self) -> None:
         self._durations: list[float] = []   # http_req_duration values (ms)
+        self._steady_requests = None
+        self._steady_buckets = Counter()
+        self._journey_buckets = defaultdict(Counter)
         self._req_count = 0
         self._iterations = 0
         self._traffic_bytes: Counter = Counter()
@@ -44,6 +47,9 @@ class Aggregator:
         # per-check pass/fail (by check name) — for the UI "Checks" panel
         self._checks: dict[str, dict] = {}
         self._endpoint_check_failures: Counter = Counter()
+        self._checks_by_scope: dict[tuple[str, str], list[int]] = {}
+        self._failed_checks_by_scope = Counter()
+        self._failure_examples = defaultdict(dict)
         self._phases: dict[str, dict[str, list[float]]] = {}
 
     def add_point(self, obj: dict) -> None:
@@ -66,6 +72,11 @@ class Aggregator:
         if metric == "http_req_duration":
             self._durations.append(float(value))
             b = self._by_name.setdefault(name, {"durations": [], "count": 0, "failed": 0})
+            status = str(tags.get("status", ""))
+            if status == "0" or (len(status) == 3 and status.isascii() and status.isdecimal() and 400 <= int(status) <= 599):
+                examples = self._failure_examples[name]
+                if status not in examples and len(examples) < 8:
+                    examples[status] = round(float(value), 3)
             b["durations"].append(float(value))
             b["count"] += 1
 
@@ -81,6 +92,13 @@ class Aggregator:
             self._iterations += int(value)
         elif metric == "dropped_iterations":
             self._dropped_iterations += int(value)
+        elif metric == "steady_http_requests":
+            self._steady_requests = (self._steady_requests or 0) + int(value)
+            bucket = tags.get("hold_bucket")
+            if isinstance(bucket, str) and bucket.isascii() and bucket.isdecimal() and len(bucket) <= 2 and int(bucket) < 30:
+                self._steady_buckets[bucket] += int(value)
+                if journey:
+                    self._journey_buckets[journey][bucket] += int(value)
         elif metric == "http_reqs":
             self._req_count += int(value)
             status = str(tags.get("status", ""))
@@ -107,11 +125,18 @@ class Aggregator:
                 self._endpoint_check_failures[endpoint] += int(not value)
             check_name = tags.get("check", "(unnamed check)")
             c = self._checks.setdefault(check_name, {"passed": 0, "failed": 0})
+            if endpoint:
+                self._checks_by_scope.setdefault((endpoint, check_name), [0, 0])[0 if value else 1] += 1
             if value:
                 self._checks_passed += 1
                 c["passed"] += 1
             else:
                 c["failed"] += 1
+                if endpoint:
+                    phase = tags.get("perfagent_phase")
+                    if phase not in {"Ramp up", "Steady state", "Ramp down", "Graceful stop"}:
+                        phase = ""
+                    self._failed_checks_by_scope[(endpoint, check_name, phase)] += 1
 
     def _pctl(self, arr: list[float], p: float) -> float:
         if not arr:
@@ -152,6 +177,7 @@ class Aggregator:
                         } for phase, values in sorted(phases.items())
                     },
                     "requests": b["count"],
+                    "failure_example_ms": self._failure_examples.get(name, {}),
                     "status_codes": dict(self._status_codes.get(name, {})),
                     "failed": b["failed"],
                     "checks_failed": self._endpoint_check_failures.get(name),
@@ -170,6 +196,17 @@ class Aggregator:
 
         return {
             "elapsed_s": round(elapsed, 1),
+            "journey_buckets": {key: dict(counts) for key, counts in self._journey_buckets.items()},
+            "checks_by_scope": [
+                {"endpoint": endpoint, "check": check, "passed": passed, "failed": failed}
+                for (endpoint, check), (passed, failed) in self._checks_by_scope.items()
+            ],
+            "failed_checks_by_scope": [
+                {"endpoint": endpoint, "check": check, "phase": phase, "count": count}
+                for (endpoint, check, phase), count in self._failed_checks_by_scope.most_common()
+            ],
+            **({"steady_buckets": dict(self._steady_buckets)} if self._steady_buckets else {}),
+            **({"steady_requests": self._steady_requests} if self._steady_requests is not None else {}),
             "requests": self._req_count,
             "iterations": self._iterations,
             "active_vus": self._active_vus,

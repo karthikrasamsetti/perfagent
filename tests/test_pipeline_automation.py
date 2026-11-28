@@ -1,3 +1,4 @@
+import pytest
 import asyncio
 import json
 
@@ -18,7 +19,8 @@ def project(engine):
         session.commit()
 
 
-def test_azure_dispatch_and_import_after_browser_leaves(setup, monkeypatch):
+@pytest.mark.parametrize("conclusion", ["failed", "canceled"])
+def test_azure_dispatch_and_import_after_browser_leaves(setup, monkeypatch, conclusion):
     client, engine, *_ = setup
     project(engine)
     key = Fernet.generate_key()
@@ -33,7 +35,7 @@ def test_azure_dispatch_and_import_after_browser_leaves(setup, monkeypatch):
         if path == "/7/runs":
             return {"id": 42}
         if path == "/7/runs/42":
-            return {"state": "completed", "result": "failed"}
+            return {"state": "completed", "result": conclusion}
         return {"id": 7}
 
     monkeypatch.setattr(azure, "_call", request)
@@ -71,7 +73,13 @@ def test_azure_dispatch_and_import_after_browser_leaves(setup, monkeypatch):
     assert asyncio.run(external_runs.reconcile_one())
     record = client.get(root+"/external-runs/"+job["tracking_id"]).json()
     assert record["status"] == "report_ready" and record["report_id"] == result.json()["run_id"]
-    assert record["conclusion"] == "failed"
+    assert record["conclusion"] == conclusion
+    report = client.get("/api/runs/" + record["report_id"] + "/saved-report").json()
+    if conclusion == "canceled":
+        assert report["status"] == "stopped" and report["verdict"]["overall_passed"] is None
+        assert "pipeline stopped" in report["narrative"]["summary"]
+    else:
+        assert report["status"] == "finished" and report["verdict"]["overall_passed"] is False
 
 
 def test_schedule_claim_and_pause_on_changed_mapping(setup, monkeypatch):
@@ -164,3 +172,22 @@ def test_orphaned_schedule_entry_does_not_block_later_entries(setup, monkeypatch
     with Session(engine) as session:
         saved = json.loads(session.get(ProjectRow, "orphans").settings_json)
     assert "missing-plan" not in saved[schedules.KEY]
+
+
+def test_ci_failure_examples_and_phase_use_only_structured_evidence():
+    from perfagent.analyzer.ci_evidence import CiEvidence
+    from perfagent.analyzer.report_evidence import failure_groups
+    from perfagent.gitexport.collect_k6 import Evidence
+
+    collector = Evidence()
+    for metric, value, tags in [
+        ("http_req_duration", 12.75, {"name": "Checkout", "status": "429", "url": "https://secret"}),
+        ("checks", 0, {"perfagent_endpoint": "Checkout", "check": "order exists",
+                       "perfagent_phase": "Steady state", "body": "private data"}),
+    ]:
+        collector.add({"type": "Point", "metric": metric, "data": {"value": value, "tags": tags}})
+    evidence = CiEvidence.model_validate(collector.finish())
+    assert "secret" not in evidence.model_dump_json() and "private data" not in evidence.model_dump_json()
+    groups = {row["signal"]: row for row in failure_groups(evidence.model_dump())}
+    assert groups["HTTP 429"]["example_ms"] == 12.75
+    assert groups["order exists"]["phase"] == "Steady state"

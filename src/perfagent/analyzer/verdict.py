@@ -173,8 +173,8 @@ def evaluate_k6_summary(metrics: dict) -> dict:
                 label = "error_rate"
             elif base == "checks" and aggregation == "rate":
                 label = "checks_rate"
-            elif aggregation == "count" and metric in {"http_reqs", "dropped_iterations"}:
-                label = {"http_reqs": "HTTP requests", "dropped_iterations": "Dropped iterations"}[metric]
+            elif aggregation == "count" and base in {"http_reqs", "dropped_iterations", "steady_http_requests"}:
+                label = {"steady_http_requests": "Steady-state requests", "http_reqs": "HTTP requests", "dropped_iterations": "Dropped iterations"}[base]
             actual = values.get(aggregation)
             if actual is None and aggregation == "rate" and "passes" in values:
                 actual = values.get("value")

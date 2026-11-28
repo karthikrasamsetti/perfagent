@@ -157,6 +157,17 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
             target_request_rate=request.target_request_rate,
             pre_allocated_vus=request.max_users,
         )
+        if request.ramp_request_rate:
+            from perfagent.contracts.load_model import ExecutorOptions, RateStage
+            ramp = max(1, request.duration_seconds // 5)
+            hold = request.duration_seconds - 2 * ramp
+            model.load_profile = LoadProfile(
+                stages=model.load_profile.stages, target_request_rate=request.target_request_rate,
+                pre_allocated_vus=request.max_users,
+                executor_options=ExecutorOptions(executor="ramping-arrival-rate", start_rate=0, rate_stages=[
+                    RateStage(duration_seconds=ramp, target_rate=request.target_request_rate),
+                    RateStage(duration_seconds=hold, target_rate=request.target_request_rate),
+                    RateStage(duration_seconds=ramp, target_rate=0)]))
     elif request.executor_options:
         model.load_profile = LoadProfile(
             stages=[Stage(duration_seconds=request.duration_seconds, target_users=request.max_users)],
@@ -186,6 +197,11 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
         if not any(k.lower() == "authorization" for k in headers):
             headers["Authorization"] = "Bearer ${" + auth_var + "}"
             model.headers = headers
+
+    # 6. Trace the tester's success criteria to checks and pass rules.
+    from perfagent.planner.criteria import link_success_criteria
+    link_success_criteria(model, request.success_criteria, request.endpoints,
+                          tighten_rules=request.thresholds is None)
 
     return model
 

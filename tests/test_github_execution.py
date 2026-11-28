@@ -36,6 +36,7 @@ def test_github_dispatch_and_status_use_the_configured_execution_only(setup, mon
                                perfagent_github_token=SecretStr("fixture-only"))
     monkeypatch.setattr(github_actions, "get_settings", lambda: settings)
     captured = []
+    conclusion = "success"
 
     def request(method, url, **kwargs):
         captured.append((method, url, kwargs))
@@ -53,7 +54,7 @@ def test_github_dispatch_and_status_use_the_configured_execution_only(setup, mon
             })
         if url.endswith("/artifacts/7/zip"):
             return httpx.Response(302, headers={"Location": "https://fixture.blob.core.windows.net/archive"})
-        return httpx.Response(200, json={"status": "completed", "conclusion": "success",
+        return httpx.Response(200, json={"status": "completed", "conclusion": conclusion,
                                         "event": "workflow_dispatch", "head_branch": "main", "head_sha": "a" * 40,
                                         "path": ".github/workflows/perf-demo.yml@main"})
 
@@ -118,6 +119,16 @@ def test_github_dispatch_and_status_use_the_configured_execution_only(setup, mon
     assert analysis.json()["narrative"]["summary"] == "k6 recorded 1 request."
     saved = client.get("/api/runs/" + imported.json()["run_id"] + "/saved-report").json()
     assert saved["ci_analysis"] is True and saved["snapshot"] == report["snapshot"]
+    # A retry can discover that an already published artifact was partial.
+    conclusion = "cancelled"
+    retried = client.post(path + "/42/import", json={"release": "v2", "receipt": receipt})
+    assert retried.json()["reused"]
+    partial = client.get("/api/runs/" + imported.json()["run_id"] + "/saved-report").json()
+    assert partial["status"] == "stopped" and partial["verdict"]["overall_passed"] is None
+    assert partial["evidence"]["partial"] and partial["verdict"]["checks"][0]["passed"]
+    assert "ci_analysis" not in partial
+    assert "Run stopped · partial results" in client.get("/api/runs/" + imported.json()["run_id"] + "/report/download").text
+
 
     assert client.post(path + "/42/import", json={"release": "v2", "receipt": receipt}).json()["reused"]
     total = len(captured)

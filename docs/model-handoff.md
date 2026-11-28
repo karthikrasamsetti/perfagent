@@ -22,7 +22,16 @@ Main path: **Describe → Review plan → Verify → Run → Report**.
 
 ## Where we are
 
-### Done in this session (since commit `820bb56`)
+### Latest batch (2026-11-28, uncommitted on top of `92c0ae2`)
+
+| Area | What now works |
+| --- | --- |
+| **Earlier uncommitted batch** | Seasonal ramped rate target, independent journey rates, sustained-traffic windows, failure examples with log links, threshold-results heading, percentage check rates, and a first approved-requirements table. Tracker rows 29–33. |
+| **Requirement-to-result coverage (#34)** | Describe takes one requirement per line (`PlanRequest.success_criteria`) and stores it on `LoadModel.success_criteria` as `{text, links}`. `src/perfagent/planner/criteria.py` links each statement to a check (`check:<step>:<label>`), pass rule (`threshold:<metric>:<test\|step\|journey>:<name>`) or `traffic`. It adds a check or rule only for exact statements, and it tightens a planner default but never a rule the tester supplied. Review (`ApprovalSummary.tsx`) shows coverage, link and unlink controls, and an Add requirement action backed by `POST /api/plan-criteria/suggest`, which links only and never edits. Findings: `criterion_uncovered`, `criterion_link_missing`. Renaming a step rewrites its links and step-scoped rules. Local runs and the CI collector record `checks_by_scope`. `analyzer/requirements.py` gives each requirement and statement an outcome in Report and HTML ("Release requirements"). The check label is now `Assertion.label`, shared with the k6 generator. |
+| **Artifact-only import (#36)** | `POST /api/projects/{id}/imported-results` creates a report-only test with `artifact_only: true`; generating a script from it returns 409. Test Library → **Import k6 result**. |
+| **Migration fidelity (#38)** | `extract_plan_report` in `importers/k6_script.py` records preserved / changed / unsupported rows as the extractor converts or skips each construct. Both extract-plan endpoints return `fidelity` and `fidelity_summary`. Verify renders the table (`frontend/src/workspace/migrationFidelity.ts`). The extractor now also keeps regex and findBetween captures, `abortOnFail` and `gracefulStop`. |
+
+### Done in an earlier session (since commit `820bb56`)
 
 | Area | What now works |
 | --- | --- |

@@ -220,6 +220,27 @@ def review_plan(model: LoadModel) -> list[Finding]:
                     "warning", "loose_error_rule",
                     f"The error-rate limit allows {threshold.value:.0%} of requests to fail. "
                     "Most teams use 1–5%.", field="thresholds"))
+    findings += _criteria_findings(model)
+    return findings
+
+
+def _criteria_findings(model: LoadModel) -> list[Finding]:
+    from perfagent.analyzer.requirements import approved_requirements
+    refs = {row["ref"] for row in approved_requirements(model)}
+    findings = []
+    for index, item in enumerate(model.success_criteria):
+        missing = [link for link in item.links if link not in refs]
+        if missing:
+            findings.append(Finding(
+                "warning", "criterion_link_missing",
+                f"“{item.text}” is linked to a check or pass rule that no longer exists. Link it again "
+                "after renaming or removing a request.", field=f"success_criteria[{index}]"))
+        elif not item.links:
+            findings.append(Finding(
+                "warning", "criterion_uncovered",
+                f"Nothing in this plan measures “{item.text}”. Add a response check, pass rule or rate "
+                "target and link it, or the report will show this requirement as not measured.",
+                field=f"success_criteria[{index}]"))
     return findings
 
 

@@ -7,6 +7,7 @@ import { actions, applyDescribePreset, assistScript, applyTrafficRate, choosePro
 import { initializeDisabled } from '../components/initializeDisabled'
 
 import { TrafficImport } from '../components/TrafficImport'
+import { ApprovalSummary } from "../components/review/ApprovalSummary"
 import { PlanAssistant } from "../components/review/PlanAssistant"
 import { ApprovalBlocked, ReviewFindings, ReviewJourneys } from '../components/review/ReviewJourneys'
 
@@ -155,6 +156,11 @@ return <>
     </div>
   </div>
 </div>
+<div className="field">
+  <label htmlFor="draftCheckGoal">What must be true for this release? <span className="muted">(optional, one requirement per line)</span></label>
+  <textarea id="draftCheckGoal" aria-describedby="draftCheckGoalHint" rows={3} placeholder={"Checkout returns an order ID at 125 req/s\nCheckout p95 under 800 ms\nError rate below 1%"} />
+  <small id="draftCheckGoalHint">PerfAgent links each line to a response check, pass rule or traffic target. Review shows any line it could not measure, and the report gives each line its own outcome.</small>
+</div>
 <div className="describe-endpoints">
   <div className="section-header">
     <h4>Requests in this journey</h4>
@@ -222,6 +228,19 @@ return <>
   <div className="field describe-rate-only">
     <label htmlFor="draftRequestRate">Target requests per second</label>
     <input id="draftRequestRate" type="number" min={1} max={1000000} step={1} placeholder="15" />
+    <details><summary>Calculate from a previous peak</summary>
+      <label>Previous peak (req/s)<input id="historicalPeakRate" type="number" min="0.01" step="any" placeholder="50" /></label>
+      <label>Expected traffic multiplier<input id="peakRateMultiplier" type="number" min="0.01" step="any" defaultValue="2.5" /></label>
+      <button type="button" className="btn ghost sm" onClick={()=>{
+        const peak=document.getElementById('historicalPeakRate') as HTMLInputElement
+        const multiplier=document.getElementById('peakRateMultiplier') as HTMLInputElement
+        const target=document.getElementById('draftRequestRate') as HTMLInputElement
+        const rate=Math.ceil(peak.valueAsNumber*multiplier.valueAsNumber)
+        if(peak.valueAsNumber>0 && multiplier.valueAsNumber>0 && rate<=1000000){target.value=String(rate);updateDescribeWorkload();target.focus()}
+        else {(peak.valueAsNumber>0?multiplier:peak).focus()}
+      }}>Use calculated target</button>
+    </details>
+    <label><input type="checkbox" id="draftRampRate" defaultChecked /> Ramp to target, hold, then ramp down (20% / 60% / 20%)</label>
     <p className="hint">PerfAgent uses the endpoints in Describe order as one journey. Review shows how many journey starts per second are needed for the request target.</p>
   </div>
   <div className="field describe-journey-rate-only">
@@ -427,6 +446,7 @@ return <>
       <h3 id="reviewGuideTitle">Before you approve</h3>
       <p id="reviewDraftExplanation" hidden />
       <p>Check the target and traffic first. Then confirm the request data, checks, and captured values for each step.</p>
+      <ApprovalSummary />
       <ReviewFindings />
     </section>
     {localDrafts && <div className="btnrow">
@@ -558,7 +578,7 @@ return <>
           <PlanAssistant />
           <aside className="review-request-preview" aria-label="Sample request preview">
           <div className="btnrow">
-            <button className="btn ghost sm" id="previewBtn" onClick={handlers.h51}>Preview sample requests</button>
+            <button className="btn ghost sm" id="previewBtn" onClick={handlers.h51}>Preview two iterations</button>
             <span className="hint">Refresh the sample after editing. Verify sends the requests.</span>
           </div>
           <div id="previewBox" style={{display: 'none'}} />
@@ -839,6 +859,7 @@ return <>
     </div>
     <div className="btnrow"><button className="btn ghost sm" onClick={() => void assistScript("explain")}>Explain k6 script</button><button className="btn ghost sm" onClick={() => void assistScript("extract")}>Extract editable draft</button></div>
     <p role="status" id="scriptAssistantOutput" />
+    <div id="scriptFidelity" hidden />
     <pre id="scriptOut">The generated script appears here.</pre>
     <textarea id="scriptEdit" aria-label="Edit generated script" onInput={updateVerifyExecution} style={{display: 'none'}} />
     <div className="note info" id="editNote" style={{display: 'none'}}>Edits create a new script version when you verify, validate, or run.</div>
@@ -1169,8 +1190,16 @@ return <>
   <div className="rpt-hero na" id="verdictHero">
     <span className="report-run-dot" aria-hidden="true" />
     <div>
-      <div className="rpt-hero-title" id="verdictHeadline">Waiting for a finished run…</div>
+      <h2 className="rpt-hero-title" id="verdictHeadline">Waiting for a finished run…</h2>
+      <ul id="reportImpact" className="report-impact" hidden />
       <div className="rpt-hero-sub" id="verdictSub" />
+      <a id="reportFailureJump" className="report-failure-jump" href="#reportFailureEvidence" hidden onClick={event => {
+        const evidence = document.getElementById('reportFailureEvidence')
+        if (!evidence) return
+        event.preventDefault()
+        evidence.focus({ preventScroll: true })
+        evidence.scrollIntoView({ block: 'start' })
+      }}>Inspect failure evidence <span aria-hidden="true">↓</span></a>
     </div>
   </div>
   <div className="report-header-actions">
@@ -1183,6 +1212,18 @@ return <>
       </div>
     </details>
   </div>
+</div>
+<div className="kpi-grid" id="kpiGrid" aria-label="Run measurements">
+  {[
+    ['kRequests', 'Requests'], ['kErr', 'Error rate'], ['kRps', 'Throughput'],
+    ['kP95', 'p95 latency'], ['kP99', 'p99 latency'], ['kAvg', 'Average latency'],
+  ].map(([id, label]) => (
+    <div className="kpi" key={id}>
+      <div className="kpi-l">{label}</div>
+      <div className="kpi-v" id={id}>—</div>
+      {id === 'kP95' && <div className="report-kpi-limit" id="reportP95Limit" hidden />}
+    </div>
+  ))}
 </div>
 <section id="reportReleaseReadiness" className="release-panel" aria-labelledby="releaseReadinessTitle" hidden>
   <div id="reportReleaseDecision" />
@@ -1216,18 +1257,6 @@ return <>
 <div className="report-body">
 <div id="reportContext" className="report-identity" />
 <a id="reportPipelineLink" target="_blank" rel="noopener noreferrer" hidden>Open CI pipeline run</a>
-<div className="kpi-grid" id="kpiGrid" aria-label="Run measurements">
-  {[
-    ['kRequests', 'Requests'], ['kErr', 'Error rate'], ['kRps', 'Throughput'],
-    ['kP95', 'p95 latency'], ['kP99', 'p99 latency'], ['kAvg', 'Average latency'],
-  ].map(([id, label]) => (
-    <div className="kpi" key={id}>
-      <div className="kpi-l">{label}</div>
-      <div className="kpi-v" id={id}>—</div>
-      {id === 'kP95' && <div className="report-kpi-limit" id="reportP95Limit" hidden />}
-    </div>
-  ))}
-</div>
 <div className="report-overview">
 <section className="report-story" aria-labelledby="reportStoryTitle">
   <h2 id="reportStoryTitle">What happened</h2>

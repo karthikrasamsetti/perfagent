@@ -11,13 +11,41 @@ export type PlanStep = {
   assertions?: Assertion[], extract?: Capture[], graphql_query?: string,
 }
 export type Journey = {
-  name?: string, weight?: number, steps: PlanStep[],
+  name?: string, weight?: number, target_request_rate?: number, steps: PlanStep[],
   think_time?: { min_seconds: number, max_seconds: number },
 }
 export type Plan = {
   test_name?: string, target_base_url?: string, scenarios: Journey[],
   request_timeout_seconds?: number, load_profile?: unknown, thresholds?: unknown[], headers?: Record<string, string>,
   data_file?: { fields?: string[] } | null,
+  success_criteria?: SuccessCriterion[],
+}
+/** A business statement and the stable references of the checks, rules or rate that prove it. */
+export type SuccessCriterion = { text: string, links: string[] }
+export type RequirementRef = { ref: string, kind: 'check' | 'threshold' | 'traffic', label: string }
+export type CriterionStatus = 'covered' | 'uncovered' | 'broken'
+
+export function criterionStatus(criterion: SuccessCriterion, catalog: RequirementRef[]): CriterionStatus {
+  const known = new Set(catalog.map(item => item.ref))
+  if (criterion.links.some(link => !known.has(link))) return 'broken'
+  return criterion.links.length ? 'covered' : 'uncovered'
+}
+
+/** Keep step-scoped pass rules and requirement links attached when a request is renamed. */
+export function renameStepReferences(plan: Plan, previous: string, next: string) {
+  if (!previous || previous === next) return
+  for (const rule of (plan.thresholds || []) as { step?: string }[]) {
+    if (rule && rule.step === previous) rule.step = next
+  }
+  for (const criterion of plan.success_criteria || []) {
+    criterion.links = criterion.links.map(link => {
+      if (link.startsWith('check:' + previous + ':')) return 'check:' + next + link.slice(('check:' + previous).length)
+      const parts = link.split(':')
+      if (parts[0] === 'threshold' && parts[2] === 'step' && parts.slice(3).join(':') === previous)
+        return ['threshold', parts[1], 'step', next].join(':')
+      return link
+    })
+  }
 }
 export type Severity = 'error' | 'warning' | 'info'
 export type Finding = {
@@ -147,6 +175,14 @@ export function analyzePlan(plan: Plan, options: { dataColumns?: string[], heade
   const headers = Object.entries(options.headers || {}).filter(([, value]) => value)
   const everywhere = capturedNames(plan)
   const findings: Finding[] = []
+  const target = (plan.load_profile as {target_request_rate?: number} | undefined)?.target_request_rate
+  if (target && plan.scenarios.length > 1) {
+    const assigned = plan.scenarios.reduce((sum, journey) => sum + (journey.target_request_rate || 0), 0)
+    if (assigned !== target || plan.scenarios.some(journey => !journey.target_request_rate)) {
+      findings.push({severity: 'error', code: 'journey_rate_allocation',
+        message: `Assigned ${assigned} of ${target} HTTP requests/s. Set a rate for every journey in Journey settings.`})
+    }
+  }
   const steps = plan.scenarios.map((journey, si) => {
     const savedAt = new Map<string, number>()
     const insights: StepInsight[] = journey.steps.map((step, sti) => {

@@ -139,6 +139,7 @@ def render_report_html(
     execution: dict | None = None,
     status: str | None = None,
     samples: list[dict] | None = None,
+    logs: list[str] | None = None,
     release_readiness: dict | None = None,
     server_metrics: dict | None = None,
 ) -> str:
@@ -151,7 +152,7 @@ def render_report_html(
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     esc = html.escape
     evidence = report_evidence({"execution": execution, "snapshot": snapshot, "verdict": verdict,
-                                "status": status, "samples": samples})
+                                "status": status, "logs": logs, "samples": samples, "release_readiness": release_readiness})
     threshold_count = evidence["total_thresholds"]
     threshold_note = (f"{evidence['passed_count']} of {threshold_count} thresholds passed"
                       if threshold_count else "No threshold outcomes were recorded.")
@@ -206,6 +207,8 @@ def render_report_html(
         )
         context = ("Partial run averages. The full workload was not completed." if evidence["partial"]
                    else "Measured averages across the run.")
+        if not evidence["partial"] and any(rate["label"] == "Steady-state HTTP request rate" for rate in delivery["rates"]):
+            context = "Steady-state HTTP throughput is measured during the hold."
         details = " · ".join(f"{label} {delivery_value(delivery[key], unit)}" for label, key, unit in (
             ("Observed peak", "observed_vus", "VUs"), ("Planned", "planned_vus", "VUs"),
             ("Run p95", "p95_ms", "ms"), ("Dropped iterations", "dropped_iterations", "iterations"),
@@ -220,9 +223,75 @@ def render_report_html(
                 delivery_value(first["rps"], "req/s") + " so far" if first["rps"] is not None else "",
                 "p95 " + delivery_value(first["p95_ms"], "ms") + " so far" if first["p95_ms"] is not None else "",
             )))
-        delivery_section = (f'<h2 id="traffic-delivery">Traffic delivery</h2><p>{context}</p>{delivery_table}'
+        def window_evidence(consistency, heading):
+            section = heading
+            if consistency["covered"]:
+                window_rows = "".join(
+                    f'<tr><td>{w["start"]}–{w["end"]} s</td><td>{delivery_value(w["rate"], "req/s")}</td></tr>'
+                    for w in consistency["windows"])
+                section += (f'<p>{consistency["met"]} of {consistency["duration"]} s in windows meeting '
+                                   f'{consistency["target"]} req/s. Measured coverage {consistency["covered"]} s. '
+                                   f'Longest observed shortfall {consistency["longest"]} s.</p>'
+                                   '<details><summary>Inspect steady-state windows</summary><table><thead>'
+                                   '<tr><th>Time into hold</th><th>Average rate</th></tr></thead>'
+                                   f'<tbody>{window_rows}</tbody></table></details>')
+            else:
+                section += "<p>Insufficient evidence. This run has no measured steady-state windows.</p>"
+            return section
+
+        consistency = delivery.get("consistency")
+        window_section = window_evidence(consistency, "<h3>Was the target sustained?</h3>") if consistency else ""
+        if delivery.get("journeys"):
+            window_section += "<details><summary>Traffic delivery by journey</summary>" + "".join(
+                window_evidence(row, f"<h4>{esc(row['journey'])}</h4>") for row in delivery["journeys"]
+            ) + "</details>"
+        delivery_section = (f'<h2 id="traffic-delivery">Traffic delivery</h2><p>{context}</p>{delivery_table}{window_section}'
                             + (f"<p>{details}</p>" if details else "")
                             + (f"<p>{sample_note}</p>" if sample_note else ""))
+
+    if delivery and delivery.get("objective"):
+        delivery_section = f"<p><strong>{esc(delivery['objective'])}</strong></p>" + delivery_section
+    failures = evidence["failure_groups"]
+    if failures or (snapshot.get("error_rate") or 0) > 0:
+        delivery_section += "<h2>Investigate failures</h2>"
+        if failures:
+            delivery_section += ("<p>One request can trigger multiple signals. Percentages use requests to the affected endpoint.</p>"
+                                 "<table><thead><tr><th>Endpoint</th><th>Signal</th><th>Phase</th>"
+                                 "<th>Count</th><th>Measure</th><th>Request example</th></tr></thead><tbody>")
+            for row in failures:
+                cells = (row["endpoint"], row["signal"], row["phase"] or "Unavailable", row["count"], row["share"])
+                example = row.get("example_ms")
+                detail = ("<details><summary>View example</summary><p>One observed request took "
+                          f"{example} ms.</p></details>") if example is not None else "Unavailable"
+                if log := row.get("log_example"):
+                    detail += f'<p>Run log line {log["line"]} · {esc(log["detail"])}</p>'
+                delivery_section += "<tr>" + "".join(f"<td>{esc(str(value))}</td>" for value in cells) + f"<td>{detail}</td></tr>"
+            delivery_section += "</tbody></table>"
+        else:
+            delivery_section += "<p>This run recorded errors. Endpoint-level failure details are unavailable.</p>"
+    if evidence["http_statuses"]:
+        delivery_section += "<h3>HTTP outcomes</h3><ul>" + "".join(
+            f"<li>HTTP {row['status']} · {row['count']} requests ({row['percent']}% of all requests)</li>"
+            for row in evidence["http_statuses"]) + "</ul>"
+
+    if evidence["requirements"]:
+        requirement_rows = "".join("<tr>" + "".join(f"<td>{esc(str(row.get(key, '')))}</td>" for key in
+            ("scope", "requirement", "limit", "measured", "result")) + "</tr>" for row in evidence["requirements"])
+        delivery_section = ("<h2>Approved requirements</h2><table><thead><tr><th>Scope</th><th>Requirement</th>"
+                            "<th>Limit</th><th>Measured</th><th>Outcome</th></tr></thead><tbody>"
+                            + requirement_rows + "</tbody></table>" + delivery_section)
+    if evidence.get("success_criteria"):
+        criteria_rows = "".join(
+            f"<tr><td>{esc(row['text'])}</td><td>{esc(row['result'])}</td><td>"
+            + ("<ul>" + "".join(f"<li>{esc(item['description'])} · {esc(item['measured'])} · {esc(item['result'])}</li>"
+                                for item in row["evidence"]) + "</ul>" if row["evidence"]
+               else "No linked check, pass rule or rate.")
+            + "</td></tr>" for row in evidence["success_criteria"])
+        delivery_section = ("<h2>Release requirements</h2>"
+                            f"<p>{esc(evidence['success_criteria_summary'])}. Each statement from the test description "
+                            "is judged only by the checks, pass rules and rate linked to it at approval.</p>"
+                            "<table><thead><tr><th>Requirement</th><th>Outcome</th><th>Evidence</th></tr></thead><tbody>"
+                            + criteria_rows + "</tbody></table>" + delivery_section)
 
     def rows(records, keys):
         return "".join(
@@ -335,6 +404,8 @@ def render_report_html(
 <div class="meta">Target: {esc(target)} &nbsp;|&nbsp; Tool: {esc(tool)} &nbsp;|&nbsp; Generated: {now}
 {f'&nbsp;|&nbsp; Plan: {esc(plan_id[:8])}' if plan_id else ''}</div>
 
+<h2>{esc(evidence["stakeholder_summary"]["headline"])}</h2>
+{''.join(f"<p>{esc(reason)}</p>" for reason in evidence["stakeholder_summary"]["reasons"])}
 {_release_section(release_readiness)}
 <p>k6 thresholds {_badge(verdict.get('overall_passed'))}</p>
 {f'<div class="headline">{esc(narrative.headline)}</div>' if not release_explanation else ""}

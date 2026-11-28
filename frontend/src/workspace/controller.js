@@ -359,6 +359,7 @@ function addEndpoint(method="GET",path="",body="", evidence=null){
       <summary>Parameters, headers and expected response</summary>
       <label>Query parameters (JSON object)<textarea class="draftQuery" placeholder='{"page":"1"}'></textarea></label>
       <label>Request headers (JSON object)<textarea class="draftHeaders" placeholder='{"Accept":"application/json"}'></textarea></label>
+      <label>Expected HTTP status <input class="draftStatus" type="number" min="100" max="599" placeholder="200" /></label>
       <label>JSON field path <input class="draftJsonPath" placeholder="e.g. order.id" /></label>
       <p class="hint">Use this when a field must be present, even when the endpoint returns a successful status.</p>
     </details>`;
@@ -486,7 +487,7 @@ function readEndpoints(){
     const path=ins[0].value.trim(); const bodyRaw=ins[1].value.trim();
     const jsonPath=d.querySelector('.draftJsonPath').value.trim();
     if(!path){
-      if(bodyRaw||jsonPath) throw new Error('Enter a path for the endpoint with a body or response check.');
+      if(bodyRaw||jsonPath||d.querySelector('.draftStatus').value||d.querySelector('.draftHeaders').value||d.querySelector('.draftQuery').value) throw new Error('Enter a path for the endpoint with a body or response check.');
       return null;
     }
     const ep={method,path};
@@ -502,6 +503,8 @@ function readEndpoints(){
       ep[key]=fields;
     }
     if(jsonPath) ep.assertions=[{kind:'json_path',op:'exists',path:jsonPath}];
+    const expected=d.querySelector(".draftStatus").value;
+    if(expected){if(!/^[1-5][0-9]{2}$/.test(expected))throw Error("Enter an HTTP status between 100 and 599.");(ep.assertions??=[]).push({kind:"status",op:"eq",value:expected});}
     if(bodyRaw){ try{ep.example_body=JSON.parse(bodyRaw)}catch(e){throw new Error(`Body for ${method} ${path} isn't valid JSON: ${e.message}`)} }
     return ep;
   }).filter(Boolean);
@@ -554,7 +557,7 @@ function invalidWorkflowField(input, message, feedbackId){
 }
 
 const describeDraftFields=[
-  'target','goal','draftSchedule','duration','profileType','draftRequestRate','draftJourneyRate',
+  'target','goal','draftCheckGoal','draftSchedule','duration','profileType','draftRequestRate','draftJourneyRate',
   'draftIterations','draftStartRate','draftRampUp','draftHold','draftRampDown','maxUsers',
   'draftP95','draftErrorRate',...[0,1,2].flatMap(index=>['draftRateDuration'+index,'draftRateTarget'+index]),
 ];
@@ -577,8 +580,9 @@ export async function saveWorkspaceDraft(stage,button){
       fields:Object.fromEntries(describeDraftFields.map(id=>[id,document.getElementById(id).value])),
       endpoints:[...document.querySelectorAll('#endpoints .endpoint')].map(row=>({
         method:row.querySelector('select').value,path:row.querySelector('[aria-label="Endpoint path"]').value,
-        query:row.querySelector('.draftQuery').value,headers:row.querySelector('.draftHeaders').value,evidence:row.importEvidence||undefined,body:row.querySelector('.bodyInput').value,check:row.querySelector('.draftJsonPath').value,
+        expected:row.querySelector('.draftStatus').value,query:row.querySelector('.draftQuery').value,headers:row.querySelector('.draftHeaders').value,evidence:row.importEvidence||undefined,body:row.querySelector('.bodyInput').value,check:row.querySelector('.draftJsonPath').value,
       })),
+      rampRequestRate:document.getElementById("draftRampRate").checked,
       sampledRate:document.getElementById('draftRequestRate').dataset.trafficRate,
     }:{
       model:{...planModel,headers:readHeaders()},tool:document.getElementById('tool').value,
@@ -615,12 +619,13 @@ export async function restoreWorkspaceDraft(stage,button){
       for(const id of describeDraftFields){
         if(typeof draft.fields?.[id]==='string')document.getElementById(id).value=draft.fields[id];
       }
+      document.getElementById('draftRampRate').checked=draft.rampRequestRate===true;
       if(typeof draft.sampledRate==='string')document.getElementById('draftRequestRate').dataset.trafficRate=draft.sampledRate;
       document.getElementById('endpoints').replaceChildren();
       for(const endpoint of draft.endpoints){
         addEndpoint(endpoint.method,endpoint.path,endpoint.body,endpoint.evidence);
         const row=document.querySelector('#endpoints .endpoint:last-child');
-        row.querySelector('.draftQuery').value=endpoint.query||'';row.querySelector('.draftHeaders').value=endpoint.headers||'';
+        row.querySelector('.draftStatus').value=endpoint.expected||'';row.querySelector('.draftQuery').value=endpoint.query||'';row.querySelector('.draftHeaders').value=endpoint.headers||'';
         document.querySelector('#endpoints .endpoint:last-child .draftJsonPath').value=endpoint.check||'';
       }
       updateDescribeWorkload();
@@ -726,9 +731,10 @@ async function doPlan(){
         throw Error('Arrival-rate stages must add up to the test duration.');
     }
     const body={project_id:currentProject.project_id,test_name:newTestName,environment:currentProject.environment||'',target_base_url:target,
-      goal:document.getElementById('goal').value.trim(),
+      goal:[document.getElementById('goal').value.trim(),document.getElementById('draftCheckGoal').value.trim()].filter(Boolean).join('\n'),
+      success_criteria:document.getElementById('draftCheckGoal').value.split('\n').map(line=>line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/,'').trim()).filter(Boolean).slice(0,30),
       max_users:users, duration_seconds:duration, profile_type:profileType, endpoints:eps,
-      ...(rate?{target_request_rate:rate, ...(document.getElementById('draftRequestRate').dataset.trafficRate===String(rate)?{traffic_sample_rate:true}:{})}:{}), ...(journeyRate?{target_iteration_rate:journeyRate}:{}), ...(stages?{stages}:{}),
+      ...(rate?{target_request_rate:rate, ramp_request_rate:document.getElementById("draftRampRate").checked, ...(document.getElementById('draftRequestRate').dataset.trafficRate===String(rate)?{traffic_sample_rate:true}:{})}:{}), ...(journeyRate?{target_iteration_rate:journeyRate}:{}), ...(stages?{stages}:{}),
       ...(executorOptions?{executor_options:executorOptions}:{}), ...(rules.length?{thresholds:rules}:{})};
     const moveFocus=document.activeElement===button;
     setWorkflowBusy(button,true);
@@ -923,7 +929,8 @@ function renderSummary(){
   const typeLabel={ramp:'Load',stress:'Stress',spike:'Spike',soak:'Soak'}[type]||type;
   const arrival=profile?.arrival_rate;
   const requestRate=profile?.target_request_rate;
-  const journeyRate=requestRate&&scenarios.length===1&&requestCount?requestRate/requestCount:null;
+  const repeatedSteps=scenarios.length===1?scenarios[0].steps.filter(step=>!step.run_once).length:0;
+  const journeyRate=requestRate&&repeatedSteps?requestRate/repeatedSteps:null;
   const options=profile?.executor_options;
   const executor=options?.executor||(arrival?'constant-arrival-rate':'ramping-vus');
   const iterations=options?.iterations;
@@ -959,12 +966,12 @@ function renderSummary(){
     sourceLabel(inputs?.sources.load,inputs?.snapshot.load_profile,profile)+
     reviewLoadChart(profile,stages,duration,peak)+
     (arrival?'<p>'+esc(profile.pre_allocated_vus)+' preallocated VUs</p>'+(requestRate?
-      (journeyRate!=null?'<p>'+esc(requestRate)+' requests/s ÷ '+esc(requestCount)+' '+(requestCount===1?'request':'requests')+
+      (journeyRate!=null?'<p>'+esc(requestRate)+' requests/s ÷ '+esc(repeatedSteps)+' '+(repeatedSteps===1?'request':'requests')+
         ' per journey = '+esc(formatJourneyRate(journeyRate))+' journey starts/s. Actual throughput depends on completed requests and available VUs.</p>':
-        '<p>Combine requests into one ordered journey to generate an HTTP request-rate target.</p>')+
+        '<p>Set each journey’s HTTP requests/s under Journey settings. The rates must add up to the workload target.</p>')+
       '<p>At least '+esc(requestRate*duration)+' HTTP requests and zero dropped iterations.</p>':
       '<p>Each iteration starts one journey and can send multiple requests.</p>'):
-      rateStages.length?'<p>Start at '+esc(options.start_rate)+' iterations/s with '+esc(peak)+' preallocated VUs.</p><ol class="review-summary-list" aria-label="Arrival-rate stages">'+rateStages.map(stage=>'<li><span>'+esc(stage.duration_seconds)+' s</span><strong>'+esc(stage.target_rate)+' iterations/s at end</strong></li>').join('')+'</ol>':
+      rateStages.length?'<p>Start at '+esc(options.start_rate)+(requestRate?' req/s with ':' iterations/s with ')+esc(peak)+' preallocated VUs.</p><ol class="review-summary-list" aria-label="Arrival-rate stages">'+rateStages.map(stage=>'<li><span>'+esc(stage.duration_seconds)+' s</span><strong>'+esc(stage.target_rate)+(requestRate?' req/s':' iterations/s')+' at end</strong></li>').join('')+'</ol>':
       iterations!=null?'<p>'+esc(peak)+' VUs · '+(executor==='per-vu-iterations'?esc(iterations)+' iterations per VU':'iterations shared across users')+'</p>':
       executor==='constant-vus'?'<p>Hold '+esc(peak)+' virtual users for '+esc(duration)+' seconds.</p>':
       stageRows?'<ol class="review-summary-list" aria-label="Load stages">'+stageRows+'</ol>':'')+
@@ -1000,6 +1007,8 @@ function renderSummary(){
 
 /* ---------- review findings (server-checked, the same checks approval runs) ----------
    React renders the findings, the per-step status and the step editor from reviewSnapshot(). */
+let approvalRequirements=[];
+let approvalCatalog=[];
 let localReviewFindings=[], serverReviewFindings=null, reviewFindings=[], reviewBlocking=0, reviewRequestSeq=0, reviewTimer=null, planVersion=0;
 function setReviewFindings(findings){
   reviewFindings=sortFindings(findings);
@@ -1013,9 +1022,16 @@ function publishPlan(){
 /** What the React Review components read. The plan object is the live, mutable planModel. */
 export function reviewSnapshot(){
   const inputs=reviewDraftInputs?.planId===currentPlanId?reviewDraftInputs:null;
-  return {draftEvidence:draftEvidence?.id===currentPlanId?draftEvidence:null,version:planVersion,planId:currentPlanId,plan:planModel,findings:reviewFindings,blocking:reviewBlocking,
+  return {requirements:approvalRequirements,catalog:approvalCatalog,draftEvidence:draftEvidence?.id===currentPlanId?draftEvidence:null,version:planVersion,planId:currentPlanId,plan:planModel,findings:reviewFindings,blocking:reviewBlocking,
     dataColumns:[...(dataColumns||[])],dataFileId:currentDataFileId,headers:planModel?readHeaders():{},
     sources:inputs?{snapshot:inputs.snapshot,sources:inputs.sources}:null};
+}
+/** Links to checks, pass rules or the rate already in the plan that measure a requirement. */
+export async function suggestCriterionLinks(text){
+  if(!planModel)return [];
+  const result=await requestJson('/api/plan-criteria/suggest',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({load_model:planModel,text})});
+  return Array.isArray(result?.links)?result.links:[];
 }
 /** React edits go through here so the summary, findings and server review stay in step. */
 export function editPlan(mutate,{form=false}={}){
@@ -1025,17 +1041,21 @@ export function editPlan(mutate,{form=false}={}){
 }
 function scheduleServerReview(){
   clearTimeout(reviewTimer);
+  const sequence=++reviewRequestSeq;
   reviewTimer=setTimeout(async()=>{
-    const sequence=++reviewRequestSeq;
     if(!planModel)return;
     try{
       const result=await requestJson('/api/plan-review',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({load_model:planModel})});
       if(sequence!==reviewRequestSeq||!Array.isArray(result?.findings))return;
+      approvalRequirements=result.requirements||[];
+      approvalCatalog=result.catalog||[];
       serverReviewFindings=result.findings;
       setReviewFindings(serverReviewFindings);
     }catch{
       if(sequence!==reviewRequestSeq)return;
+      approvalRequirements=[];
+      approvalCatalog=[];
       serverReviewFindings=null;
       setReviewFindings(localReviewFindings);
     }
@@ -1053,6 +1073,7 @@ let _loadAsked=null;                    // {users,duration} as typed on this pag
 
 /* A different plan was opened: start its review from a clean slate. */
 function resetReviewState(){
+  approvalRequirements=[];approvalCatalog=[];reviewRequestSeq++;
   serverReviewFindings=null;localReviewFindings=[];reviewFindings=[];reviewBlocking=0;
   // A raw-JSON session belongs to the plan it was opened on; a new plan starts in the review sections.
   if(document.getElementById('rawToggle')?.checked) setRawMode(false);
@@ -1168,7 +1189,14 @@ function renderExecutorOptions(options){
       item[key]=value;
       return true;
     };
-    host.append(numberInput('Starting iterations per second',options.start_rate,0,value=>changeRate(options,'start_rate',value)));
+    if(profile.target_request_rate){
+      host.append(numberInput('Steady-state HTTP requests per second',profile.target_request_rate,1,value=>{
+        profile.target_request_rate=value;
+        options.rate_stages[0].target_rate=value;
+        options.rate_stages[1].target_rate=value;
+        return true;
+      }));
+    }else host.append(numberInput('Starting iterations per second',options.start_rate,0,value=>changeRate(options,'start_rate',value)));
     options.rate_stages.forEach((stage,index)=>{
       const row=document.createElement('div');row.className='grid2';
       row.append(numberInput('Stage '+(index+1)+' duration (seconds)',stage.duration_seconds,1,value=>{
@@ -1177,7 +1205,8 @@ function renderExecutorOptions(options){
         profile.stages[0].duration_seconds=duration;
         document.getElementById('pfDuration').value=String(duration);
         return true;
-      }),numberInput('Stage '+(index+1)+' target iterations per second',stage.target_rate,0,value=>changeRate(stage,'target_rate',value)));
+      }));
+      if(!profile.target_request_rate)row.append(numberInput('Stage '+(index+1)+' target iterations per second',stage.target_rate,0,value=>changeRate(stage,'target_rate',value)));
       host.append(row);
     });
   }
@@ -1274,7 +1303,7 @@ function removeDataFile(){
 
 /* ----- preview: the requests that will be sent (nothing is sent now) ----- */
 async function fetchPreview(){
-  const payload={load_model:planModel, samples:3};
+  const payload={load_model:planModel, samples:2};
   if(currentDataFileId){ payload.data_file_id=currentDataFileId; payload.data_row_mode=dataRowMode; }
   else if(planModel.data_file){ payload.data_row_mode=dataRowMode; }
   const r=await fetch('/api/request-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
@@ -1292,8 +1321,8 @@ async function previewRequests(){
     j.steps.forEach(s=>{
       h+='<div class="pv-step"><div style="font-size:12.5px"><span class="stp-m '+esc(s.method)+'">'+esc(s.method)+'</span> <b>'+esc(s.path)+'</b> <span class="muted">· '+esc(s.scenario)+'</span>'+
          (s.dynamic?'':' <span class="muted">· the same every time</span>')+'</div>';
-      s.requests.forEach(q=>{
-        h+='<div class="pv-req"><div class="pv-url">'+esc(q.method)+' '+esc(q.url)+(q.row_number?' <span class="muted" style="font-weight:400">· data row '+q.row_number+'</span>':'')+'</div>'+
+      s.requests.forEach((q,index)=>{
+        h+='<div class="pv-req"><div class="pv-url">'+(s.dynamic?'Iteration '+(index+1)+' · ':'')+esc(q.method)+' '+esc(q.url)+(q.row_number?' <span class="muted" style="font-weight:400">· data row '+q.row_number+'</span>':'')+'</div>'+
            (q.body?'<pre>'+esc(JSON.stringify(q.body,null,2))+'</pre>':'')+'</div>';
       });
       if(s.run_time_values.length) h+='<div class="muted" style="font-size:12px">Filled in while the test runs (from an earlier response): '+s.run_time_values.map(v=>'<code class="k">'+esc(v)+'</code>').join(' ')+'</div>';
@@ -1386,7 +1415,7 @@ export async function previewJourneyWeights(file){
   const current=signature();
   if(plan.scenarios.length<2){status.textContent='Add at least two journeys before mapping the sample.';return;}
   if(plan.load_profile.target_request_rate){
-    status.textContent='An exact HTTP request-rate target uses one journey. Choose a journey-start or virtual-user workload for multiple journeys.';
+    status.textContent='Set HTTP requests/s directly in each journey’s settings. CSV weight suggestions apply to relative traffic shares.';
     return;
   }
   try{
@@ -2007,15 +2036,30 @@ async function ensureScriptId(){
   return currentScriptId;
 }
 
+function renderHoldConsistency(data, journey) {
+  if (!data) return '';
+  const title = journey ? '<h4>'+esc(journey)+'</h4>' : '<h3>Was the target sustained?</h3>';
+  if (!data.covered) return title+'<p>Insufficient evidence. This run has no measured steady-state windows.</p>';
+  const rows = data.windows.map(w=>'<tr><th scope="row">'+esc(w.start)+'–'+esc(w.end)+' s</th><td>'+
+    (w.rate == null ? 'Unavailable' : esc(w.rate)+' req/s')+'</td></tr>').join('');
+  return '<section class="hold-consistency">'+title+'<p><strong>'+esc(data.met)+' of '+esc(data.duration)+
+    ' s</strong> in windows meeting '+esc(data.target)+' req/s.</p><p>Measured coverage '+esc(data.covered)+
+    ' s · Longest observed shortfall '+esc(data.longest)+' s · Window size '+esc(data.width)+' s</p>'+
+    '<details><summary>Inspect steady-state windows</summary><table><thead><tr><th>Time into hold</th><th>Average rate</th></tr></thead><tbody>'+
+    rows+'</tbody></table></details></section>';
+}
+
 function renderTrafficDelivery(id,delivery){
   const host=document.getElementById(id);
   host.hidden=!delivery;
   if(!delivery){host.replaceChildren();return;}
   const number=(value,unit)=>Number.isFinite(value)?esc(Number(value.toFixed(4)))+' '+unit:'Unavailable';
   const live=id==='liveTrafficDelivery';
+  const finishedCaption=delivery.rates.some(rate=>rate.label==='Steady-state HTTP request rate')
+    ?'Steady-state HTTP throughput is measured during the hold.':'Measured averages across the run.';
   const context=['starting','preparing','running'].includes(delivery.status)
     ?'Provisional averages so far.' : delivery.status&&delivery.status!=='finished'
-      ?'Partial run averages. The full workload was not completed.' : 'Measured averages across the run.';
+      ?'Partial run averages. The full workload was not completed.' : finishedCaption;
   const rows=delivery.rates.map(rate=>'<tr><th scope="row">'+esc(rate.label)+'</th><td>'+number(rate.target,rate.unit)+
     '</td><td>'+number(rate.achieved,rate.unit)+'</td><td>'+number(rate.shortfall,rate.unit)+'</td></tr>').join('');
   const table=rows?'<div class="table-scroll" role="region" aria-label="Planned and achieved traffic" tabindex="0"><table><thead><tr><th>Traffic</th><th>Planned</th><th>Achieved</th><th>Shortfall</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'';
@@ -2033,7 +2077,8 @@ function renderTrafficDelivery(id,delivery){
     first.rps!=null?number(first.rps,'req/s')+' so far':null,
     first.p95_ms!=null?'p95 '+number(first.p95_ms,'ms')+' so far':null,
   ].filter(Boolean).join(' · '):delivery.dropped_iterations>0?'First drop timing unavailable.':'';
-  host.innerHTML=(live?'':'<h2>Traffic delivery</h2>')+'<p class="hint">'+context+'</p>'+table+
+  host.innerHTML=(live?'':'<h2>Traffic delivery</h2>')+(delivery.objective?'<p><strong>'+esc(delivery.objective)+'</strong></p>':'')+'<p class="hint">'+context+'</p>'+table+renderHoldConsistency(delivery.consistency)+
+    (delivery.journeys?.length?'<details><summary>Traffic delivery by journey</summary>'+delivery.journeys.map(row=>renderHoldConsistency(row,row.journey)).join('')+'</details>':'')+
     (details.length?'<p class="traffic-delivery-detail">'+details.join(' · ')+'</p>':'')+
     (sample?'<p class="traffic-delivery-detail">'+sample+'</p>':'')+
     ((delivery.rates.some(rate=>rate.shortfall>0)||delivery.dropped_iterations>0)
@@ -2330,6 +2375,69 @@ function renderReport(j){
     setK('kP99', lat.p99_ms==null?'Unavailable':Number(lat.p99_ms.toFixed(2))+' ms');
     setK('kAvg', lat.avg_ms==null?'Unavailable':Number(lat.avg_ms.toFixed(2))+' ms');
     renderTrafficDelivery('reportTrafficDelivery',j.evidence?.traffic_delivery);
+    const outcomes=document.getElementById('reportTrafficDelivery');
+    const requirements=j.evidence?.requirements||[];
+    const outcomeTone=result=>result==='Met'?'pass':result==='Breached'||result==='Not met'?'fail':'na';
+    const outcomeCell=result=>'<td><span class="pill '+outcomeTone(result)+'">'+esc(result)+'</span></td>';
+    if(requirements.length){
+      outcomes.hidden=false;
+      const panel=document.createElement('section');
+      panel.innerHTML='<h2>Approved requirements</h2><div class="table-scroll"><table><thead><tr><th>Scope</th><th>Requirement</th><th>Limit</th><th>Measured</th><th>Outcome</th></tr></thead><tbody>'+
+        requirements.map(rule=>'<tr data-requirement="'+esc(rule.id)+'">'+['scope','requirement','limit','measured'].map(key=>'<td>'+esc(rule[key]??rule.metric??'')+'</td>').join('')+outcomeCell(rule.result)+'</tr>').join('')+'</tbody></table></div>';
+      outcomes.prepend(panel);
+    }
+    const criteria=j.evidence?.success_criteria||[];
+    if(criteria.length){
+      outcomes.hidden=false;
+      const panel=document.createElement('section');
+      panel.className='report-criteria';
+      panel.innerHTML='<h2 id="reportCriteriaTitle">Release requirements</h2><p class="hint">'+esc(j.evidence.success_criteria_summary||'')+
+        '. Each statement from the test description is judged only by the checks, pass rules and rate linked to it at approval.</p>'+
+        '<div class="table-scroll"><table aria-labelledby="reportCriteriaTitle"><thead><tr><th>Requirement</th><th>Outcome</th><th>Evidence</th></tr></thead><tbody>'+
+        criteria.map(row=>'<tr><td>'+esc(row.text)+'</td>'+outcomeCell(row.result)+'<td>'+(row.evidence.length?'<ul class="plain">'+row.evidence.map(item=>
+          '<li>'+esc(item.description)+' · '+esc(item.measured)+' · <strong>'+esc(item.result)+'</strong></li>').join('')+'</ul>':'<span class="muted">No linked check, pass rule or rate.</span>')+'</td></tr>').join('')+
+        '</tbody></table></div>';
+      outcomes.prepend(panel);
+    }
+    if(j.evidence?.http_statuses?.length){
+      outcomes.hidden=false;
+      const summary=document.createElement('p');
+      summary.textContent='HTTP outcomes · '+j.evidence.http_statuses.map(row=>'HTTP '+row.status+' · '+row.count+' ('+row.percent+'% of all requests)').join(' · ');
+      outcomes.append(summary);
+    }
+    const failures=j.evidence?.failure_groups || [];
+    document.getElementById('reportFailureJump').hidden=!(failures.length || j.snapshot?.error_rate > 0);
+    if(failures.length || j.snapshot?.error_rate > 0){
+      outcomes.hidden=false;
+      const panel=document.createElement('section');
+      panel.id='reportFailureEvidence';
+      panel.tabIndex=-1;
+      panel.innerHTML='<h2>Investigate failures</h2>'+(failures.length?
+        '<p>One request can trigger multiple signals. Percentages use requests to the affected endpoint.</p><div class="table-scroll"><table><thead><tr><th>Endpoint</th><th>Signal</th><th>Phase</th><th>Count</th><th>Measure</th><th>Request example</th></tr></thead><tbody>'+
+        failures.map(row=>'<tr>'+[row.endpoint,row.signal,row.phase||'Unavailable',row.count,row.share].map(value=>'<td>'+esc(value)+'</td>').join('')+'<td>'+(Number.isFinite(row.example_ms)?'<details><summary>View example</summary><p>One observed request took '+esc(row.example_ms)+' ms.</p></details>':row.log_example?'':'Unavailable')+(row.log_example?'<button type="button" class="btn ghost sm" data-log-line="'+esc(row.log_example.line)+'">Inspect log line '+esc(row.log_example.line)+'</button>':'')+'</td></tr>').join('')+
+        '</tbody></table></div>':'<p>This run recorded errors. Endpoint-level failure details are unavailable.</p>');
+      panel.addEventListener('click',event=>{
+        const button=event.target.closest('button[data-log-line]');
+        if(!button)return;
+        const index=Number(button.dataset.logLine)-1;
+        const card=document.getElementById('reportLogsCard'), pre=document.getElementById('reportLogs');
+        const lines=window._reportLogs||[];
+        if(!pre.firstChild||!lines[index])return;
+        card.open=true;
+        const start=lines.slice(0,index).reduce((n,line)=>n+line.length+1,0);
+        const range=document.createRange();
+        range.setStart(pre.firstChild,start);
+        range.setEnd(pre.firstChild,start+lines[index].length);
+        pre.tabIndex=-1;
+        pre.focus();
+        const selection=window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        const rect=range.getBoundingClientRect();
+        pre.scrollTop+=rect.top-pre.getBoundingClientRect().top-pre.clientHeight/2;
+      });
+      outcomes.append(panel);
+    }
     const dropped=j.evidence?.first_dropped_sample;
     drawTsChart(j.samples||[],j.execution?.planned_phases||[],dropped); loadTrend(reportContext.planId);
 
@@ -2361,10 +2469,19 @@ function renderReport(j){
 
     // The release decision answers the stakeholder's question; k6 thresholds are supporting evidence.
     const k6Label=v===true?'k6 thresholds met':v===false?'k6 threshold breached':'k6 result inconclusive';
+    const summary=j.evidence?.stakeholder_summary;
     const outcomeLabel=j.status==='stopped'?'Stopped — partial results':j.status==='error'?'Error — partial results':
       release?'Release '+(releaseStates[release]||'Needs evidence').toLowerCase():
       v===true?'k6 PASS — all thresholds met':v===false?'k6 FAIL — a threshold was breached':'Inconclusive — no final verdict';
-    document.getElementById('verdictHeadline').textContent=outcomeLabel;
+    hero.className='rpt-hero '+(summary?.tone || (v===false||release==='blocked'?'fail':v===true?'pass':'na'));
+    document.getElementById('verdictHeadline').textContent=summary?.headline || outcomeLabel;
+    const impact=document.getElementById('reportImpact');
+    impact.replaceChildren(...(summary?.reasons||[]).map(reason=>{
+      const line=document.createElement('li');
+      line.textContent=reason;
+      return line;
+    }));
+    impact.hidden=!impact.childElementCount;
     const n=j.narrative||{};
     const checks=j.verdict.checks||[];
     const total=j.evidence?.total_thresholds??checks.length;
@@ -3168,6 +3285,12 @@ async function openSavedReport(id){
   }catch(e){ alert('Error opening report: '+e.message); }
 }
 
+// An empty Test choice creates a report-only test from the artifact alone.
+export function syncCiSummaryTarget(form){
+  const nameField=form?.querySelector('#ciSummaryNameField');
+  if(nameField)nameField.hidden=Boolean(form.elements.plan_id.value);
+}
+
 export async function importCiSummary(form){
   const projectId=currentProject?.project_id;
   if(!projectId)return;
@@ -3175,13 +3298,18 @@ export async function importCiSummary(form){
   const button=form.querySelector('button[type="submit"]');
   if(button.disabled)return;
   const data=new FormData(form);
+  const artifactOnly=!data.get('plan_id');
+  data.delete(artifactOnly?'plan_id':'test_name');
   setWorkflowBusy(button,true);
   status.textContent='Importing k6 summary…';
   try{
-    const result=await requestJson('/api/projects/'+encodeURIComponent(projectId)+'/ci-results',{method:'POST',body:data});
+    const path=artifactOnly?'/imported-results':'/ci-results';
+    const result=await requestJson('/api/projects/'+encodeURIComponent(projectId)+path,{method:'POST',body:data});
     if(currentProject?.project_id!==projectId||!form.closest('.view')?.classList.contains('show'))return;
-    status.textContent=result.reused?'This result was already imported.':'CI result imported.';
+    status.textContent=result.reused?'This result was already imported.':
+      artifactOnly?'Result imported into a report-only test. Create a test to plan and run load.':'CI result imported.';
     form.elements.file.value='';
+    if(artifactOnly){form.elements.test_name.value='';void loadPlans(true);}
     await openSavedReport(result.run_id);
   }catch(error){status.textContent=error.message;}
   finally{setWorkflowBusy(button,false);}
@@ -3236,9 +3364,10 @@ function renderProjectTests(plans){
   const ciTest=document.getElementById('ciSummaryTest');
   if(ciTest){
     const selected=ciTest.value;
-    ciTest.innerHTML='<option value="">Select a test</option>'+plans.map(plan=>
+    ciTest.innerHTML='<option value="">New test from this result</option>'+plans.filter(plan=>plan.origin!=='imported_result').map(plan=>
       '<option value="'+esc(plan.plan_id)+'">'+esc(plan.test_name||plan.goal||'Saved test')+'</option>').join('');
-    if(plans.some(plan=>plan.plan_id===selected))ciTest.value=selected;
+    if(plans.some(plan=>plan.plan_id===selected&&plan.origin!=='imported_result'))ciTest.value=selected;
+    syncCiSummaryTarget(ciTest.form);
   }
   const render=()=>{
     const query=search.value.trim().toLowerCase();
@@ -3248,11 +3377,14 @@ function renderProjectTests(plans){
       matches.length+' of '+plans.length+' saved tests';
     body.innerHTML=matches.map(plan=>'<tr><td><strong>'+esc(plan.test_name||plan.goal||'Saved test')+
       '</strong><span class="project-test-target">'+esc(plan.target||'')+'</span>'+
-      (plan.goal&&plan.goal!==plan.test_name?'<small>'+esc(plan.goal)+'</small>':'')+
+      (plan.origin==='imported_result'?'<small>Imported k6 result · report only, no request plan</small>':
+        plan.goal&&plan.goal!==plan.test_name?'<small>'+esc(plan.goal)+'</small>':'')+
       '</td><td class="project-test-verdict">'+(plan.latest_report?latestOutcomeBadge(plan.latest_report):'<span class="muted">—</span>')+
-      '</td><td class="project-test-action-cell"><div class="project-test-actions"><button class="btn ghost sm" type="button" data-open-test="'+
-      esc(plan.plan_id)+'">'+(plan.script_count?'Verify script':'Resume review')+'</button>'+
-      (plan.script_count||plan.latest_report?'<div class="project-test-secondary">'+
+      '</td><td class="project-test-action-cell"><div class="project-test-actions">'+(plan.origin==='imported_result'?
+      (plan.latest_report?'<button class="btn ghost sm" type="button" data-latest-test-report="'+esc(plan.latest_report.run_id)+'">Open report</button>':''):
+      '<button class="btn ghost sm" type="button" data-open-test="'+
+      esc(plan.plan_id)+'">'+(plan.script_count?'Verify script':'Resume review')+'</button>')+
+      (plan.origin!=='imported_result'&&(plan.script_count||plan.latest_report)?'<div class="project-test-secondary">'+
         (plan.script_count?'<button type="button" data-version-test="'+esc(plan.plan_id)+'" aria-label="View script history">History</button>':'')+
         (plan.latest_report?'<button type="button" data-latest-test-report="'+esc(plan.latest_report.run_id)+'" aria-label="Open latest report">Report</button>':'')+
         '</div>':'')+'</div>'+
@@ -3532,7 +3664,10 @@ export function applyDescribePreset(name){
 export async function assistScript(action){
   const planId=currentPlanId, scriptId=currentScriptId, script=currentScriptText();
   const out=document.getElementById('scriptAssistantOutput');
+  const fidelity=document.getElementById('scriptFidelity');
+  const clearFidelity=()=>{if(fidelity){fidelity.replaceChildren();fidelity.hidden=true;}};
   out.textContent='Reading the script…';
+  clearFidelity();
   try{
     const result=await requestJson(action==='extract'?'/api/scripts/extract-plan':'/api/scripts/explain',{
       method:'POST',headers:{'Content-Type':'application/json'},
@@ -3546,9 +3681,16 @@ export async function assistScript(action){
       review.className='btn ghost sm';review.textContent='Open extracted draft in Review';
       review.onclick=()=>{
         if(scriptId!==currentScriptId||planId!==currentPlanId||script!==currentScriptText())return;
-        planModel=result.load_model;resetReviewState();renderPlanForm();goStep(2);out.replaceChildren();
+        planModel=result.load_model;resetReviewState();renderPlanForm();goStep(2);out.replaceChildren();clearFidelity();
       };
       out.append(review);
+      // Migration fidelity: what the draft preserves, changes or cannot represent, before it is accepted.
+      if(fidelity&&Array.isArray(result.fidelity)&&result.fidelity.length){
+        const {fidelityTableHtml}=await import('./migrationFidelity');
+        if(scriptId!==currentScriptId||planId!==currentPlanId||script!==currentScriptText())return;
+        fidelity.innerHTML=fidelityTableHtml(result.fidelity);
+        fidelity.hidden=false;
+      }
     }
   }catch(e){out.textContent=e.message;}
 }
@@ -4147,6 +4289,8 @@ function startNamedTest(){
   document.getElementById('draftP95').value='';
   document.getElementById('draftErrorRate').value='';
   window.dispatchEvent(new Event('perfagent:reset-traffic'));
+  document.getElementById('draftCheckGoal').value='';
+  document.getElementById('draftRampRate').checked=true;
   delete document.getElementById('draftRequestRate').dataset.trafficRate;
   document.getElementById('draftSchedule').value='users';
   for(const id of ['draftRequestRate','draftJourneyRate','draftRampUp','draftHold','draftRampDown']) document.getElementById(id).value='';
@@ -4474,7 +4618,8 @@ function renderReportDetails(j){
   }catch{}
   const source=document.getElementById('reportExecutionSource');
   source.hidden=!external;
-  source.textContent=external?'Run on '+runner+' · k6 summary imported':'';
+  source.textContent=x.artifact_only?'Imported k6 result · no PerfAgent plan, workload or approved requirements recorded':
+    external?'Run on '+runner+' · k6 summary imported':'';
   const diagnosticDetails=document.getElementById('reportDiagnosisDetails');
   const hasDiagnosis=Boolean(j.baseline||j.diagnostics?.findings?.length||j.diagnostics?.server_metrics?.metrics?.length);
   diagnosticDetails.hidden=external&&!hasDiagnosis;
@@ -4503,7 +4648,7 @@ function renderReportDetails(j){
   const endpoints=[...(snap.per_endpoint||[])].sort((a,b)=>(b.p95_ms||0)-(a.p95_ms||0));
   const formatThreshold=(metric,value)=>{
     if(value==null) return 'Unavailable';
-    if(metric==='error_rate') return Number((value*100).toPrecision(15))+'%';
+    if(metric==='error_rate'||metric==='checks_rate') return Number((value*100).toPrecision(15))+'%';
     if(metric.endsWith('_ms')) return Number(value.toPrecision(8))+' ms';
     return value;
   };
@@ -4541,7 +4686,7 @@ function renderReportDetails(j){
       <tbody>${phaseRows}</tbody>
     </table></div></details>`:'';
   document.getElementById('reportHighlights').innerHTML=`
-    <h2>${thresholdList.some(check=>check.passed===false)?'Thresholds that need attention':'Threshold results'}</h2>
+    <h2>Threshold results</h2>
     <div class="table-scroll"><table>
       <thead><tr><th scope="col">Metric</th><th scope="col">Rule</th><th scope="col">Measured</th><th scope="col">Result</th></tr></thead>
       <tbody>${rules||'<tr><td colspan="4">No evaluated thresholds were recorded for this run.</td></tr>'}</tbody>

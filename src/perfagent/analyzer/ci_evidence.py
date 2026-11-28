@@ -29,10 +29,14 @@ class Endpoint(EvidenceModel):
     checks_failed: Count | None
     p95_ms: Number
     avg_ms: Number
+    status_codes: dict[Annotated[str, Field(pattern=r"^(0|[1-5][0-9]{2})$")], Count] = Field(default_factory=dict, max_length=501)
+    failure_example_ms: dict[Annotated[str, Field(pattern=r"^(0|[45][0-9]{2})$")], Number] = Field(default_factory=dict, max_length=8)
     retained: Annotated[int, Field(ge=1, le=2048)]
 
     @model_validator(mode="after")
     def valid_counts(self):
+        if sum(self.status_codes.values()) > self.requests or any(not self.status_codes.get(code) for code in self.failure_example_ms):
+            raise ValueError("Unexpected CI status evidence.")
         if self.failed > self.requests or self.retained > self.requests:
             raise ValueError("Unexpected CI endpoint counts.")
         return self
@@ -51,7 +55,28 @@ class Check(EvidenceModel):
         return self
 
 
+class ScopedFailure(EvidenceModel):
+    endpoint: Label
+    check: Label
+    phase: Literal["", "Ramp up", "Steady state", "Ramp down", "Graceful stop"]
+    count: Annotated[int, Field(ge=1, le=2**53)]
+
+
+class ScopedCheck(EvidenceModel):
+    endpoint: Label
+    check: Label
+    passed: Count
+    failed: Count
+
+
+BucketIndex = Annotated[str, Field(pattern=r"^([0-9]|[12][0-9])$")]
+BucketCounts = Annotated[dict[BucketIndex, Count], Field(max_length=30)]
+
+
 class CiEvidence(EvidenceModel):
+    journey_buckets: dict[Label, BucketCounts] = Field(default_factory=dict, max_length=64)
+    failed_checks_by_scope: list[ScopedFailure] = Field(default_factory=list, max_length=128)
+    checks_by_scope: list[ScopedCheck] = Field(default_factory=list, max_length=128)
     version: Literal[1]
     samples: list[Sample] = Field(max_length=120)
     per_endpoint: list[Endpoint] = Field(max_length=64)

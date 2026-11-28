@@ -92,7 +92,20 @@ async function main(){
     lastReviewRequest=body;
     const text=JSON.stringify(body.load_model||{});
     const findings=text.includes('${missing}')?[{severity:'error',code:'unresolved_value',message:'${missing} in path has no source, so it would be sent empty.',scenario:0,step:0,field:'path'}]:[];
-    data={findings,errors:findings.length};
+    const steps=(body.load_model?.scenarios||[]).flatMap(journey=>journey.steps||[]);
+    const catalog=steps.flatMap(step=>(step.assertions||[]).filter(check=>check.kind==='status').map(check=>
+      ({ref:'check:'+step.name+':status '+(check.op||'eq')+' '+check.value,kind:'check',label:step.name+' · status '+(check.op||'eq')+' '+check.value})));
+    const refs=new Set(catalog.map(item=>item.ref));
+    (body.load_model?.success_criteria||[]).forEach((item,index)=>{
+      if(!item.links.length)findings.push({severity:'warning',code:'criterion_uncovered',message:'Nothing in this plan measures “'+item.text+'”.',field:'success_criteria['+index+']'});
+      else if(item.links.some(link=>!refs.has(link)))findings.push({severity:'warning',code:'criterion_link_missing',message:'“'+item.text+'” is linked to something that no longer exists.',field:'success_criteria['+index+']'});
+    });
+    data={findings,errors:findings.filter(item=>item.severity==='error').length,catalog,requirements:[]};
+  }else if(p==='/api/plan-criteria/suggest'){
+    const steps=(body.load_model?.scenarios||[]).flatMap(journey=>journey.steps||[]);
+    const status=/\b([1-5]\d\d)\b/.exec(body.text||'');
+    const step=steps.find(item=>(body.text||'').toLowerCase().includes((item.name||'').toLowerCase()));
+    data={links:step&&status&&(step.assertions||[]).some(check=>check.kind==='status'&&check.value===status[1])?['check:'+step.name+':status eq '+status[1]]:[]};
   }else if(p==='/api/request-preview'){
    data={steps:[]};
   }else if(p==='/api/plan/named-plan/generate'){
@@ -698,6 +711,27 @@ async function main(){
  await check('Editing target opens only its section', "document.querySelectorAll('.review-editor[open]').length===1&&document.getElementById('pfTarget').offsetWidth>0");
  await evaluate("document.querySelector('.review-editor summary').click()");
  await capture('review-plan-redesign');
+ await evaluate(`(()=>{
+   const step=planModel.scenarios[0].steps[0];
+   window.__savedCriteria=[step.assertions,planModel.success_criteria];
+   step.assertions=[{kind:'status',op:'eq',value:'200'}];
+   planModel.success_criteria=[{text:step.name+' returns HTTP 200',links:['check:'+step.name+':status eq 200']},{text:'Customers are happy',links:[]}];
+   renderSummary();
+ })()`);
+ await check('Review shows which requirements are measured', `reviewWait(()=>document.querySelector('.criteria')?.textContent.includes('1 of 2 measured')&&document.querySelector('.criteria').textContent.includes('Response check')&&document.querySelector('.criteria').textContent.includes('Not measured yet'))`);
+ await check('Review flags a requirement nothing measures', `reviewWait(()=>document.getElementById('reviewFindings').textContent.includes('Customers are happy'))`);
+ await evaluate(`(()=>{const input=document.getElementById('criterionDraft');reviewType(input,planModel.scenarios[0].steps[0].name.toLowerCase()+' returns status 200');})()`);
+ await evaluate("reviewTick()");
+ await evaluate("document.querySelector('.criteria-add button[type=submit]').click()");
+ await check('Adding a requirement links it to an existing check', `reviewWait(()=>(planModel.success_criteria||[]).length===3&&planModel.success_criteria[2].links.length===1)`);
+ await evaluate("document.querySelector('.criteria').scrollIntoView({block:'start'})");
+ await capture('review-requirements');
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ await evaluate("document.querySelector('.criteria').scrollIntoView({block:'start'})");
+ await capture('review-requirements-mobile');
+ await check('Requirement list fits a phone without horizontal scrolling', "document.documentElement.scrollWidth<=390");
+ await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+ await evaluate("(()=>{const step=planModel.scenarios[0].steps[0];[step.assertions,planModel.success_criteria]=window.__savedCriteria;renderSummary();window.scrollTo(0,0)})()");
  fs.writeFileSync(path.join(os.tmpdir(),'perfagent-ui-review.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await capture('review-plan-redesign-mobile');
@@ -1147,8 +1181,12 @@ async function main(){
  await check('Run again is aligned with report content', "document.getElementById('rerunBtn').getBoundingClientRect().left>document.querySelector('.report-result').getBoundingClientRect().left+8");
  await check('Report summary, evidence links, and metrics share an inset', `(()=>{
    const left=selector=>document.querySelector(selector).getBoundingClientRect().left;
-   return ['.report-overview','#panel5 .workflow-jump-links','#kpiGrid','#rerunBtn']
+   // The KPI band runs edge to edge across the report card, directly under the verdict.
+   const card=document.getElementById('kpiGrid').parentElement.getBoundingClientRect();
+   const band=document.getElementById('kpiGrid').getBoundingClientRect();
+   return ['.report-overview','#panel5 .workflow-jump-links','#rerunBtn']
      .every(selector=>Math.abs(left(selector)-left('#reportContext'))<1)
+     && Math.abs(band.left-card.left)<2 && Math.abs(band.right-card.right)<2
      && document.getElementById('kP95').textContent==='120 ms'
      && document.getElementById('reportP95Limit').textContent==='Limit <= 150 ms';
  })()`);

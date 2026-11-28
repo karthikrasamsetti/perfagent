@@ -535,6 +535,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/imported-results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a k6 result without a test
+         * @description Create a report-only test from a k6 JSON summary alone. No plan is reconstructed, no load is sent, and no planned targets or approved requirements are claimed. The same result imports once.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["import_k6_result_artifact_api_projects__project_id__imported_results_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/ci-analysis": {
         parameters: {
             query?: never;
@@ -2322,6 +2344,27 @@ export interface components {
             /** File */
             file: string;
         };
+        /** Body_import_k6_result_artifact_api_projects__project_id__imported_results_post */
+        Body_import_k6_result_artifact_api_projects__project_id__imported_results_post: {
+            /** File */
+            file: string;
+            /**
+             * Test Name
+             * @default
+             */
+            test_name?: string;
+            /** Target */
+            target: string;
+            /** Environment */
+            environment: string;
+            /** Release */
+            release: string;
+            /**
+             * Pipeline Url
+             * @default
+             */
+            pipeline_url?: string;
+        };
         /** Body_publish_ci_result_api_ci_publishers__publisher_id__results_post */
         Body_publish_ci_result_api_ci_publishers__publisher_id__results_post: {
             /** File */
@@ -2690,6 +2733,8 @@ export interface components {
             /** Thresholds */
             thresholds?: components["schemas"]["Threshold"][];
             data_file?: components["schemas"]["DataFile"] | null;
+            /** Success Criteria */
+            success_criteria?: components["schemas"]["SuccessCriterion"][];
             /** Headers */
             headers?: {
                 [key: string]: string;
@@ -2817,6 +2862,11 @@ export interface components {
             traffic_sample_rate?: boolean;
             /** Target Request Rate */
             target_request_rate?: number | null;
+            /**
+             * Ramp Request Rate
+             * @default false
+             */
+            ramp_request_rate?: boolean;
             /** Target Iteration Rate */
             target_iteration_rate?: number | null;
             /** Stages */
@@ -2960,6 +3010,8 @@ export interface components {
         };
         /** Scenario */
         Scenario: {
+            /** Target Request Rate */
+            target_request_rate?: number | null;
             /** Name */
             name: string;
             /**
@@ -3186,6 +3238,19 @@ export interface components {
              * @default 0
              */
             build_number?: number;
+        };
+        /**
+         * SuccessCriterion
+         * @description A business statement from Describe and the executable evidence that proves it.
+         *
+         *     links are stable references: ``check:<step>:<check label>``,
+         *     ``threshold:<metric>:<test|step|journey>:<name>`` or ``traffic``.
+         */
+        SuccessCriterion: {
+            /** Text */
+            text: string;
+            /** Links */
+            links?: string[];
         };
         /** SuggestChecksBody */
         SuggestChecksBody: {
@@ -4340,6 +4405,41 @@ export interface operations {
         requestBody: {
             content: {
                 "multipart/form-data": components["schemas"]["Body_import_ci_result_api_projects__project_id__ci_results_post"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_k6_result_artifact_api_projects__project_id__imported_results_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_k6_result_artifact_api_projects__project_id__imported_results_post"];
             };
         };
         responses: {

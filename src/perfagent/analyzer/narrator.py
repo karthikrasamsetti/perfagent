@@ -76,6 +76,11 @@ def _facts_block(target: str, snapshot: dict, verdict: dict) -> str:
             f" | actual {format_threshold_value(c['metric'], c['actual'])} | {status}"
         )
     lines.append("")
+    if snapshot.get("traffic_objective"):
+        lines.append(snapshot["traffic_objective"])
+    from perfagent.analyzer.report_evidence import status_breakdown
+    for row in status_breakdown(snapshot):
+        lines.append(f"HTTP {row['status']}: {row['count']} requests ({row['percent']}% of all requests)")
     lines.append("Per-endpoint:")
     for e in snapshot.get("per_endpoint", []):
         lines.append(
@@ -110,6 +115,8 @@ def _fallback_narrative(target: str, snapshot: dict, verdict: dict) -> Narrative
         f"The system handled {reqs} requests with a {err:.2f}% error rate and a "
         f"95th-percentile latency of {p95} ms. "
     )
+    if snapshot.get("traffic_objective"):
+        summary += snapshot["traffic_objective"] + " "
     checks = verdict.get("checks", [])
     failed_checks = [check for check in checks if check["passed"] is False]
     display_checks = failed_checks if failed_checks else checks

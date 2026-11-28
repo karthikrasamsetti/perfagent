@@ -15,6 +15,9 @@ from urllib import request
 from urllib.parse import urlsplit
 
 
+HOLD_BUCKETS = frozenset(str(index) for index in range(30))
+
+
 class Durations:
     """Uniform reservoir keeps percentile memory bounded throughout long tests."""
 
@@ -61,6 +64,9 @@ class Evidence:
         self.durations = Durations()
         self.endpoints = {}
         self.checks = {}
+        self.failed_scopes = {}
+        self.check_scopes = {}
+        self.journey_buckets = {}
         self.samples = []
         self.interval = 5
         self.omitted_labels = False
@@ -73,6 +79,14 @@ class Evidence:
         if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 2**53:
             return
         tags = data.get("tags") or {}
+        if metric == "steady_http_requests":
+            key = label(tags.get("scenario"))
+            bucket = tags.get("hold_bucket")
+            if key and isinstance(bucket, str) and bucket in HOLD_BUCKETS:
+                if key in self.journey_buckets or len(self.journey_buckets) < 64:
+                    counts = self.journey_buckets.setdefault(key, {})
+                    counts[bucket] = counts.get(bucket, 0) + int(value)
+            return
         if metric == "http_reqs":
             self.requests += int(value)
         elif metric == "http_req_failed":
@@ -96,12 +110,30 @@ class Evidence:
         if not endpoint or endpoint not in self.endpoints and len(self.endpoints) >= 64:
             self.omitted_labels = True
             return
-        item = self.endpoints.setdefault(endpoint, {"durations": Durations(), "failed": 0, "checks_failed": None})
+        item = self.endpoints.setdefault(endpoint, {"durations": Durations(), "failed": 0, "checks_failed": None, "statuses": {}, "examples": {}})
         if metric == "http_req_duration":
             item["durations"].add(value)
+            status = str(tags.get("status", ""))
+            if status == "0" or (len(status) == 3 and status.isascii() and status.isdecimal() and 100 <= int(status) <= 599):
+                item["statuses"][status] = item["statuses"].get(status, 0) + 1
+                if (status == "0" or int(status) >= 400) and len(item["examples"]) < 8:
+                    item["examples"].setdefault(status, round(value, 3))
         elif metric == "http_req_failed":
             item["failed"] += int(value)
         else:
+            if check:
+                scope = (endpoint, check)
+                if scope in self.check_scopes or len(self.check_scopes) < 128:
+                    self.check_scopes.setdefault(scope, [0, 0])[0 if value else 1] += 1
+                else:
+                    self.omitted_labels = True
+            if not value and check:
+                phase = tags.get("perfagent_phase")
+                scope = (endpoint, check, phase if phase in ("Ramp up", "Steady state", "Ramp down", "Graceful stop") else "")
+                if scope in self.failed_scopes or len(self.failed_scopes) < 128:
+                    self.failed_scopes[scope] = self.failed_scopes.get(scope, 0) + 1
+                else:
+                    self.omitted_labels = True
             item["checks_failed"] = (item["checks_failed"] or 0) + int(not value)
 
     def sample(self):
@@ -123,9 +155,15 @@ class Evidence:
             d = item["durations"]
             if d.count:
                 endpoints.append({"name": name, "requests": d.count, "failed": item["failed"],
+                                  "status_codes": item["statuses"], "failure_example_ms": item["examples"],
                                   "checks_failed": item["checks_failed"], "p95_ms": d.p95(),
                                   "avg_ms": round(d.total / d.count, 4), "retained": len(d.values)})
         return {"version": 1, "samples": self.samples, "per_endpoint": endpoints, "omitted_labels": self.omitted_labels,
+                "journey_buckets": self.journey_buckets,
+                "checks_by_scope": [{"endpoint": e, "check": c, "passed": p, "failed": f}
+                                    for (e, c), (p, f) in self.check_scopes.items()],
+                "failed_checks_by_scope": [{"endpoint": e, "check": c, "phase": p, "count": n}
+                                           for (e, c, p), n in self.failed_scopes.items()],
                 "sampled_percentiles": self.durations.count > len(self.durations.values),
                 "checks": [{"name": name, **counts, "total": sum(counts.values())} for name, counts in self.checks.items()]}
 

@@ -139,13 +139,30 @@ async def import_ci_result(
     return await _import_ci_result(project_id, file, plan_id, target, environment, release, pipeline_url)
 
 
-async def _import_ci_result(project_id, file, plan_id, target, environment, release, pipeline_url,
-                            *, workload=None):
-    target = _report_url(target)
-    pipeline_url = _report_url(pipeline_url) if pipeline_url.strip() else ""
-    environment, release = environment.strip(), release.strip()
-    if not environment or not release:
-        raise HTTPException(422, "Enter the environment and release for this run.")
+def mark_ci_interrupted(report, conclusion):
+    """Keep observed checks while withholding a full-workload verdict."""
+    report["status"] = "stopped"
+    report["execution"]["provider_conclusion"] = conclusion
+    report["verdict"]["overall_passed"] = None
+    report.pop("ci_analysis", None)
+    report["narrative"] = ci_report_narrative(report["snapshot"], report["verdict"], status=report.get("status", "finished"))
+
+
+def correct_interrupted_ci_row(row, conclusion):
+    payload = json.loads(row.report_json)
+    if payload.get("status") == "stopped" and row.verdict == "inconclusive":
+        return
+    mark_ci_interrupted(payload, conclusion)
+    row.report_json = json.dumps(payload, allow_nan=False)
+    row.verdict = "inconclusive"
+
+
+def _invalid_summary(error):
+    detail = str(error) if type(error) is ValueError and str(error).startswith(("Expected", "Missing", "Unexpected")) else "Invalid k6 JSON summary."
+    return HTTPException(422, detail)
+
+
+async def _read_ci_artifact(file) -> bytes:
     limit = 2 * 1024 * 1024
     try:
         raw = await file.read(limit + 1)
@@ -153,6 +170,11 @@ async def _import_ci_result(project_id, file, plan_id, target, environment, rele
         await file.close()
     if len(raw) > limit:
         raise HTTPException(413, "The k6 summary exceeds 2 MB.")
+    return raw
+
+
+def _parse_ci_artifact(raw: bytes):
+    """Parse a k6 summary and its optional bounded PerfAgent evidence."""
     try:
         snapshot, verdict, metrics = parse_ci_summary(raw)
         supplied = json.loads(raw).get("perfagent_evidence")
@@ -160,22 +182,46 @@ async def _import_ci_result(project_id, file, plan_id, target, environment, rele
         if evidence:
             if sum(item["requests"] for item in evidence["per_endpoint"]) > snapshot["requests"]:
                 raise ValueError("Unexpected CI evidence request total.")
-            snapshot.update(per_endpoint=evidence["per_endpoint"], checks=evidence["checks"])
+            snapshot.update(per_endpoint=evidence["per_endpoint"], checks=evidence["checks"],
+                            journey_buckets=evidence["journey_buckets"],
+                            failed_checks_by_scope=evidence["failed_checks_by_scope"],
+                            checks_by_scope=evidence["checks_by_scope"])
+    except (ValueError, TypeError, OverflowError, RecursionError) as error:
+        raise _invalid_summary(error) from error
+    return snapshot, verdict, metrics, evidence
+
+
+def _ci_run_id(scope: list, pipeline_url: str, metrics) -> str:
+    """Stable run ID: the same pipeline run (or identical metrics) in the same scope is one run."""
+    try:
         fingerprint = json.dumps(
-            [project_id, plan_id, {"pipeline_url": azure_urls.run_key(pipeline_url) or pipeline_url}
+            [*scope, {"pipeline_url": azure_urls.run_key(pipeline_url) or pipeline_url}
              if pipeline_url else {"metrics": metrics}],
             sort_keys=True, allow_nan=False,
         )
     except (ValueError, TypeError, OverflowError, RecursionError) as error:
-        detail = str(error) if type(error) is ValueError and str(error).startswith(("Expected", "Missing", "Unexpected")) else "Invalid k6 JSON summary."
-        raise HTTPException(422, detail) from error
+        raise _invalid_summary(error) from error
+    return hashlib.sha256(fingerprint.encode()).hexdigest()[:32]
 
-    run_id = hashlib.sha256(fingerprint.encode()).hexdigest()[:32]
+
+async def _import_ci_result(project_id, file, plan_id, target, environment, release, pipeline_url,
+                            *, workload=None, interrupted=None):
+    target = _report_url(target)
+    pipeline_url = _report_url(pipeline_url) if pipeline_url.strip() else ""
+    environment, release = environment.strip(), release.strip()
+    if not environment or not release:
+        raise HTTPException(422, "Enter the environment and release for this run.")
+    snapshot, verdict, metrics, evidence = _parse_ci_artifact(await _read_ci_artifact(file))
+    run_id = _ci_run_id([project_id, plan_id], pipeline_url, metrics)
     with get_session() as session:
         plan = session.get(PlanRow, plan_id)
         if plan is None or plan.project_id != project_id:
             raise HTTPException(404, "Test not found in this project.")
-        if session.get(RunResultRow, run_id) is not None:
+        existing = session.get(RunResultRow, run_id)
+        if existing is not None:
+            if interrupted:
+                correct_interrupted_ci_row(existing, interrupted)
+                session.commit()
             return {"run_id": run_id, "reused": True}
         model = LoadModel.model_validate_json(plan.load_model_json)
         execution = {"test_name": model.test_name, "mode": "external", "environment": environment,
@@ -191,6 +237,8 @@ async def _import_ci_result(project_id, file, plan_id, target, environment, rele
             "execution": execution, "snapshot": snapshot, "samples": evidence["samples"] if evidence else [], "verdict": verdict,
             "narrative": ci_report_narrative(snapshot, verdict),
         }
+        if interrupted:
+            mark_ci_interrupted(payload, interrupted)
         outcome = {True: "pass", False: "fail", None: "inconclusive"}[verdict["overall_passed"]]
         latency = snapshot["latency"]
         session.add(RunResultRow(
@@ -203,10 +251,113 @@ async def _import_ci_result(project_id, file, plan_id, target, environment, rele
             session.commit()
         except IntegrityError:
             session.rollback()
-            if session.get(RunResultRow, run_id) is None:
+            existing = session.get(RunResultRow, run_id)
+            if existing is None:
                 raise
+            if interrupted:
+                correct_interrupted_ci_row(existing, interrupted)
+                session.commit()
             return {"run_id": run_id, "reused": True}
     return {"run_id": run_id, "reused": False}
+
+
+IMPORTED_RESULT_KEY = "ci-result:"
+IMPORTED_RESULT_GOAL = "Imported k6 result (no PerfAgent plan)"
+DEFAULT_IMPORTED_NAME = "Imported k6 result"
+
+
+def is_imported_result_plan(plan) -> bool:
+    """A test created only to hold an imported k6 artifact; it has no approved request plan."""
+    return bool(plan.source_key and plan.source_key.startswith(IMPORTED_RESULT_KEY))
+
+
+def _imported_test_name(session, project_id, requested):
+    if requested:
+        check_test_name(session, project_id, requested)
+        return requested
+    session.query(ProjectRow).filter_by(id=project_id).with_for_update().one()
+    taken = {(json.loads(row.load_model_json).get("test_name") or row.goal or "").strip().casefold()
+             for row in session.query(PlanRow).filter_by(project_id=project_id)}
+    name, number = DEFAULT_IMPORTED_NAME, 2
+    while name.casefold() in taken:
+        name, number = f"{DEFAULT_IMPORTED_NAME} {number}", number + 1
+    return name
+
+
+@router.post("/api/projects/{project_id}/imported-results", **doc("POST", "/api/projects/{project_id}/imported-results"))
+async def import_k6_result_artifact(
+    project_id: str, file: UploadFile = File(...), test_name: str = Form(default="", max_length=120),
+    target: str = Form(max_length=500), environment: str = Form(max_length=100),
+    release: str = Form(max_length=100), pipeline_url: str = Form(default="", max_length=2048),
+):
+    """Report on a k6 result artifact alone: no plan is reconstructed and no traffic is sent.
+
+    A saved test is created to hold the result. It records no request plan, workload or approved
+    requirements, so the report shows only what k6 measured and the script's own thresholds.
+    """
+    target = _report_url(target)
+    pipeline_url = _report_url(pipeline_url) if pipeline_url.strip() else ""
+    environment, release, test_name = environment.strip(), release.strip(), test_name.strip()
+    if not environment or not release:
+        raise HTTPException(422, "Enter the environment and release for this run.")
+    snapshot, verdict, metrics, evidence = _parse_ci_artifact(await _read_ci_artifact(file))
+    run_id = _ci_run_id([project_id, "artifact"], pipeline_url, metrics)
+
+    def reused(session):
+        row = session.get(RunResultRow, run_id)
+        return {"run_id": run_id, "plan_id": row.plan_id, "reused": True} if row is not None else None
+
+    with get_session() as session:
+        begin_name_write(session)
+        if session.get(ProjectRow, project_id) is None:
+            raise HTTPException(404, "Project not found")
+        if existing := reused(session):
+            return existing
+        name = _imported_test_name(session, project_id, test_name)
+        labels = [item["name"] for item in evidence["per_endpoint"]] if evidence else []
+        model = LoadModel.model_validate({
+            "target_base_url": target, "test_name": name,
+            # Placeholder only: the artifact does not describe the requests, so none are claimed.
+            "scenarios": [{"name": "imported result", "steps": [{"name": "Imported result (no request plan)", "path": "/"}]}],
+            "load_profile": {"stages": [{"duration_seconds": 1, "target_users": 1}]},
+            "thresholds": [],
+        })
+        plan = PlanRow(project_id=project_id, source_key=IMPORTED_RESULT_KEY + run_id, target_base_url=target,
+                       goal=IMPORTED_RESULT_GOAL, load_model_json=model.model_dump_json())
+        session.add(plan)
+        session.flush()
+        execution = {
+            "test_name": name, "mode": "external", "environment": environment, "release_label": release,
+            "source": "ci_summary", "pipeline_url": pipeline_url, "artifact_only": True, "generated": False,
+            "script_name": "Not recorded (k6 result imported without its script)",
+            "endpoint_summary": (f"{len(labels)} request label{'s' if len(labels) != 1 else ''} reported by k6"
+                                 if labels else "Not recorded in the k6 summary"),
+        }
+        if evidence:
+            execution.update(ci_evidence_version=1, sampled_percentiles=evidence["sampled_percentiles"],
+                             omitted_labels=evidence["omitted_labels"])
+        payload = {
+            "run_id": run_id, "plan_id": plan.id, "target": target, "tool": "k6", "status": "finished",
+            "execution": execution, "snapshot": snapshot, "samples": evidence["samples"] if evidence else [],
+            "verdict": verdict, "narrative": ci_report_narrative(snapshot, verdict),
+        }
+        latency = snapshot["latency"]
+        session.add(RunResultRow(
+            id=run_id, plan_id=plan.id, target_base_url=target, goal=IMPORTED_RESULT_GOAL,
+            verdict={True: "pass", False: "fail", None: "inconclusive"}[verdict["overall_passed"]],
+            requests=snapshot["requests"], rps=snapshot["rps"], error_rate=snapshot["error_rate"],
+            p95_ms=latency["p95_ms"], p99_ms=latency["p99_ms"] or 0, avg_ms=latency["avg_ms"] or 0,
+            report_json=json.dumps(payload, allow_nan=False),
+        ))
+        plan_id = plan.id
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            if existing := reused(session):
+                return existing
+            raise
+    return {"run_id": run_id, "plan_id": plan_id, "reused": False}
 
 
 @router.post("/api/runs/{run_id}/ci-analysis", **doc("POST", "/api/runs/{run_id}/ci-analysis"))
@@ -225,7 +376,7 @@ def analyze_ci_report(run_id: str):
     except ValueError as error:
         raise HTTPException(409, "Configure an AI provider to generate report analysis.") from error
     try:
-        narrative = ci_report_narrative(report["snapshot"], report["verdict"], provider, decision=decision)
+        narrative = ci_report_narrative(report["snapshot"], report["verdict"], provider, decision=decision, status=report.get("status", "finished"))
     except Exception as error:
         raise HTTPException(502, "The AI provider could not generate an analysis. Try again.") from error
     with get_session() as session:
@@ -233,6 +384,8 @@ def analyze_ci_report(run_id: str):
         if row is None:
             raise HTTPException(404, "Imported CI report not found.")
         saved = json.loads(row.report_json)
+        if saved.get("status") != report.get("status"):
+            raise HTTPException(409, "Run status changed. Generate analysis for the updated report.")
         saved.update(narrative=narrative, ci_analysis=True)
         row.report_json = json.dumps(saved, allow_nan=False)
         session.commit()

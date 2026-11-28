@@ -77,6 +77,9 @@ def load_text(profile) -> str:
     total = duration_text(profile.total_seconds)
     options = profile.executor_options
     peak = profile.peak_users
+    if profile.request_hold:
+        ramp, hold = profile.request_hold
+        return f"Ramp up for {ramp} s, hold {profile.target_request_rate} HTTP requests/s for {hold} s, then ramp down over {profile.total_seconds-ramp-hold} s."
     if options is not None:
         if options.executor == "constant-vus":
             return f"{_users(peak)} run the journeys back to back for {total}."

@@ -17,11 +17,27 @@
 
 import http from 'k6/http';
 import { check, sleep, group } from 'k6';
-import { Rate, Trend } from 'k6/metrics';
+import { Rate, Trend{% if hold %}, Counter, Gauge{% endif %} } from 'k6/metrics';
 {% if data_on %}
 {{ data_loader }}
 {% endif %}
 const BASE_URL = __ENV.BASE_URL || {{ target_js }};
+{% if hold %}
+const steadyRequests = new Counter('steady_http_requests');
+const steadySeconds = new Gauge('steady_window_seconds');
+function recordSteadyResponse() {
+  steadySeconds.add({{ hold[1] }});
+  const elapsedMs = Date.now() - exec.scenario.startTime;
+  const holdMs = elapsedMs - {{ hold[0] * 1000 }};
+  if (holdMs >= 0 && holdMs < {{ hold[1] * 1000 }}) {
+    steadyRequests.add(1, { hold_bucket: String(Math.floor(holdMs / {{ ((hold[1]+29)//30)*1000 }})) });
+    return 'Steady state';
+  }
+  steadyRequests.add(0);
+  if (holdMs < 0) return 'Ramp up';
+  return elapsedMs < {{ total_seconds * 1000 }} ? 'Ramp down' : 'Graceful stop';
+}
+{% endif %}
 const REQUEST_TIMEOUT = __ENV.REQUEST_TIMEOUT || '{{ request_timeout }}';
 const errorRate = new Rate('errors');
 // Time to complete one journey, without think time.
@@ -44,12 +60,12 @@ export const options = {
       executor: '{{ executor }}',
 {% if executor == 'constant-arrival-rate' %}
       rate: {{ scenario.rate }},
-      timeUnit: '{{ iteration_time_unit_seconds }}s',
+      timeUnit: '{{ scenario.time_unit }}s',
       duration: '{{ total_seconds }}s',
       preAllocatedVUs: {{ scenario.vus }},
 {% elif executor == 'ramping-arrival-rate' %}
       startRate: {{ scenario.start_rate }},
-      timeUnit: '1s',
+      timeUnit: '{{ scenario.time_unit }}s',
       preAllocatedVUs: {{ scenario.vus }},
       stages: [
 {% for st in scenario.rate_stages %}

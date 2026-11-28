@@ -23,7 +23,9 @@ from perfagent.api import access
 from perfagent.api.docs import doc
 from perfagent.contracts.load_model import LoadModel
 from perfagent.db import PlanRow, ScriptRow, get_session
-from perfagent.importers.k6_script import MAX_SCRIPT_CHARS, K6ParseError, explain_script, extract_plan
+from perfagent.importers.k6_script import (
+    MAX_SCRIPT_CHARS, K6ParseError, explain_script, extract_plan_report, fidelity_summary,
+)
 from perfagent.logging_config import get_logger
 from perfagent.plan_summary import summarize_redactions, usage_summary
 from perfagent.planner.diff import change_counts, diff_dicts
@@ -209,13 +211,13 @@ def _extract(script: str, *, target: str = "", fallback_target: str = "", test_n
     if target and not target.startswith(("http://", "https://")):
         raise HTTPException(400, "The target must start with http:// or https://.")
     try:
-        model, warnings = extract_plan(script, target_base_url=target, test_name=test_name,
-                                       fallback_target=fallback_target)
+        model, warnings, fidelity = extract_plan_report(
+            script, target_base_url=target, test_name=test_name, fallback_target=fallback_target)
     except K6ParseError as exc:
         raise HTTPException(422, str(exc)) from exc
     findings, errors = _findings(model)
     return {"load_model": model.model_dump(mode="json"), "findings": findings, "errors": errors,
-            "warnings": warnings}
+            "warnings": warnings, "fidelity": fidelity, "fidelity_summary": fidelity_summary(fidelity)}
 
 
 @router.post("/api/scripts/extract-plan", **doc("POST", "/api/scripts/extract-plan"))

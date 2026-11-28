@@ -29,6 +29,9 @@ def _load_items(request: PlanRequest, model: LoadModel) -> list[dict]:
     given = request.model_fields_set
     profile = model.load_profile
     total = duration_text(profile.total_seconds)
+    if profile.request_hold:
+        ramp, hold = profile.request_hold
+        return [_item(f"Ramp for {ramp} s, hold {profile.target_request_rate} HTTP requests/s for {hold} s, then ramp down.", "you", "load_profile")]
     if request.target_request_rate is not None:
         return [_item(f"{request.target_request_rate} requests per second for {total}"
                       + (", from your traffic sample" if request.traffic_sample_rate else "") + ".",

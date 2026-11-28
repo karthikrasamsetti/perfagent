@@ -1,5 +1,16 @@
 import { Icon } from '../components/Icon'
-import { handlers, importCiSummary, recoverProjectRuns, restoreWorkspaceDraft } from '../workspace/controller'
+import { handlers, importCiSummary, recoverProjectRuns, restoreWorkspaceDraft, syncCiSummaryTarget } from '../workspace/controller'
+
+const resultImportAvailable = () => document.documentElement.dataset.demo !== 'true' &&
+  document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed'
+
+function openResultImport() {
+  const panel = document.querySelector<HTMLDetailsElement>('.ci-summary-import')
+  if (!panel) return
+  panel.open = true
+  panel.scrollIntoView({ block: 'nearest' })
+  panel.querySelector<HTMLInputElement>('#ciSummaryFile')?.focus()
+}
 
 export function TestLibraryPage() {
   return (
@@ -13,6 +24,8 @@ export function TestLibraryPage() {
             <button className="btn" onClick={handlers.h4}><Icon name="add" /> Create test</button>
             {document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed' &&
               <button className="btn ghost" type="button" onClick={event => void restoreWorkspaceDraft('describe', event.currentTarget)}>Resume Describe draft</button>}
+            {resultImportAvailable() &&
+              <button className="btn ghost" type="button" onClick={openResultImport}>Import k6 result</button>}
             <button className="btn ghost" onClick={handlers.h8}>Dashboard</button>
             <button className="btn ghost" onClick={handlers.h9}>Project settings</button>
           </div>
@@ -49,13 +62,14 @@ export function TestLibraryPage() {
             </div>
           </section>
         </div>
-        {document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed' &&
+        {resultImportAvailable() &&
           <details className="card ci-summary-import">
-            <summary>Import k6 CI result</summary>
-            <p className="hint">Attach a k6 JSON summary to an existing test. Include the actual target used by CI.</p>
+            <summary>Import k6 result</summary>
+            <p className="hint">Bring a k6 JSON summary (<code>--summary-export</code> or <code>handleSummary</code> output). Attach it to an existing test, or create a report-only test from the result alone. No traffic is sent and no plan is reconstructed. Include the actual target the run used.</p>
             <form onSubmit={event => { event.preventDefault(); void importCiSummary(event.currentTarget) }}>
               <div className="grid2">
-                <div className="field"><label htmlFor="ciSummaryTest">Test</label><select id="ciSummaryTest" name="plan_id" required /></div>
+                <div className="field"><label htmlFor="ciSummaryTest">Test</label><select id="ciSummaryTest" name="plan_id" onChange={event => syncCiSummaryTarget(event.currentTarget.form)}><option value="">New test from this result</option></select></div>
+                <div className="field" id="ciSummaryNameField"><label htmlFor="ciSummaryName">New test name (optional)</label><input id="ciSummaryName" name="test_name" maxLength={120} placeholder="Imported k6 result" /></div>
                 <div className="field"><label htmlFor="ciSummaryFile">k6 summary JSON</label><input id="ciSummaryFile" name="file" type="file" accept=".json,application/json" required /></div>
                 <div className="field"><label htmlFor="ciSummaryTarget">Actual target URL</label><input id="ciSummaryTarget" name="target" type="url" maxLength={500} required /></div>
                 <div className="field"><label htmlFor="ciSummaryEnv">Environment</label><input id="ciSummaryEnv" name="environment" maxLength={100} required /></div>

@@ -1,7 +1,7 @@
 import { openSuggestChecks, delScenario, delStep } from '../../workspace/controller'
 import { editPlan, selectStep, type ReviewState } from '../../workspace/planStore'
 import {
-  CAPTURE_SOURCES, CHECK_OPS, CHECK_TYPES, FINDING_LABEL, STATUS_LABEL, captureChip, checkChip, provenance, stepStatus, useChip,
+  CAPTURE_SOURCES, CHECK_OPS, CHECK_TYPES, FINDING_LABEL, STATUS_LABEL, captureChip, checkChip, provenance, renameStepReferences, stepStatus, useChip,
   type Assertion, type Capture, type Journey, type PlanStep, type StepInsight,
 } from '../../workspace/reviewModel'
 import { DraftInput } from './DraftInput'
@@ -64,7 +64,14 @@ export function StepEditor({ state, si, sti, insight }: Props) {
       <div className="field">
         <label htmlFor="reviewStepName">Step name</label>
         <input id="reviewStepName" value={step.name || ''} placeholder="e.g. Create order" maxLength={120}
-          onChange={event => editStep(current => { current.name = event.target.value })} />
+          onChange={event => {
+            const previous = step.name || ''
+            const next = event.target.value
+            editPlan(current => {
+              renameStepReferences(current, previous, next)
+              current.scenarios[si].steps[sti].name = next
+            })
+          }} />
       </div>
       <div className="field review-step-request">
         <label htmlFor="reviewStepPath">Request</label>
@@ -187,6 +194,15 @@ export function StepEditor({ state, si, sti, insight }: Props) {
           <label htmlFor="reviewJourneyName">Journey name</label>
           <input id="reviewJourneyName" value={journey.name || ''} onChange={event => editJourney(current => { current.name = event.target.value })} />
         </div>
+        {plan.scenarios.length > 1 && Boolean((plan.load_profile as {target_request_rate?:number})?.target_request_rate) && <div className="field">
+          <label htmlFor="journeyRequestRate">Journey HTTP requests/s</label>
+          <DraftInput id="journeyRequestRate" type="number" min="1" step="1" value={String(journey.target_request_rate ?? '')}
+            onCommit={text => editJourney(current => {
+              if (!text.trim()) delete current.target_request_rate
+              else if (Number.isSafeInteger(Number(text)) && Number(text) > 0) current.target_request_rate = Number(text)
+            })} />
+          <small>Split the workload target across journeys. Requests within each journey run in order.</small>
+        </div>}
         <div className="field">
           <label htmlFor="reviewJourneyWeight">Traffic share</label>
           {plan.scenarios.length > 1 ? <div className="review-inline">

@@ -41,19 +41,59 @@ def parse_ci_summary(raw: bytes) -> tuple[dict, dict, dict]:
             ("p99_ms", "p(99)"), ("max_ms", "max"),
         )},
     }
+    # k6 Rate "passes" counts truthy samples. For http_req_failed that is a
+    # failed request. Only request-wide counters can support a request count.
+    failed_counts = []
+    for metric in ("http_req_failed", "errors"):
+        positives = number(metric, "passes")
+        negatives = number(metric, "fails")
+        if (positives is not None and negatives is not None
+                and int(positives) == positives and int(negatives) == negatives
+                and positives + negatives == requests):
+            failed_counts.append(int(positives))
+    if failed_counts:
+        snapshot["failed"] = max(failed_counts)
+        snapshot["error_rate"] = max(error_rate, snapshot["failed"] / requests)
+    check_rate = number("checks", "rate")
+    if check_rate is None:
+        check_rate = number("checks", "value")
+    if check_rate is not None:
+        if check_rate > 1:
+            raise ValueError("Expected a check pass rate from 0 to 1.")
+        if number("checks", "passes") or number("checks", "fails"):
+            snapshot["error_rate"] = max(snapshot["error_rate"], 1 - check_rate)
     for field, metric, aggregation in (
+        ("steady_requests", "steady_http_requests", "count"),
         ("iterations", "iterations", "count"), ("dropped_iterations", "dropped_iterations", "count"),
         ("observed_peak_vus", "vus", "max"),
     ):
         if (value := number(metric, aggregation)) is not None:
             snapshot[field] = value
     verdict = evaluate_k6_summary(metrics)
+    seconds = number("steady_window_seconds", "value")
+    steady = next((rule for rule in verdict["checks"] if rule["metric"] == "Steady-state requests"
+                   and not rule.get("journey") and rule["op"] == ">=" and rule["target"] > 0), None)
+    if steady and seconds and "steady_requests" in snapshot:
+        snapshot["steady_window_seconds"] = seconds
+        snapshot["steady_target_rps"] = steady["target"] / seconds
+        snapshot["journey_rate_targets"] = {
+            rule["journey"]: rule["target"] / seconds for rule in verdict["checks"]
+            if rule["metric"] == "Steady-state requests" and rule.get("journey")
+            and rule["op"] == ">=" and rule["target"] > 0
+        }
+        buckets = {}
+        for index in range(30):
+            count = number(f"steady_http_requests{{hold_bucket:{index}}}", "count")
+            if count is not None:
+                buckets[str(index)] = count
+        if buckets:
+            snapshot["steady_buckets"] = buckets
     # Validate numeric data before a report can reach JSON rendering or a database.
     json.dumps(verdict, allow_nan=False)
     return snapshot, verdict, metrics
 
 
-def ci_report_narrative(snapshot, verdict, provider=None, *, decision=None):
+def ci_report_narrative(snapshot, verdict, provider=None, *, decision=None, status="finished"):
     """Explain only aggregate evidence available in an external summary."""
     from perfagent.analyzer.narrator import narrate
 
@@ -66,17 +106,23 @@ def ci_report_narrative(snapshot, verdict, provider=None, *, decision=None):
     latency = {key: round(value, 2) if value is not None else None
                for key, value in snapshot["latency"].items()}
     measured = {key: snapshot[key] for key in ("requests", "error_rate", "rps")}
+    from perfagent.analyzer.report_evidence import traffic_delivery
+    delivery = traffic_delivery({}, snapshot, [], status) or {}
     if provider is None:
         passed = sum(check["passed"] is True for check in verdict["checks"])
         p95 = f"{latency['p95_ms']:.2f} ms" if latency.get("p95_ms") is not None else "unavailable"
         return {
             "headline": "Imported k6 CI result",
             "summary": (
-                f"k6 recorded {measured['requests']:,} requests at {measured['rps']:.2f} req/s. "
-                f"The request error rate was {measured['error_rate']:.2%} and p95 latency "
+                ("The pipeline stopped before the workload finished. " if status == "stopped" else "")
+                + f"k6 recorded {measured['requests']:,} requests at {measured['rps']:.2f} req/s. "
+                f"The reported error rate was {measured['error_rate']:.2%} and p95 latency "
                 f"was {p95}. {passed} of {len(verdict['checks'])} thresholds passed."
+                + (" " + delivery["objective"] if delivery.get("objective") else "")
             ),
         }
+    measured["run_status"] = status
+    measured["traffic_objective"] = delivery.get("objective")
     measured["release_decision"] = decision
     measured["per_endpoint"] = snapshot.get("per_endpoint", [])
     measured["evidence_scope"] = (

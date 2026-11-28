@@ -44,3 +44,22 @@ it('flattens bodies and classifies value sources', () => {
   expect(classifyValue('${col}', new Set(), ['col']).source).toBe('file')
   expect(classifyValue('id-${uuid}', new Set(), []).source).toBe('mixed')
 })
+
+it('reports coverage and keeps links attached when a request is renamed', async () => {
+    const { criterionStatus, renameStepReferences } = await import('./reviewModel')
+    const catalog = [{ ref: 'check:Checkout:orderId exists', kind: 'check' as const, label: 'Checkout · orderId exists' }]
+    const plan = {
+      scenarios: [{ name: 'Shop', steps: [{ name: 'Checkout' }] }],
+      thresholds: [{ metric: 'p95_ms', op: '<', value: 800, step: 'Checkout' }],
+      success_criteria: [
+        { text: 'Checkout returns an order ID', links: ['check:Checkout:orderId exists', 'threshold:p95_ms:step:Checkout'] },
+        { text: 'Customers are happy', links: [] },
+      ],
+    }
+    expect(criterionStatus(plan.success_criteria[1], catalog)).toBe('uncovered')
+    expect(criterionStatus({ text: 'x', links: ['check:Checkout:orderId exists'] }, catalog)).toBe('covered')
+    expect(criterionStatus({ text: 'x', links: ['check:Gone:status eq 200'] }, catalog)).toBe('broken')
+    renameStepReferences(plan, 'Checkout', 'Place order')
+    expect(plan.success_criteria[0].links).toEqual(['check:Place order:orderId exists', 'threshold:p95_ms:step:Place order'])
+    expect(plan.thresholds[0].step).toBe('Place order')
+  })

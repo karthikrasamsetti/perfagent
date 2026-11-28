@@ -392,6 +392,12 @@ def _unescape(raw: str) -> str:
     return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t", "r": "\r"}.get(m.group(1), m.group(1)), raw)
 
 
+def _excerpt(text: str, limit: int = 140) -> str:
+    """One line of source, shortened, for the fidelity report."""
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
 def read_js(text: str, consts: dict | None = None):
     return JsReader(text, consts).expr()
 
@@ -411,6 +417,8 @@ class Request:
     checks: list = field(default_factory=list)
     captures: list = field(default_factory=list)
     unread_checks: list = field(default_factory=list)
+    check_log: list = field(default_factory=list)       # (label, condition code, Assertion | "default" | None)
+    capture_src: dict = field(default_factory=dict)     # captured var -> (source excerpt, approximated?)
 
 
 @dataclass
@@ -429,6 +437,10 @@ class ParsedScript:
     events: dict            # function name -> ordered list of ("request", Request) / ("call", name) / ("sleep", (a, b))
     notes: list[str]
     batch_calls: int = 0
+    # What the reader saw but could not use, for the migration fidelity report.
+    loose_checks: list = field(default_factory=list)     # (source excerpt, reason)
+    loose_captures: list = field(default_factory=list)   # (source excerpt, reason)
+    unread_sleeps: list = field(default_factory=list)    # (source excerpt, function name)
 
 
 _REQUEST = re.compile(r"\bhttp\s*\.\s*(get|post|put|patch|del|delete|head|options|request|batch|asyncRequest)\s*\(")
@@ -623,19 +635,25 @@ def _read_body(request: Request, text: str, consts: dict) -> None:
 _CHECK_CALL = re.compile(r"(?<![\w$.])check\s*\(")
 
 
-def _parse_checks(src: str, consts: dict, requests: list[Request]) -> list[tuple[int, int]]:
+def _parse_checks(src: str, consts: dict, requests: list[Request],
+                  loose: list | None = None) -> list[tuple[int, int]]:
     """Attach check() conditions to the request they test. Returns the check call spans."""
     spans = []
+    loose = [] if loose is None else loose
     for match in _CHECK_CALL.finditer(src):
         args, close = _call_args(src, match.end() - 1)
         spans.append((match.start(), close))
+        excerpt = _excerpt(src[match.start():close + 1])
         if len(args) < 2 or not args[1].lstrip().startswith("{"):
+            loose.append((excerpt, "The conditions are not written as a { name: condition } object."))
             continue
         subject = args[0].strip()
         if not re.fullmatch(r"[A-Za-z_$][\w$]*", subject):
+            loose.append((excerpt, "It checks a computed value, not a response.", subject))
             continue        # a check on a captured value, not on a response
         target = _request_before(requests, match.start(), subject)
         if target is None:
+            loose.append((excerpt, "No request before it could be matched to the checked value."))
             continue
         body = args[1].strip()
         entries = split_args(body[1:matching(body, 0)])
@@ -646,6 +664,7 @@ def _parse_checks(src: str, consts: dict, requests: list[Request]) -> list[tuple
                 continue
             label, code = key_match.group(2) or key_match.group(1), key_match.group(3)
             assertion = _assertion_from(code)
+            target.check_log.append((label, code, assertion))
             if assertion == "default":
                 continue
             if assertion is None:
@@ -702,7 +721,33 @@ _CAPTURE_HEADER = re.compile(
     r"(?:(?:const|let|var)\s+)?([A-Za-z_$][\w$.]*)\s*=\s*([A-Za-z_$][\w$]*)\s*\.\s*(headers|cookies)\s*\[\s*(['\"`])([^'\"`]+)\4\s*\]")
 
 
-def _parse_captures(src: str, requests: list[Request], skip: list[tuple[int, int]]) -> None:
+_CAPTURE_REGEX = re.compile(
+    r"(?:(?:const|let|var)\s+)?([A-Za-z_$][\w$.]*)\s*=\s*([A-Za-z_$][\w$]*)\s*\.\s*body\s*\.\s*match\(\s*"
+    r"/((?:\\.|[^/\\\n])+)/[a-z]*\s*\)\s*\[\s*1\s*\]")
+_CAPTURE_BETWEEN = re.compile(
+    r"(?:(?:const|let|var)\s+)?([A-Za-z_$][\w$.]*)\s*=\s*findBetween\(\s*([A-Za-z_$][\w$]*)\s*\.\s*body\s*,\s*"
+    r"(['\"`])(.*?)\3\s*,\s*(['\"`])(.*?)\5\s*\)")
+_CAPTURE_UNREAD = [
+    (re.compile(r"(?:(?:const|let|var)\s+)?[A-Za-z_$][\w$.]*\s*=\s*JSON\.parse\(\s*[A-Za-z_$][\w$]*\s*\.\s*body\s*\)[^;\n]*"),
+     "Values read through JSON.parse(res.body) are not converted; capture the field with a JSON path in Review."),
+    (re.compile(r"(?:(?:const|let|var)\s+)?[A-Za-z_$][\w$.]*\s*=\s*[A-Za-z_$][\w$]*\s*\.\s*html\(\)[^;\n]*|parseHTML\([^;\n]*"),
+     "Values read from HTML are not converted; capture them with a regular expression in Review."),
+    (re.compile(r"(?:(?:const|let|var)\s+)?[A-Za-z_$][\w$.]*\s*=\s*[A-Za-z_$][\w$]*\s*\.\s*body\s*\.\s*match\([^;\n]*"),
+     "This regular expression capture is not in the res.body.match(/…/)[1] form PerfAgent reads; add it in Review."),
+]
+
+
+def _add_capture(target: Request | None, extract: Extract, excerpt: str, approximated: bool = False) -> None:
+    if target is not None and not any(c.var == extract.var for c in target.captures):
+        target.captures.append(extract)
+        target.capture_src[extract.var] = (_excerpt(excerpt), approximated)
+
+
+def _parse_captures(src: str, requests: list[Request], skip: list[tuple[int, int]],
+                    loose: list | None = None) -> None:
+    loose = [] if loose is None else loose
+    read_at: set[int] = set()
+
     def inside_check(pos):
         return any(start <= pos <= end for start, end in skip)
 
@@ -713,20 +758,40 @@ def _parse_captures(src: str, requests: list[Request], skip: list[tuple[int, int
         path = (match.group(4) or "") + match.group(5)
         path = path.lstrip(".").replace("][", "].[")
         if not path or not var.isidentifier():
+            if not path and var.isidentifier():
+                loose.append((_excerpt(match.group(0)), "The whole JSON body is kept in a variable; fields read "
+                              "from it later are not converted. Capture each field with a JSON path in Review."))
             continue
-        target = _request_before(requests, match.start(), match.group(2))
-        if target is not None and not any(c.var == var for c in target.captures):
-            target.captures.append(Extract(var=var, source="json", path=path))
+        _add_capture(_request_before(requests, match.start(), match.group(2)),
+                     Extract(var=var, source="json", path=path), match.group(0))
     for match in _CAPTURE_HEADER.finditer(src):
         if inside_check(match.start()):
             continue
         var = match.group(1).split(".")[-1]
         if not var.isidentifier():
             continue
-        target = _request_before(requests, match.start(), match.group(2))
-        if target is not None and not any(c.var == var for c in target.captures):
-            source = "header" if match.group(3) == "headers" else "cookie"
-            target.captures.append(Extract(var=var, source=source, path=match.group(5)))
+        source = "header" if match.group(3) == "headers" else "cookie"
+        _add_capture(_request_before(requests, match.start(), match.group(2)),
+                     Extract(var=var, source=source, path=match.group(5)), match.group(0))
+    for match in _CAPTURE_REGEX.finditer(src):
+        if inside_check(match.start()):
+            continue
+        var = match.group(1).split(".")[-1]
+        if var.isidentifier():
+            read_at.add(match.start())
+            _add_capture(_request_before(requests, match.start(), match.group(2)),
+                         Extract(var=var, source="regex", path=match.group(3)), match.group(0))
+    for match in _CAPTURE_BETWEEN.finditer(src):
+        var = match.group(1).split(".")[-1]
+        if var.isidentifier() and match.group(4) and match.group(6):
+            pattern = re.escape(_unescape(match.group(4))) + "(.*?)" + re.escape(_unescape(match.group(6)))
+            _add_capture(_request_before(requests, match.start(), match.group(2)),
+                         Extract(var=var, source="regex", path=pattern), match.group(0), approximated=True)
+    for pattern, reason in _CAPTURE_UNREAD:
+        for match in pattern.finditer(src):
+            if inside_check(match.start()) or match.start() in read_at:
+                continue
+            loose.append((_excerpt(match.group(0)), reason))
 
 
 _SLEEP = re.compile(r"(?<![\w$.])sleep\s*\(")
@@ -769,8 +834,11 @@ def parse_script(script: str) -> ParsedScript:
             notes.append("The options block could not be read; set the load and pass rules in Review.")
     consts = scope.at(len(src))
     requests, batch = _parse_requests(src, scope, notes)
-    spans = _parse_checks(src, consts, requests)
-    _parse_captures(src, requests, spans)
+    loose_checks: list = []
+    loose_captures: list = []
+    unread_sleeps: list = []
+    spans = _parse_checks(src, consts, requests, loose_checks)
+    _parse_captures(src, requests, spans, loose_captures)
     # A helper that returns res.json('token') captures into the caller's variable.
     helper_returns: dict[str, tuple[Request, str]] = {}
     for fn in functions:
@@ -796,11 +864,13 @@ def parse_script(script: str) -> ParsedScript:
             events[owner.name].append((match.start(), "sleep", (minimum, minimum + spread)))
     for match in _SLEEP.finditer(src):
         owner = _innermost(functions, match.start())
-        args, _ = _call_args(src, match.end() - 1)
+        args, close = _call_args(src, match.end() - 1)
         if args:
             pause = sleep_range(args[0], scope.at(match.start()))
             if pause:
                 events.setdefault(owner.name if owner else "", []).append((match.start(), "sleep", pause))
+            else:
+                unread_sleeps.append((_excerpt(src[match.start():close + 1]), owner.name if owner else ""))
     for name in function_names:
         for match in re.finditer(r"(?<![\w$.])" + re.escape(name) + r"\s*\(", src):
             owner = _innermost(functions, match.start())
@@ -812,12 +882,12 @@ def parse_script(script: str) -> ParsedScript:
             assigned = _assigned_var(src, match.start())
             if name in helper_returns and assigned.isidentifier():
                 request, path = helper_returns[name]
-                if not any(c.var == assigned for c in request.captures):
-                    request.captures.append(Extract(var=assigned, source="json", path=path))
+                _add_capture(request, Extract(var=assigned, source="json", path=path),
+                             f"{assigned} = {name}()  // {name} returns res.json('{path}')")
     ordered = {name: [(kind, item) for _, kind, item in sorted(items, key=lambda e: e[0])]
                for name, items in events.items()}
     return ParsedScript(requests, functions, consts, options if isinstance(options, dict) else None,
-                        ordered, notes, batch)
+                        ordered, notes, batch, loose_checks, loose_captures, unread_sleeps)
 
 
 def flatten(parsed: ParsedScript, name: str, depth: int = 0, seen: frozenset = frozenset()) -> list:
@@ -1028,16 +1098,23 @@ _PERCENTILE_METRICS = {"50": "p50_ms", "90": "p90_ms", "95": "p95_ms", "99": "p9
 
 def threshold_rules(options: dict | None) -> list[tuple[str, str]]:
     """(k6 metric, condition) for every threshold expression in options."""
+    return [(metric, condition) for metric, condition, _ in _threshold_entries(options)]
+
+
+def _threshold_entries(options: dict | None) -> list[tuple[str, str, bool]]:
+    """(k6 metric, condition, abortOnFail) for every threshold expression in options."""
     rules = []
     thresholds = (options or {}).get("thresholds")
     if not isinstance(thresholds, dict):
         return rules
     for metric, conditions in thresholds.items():
         for condition in conditions if isinstance(conditions, list) else [conditions]:
+            abort = False
             if isinstance(condition, dict):
+                abort = condition.get("abortOnFail") is True
                 condition = condition.get("threshold")
             if isinstance(condition, str):
-                rules.append((str(metric), condition.strip()))
+                rules.append((str(metric), condition.strip(), abort))
     return rules
 
 
@@ -1066,28 +1143,52 @@ def threshold_meaning(metric: str, condition: str) -> str:
     return f"{metric} {condition}."
 
 
-def plan_thresholds(rules: list[tuple[str, str]], notes: list[str]) -> list[Threshold]:
+def plan_thresholds(rules: list[tuple], notes: list[str], report: FidelityReport | None = None) -> list[Threshold]:
+    """Plan pass rules from (metric, condition[, abortOnFail]) entries; the rest become notes."""
     out: dict[str, Threshold] = {}
     skipped = []
-    for metric, condition in rules:
+    for rule in rules:
+        metric, condition = rule[0], rule[1]
+        abort = bool(rule[2]) if len(rule) > 2 else False
         match = _RULE.match(condition)
         threshold = None
-        if match and "{" not in metric:
+        reason = "PerfAgent has no equivalent for this metric or condition."
+        if match and "{" in metric:
+            reason = "Rules scoped to a tag are not converted; add a step or journey rule in Review."
+        elif match and match.group(3) == "==":
+            reason = "Plans compare with <, <=, > or >=, not ==."
+        elif match:
             agg, pct, op, value = match.group(1), match.group(2), match.group(3), float(match.group(4))
-            if op != "==":
-                if metric == "http_req_duration":
-                    name = (_PERCENTILE_METRICS.get(f"{float(pct):g}") if pct else
-                            {"avg": "avg_ms", "med": "median_ms", "max": "max_ms"}.get(agg))
-                    if name:
-                        threshold = Threshold(metric=name, op=op, value=value)
-                elif metric == "checks" and agg == "rate" and 0 <= value <= 1:
-                    threshold = Threshold(metric="checks_rate", op=op, value=value)
-                elif metric in ("http_req_failed", "errors") and agg == "rate" and 0 <= value <= 1:
-                    threshold = Threshold(metric="error_rate", op=op, value=value)
+            if metric == "http_req_duration":
+                name = (_PERCENTILE_METRICS.get(f"{float(pct):g}") if pct else
+                        {"avg": "avg_ms", "med": "median_ms", "max": "max_ms"}.get(agg))
+                if name:
+                    threshold = Threshold(metric=name, op=op, value=value, abort_on_fail=abort)
+                else:
+                    reason = "Plans keep p50, p90, p95, p99, average, median and maximum request times."
+            elif metric == "checks" and agg == "rate" and 0 <= value <= 1:
+                threshold = Threshold(metric="checks_rate", op=op, value=value, abort_on_fail=abort)
+            elif metric in ("http_req_failed", "errors") and agg == "rate" and 0 <= value <= 1:
+                threshold = Threshold(metric="error_rate", op=op, value=value, abort_on_fail=abort)
+        source = f"{metric}: {condition}" + (" (abortOnFail)" if abort else "")
         if threshold is None:
             skipped.append(f"{metric}: {condition}")
+            if report is not None:
+                report.add("thresholds", metric, "unsupported", source, "Not carried over.", reason)
         elif threshold.metric not in out:
             out[threshold.metric] = threshold
+            if report is not None:
+                changed = metric == "errors"
+                report.add("thresholds", metric, "changed" if changed else "preserved", source,
+                           f"{threshold.metric} {threshold.op} {threshold.value:g}"
+                           + (", stops the test early" if abort else ""),
+                           "The custom errors rate becomes the plan's error rate (failed requests and checks)."
+                           if changed else "")
+        elif report is not None:
+            kept = out[threshold.metric]
+            report.add("thresholds", metric, "changed", source,
+                       f"Dropped; the plan keeps {kept.metric} {kept.op} {kept.value:g}.",
+                       "A plan has one rule per metric, so the first rule for it is used.")
     if skipped:
         notes.append("These pass rules have no equivalent in the plan yet and were not carried over: "
                      + "; ".join(skipped[:6]) + ("…" if len(skipped) > 6 else "") + ".")
@@ -1172,15 +1273,244 @@ def _step_name(request: Request, path: str) -> str:
     return f"{request.method} {clean}"[:80]
 
 
-def extract_plan(script: str, *, target_base_url: str = "", test_name: str = "",
-                 fallback_target: str = "") -> tuple[LoadModel, list[str]]:
-    """A draft LoadModel from a k6 script, plus warnings about what still needs review."""
+FIDELITY_AREAS = ("requests", "checks", "correlation", "data", "pacing", "load", "thresholds",
+                  "journeys", "setup", "other")
+FIDELITY_STATUSES = ("preserved", "changed", "unsupported")
+
+
+class FidelityReport:
+    """Side-by-side record of what a migrated script keeps, approximates or drops.
+
+    Each row is ``{area, item, status, source, result, note}``: ``source`` is what the
+    original script does, ``result`` what the PerfAgent plan will do instead.
+    """
+
+    def __init__(self) -> None:
+        self.rows: list[dict] = []
+        self._seen: set[tuple] = set()
+
+    def add(self, area: str, item: str, status: str, source: str, result: str, note: str = "") -> None:
+        assert area in FIDELITY_AREAS and status in FIDELITY_STATUSES, (area, status)
+        row = {"area": area, "item": _excerpt(item, 100), "status": status, "source": _excerpt(source),
+               "result": _excerpt(result, 200), "note": note}
+        key = tuple(row.values())
+        if key not in self._seen:
+            self._seen.add(key)
+            self.rows.append(row)
+
+    def sorted_rows(self) -> list[dict]:
+        order = {area: i for i, area in enumerate(FIDELITY_AREAS)}
+        return sorted(self.rows, key=lambda row: order[row["area"]])    # stable: keeps source order
+
+
+def fidelity_summary(rows: list[dict]) -> dict:
+    """Counts per status, overall and per area."""
+    counts = {status: 0 for status in FIDELITY_STATUSES}
+    areas: dict[str, dict] = {}
+    for row in rows:
+        counts[row["status"]] += 1
+        area = areas.setdefault(row["area"], {status: 0 for status in FIDELITY_STATUSES})
+        area[row["status"]] += 1
+    return {**counts, "total": len(rows), "areas": areas}
+
+
+def _assertion_text(assertion: Assertion) -> str:
+    if assertion.kind == "status":
+        return f"Status {'is' if assertion.op == 'eq' else 'is not'} {assertion.value}"
+    if assertion.kind == "body_contains":
+        return f"Body contains “{assertion.value}”"
+    if assertion.kind == "not_contains":
+        return f"Body does not contain “{assertion.value}”"
+    if assertion.kind == "response_time":
+        return f"Response time under {assertion.value} ms"
+    if assertion.op == "exists":
+        return f"JSON field {assertion.path} exists"
+    words = {"eq": "equals", "ne": "does not equal", "gt": "is greater than", "lt": "is less than"}
+    return f"JSON field {assertion.path} {words.get(assertion.op, assertion.op)} {assertion.value}"
+
+
+_EXTRA_CONDITION = re.compile(r"\.length\b|typeof\b|\.(?:some|every|find|filter|indexOf|startsWith|endsWith|test)\(|"
+                              r"[<>]=?|[!=]==?")
+
+
+def _check_row(report: FidelityReport, step_name: str, label: str, code: str, assertion,
+               left_out: str = "") -> None:
+    item = f"{step_name}: {label}"
+    source = " ".join(code.split())
+    if left_out:
+        report.add("checks", item, "unsupported", source, "Not in the plan.", left_out)
+        return
+    if assertion is None:
+        report.add("checks", item, "unsupported", source, "Not converted; add an equivalent check in Review.",
+                   "Plans check status codes, body text, JSON fields and response time.")
+        return
+    if assertion == "default":
+        exact = re.search(r"status\s*<\s*400", source) and not re.search(r"status\s*>=?\s*(?!200\b)\d", source)
+        report.add("checks", item, "preserved" if exact else "changed", source,
+                   "Covered by the plan's built-in check: status 200–399.",
+                   "" if exact else "The plan's status range differs from this condition.")
+        return
+    result = _assertion_text(assertion)
+    body = source.split("=>", 1)[-1]
+    note = ""
+    if re.search(r"&&|\|\|", body):
+        note = "Only one part of this combined condition was converted."
+    elif assertion.kind == "json_path" and assertion.op == "exists":
+        rest = re.sub(r"(!==?|===?)\s*(undefined|null)\b", "", body[body.find("json"):])
+        if _EXTRA_CONDITION.search(rest):
+            note = "The plan only checks that the field is present, not the comparison."
+    elif assertion.kind == "response_time" and re.search(r"<=", body):
+        note = "“at most” became “under”."
+    report.add("checks", item, "changed" if note else "preserved", source, result, note)
+
+
+_CAPTURE_FROM = {"json": "JSON field {}.", "header": "response header {}.", "cookie": "cookie {}.",
+                 "regex": "the body with /{}/."}
+
+
+def _request_source(item: Request) -> str:
+    call = {"DELETE": "del"}.get(item.method, item.method.lower())
+    if call not in ("get", "post", "put", "patch", "del", "head", "options"):
+        return f"http.request('{item.method}', '{item.url}')"
+    return f"http.{call}('{item.url}')"
+
+
+def _seconds_range(low: float, high: float) -> str:
+    return f"{low:g} s" if low == high else f"{low:g}–{high:g} s"
+
+
+def _profile_text(profile: LoadProfile) -> str:
+    executor = profile.executor
+    try:
+        total = _seconds_text(int(profile.total_seconds or 0))
+    except (TypeError, ValueError):
+        total = "?"
+    if profile.arrival_rate:
+        return f"{executor}: {profile.arrival_rate} iterations/s for {total}, up to {profile.peak_users} users."
+    return f"{executor}: peak {profile.peak_users} user{'s' if profile.peak_users != 1 else ''}, {total} in total."
+
+
+_PROTOCOLS = {
+    "k6/ws": "WebSocket", "k6/experimental/websockets": "WebSocket", "k6/websockets": "WebSocket",
+    "k6/net/grpc": "gRPC", "k6/browser": "Browser", "k6/experimental/browser": "Browser",
+    "k6/experimental/redis": "Redis", "k6/experimental/streams": "Streams",
+}
+_HANDLED_MODULES = {"k6", "k6/http", "k6/metrics", "k6/data"}
+_HANDLED_OPTIONS = {"stages", "vus", "duration", "iterations", "scenarios", "thresholds", "insecureSkipTLSVerify"}
+_RUNTIME_MODULES = {"k6/crypto": "Values computed with k6/crypto (signatures, hashes) are not reproduced.",
+                    "k6/encoding": "Values computed with k6/encoding are not reproduced.",
+                    "k6/execution": "Logic that reads k6/execution (VU, iteration, scenario) is not reproduced.",
+                    "k6/html": "HTML parsing is not reproduced."}
+
+
+def _script_rows(report: FidelityReport, script: str, src: str, parsed: ParsedScript, load: LoadInfo) -> None:
+    """Rows for constructs found anywhere in the script: modules, data, metrics, lifecycle."""
+    for module in dict.fromkeys(re.findall(r"""(?:\bfrom\s+|\brequire\(\s*|\bimport\s+)(['"])([^'"]+)\1""", src)):
+        name = module[1]
+        if name in _PROTOCOLS or name.startswith("k6/x/"):
+            kind = _PROTOCOLS.get(name, f"Extension {name}")
+            report.add("other", f"{kind} traffic", "unsupported", f"import … from '{name}'",
+                       "Not in the plan; only HTTP requests are migrated.",
+                       "PerfAgent plans describe HTTP journeys.")
+        elif name in _RUNTIME_MODULES:
+            report.add("other", name, "unsupported", f"import … from '{name}'", "Not reproduced.",
+                       _RUNTIME_MODULES[name])
+        elif name.startswith(("http://", "https://")) and not re.search(r"k6-utils|papaparse", name):
+            report.add("other", name.rsplit("/", 1)[-1], "unsupported", f"import … from '{name}'",
+                       "Not reproduced.", "Remote helper libraries are not migrated.")
+    # data files
+    files = list(dict.fromkeys(m.group(2) for m in re.finditer(r"""(?<![\w$.])open\(\s*(['"`])([^'"`]+)\1""", src)))
+    shared = list(dict.fromkeys(re.findall(r"""new\s+SharedArray\(\s*['"`]([^'"`]+)""", src)))
+    for name in files or shared or (["data file"] if re.search(r"\bSharedArray\b|(?<![\w$.])open\s*\(", src) else []):
+        how = "SharedArray" if re.search(r"\bSharedArray\b", src) else "open()"
+        report.add("data", name, "unsupported", f"{how} reads {name}",
+                   "No data file attached; upload it in Review and use its columns as ${column}.",
+                   "The file itself is not part of the script, so PerfAgent cannot copy its rows.")
+    envs = sorted({name for name in re.findall(r"__ENV\.([A-Za-z_]\w*)", src) if not name.startswith("PERFAGENT_")})
+    if envs:
+        report.add("data", "Environment variables", "changed", "__ENV." + ", __ENV.".join(envs),
+                   "Defaults written in the script are used; values without one become ${NAME} placeholders.",
+                   "Give each placeholder a value in Review or the environment before running.")
+    if any(re.search(r"(?<![\w$])__(?:VU|ITER)\b", line) and "console." not in line
+           for line in src.splitlines()):
+        report.add("data", "__VU / __ITER", "unsupported", "Values derived from the VU or iteration number",
+                   "Not reproduced.", "Use a data file row mode (sequential or unique) for per-user values.")
+    # custom metrics
+    for kind, name in re.findall(r"""new\s+(Trend|Counter|Rate|Gauge)\(\s*['"`]([^'"`]+)""", src):
+        if kind == "Rate" and name == "errors":
+            report.add("other", f"Custom {kind} '{name}'", "changed", f"new {kind}('{name}')",
+                       "The plan's error rate (failed requests and checks).",
+                       "PerfAgent records its own error rate.")
+        else:
+            report.add("other", f"Custom {kind} '{name}'", "unsupported", f"new {kind}('{name}')",
+                       "Not recorded.", "Custom metrics and anything added to them are not migrated.")
+    # lifecycle
+    names = {fn.name for fn in parsed.functions}
+    for life, what in (("setup", "runs once before the test"), ("teardown", "runs once after the test")):
+        if life in names:
+            calls = [item for kind, item in flatten(parsed, life) if kind == "request"]
+            report.add("setup", f"{life}()", "unsupported",
+                       f"{life}() {what}" + (f" and sends {len(calls)} request(s)" if calls else ""),
+                       "Not in the plan.",
+                       ("Add a login step to a journey if each user needs it."
+                        if life == "setup" else "Clean-up after the run is not migrated."))
+    if "handleSummary" in names:
+        report.add("setup", "handleSummary()", "changed", "handleSummary() writes a custom end-of-test summary",
+                   "PerfAgent writes its own report and summary.", "")
+    if parsed.batch_calls:
+        report.add("requests", "http.batch / async requests", "unsupported",
+                   f"{parsed.batch_calls} http.batch or async call(s)", "Not converted.",
+                   "Add those requests as steps in Review; they would run one after another.")
+    captured = {c.var for r in parsed.requests for c in r.captures}
+    for excerpt, reason, *subject in parsed.loose_checks:
+        var = re.split(r"[.\[]", subject[0])[-1] if subject else ""
+        if var in captured and re.search(r"!==?\s*(?:undefined|null|'')", excerpt):
+            report.add("checks", f"check({subject[0]})", "preserved", excerpt,
+                       f"The plan checks that ${{{var}}} was captured.", "")
+        else:
+            report.add("checks", "check()", "unsupported", excerpt, "Not converted.", reason)
+    for excerpt, reason in parsed.loose_captures:
+        report.add("correlation", "Captured value", "unsupported", excerpt, "Not converted.", reason)
+    think_helper = any(kind == "sleep" for items in parsed.events.values() for kind, _ in items) and \
+        "perfagentThink" in names
+    for excerpt, owner in parsed.unread_sleeps:
+        if owner == "perfagentThink" and think_helper:
+            continue        # PerfAgent's own pause helper: its calls were read as think time
+        report.add("pacing", f"Pause in {owner or 'script'}", "unsupported", excerpt, "Not converted.",
+                   "The pause length is computed at run time.")
+    # options the plan does not represent
+    options = parsed.options or {}
+    for key in options:
+        if key not in _HANDLED_OPTIONS:
+            report.add("other", f"options.{key}", "unsupported", f"{key}: {_excerpt(_text(options[key]), 60)}",
+                       "Not carried over.", "The plan has no setting for this option.")
+    if options.get("insecureSkipTLSVerify") is True:
+        report.add("other", "options.insecureSkipTLSVerify", "preserved", "insecureSkipTLSVerify: true",
+                   "TLS certificates are not verified.", "")
+    scenarios = options.get("scenarios") if isinstance(options.get("scenarios"), dict) else {}
+    for key, config in scenarios.items():
+        if not isinstance(config, dict):
+            continue
+        for setting in ("startTime", "gracefulRampDown", "env", "tags"):
+            if setting in config:
+                report.add("load", f"Scenario {key}: {setting}", "unsupported",
+                           f"{setting}: {_excerpt(_text(config[setting]), 60)}", "Not carried over.",
+                           "All journeys start together and stop with the test.")
+
+
+def extract_plan_report(script: str, *, target_base_url: str = "", test_name: str = "",
+                        fallback_target: str = "") -> tuple[LoadModel, list[str], list[dict]]:
+    """Like extract_plan, plus a migration fidelity report (see FidelityReport)."""
     parsed = parse_script(script)
+    src = strip_comments(script)
+    report = FidelityReport()
     warnings = list(parsed.notes)
     if parsed.batch_calls:
         warnings.append(f"{parsed.batch_calls} http.batch or async call(s) were not converted; add those requests as steps.")
 
+    load_start = len(warnings)
     load = read_load(parsed.options, warnings)
+    load_notes = warnings[load_start:]
     origins = Counter(_split_url(r.url)[0] for r in parsed.requests if _split_url(r.url)[0])
     script_target = origins.most_common(1)[0][0] if origins else ""
     env_bases = {_split_url(r.url)[2] for r in parsed.requests} - {""}
@@ -1200,7 +1530,42 @@ def extract_plan(script: str, *, target_base_url: str = "", test_name: str = "",
         others = [origin for origin in origins if origin != script_target]
         warnings.append("Requests to other hosts were left out (a plan tests one host): " + ", ".join(others) + ".")
 
+    header_start = len(warnings)
     headers = _common_headers(parsed, script_target, warnings)
+    headers_unread = len(warnings) > header_start
+    reported: set[int] = set()
+
+    def report_left_out(item: Request, path: str, reason: str) -> None:
+        if id(item) in reported:
+            return
+        reported.add(id(item))
+        name = _step_name(item, path)
+        report.add("requests", name, "unsupported", _request_source(item), "Not in the plan.", reason)
+        for label, code, _ in item.check_log:
+            _check_row(report, name, label, code, None, left_out="Its request is not in the plan.")
+        for var, (excerpt, _) in item.capture_src.items():
+            report.add("correlation", f"{name}: {var}", "unsupported", excerpt, "Not captured.",
+                       "Its request is not in the plan; later uses of ${" + var + "} need another source.")
+
+    def report_step(item: Request, step: Step) -> None:
+        if id(item) in reported:
+            return
+        reported.add(id(item))
+        source = _request_source(item)
+        changes = []
+        if item.body_note:
+            changes.append(f"It sends {item.body_note}.")
+        if "__unread__" in item.headers:
+            changes.append("Its headers are built at run time and were not carried over.")
+        result = f"Step {step.method.value} {step.path}"
+        report.add("requests", step.name, "changed" if changes else "preserved", source, result, " ".join(changes))
+        for label, code, assertion in item.check_log:
+            _check_row(report, step.name, label, code, assertion)
+        for capture in step.extract:
+            excerpt, approximated = item.capture_src.get(capture.var, (f"{capture.var} = …", False))
+            report.add("correlation", f"{step.name}: {capture.var}", "changed" if approximated else "preserved",
+                       excerpt, f"Captures ${{{capture.var}}} from " + _CAPTURE_FROM[capture.source].format(capture.path),
+                       "findBetween() became an equivalent regular expression." if approximated else "")
 
     def steps_for(function: str) -> tuple[list[Step], list[tuple[float, float]]]:
         items = flatten(parsed, function)
@@ -1211,9 +1576,11 @@ def extract_plan(script: str, *, target_base_url: str = "", test_name: str = "",
                 continue
             origin, path, _ = _split_url(item.url)
             if origin and script_target and origin != script_target:
+                report_left_out(item, path, f"It calls another host ({origin}); a plan tests one host.")
                 continue
             if item.method not in HttpMethod.__members__:
                 warnings.append(f"{item.method} {path} was left out; plans support GET, POST, PUT, PATCH and DELETE.")
+                report_left_out(item, path, f"Plans do not support the {item.method} method.")
                 continue
             try:
                 step = Step(name=_step_name(item, path), method=item.method, path=path,
@@ -1222,6 +1589,7 @@ def extract_plan(script: str, *, target_base_url: str = "", test_name: str = "",
                             extract=item.captures, assertions=item.checks)
             except ValidationError:
                 warnings.append(f"{item.method} {path} could not be read as a request and was left out.")
+                report_left_out(item, path, "The request could not be read.")
                 continue
             if item.body_note:
                 warnings.append(f"Step '{step.name}' sends {item.body_note}; check its body in Review.")
@@ -1229,6 +1597,7 @@ def extract_plan(script: str, *, target_base_url: str = "", test_name: str = "",
                 warnings.append(f"Step '{step.name}': checks not converted ({', '.join(item.unread_checks[:4])}); "
                                 "add them in Review.")
             steps.append(step)
+            report_step(item, step)
         return steps, pauses
 
     def think(pauses) -> ThinkTime:
@@ -1238,6 +1607,29 @@ def extract_plan(script: str, *, target_base_url: str = "", test_name: str = "",
         high = max(p[1] for p in pauses)
         return ThinkTime(min_seconds=max(0.0, low), max_seconds=max(low, high))
 
+    def report_pacing(name: str, steps: list[Step], pauses: list, think_time: ThinkTime) -> None:
+        if not pauses:
+            report.add("pacing", f"{name}: think time", "preserved", "No sleep() between requests",
+                       "No think time.", "")
+            return
+        source = f"{len(pauses)} pause(s) per iteration: " + ", ".join(
+            dict.fromkeys(_seconds_range(lo, hi) for lo, hi in pauses))
+        result = f"{_seconds_range(think_time.min_seconds, think_time.max_seconds)} after each of {len(steps)} step(s)."
+        same = len(set(pauses)) == 1 and len(pauses) in (len(steps), len(steps) - 1) and len(steps) > 0
+        if same:
+            report.add("pacing", f"{name}: think time", "preserved", source, result, "")
+        else:
+            planned = len(steps) * (think_time.min_seconds + think_time.max_seconds) / 2
+            scripted = sum((lo + hi) / 2 for lo, hi in pauses)
+            if abs(planned - scripted) <= 0.1 * max(scripted, 0.1):
+                note = ("The plan pauses a random time after every step instead of where the script paused; "
+                        f"think time per iteration stays about {scripted:g} s.")
+            else:
+                note = ("The plan pauses after every step, not where the script paused: about "
+                        f"{planned:g} s of think time per iteration instead of {scripted:g} s, which "
+                        "changes how many iterations each user completes.")
+            report.add("pacing", f"{name}: think time", "changed", source, result, note)
+
     journeys: list[tuple[str, str, float]] = []    # (journey name, function, weight)
     if load.scenario_execs:
         for key, (function, peak) in load.scenario_execs.items():
@@ -1246,13 +1638,19 @@ def extract_plan(script: str, *, target_base_url: str = "", test_name: str = "",
         journeys.append(("Main journey", "default", 1.0))
 
     scenarios: list[Scenario] = []
+    functions_of: dict[str, str] = {}      # plan journey name -> script function
     for name, function, weight in journeys:
         steps, pauses = steps_for(function)
         if not steps:
             warnings.append(f"Scenario '{name}' has no requests PerfAgent could read; it was left out.")
+            report.add("journeys", name, "unsupported", f"Function {function}()", "Not in the plan.",
+                       "It has no HTTP requests PerfAgent could read.")
             continue
         _dedupe_names(steps)
-        scenarios.append(Scenario(name=name[:120], weight=weight, steps=steps, think_time=think(pauses)))
+        scenario = Scenario(name=name[:120], weight=weight, steps=steps, think_time=think(pauses))
+        scenarios.append(scenario)
+        functions_of[scenario.name] = function
+        report_pacing(scenario.name, steps, pauses, scenario.think_time)
     if not scenarios:
         # No recognisable entry point: one journey with every request in file order.
         loose = [r for r in parsed.requests if (_innermost(parsed.functions, r.pos) or Function("", 0, 0)).name
@@ -1262,6 +1660,9 @@ def extract_plan(script: str, *, target_base_url: str = "", test_name: str = "",
         if steps:
             _dedupe_names(steps)
             scenarios.append(Scenario(name="Main journey", steps=steps, think_time=think(pauses)))
+            report.add("journeys", "Main journey", "changed", "No default function or scenario was found",
+                       "One journey with every request in file order.", "Check the order of steps in Review.")
+            report_pacing("Main journey", steps, pauses, scenarios[0].think_time)
     if len(scenarios) == 1:
         scenarios[0].weight = 1.0       # one journey takes all the traffic
     if not scenarios:
@@ -1271,12 +1672,58 @@ def extract_plan(script: str, *, target_base_url: str = "", test_name: str = "",
         warnings.append("setup() requests run once before the test (often a login); they are not in the plan. "
                         "Add a login step to a journey if each user needs it.")
 
+    # journeys and groups
+    if load.scenario_execs and len(scenarios) > 1:
+        report.add("journeys", "k6 scenarios", "changed",
+                   f"{len(load.scenario_execs)} scenarios, each with its own executor",
+                   "Journeys share one load profile; users are split by weight ("
+                   + ", ".join(f"{sc.name} {sc.weight:g}" for sc in scenarios) + ").",
+                   "Each k6 scenario ran its own load; check the mix in Review.")
+    for scenario in scenarios:
+        function = functions_of.get(scenario.name, "")
+        fn = next((f for f in parsed.functions if f.name == function), None)
+        labels = list(dict.fromkeys(label for _, label in re.findall(
+            r"(?<![\w$.])group\s*\(\s*(['\"`])(.+?)\1", src[fn.start:fn.end]))) if fn else []
+        if len(labels) == 1 and scenario.name == labels[0]:
+            report.add("journeys", f"group('{labels[0]}')", "preserved", f"group('{labels[0]}') in {function}()",
+                       f"Journey “{scenario.name}”.", "")
+        elif labels:
+            report.add("journeys", ", ".join(f"group('{label}')" for label in labels[:4]), "changed",
+                       f"{len(labels)} group(s) in {function}()",
+                       f"Their requests run in order in journey “{scenario.name}”.",
+                       "Group names and their group_duration timings are not kept.")
+    for request in parsed.requests:
+        if id(request) in reported:
+            continue
+        owner = (_innermost(parsed.functions, request.pos) or Function("", 0, 0)).name
+        if owner in ("setup", "teardown", "handleSummary"):
+            report_left_out(request, _split_url(request.url)[1], f"It runs in {owner}(), not in a journey.")
+        else:
+            report_left_out(request, _split_url(request.url)[1],
+                            f"It is in {owner or 'top-level code'}(), which no journey calls.")
+
     if not load.found:
         warnings.append("No load settings were found; the plan uses 1 user for 30 seconds. Set the load in Review.")
+    profile_start = len(warnings)
     profile = _profile(load, warnings)
-    thresholds = plan_thresholds(threshold_rules(parsed.options), warnings)
+    load_notes += warnings[profile_start:]
+    profile = _graceful_stop(parsed.options, profile, report)
+    if load.found:
+        report.add("load", "Load profile", "changed" if load_notes else "preserved", load_description(load),
+                   _profile_text(profile), " ".join(load_notes))
+    else:
+        report.add("load", "Load profile", "changed", load_description(load), _profile_text(profile),
+                   "Set the load you mean to test in Review.")
+    thresholds = plan_thresholds(_threshold_entries(parsed.options), warnings, report)
     if re.search(r"\bSharedArray\b|\bopen\s*\(", script):
         warnings.append("The script reads a data file; upload it and attach it in Review so ${column} values resolve.")
+    if headers:
+        report.add("requests", "Shared headers", "preserved", ", ".join(sorted(headers)),
+                   "Sent with every request.", "")
+    if headers_unread:
+        report.add("requests", "Run-time headers", "changed", "Headers built at run time",
+                   "Not carried over.", "Add them in Review.")
+    _script_rows(report, script, src, parsed, load)
     model = LoadModel(
         test_name=test_name.strip()[:120],
         target_base_url=target,
@@ -1286,7 +1733,44 @@ def extract_plan(script: str, *, target_base_url: str = "", test_name: str = "",
         headers=headers,
         insecure_tls=bool((parsed.options or {}).get("insecureSkipTLSVerify") is True),
     )
-    return model, list(dict.fromkeys(warnings))
+    return model, list(dict.fromkeys(warnings)), report.sorted_rows()
+
+
+def extract_plan(script: str, *, target_base_url: str = "", test_name: str = "",
+                 fallback_target: str = "") -> tuple[LoadModel, list[str]]:
+    """A draft LoadModel from a k6 script, plus warnings about what still needs review."""
+    model, warnings, _ = extract_plan_report(script, target_base_url=target_base_url, test_name=test_name,
+                                             fallback_target=fallback_target)
+    return model, warnings
+
+
+def _stop_seconds(value) -> int | None:
+    if value in (0, "0", "0s"):
+        return 0
+    return duration_seconds(value)
+
+
+def _graceful_stop(options: dict | None, profile: LoadProfile, report: FidelityReport) -> LoadProfile:
+    """Carry k6's gracefulStop over to the plan (one value for every journey)."""
+    scenarios = (options or {}).get("scenarios")
+    values = {key: config.get("gracefulStop") for key, config in
+              (scenarios.items() if isinstance(scenarios, dict) else [])
+              if isinstance(config, dict) and "gracefulStop" in config}
+    if not values:
+        return profile
+    seconds = {key: _stop_seconds(value) for key, value in values.items()}
+    readable = [s for s in seconds.values() if s is not None and 0 <= s <= 3600]
+    source = ", ".join(f"{key}: {_text(value)}" for key, value in values.items())
+    if not readable:
+        report.add("load", "gracefulStop", "unsupported", source, "The plan keeps its default.",
+                   "The value could not be read.")
+        return profile
+    chosen = max(readable)
+    exact = len(set(seconds.values())) == 1
+    report.add("load", "gracefulStop", "preserved" if exact else "changed", source,
+               f"Iterations get {chosen} s to finish when the test stops.",
+               "" if exact else "The plan uses one graceful stop for every journey (the longest).")
+    return profile.model_copy(update={"graceful_stop_seconds": chosen})
 
 
 def _group_name(script: str, parsed: ParsedScript, function: str) -> str:
@@ -1376,5 +1860,6 @@ def _common_headers(parsed: ParsedScript, target: str, warnings: list[str]) -> d
     return common
 
 
-__all__ = ["K6ParseError", "explain_script", "extract_plan", "parse_script", "duration_seconds",
+__all__ = ["K6ParseError", "FIDELITY_AREAS", "FIDELITY_STATUSES", "FidelityReport", "explain_script",
+           "extract_plan", "extract_plan_report", "fidelity_summary", "parse_script", "duration_seconds",
            "threshold_meaning", "sleep_range", "read_js", "strip_comments"]

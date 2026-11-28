@@ -162,6 +162,9 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Save local editor inputs without generating a script or starting a run.", "write"),
     ("POST", "/api/projects/{project_id}/ci-results"): _e("Reports & history", "Import a k6 CI summary",
         "Attach aggregate k6 measurements and threshold results to a local project test.", "write"),
+    ("POST", "/api/projects/{project_id}/imported-results"): _e("Reports & history", "Import a k6 result without a test",
+        "Create a report-only test from a k6 JSON summary alone. No plan is reconstructed, no load is sent, "
+        "and no planned targets or approved requirements are claimed. The same result imports once.", "write"),
     ("GET", "/api/projects/{project_id}/ci-publishers"): _e("Integrations", "List result publishers",
         "List project result publishers and last imported results."),
     ("POST", "/api/projects/{project_id}/ci-publishers"): _e("Integrations", "Create result publisher",
@@ -252,6 +255,10 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
     ("POST", "/api/plan-review"): _e(
         "Planning", "Check a plan before approval",
         "Return review findings (errors block approval) for an edited plan. Stores nothing."),
+    ("POST", "/api/plan-criteria/suggest"): _e(
+        "Planning", "Suggest evidence for a requirement",
+        "Match one business requirement to response checks, pass rules or the traffic target already in "
+        "the plan. Deterministic; adds nothing and stores nothing."),
     ("POST", "/api/plan-diff"): _e(
         "Planning", "Compare two plans",
         "Lists every change between two plans in plain language (for example “Journey "
@@ -344,14 +351,19 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Scripts", "Draft a plan from a k6 script",
         "Builds an editable plan from a pasted k6 script — requests, bodies, checks, captures, "
         "pauses, load and pass rules — so it can be reviewed, verified, smoke-tested and exported. "
-        "No AI; stores nothing.",
-        returns="`load_model`, `findings`, `errors`, `warnings`."),
+        "A migration fidelity report lists, side by side, which checks, pacing, data, correlation, "
+        "load and pass rules were preserved, changed or are unsupported. No AI; stores nothing.",
+        returns="`load_model`, `findings`, `errors`, `warnings`, `fidelity` (rows of `area`, `item`, "
+                "`status` preserved/changed/unsupported, `source`, `result`, `note`), `fidelity_summary` "
+                "(counts per status, `total`, and per-area counts in `areas`)."),
     ("POST", "/api/scripts/{script_id}/extract-plan"): _e(
         "Scripts", "Turn an uploaded script into a plan",
         "Drafts an editable plan from an uploaded k6 script. Nothing is saved: approving the "
         "proposed plan generates a PerfAgent script for the same test, and the uploaded script "
-        "is kept as an earlier version.",
-        returns="`plan_id`, `script_id`, `load_model`, `findings`, `errors`, `warnings`, `changes`, `accept`."),
+        "is kept as an earlier version. Includes the same migration fidelity report as the pasted-script "
+        "endpoint.",
+        returns="`plan_id`, `script_id`, `load_model`, `findings`, `errors`, `warnings`, `fidelity`, "
+                "`fidelity_summary`, `changes`, `accept`."),
     ("GET", "/api/scripts/{script_id}/download"): _e(
         "Scripts", "Download a script",
         "The script as a file.", returns="The script text, as an attachment."),

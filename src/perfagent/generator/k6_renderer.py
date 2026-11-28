@@ -85,7 +85,7 @@ def _func_name(name: str, index: int) -> str:
     return camel + "Journey" if camel in _RESERVED_FUNCS else camel
 
 
-def _scenario_key(sc, index: int) -> str:
+def scenario_key(sc, index: int) -> str:
     return _identifier(sc.name, f"scenario_{index}").lower()
 
 
@@ -127,7 +127,7 @@ def _threshold_metric(model: LoadModel, th) -> tuple[str, str] | None:
     if th.journey:
         if metric == "http_req_duration":
             return f"journey_duration{{journey:{th.journey}}}", agg
-        key = next((_scenario_key(sc, i) for i, sc in enumerate(model.scenarios)
+        key = next((scenario_key(sc, i) for i, sc in enumerate(model.scenarios)
                     if sc.name == th.journey), _identifier(th.journey, "journey").lower())
         return f"{metric}{{scenario:{key}}}", agg
     return metric, agg
@@ -154,8 +154,19 @@ def _thresholds(model: LoadModel) -> list[dict]:
         else:
             rules.setdefault(metric, []).append(expression)
     if model.load_profile.target_request_rate is not None:
-        expected = model.load_profile.target_request_rate * model.load_profile.total_seconds
-        rules["http_reqs"] = [f"count>={expected}"]
+        hold = model.load_profile.request_hold
+        expected = model.load_profile.target_request_rate * (hold[1] if hold else model.load_profile.total_seconds)
+        rules["steady_http_requests" if hold else "http_reqs"] = [f"count>={expected}"]
+        for index, scenario in enumerate(model.scenarios):
+            if scenario.target_request_rate:
+                metric = "steady_http_requests" if hold else "http_reqs"
+                key = scenario_key(scenario, index)
+                seconds = hold[1] if hold else model.load_profile.total_seconds
+                rules[f"{metric}{{scenario:{key}}}"] = [f"count>={scenario.target_request_rate * seconds}"]
+        if hold:
+            width = (hold[1] + 29) // 30
+            for index in range((hold[1] + width - 1) // width):
+                rules.setdefault(f"steady_http_requests{{hold_bucket:{index}}}", [])
         rules["dropped_iterations"] = ["count<1"]
     # An empty rule list still makes k6 report each journey's timing in its summary.
     for sc in model.scenarios:
@@ -175,7 +186,7 @@ def _thresholds(model: LoadModel) -> list[dict]:
 
 
 def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEADERS",
-             indent: str = "    ") -> str:
+             indent: str = "    ", measure_hold=False) -> str:
     """Generate the k6 request block for one step (handles vars, row, extract, headers)."""
     name = step.name
     method = step.method.value
@@ -232,16 +243,19 @@ def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEAD
         lines.append(f"      const params = {{ headers: {merged}, {tags} }};")
         lines.append(f"      const res = http.{ml}({url}, payload, params);")
 
+    if measure_hold:
+        lines.append("      const responsePhase = recordSteadyResponse();")
     base_check = f"{json.dumps(name + ' status ok')}: (r) => r.status >= 200 && r.status < 400"
     extra = assertion_checks(step)
     all_checks = base_check + (", " + extra if extra else "")
-    lines.append(f"      const ok = check(res, {{ {all_checks} }}, {{ perfagent_endpoint: {json.dumps(name)} }});")
+    phase_tag = ", perfagent_phase: responsePhase" if measure_hold else ""
+    lines.append(f"      const ok = check(res, {{ {all_checks} }}, {{ perfagent_endpoint: {json.dumps(name)}{phase_tag} }});")
     lines.append(f"      errorRate.add(res.status >= 400 || !ok, {{ name: {json.dumps(name)} }});")
     # Response bodies may contain credentials or user data.
     sname = json.dumps(step.name)
     lines.append(
         "      if (res.status >= 400 || !ok) {\n"
-        f"        console.error(`[FAIL][VU ${{__VU}}] ${{{sname}}} — status ${{res.status}}`);\n"
+        f"        console.error(`[FAIL][VU ${{__VU}}] ${{{sname}}} — {method} status ${{res.status}} · ${{res.timings.duration}} ms · error code ${{res.error_code || 0}}`);\n"
         "      }")
     if capture:
         lines.append(capture)
@@ -261,9 +275,9 @@ def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEAD
 
 
 def _scenario_js(sc, si, cap, data_on, needs_vars, has_headers, dynamic,
-                 row_mode="random", scenario_count=1, arrival=False) -> str:
+                 row_mode="random", scenario_count=1, arrival=False, measure_hold=False) -> str:
     fn = _func_name(sc.name, si)
-    key = _scenario_key(sc, si)
+    key = scenario_key(sc, si)
     once = sc.setup_steps
     out = [f"export function {fn}({'data' if once else ''}) {{"]
     if needs_vars:
@@ -276,7 +290,7 @@ def _scenario_js(sc, si, cap, data_on, needs_vars, has_headers, dynamic,
 
 
     def emit(index, step, indent="    "):
-        out.append(_step_js(step, cap, dynamic, has_headers, data_on, indent=indent))
+        out.append(_step_js(step, cap, dynamic, has_headers, data_on, indent=indent, measure_hold=measure_hold and not step.run_once))
         pause = step.think_time or sc.think_time
         think, lo = round(pause.max_seconds - pause.min_seconds, 3), pause.min_seconds
         if not arrival or index < len(sc.steps) - 1:
@@ -311,7 +325,7 @@ def _setup_js(model, cap, data_on, has_headers, dynamic) -> str:
     for si, sc in enumerate(model.scenarios):
         if not sc.setup_steps:
             continue
-        out.append(f"  shared[{json.dumps(_scenario_key(sc, si))}] = (function () {{")
+        out.append(f"  shared[{json.dumps(scenario_key(sc, si))}] = (function () {{")
         out.append("    let vars = {};")
         if data_on:
             out.append("    const row = DATA.length ? DATA[0] : {};")
@@ -346,10 +360,10 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
 
     request_rate = model.load_profile.target_request_rate
     if request_rate is not None and (
-        len(model.scenarios) != 1
-        or model.load_profile.arrival_rate != request_rate
+        (len(model.scenarios) != 1 and not all(sc.target_request_rate for sc in model.scenarios))
+        or (not model.load_profile.request_hold and model.load_profile.arrival_rate != request_rate)
     ):
-        raise ValueError("An HTTP request-rate target needs one ordered journey and a matching rate.")
+        raise ValueError("Set a matching HTTP request rate and specify a target for each independent journey.")
 
     fractions = model.normalised_weights()
     rates = _allocate(model.load_profile.arrival_rate, fractions) if model.load_profile.arrival_rate else [0] * len(fractions)
@@ -372,16 +386,25 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         rate_starts = _allocate(options.start_rate, fractions) if options.start_rate else rate_starts
         rate_targets = [_allocate(stage.target_rate, fractions) if stage.target_rate else [0] * len(fractions)
                         for stage in options.rate_stages]
+    journey_rates = [sc.target_request_rate for sc in model.scenarios]
+    if all(journey_rates):
+        if sum(journey_rates) != request_rate:
+            raise ValueError("Journey request rates must add up to the workload target.")
+        rates = journey_rates
+        if profile.request_hold:
+            rate_targets = [journey_rates if stage.target_rate else [0] * len(fractions)
+                            for stage in options.rate_stages]
     if executor == "shared-iterations":
         spare = _allocate_users(options.iterations - profile.peak_users, fractions)
         iterations = [users + extra for users, extra in zip(targets[0], spare, strict=True)]
     for i, sc in enumerate(model.scenarios):
         scenarios_meta.append({
-            "key": _scenario_key(sc, i),
+            "key": scenario_key(sc, i),
             "func_name": _func_name(sc.name, i),
             "stages": [{"duration": stage.duration_seconds, "target": allocation[i]}
                        for stage, allocation in zip(profile.stages, targets, strict=True)],
             "rate": rates[i],
+            "time_unit": len(sc.iteration_steps) if request_rate else 1,
             "vus": vus[i],
             "start_vus": starts[i],
             "fixed_vus": targets[0][i],
@@ -393,13 +416,13 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         scenario_funcs.append(_scenario_js(
             sc, i, cap, data_on, needs_vars, has_headers, dynamic,
             row_mode=model.data_file.row_mode if data_on else "random",
-            scenario_count=len(model.scenarios), arrival=open_model))
+            scenario_count=len(model.scenarios), arrival=open_model, measure_hold=bool(profile.request_hold)))
 
     # extra imports (uuid generator) + headers declarations.
     # Build as a list and join, so the uuid import is never overwritten by the
     # header declaration (that was a bug: a reassignment wiped the import).
     decl_parts = []
-    if needs_exec_import(model):
+    if needs_exec_import(model) or profile.request_hold:
         decl_parts.append(EXEC_IMPORT)
     if needs_uuid_import(model):
         decl_parts.append(UUID_IMPORT)
@@ -428,6 +451,7 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         executor=executor,
         iteration_time_unit_seconds=model.iteration_time_unit_seconds,
         request_rate=request_rate,
+        hold=profile.request_hold,
         graceful_stop_seconds=model.load_profile.graceful_stop_seconds,
         scenarios=scenarios_meta,
         thresholds=_thresholds(model),
