@@ -40,6 +40,8 @@ Rules:
 - Error-rate targets and measurements include percent signs. Preserve their units.
 - Recommendations are hypotheses to investigate, not proven causes. Phrase them as \
 suggestions ("consider", "investigate"), never as certainties.
+- When an endpoint investigation is supplied, link the next check to its observed status and count.
+- Suggest changing one variable per experiment. Attribute resource saturation only when supporting server telemetry is supplied.
 - Keep it concise.
 """
 
@@ -78,9 +80,11 @@ def _facts_block(target: str, snapshot: dict, verdict: dict) -> str:
     lines.append("")
     if snapshot.get("traffic_objective"):
         lines.append(snapshot["traffic_objective"])
-    from perfagent.analyzer.report_evidence import status_breakdown
+    from perfagent.analyzer.report_evidence import failure_follow_up, failure_groups, status_breakdown
     for row in status_breakdown(snapshot):
         lines.append(f"HTTP {row['status']}: {row['count']} requests ({row['percent']}% of all requests)")
+    if follow := failure_follow_up(failure_groups(snapshot)):
+        lines.append(f"Investigation supported by {follow['signal']} × {follow['count']} at {follow['endpoint']}: {follow['action']}")
     lines.append("Per-endpoint:")
     for e in snapshot.get("per_endpoint", []):
         lines.append(

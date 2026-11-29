@@ -197,12 +197,14 @@ def _split_submetric(metric: str) -> tuple[str, dict | None]:
 
     Returns (metric, {}) for a plain metric and (metric, None) for a tag filter
     PerfAgent did not write, so its raw expression is kept as the label."""
-    match = re.fullmatch(r"([A-Za-z0-9_]+)\{([A-Za-z0-9_]+):(.*)\}", metric)
+    match = re.fullmatch(r"([A-Za-z0-9_]+)\{([A-Za-z0-9_]+):([^,{}]+)\}", metric)
     if not match:
         return metric, ({} if "{" not in metric else None)
     base, tag, value = match.groups()
     if tag not in _SCOPE_TAGS:
         return base, None
+    if base == "http_req_duration" and tag in ("scenario", "journey"):
+        return base, None  # HTTP timings in a scenario measure requests, not journey durations.
     if base == "journey_duration" and tag != "journey":
         return base, None
     return base, {_SCOPE_TAGS[tag]: value}

@@ -802,3 +802,17 @@ def test_expired_checkpoint_recovers_partial_report_without_restarting_load(setu
     assert client.get(path + "/saved-report").status_code == 200
     with Session(engine) as session:
         assert session.get(RunCheckpointRow, run_id) is None
+
+
+def test_first_throttle_in_batched_k6_output_is_retained(monkeypatch):
+    from types import SimpleNamespace
+    from perfagent.runner import k6_runner
+
+    ticks = iter([100, 100.01, 100.02, 100.03])
+    monkeypatch.setattr(k6_runner, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+    run = RunState(run_id="batch", script_id="probe", tool="k6", target="http://fixture.test")
+    points = [json.dumps({"type": "Point", "metric": "http_reqs",
+                          "data": {"value": 1, "tags": {"name": "probe", "status": status}}})
+              for status in ("200", "429", "429")]
+    k6_runner._stream_metrics(run, SimpleNamespace(stdout=points))
+    assert [(point["t"], point["throttled"]) for point in run.samples] == [(0.01, 0), (0.02, 1)]

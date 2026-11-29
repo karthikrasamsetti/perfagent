@@ -142,6 +142,26 @@ def failure_groups(snapshot):
     return sorted(rows, key=lambda row: -row["count"])
 
 
+def failure_follow_up(groups):
+    """Choose one investigation from recorded endpoint HTTP outcomes."""
+    for row in groups:
+        if "example_ms" not in row:
+            continue
+        signal = row["signal"]
+        if signal == "HTTP 404":
+            action = "Verify the same request once with a known-existing resource. Check the route and resource ID before repeating the load."
+        elif signal == "HTTP 429":
+            action = "Repeat with a lower arrival rate and the same endpoint mix. Compare the share of requests receiving HTTP 429."
+        elif signal.startswith("HTTP 5"):
+            action = "Inspect server logs for this endpoint during the run. Correlate an error with a request before changing capacity."
+        elif signal == "No HTTP response":
+            action = "Verify connectivity from the same runner to the target with a single request."
+        else:
+            continue
+        return {"endpoint": row["endpoint"], "signal": signal, "count": row["count"], "action": action}
+    return None
+
+
 def _requirement_headline(criteria, status, verdict_passed, blocked):
     """Lead with the tester's own requirements when the plan recorded them."""
     if not criteria or status not in (None, "finished"):
@@ -210,6 +230,9 @@ def stakeholder_summary(payload, criteria=None):
         if lead_headline:
             headline, tone = lead_headline, lead_tone
         reasons = lead_reasons + reasons
+    if passed is False and status in (None, "finished") and outcomes and total and outcomes[0]["count"] == total:
+        code = outcomes[0]["status"]
+        headline += f" · {total:,} of {total:,} requests returned HTTP {code}"
     return {"headline": headline, "tone": tone, "reasons": reasons}
 
 
@@ -268,6 +291,7 @@ def report_evidence(payload: dict) -> dict:
         "success_criteria_summary": criteria_summary(criteria),
         "http_statuses": status_breakdown(snapshot),
         "failure_groups": groups,
+        "failure_follow_up": failure_follow_up(groups),
         "partial": bool(status and status != "finished"),
         "first_dropped_sample": {key: first_drop[key] for key in ("elapsed_s", "count")} if first_drop else None,
         "traffic_delivery": delivery,

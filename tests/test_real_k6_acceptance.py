@@ -4,6 +4,7 @@ Runs only when a k6 binary is installed. Traffic goes to a loopback fixture that
 slows down or throttles above a known rate, so each report's answer is predictable.
 """
 import json
+import subprocess
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock, Thread
@@ -144,3 +145,34 @@ def test_rate_limit_counts_throttling_apart_from_failures_on_real_k6(setup, targ
     assert throttling and throttling["count"] > 0 and throttling.get("other_http_failures", 0) == 0, throttling
     assert "Throttling began" in report["evidence"]["capacity"]["answer"], report["evidence"]["capacity"]
     assert any("429" in reason for reason in report["evidence"]["stakeholder_summary"]["reasons"])
+
+@pytest.mark.parametrize("route,expected_exit", [("/slow", 0), ("/missing", 99)])
+def test_external_k6_summary_to_saved_report(setup, target, tmp_path, route, expected_exit):
+    """Exercise the same import for a passing run and a k6 threshold failure on loopback."""
+    client, _, _, _, _ = setup
+    script = tmp_path / "acceptance.js"
+    script.write_text("""
+import http from 'k6/http';
+export const options = { vus: 1, iterations: 2, thresholds: {
+  http_req_failed: ['rate<0.01'], 'http_req_duration{name:probe}': ['p(95)<5000']
+}};
+export default function () { http.get(__ENV.PROBE, {tags: {name: 'probe'}}); }
+""", encoding="utf-8")
+    proc = subprocess.run([find_k6(), "run", "--no-usage-report", "--address=", "--quiet",
+                           "--summary-export", "summary.json", "-e", f"PROBE={target}{route}", script.name],
+                          cwd=tmp_path, capture_output=True, text=True, timeout=30)
+    assert proc.returncode == expected_exit, proc.stderr
+    project = client.post("/api/projects", json={"name": "Runner acceptance"}).json()["project_id"]
+    assert client.put("/api/plans/plan/project", json={"project_id": project}).is_success
+    imported = client.post(f"/api/projects/{project}/ci-results",
+                           data={"plan_id": "plan", "target": target, "environment": "acceptance", "release": "probe"},
+                           files={"file": ("summary.json", (tmp_path / "summary.json").read_bytes(), "application/json")})
+    assert imported.is_success, imported.text
+    path = "/api/runs/" + imported.json()["run_id"]
+    report = client.get(path + "/saved-report").json()
+    assert report["execution"]["mode"] == "external"
+    assert report["verdict"]["overall_passed"] is (expected_exit == 0)
+    assert any(c.get("step") == "probe" for c in report["verdict"]["checks"])
+    assert report["snapshot"]["requests"] == 2
+    html = client.get(path + "/report/download")
+    assert html.is_success and ("Test passed" if expected_exit == 0 else "Test failed") in html.text

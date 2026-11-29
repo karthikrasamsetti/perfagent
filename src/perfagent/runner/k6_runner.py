@@ -448,7 +448,9 @@ def _collect_run(
 
 
 def _stream_metrics(run: RunState, proc: subprocess.Popen, sink: MetricsSink | None = None) -> None:
-    last_snapshot = 0.0
+    stream_start = time.monotonic()
+    last_snapshot = stream_start - 1
+    first_throttle_recorded = False
     planned = (run.metadata or {}).get("duration_seconds")
     window_seconds = max(5.0, planned / 200) if type(planned) in (int, float) and planned > 0 else 5.0
     assert proc.stdout is not None
@@ -473,12 +475,14 @@ def _stream_metrics(run: RunState, proc: subprocess.Popen, sink: MetricsSink | N
             if sink:
                 on_k6_point(sink, obj)
         # refresh the public snapshot at most ~4x/sec
-        now = time.time()
-        if now - last_snapshot > 0.25:
+        now = time.monotonic()
+        first_throttle = run._agg.throttled > 0 and not first_throttle_recorded
+        if now - last_snapshot > 0.25 or first_throttle:
+            first_throttle_recorded |= first_throttle
             run.snapshot = run._agg.snapshot()
             if sink:
                 on_aggregator_snapshot(sink, run.snapshot)
-            run.samples.append({"t": round(now - run.started_at, 2),
+            run.samples.append({"t": round(now - stream_start, 2),
                                 "rps": run.snapshot.get("rps", 0),
                                 "p95": run.snapshot.get("latency", {}).get("p95_ms"),
                                 "active_vus": run.snapshot.get("active_vus"),
@@ -494,8 +498,10 @@ def _stream_metrics(run: RunState, proc: subprocess.Popen, sink: MetricsSink | N
             if len(run.samples) > 1200:
                 first_drop = next((index for index, sample in enumerate(run.samples)
                                    if sample.get("dropped_iterations")), None)
+                first_limited = next((index for index, sample in enumerate(run.samples)
+                                      if sample.get("throttled")), None)
                 # Planned runs record about 200 latency windows; keep each one while that holds.
                 keep_windows = sum("window" in sample for sample in run.samples) <= 400
                 run.samples = [sample for index, sample in enumerate(run.samples)
-                               if index % 2 == 0 or index == first_drop or keep_windows and "window" in sample]
+                               if index % 2 == 0 or index in (first_drop, first_limited) or keep_windows and "window" in sample]
             last_snapshot = now

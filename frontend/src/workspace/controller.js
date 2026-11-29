@@ -2569,6 +2569,14 @@ function renderReport(j){
       return line;
     }));
     impact.hidden=!impact.childElementCount;
+    const followUp=j.evidence?.failure_follow_up;
+    const followUpPanel=document.getElementById('reportFollowUp');
+    if(followUpPanel){
+      followUpPanel.hidden=!followUp;
+      document.getElementById('reportFollowUpEvidence').textContent=followUp
+        ? followUp.endpoint+' · '+followUp.signal+' × '+followUp.count : '';
+      document.getElementById('reportFollowUpAction').textContent=followUp?.action||'';
+    }
     const n=j.narrative||{};
     const checks=j.verdict.checks||[];
     const total=j.evidence?.total_thresholds??checks.length;

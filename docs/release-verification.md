@@ -4,9 +4,15 @@
 
 ## Continuous integration
 
-The [standalone release workflow](../.github/workflows/release-checks.yml) runs on pull requests, pushes to the default branches, and manual dispatch. The backend job provisions the checksum-verified k6 binary before pytest so the localhost walkthrough can execute. The frontend job runs Vitest, builds the workspace, and exercises it in Chrome with fixture APIs.
+The [standalone release workflow](../.github/workflows/release-checks.yml) runs on pull requests, pushes to the default branches or `feat/observability`, and manual dispatch. The backend job provisions the checksum-verified k6 binary before pytest so the localhost walkthrough can execute. The frontend job runs Vitest, builds the workspace, and exercises it in Chrome with fixture APIs.
 
 The jobs use temporary test data. Hosted sign-in, managed workers, and Safari VoiceOver have separate verification.
+
+## GitHub runner acceptance
+
+Use the personal repository’s **Standalone release checks** workflow on the commit under review. Its backend job runs two real k6 probes on the runner’s loopback interface. Each sends two requests with one virtual user. One endpoint returns HTTP 200 and the other returns HTTP 404. The test expects exit codes 0 and 99 respectively, imports each summary through the project API, and checks the saved verdict, request-scoped latency rule, and downloadable HTML. It needs no customer URL or provider token.
+
+A green job verifies the runner-local test and import path. End-to-end acceptance of a deployed PerfAgent GitHub connection additionally requires dispatch from Verify, artifact retrieval by the backend, and an imported report linked to the same GitHub run. Record the run URL and commit when that acceptance is performed.
 
 ## Gate an existing release report
 

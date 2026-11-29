@@ -419,6 +419,7 @@ def render_report_html(
 <h2>{esc(evidence["stakeholder_summary"]["headline"])}</h2>
 {f'<p class="headline">{esc(evidence["capacity"]["answer"])}</p>' if (evidence.get("capacity") or {}).get("answer") else ""}
 {''.join(f"<p>{esc(reason)}</p>" for reason in evidence["stakeholder_summary"]["reasons"])}
+{f'<section><h3>Investigate first</h3><p>{esc(follow["endpoint"])} · {esc(follow["signal"])} × {esc(str(follow["count"]))}</p><p>{esc(follow["action"])}</p></section>' if (follow := evidence.get("failure_follow_up")) else ""}
 {criteria_section}
 {_release_section(release_readiness)}
 <p>k6 thresholds {_badge(verdict.get('overall_passed'))}</p>

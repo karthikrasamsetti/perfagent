@@ -1219,6 +1219,7 @@ return <>
       <p className="report-question" id="reportQuestion" hidden />
       <h2 className="rpt-hero-title" id="verdictHeadline">Waiting for a finished run…</h2>
       <p className="report-answer" id="reportAnswer" hidden />
+      <aside id="reportFollowUp" className="note info" hidden><strong>Investigate first</strong><p id="reportFollowUpEvidence" /><p id="reportFollowUpAction" /></aside>
       <ul id="reportImpact" className="report-impact" hidden />
       <div className="rpt-hero-sub" id="verdictSub" />
       <a id="reportFailureJump" className="report-failure-jump" href="#reportFailureEvidence" hidden onClick={event => {

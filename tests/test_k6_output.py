@@ -167,6 +167,8 @@ def test_planner_keeps_scoped_rules_and_whole_test_defaults():
 
 def test_k6_summary_labels_scoped_rules():
     verdict = evaluate_k6_summary({
+        "http_req_duration{scenario:browse}": {"p(95)": 7, "thresholds": {"p(95)<10": False}},
+        "http_req_duration{name:cart,status:404}": {"avg": 5, "thresholds": {"avg<10": False}},
         "http_req_duration{name:view cart}": {"p(95)": 120.0, "thresholds": {"p(95)<1000": False}},
         "errors{name:pay}": {"rate": 0.5, "value": 0.5, "passes": 1,
                              "thresholds": {"rate<0.1": True}},
@@ -180,6 +182,8 @@ def test_k6_summary_labels_scoped_rules():
     assert checks[("error_rate", "pay", None)]["passed"] is False
     assert checks[("p99_ms", None, "checkout flow")]["actual"] == 80
     assert checks[("checks_rate", None, None)]["actual"] == 1.0
+    assert checks[("http_req_duration{scenario:browse} p(95)", None, None)]["actual"] == 7
+    assert checks[("http_req_duration{name:cart,status:404} avg", None, None)]["actual"] == 5
     # Tag filters PerfAgent did not write keep k6's own wording.
     assert ("http_req_duration{expected_response:true} avg", None, None) in checks
     assert ("http_req_duration{expected_response:true} p(95)", None, None) in checks

@@ -210,7 +210,7 @@ def test_stakeholder_verdict_prioritizes_failed_test_and_blocked_budget():
         "snapshot": {"requests": 6, "failed": 6, "per_endpoint": [{"status_codes": {"404": 6}}]},
         "release_readiness": {"status": "needs_evidence"}}
     result = stakeholder_summary(run)
-    assert result["headline"] == "Test failed"
+    assert result["headline"] == "Test failed · 6 of 6 requests returned HTTP 404"
     assert result["reasons"] == ["6 of 6 requests failed.", "HTTP 404 × 6", "Error rate measured 100% (required < 5%)."]
     run["verdict"] = {"overall_passed": True}
     run["release_readiness"] = {"status": "blocked", "rules": [{"name": "p95 change from baseline",
@@ -304,3 +304,19 @@ def test_journey_shortfall_visible_when_overall_hold_meets_target():
     incomplete = traffic_delivery(execution, snapshot, [], "finished")["journeys"]
     assert incomplete[0]["windows"][1]["rate"] is None and incomplete[1]["covered"] == 0
     assert traffic_delivery(execution, snapshot, [], "stopped")["journeys"] == []
+
+
+@pytest.mark.parametrize("code,action", [("404", "known-existing resource"), ("429", "lower arrival rate"),
+                                          ("503", "server logs"), ("0", "connectivity")])
+def test_follow_up_links_to_recorded_http_signal_in_report_and_export(code, action):
+    from perfagent.analyzer.narrator import Narrative
+    from perfagent.analyzer.report import render_report_html
+    from perfagent.analyzer.report_evidence import report_evidence
+    payload = {"snapshot": {"requests": 6, "per_endpoint": [
+        {"name": "Cart", "requests": 6, "failed": 6, "status_codes": {code: 6}}]},
+        "verdict": {"overall_passed": False, "checks": []}, "status": "finished"}
+    follow = report_evidence(payload)["failure_follow_up"]
+    assert follow["endpoint"] == "Cart" and follow["count"] == 6 and action in follow["action"]
+    html = render_report_html(target="http://fixture.test", tool="k6",
+                              narrative=Narrative(headline="Checkout", summary="Run completed."), **payload)
+    assert "Investigate first" in html and action in html

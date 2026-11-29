@@ -1144,9 +1144,10 @@ def threshold_meaning(metric: str, condition: str) -> str:
 
 
 def plan_thresholds(rules: list[tuple], notes: list[str], report: FidelityReport | None = None,
-                    endpoint_tags: set[str] | None = None) -> list[Threshold]:
+                    endpoint_tags: set[str] | None = None,
+                    scenario_names: dict[str, str] | None = None) -> list[Threshold]:
     """Plan pass rules from (metric, condition[, abortOnFail]) entries; the rest become notes."""
-    out: dict[tuple[str, str], Threshold] = {}
+    out: dict[tuple[str, str, str], Threshold] = {}
     skipped = []
     for rule in rules:
         metric, condition = rule[0], rule[1]
@@ -1155,12 +1156,20 @@ def plan_thresholds(rules: list[tuple], notes: list[str], report: FidelityReport
         threshold = None
         reason = "PerfAgent has no equivalent for this metric or condition."
         step = ""
+        journey = ""
         base_metric = metric
         selector = re.fullmatch(r"http_req_duration\{name:([^,{}]+)\}", metric)
         if selector and selector[1] in (endpoint_tags or set()):
             step = selector[1]
             base_metric = "http_req_duration"
-        if match and "{" in metric and not step:
+        scenario_selector = re.fullmatch(r"checks\{scenario:([^,{}]+)\}", metric)
+        if scenario_selector:
+            journey = (scenario_names or {}).get(scenario_selector[1], "")
+            if journey:
+                base_metric = "checks"
+        if match and metric.startswith("http_req_duration{scenario:"):
+            reason = "This measures individual HTTP requests in a scenario. A journey latency rule measures the whole journey."
+        elif match and "{" in metric and not (step or journey):
             reason = "This selector could not be mapped to one uniquely named request. Review its scope."
         elif match and match.group(3) == "==":
             reason = "Plans compare with <, <=, > or >=, not ==."
@@ -1173,8 +1182,8 @@ def plan_thresholds(rules: list[tuple], notes: list[str], report: FidelityReport
                     threshold = Threshold(metric=name, op=op, value=value, step=step, abort_on_fail=abort)
                 else:
                     reason = "Plans keep p50, p90, p95, p99, average, median and maximum request times."
-            elif metric == "checks" and agg == "rate" and 0 <= value <= 1:
-                threshold = Threshold(metric="checks_rate", op=op, value=value, abort_on_fail=abort)
+            elif base_metric == "checks" and agg == "rate" and 0 <= value <= 1:
+                threshold = Threshold(metric="checks_rate", op=op, value=value, journey=journey, abort_on_fail=abort)
             elif metric in ("http_req_failed", "errors") and agg == "rate" and 0 <= value <= 1:
                 threshold = Threshold(metric="error_rate", op=op, value=value, abort_on_fail=abort)
         source = f"{metric}: {condition}" + (" (abortOnFail)" if abort else "")
@@ -1182,21 +1191,26 @@ def plan_thresholds(rules: list[tuple], notes: list[str], report: FidelityReport
             skipped.append(f"{metric}: {condition}")
             if report is not None:
                 report.add("thresholds", metric, "unsupported", source, "Not carried over.", reason)
-        elif (threshold.metric, step) not in out:
-            out[threshold.metric, step] = threshold
+        elif (threshold.metric, step, journey) not in out:
+            out[threshold.metric, step, journey] = threshold
             if report is not None:
-                changed = metric == "errors"
-                report.add("thresholds", metric, "changed" if changed else "preserved", source,
-                           f"{threshold.metric} {threshold.op} {threshold.value:g}"
-                           + (f" for request {step}" if step else "")
-                           + (", stops the test early" if abort else ""),
-                           "The custom errors rate becomes the plan's error rate (failed requests and checks)."
-                           if changed else "")
+                note = ""
+                scope = ""
+                if step:
+                    scope = f" for request {step}"
+                if journey:
+                    scope = f" for journey {journey}"
+                    note = "The regenerated journey includes default HTTP status checks in its check rate."
+                if metric == "errors":
+                    note = "The custom errors rate becomes the plan's error rate (failed requests and checks)."
+                report.add("thresholds", metric, "changed" if note else "preserved", source,
+                           f"{threshold.metric} {threshold.op} {threshold.value:g}{scope}"
+                           + (", stops the test early" if abort else ""), note)
         elif report is not None:
-            kept = out[threshold.metric, step]
+            kept = out[threshold.metric, step, journey]
             report.add("thresholds", metric, "changed", source,
                        f"Dropped; the plan keeps {kept.metric} {kept.op} {kept.value:g}.",
-                       "A plan has one rule per metric, so the first rule for it is used.")
+                       "The draft keeps the first rule for this metric and scope.")
     if skipped:
         notes.append("These pass rules have no equivalent in the plan yet and were not carried over: "
                      + "; ".join(skipped[:6]) + ("…" if len(skipped) > 6 else "") + ".")
@@ -1750,7 +1764,13 @@ def extract_plan_report(script: str, *, target_base_url: str = "", test_name: st
     retained_tags = Counter(tag for tag, _ in tagged_steps)
     endpoint_tags = {tag for tag, step in tagged_steps if step.name == tag
                      and retained_tags[tag] == tag_counts[tag] == step_counts[tag] == 1}
-    thresholds = plan_thresholds(_threshold_entries(parsed.options), warnings, report, endpoint_tags)
+    journey_counts = Counter(sc.name for sc in scenarios)
+    scenario_names = {}
+    for key, (function, _) in load.scenario_execs.items():
+        name = (_group_name(script, parsed, function) or key)[:120]
+        if journey_counts[name] == 1 and functions_of.get(name) == function and re.fullmatch(r"[^,{}]+", name) and name == name.strip():
+            scenario_names[key] = name
+    thresholds = plan_thresholds(_threshold_entries(parsed.options), warnings, report, endpoint_tags, scenario_names)
     if re.search(r"\bSharedArray\b|\bopen\s*\(", script):
         warnings.append("The script reads a data file; upload it and attach it in Review so ${column} values resolve.")
     if headers:

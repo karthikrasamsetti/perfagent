@@ -260,3 +260,19 @@ def test_both_extract_endpoints_return_fidelity(api):  # noqa: F811
     assert saved_body["fidelity"] == body["fidelity"]
     assert saved_body["fidelity_summary"]["total"] == len(body["fidelity"])
     assert "changes" in saved_body and "accept" in saved_body
+
+
+def test_scenario_check_rate_keeps_journey_and_http_latency_requires_review():
+    script = """
+import http from 'k6/http';
+export const options = {
+  scenarios: { cart: {executor:'constant-vus', vus:1, duration:'5s', exec:'browse'} },
+  thresholds: {'checks{scenario:cart}':['rate>0.99'], 'http_req_duration{scenario:cart}':['p(95)<300']}
+};
+export function browse() { http.get('https://shop.test/cart'); }
+"""
+    model, _, report = extract_plan_report(script)
+    assert [(t.metric, t.journey) for t in model.thresholds] == [('checks_rate', 'cart')]
+    assert find(report, 'thresholds', 'checks{scenario:cart}')['status'] == 'changed'
+    row = find(report, 'thresholds', 'http_req_duration{scenario:cart}')
+    assert row['status'] == 'unsupported' and 'individual HTTP requests' in row['note']
