@@ -1,4 +1,4 @@
-"""Tests for Batch 1: trend endpoint + SLA profiles (API)."""
+"""Trend endpoint and SLA profiles (API)."""
 
 from __future__ import annotations
 

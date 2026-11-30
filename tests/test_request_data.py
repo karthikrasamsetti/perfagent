@@ -208,6 +208,7 @@ def test_no_exec_import_when_the_file_is_not_used():
     assert "k6/execution" not in s and "DATA" not in s
 
 
+@pytest.mark.k6
 def test_real_k6_uses_each_row_once_and_stops_when_rows_run_out(tmp_path):
     """End to end with the real engine: what the target receives, per row mode."""
     from perfagent.runner.k6_binary import find_k6

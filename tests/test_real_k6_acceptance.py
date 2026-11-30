@@ -17,7 +17,7 @@ from perfagent.db.models import RunResultRow
 from perfagent.runner.k6_binary import find_k6
 from tests.test_run_reliability import setup  # noqa: F401  (isolated SQLite app fixture)
 
-pytestmark = pytest.mark.skipif(not find_k6(), reason="needs an installed k6 binary")
+pytestmark = [pytest.mark.k6, pytest.mark.skipif(not find_k6(), reason="needs an installed k6 binary")]
 
 
 class Fixture(BaseHTTPRequestHandler):

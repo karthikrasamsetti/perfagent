@@ -1,4 +1,4 @@
-"""Tests for Track A polish: token field variants + YAML OpenAPI import."""
+"""Token field variants and YAML OpenAPI import."""
 
 from __future__ import annotations
 

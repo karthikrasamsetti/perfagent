@@ -469,6 +469,7 @@ def test_independent_http_rates_preserve_ordered_journey_pacing(ramp):
         LoadModel.model_validate(plan)
 
 
+@pytest.mark.k6
 def test_ramped_summary_preserves_hold_windows(tmp_path, local_target):
     from perfagent.analyzer.ci_summary import parse_ci_summary
     from perfagent.analyzer.report_evidence import traffic_delivery

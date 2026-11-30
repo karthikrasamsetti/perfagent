@@ -560,6 +560,7 @@ def test_release_policy_agrees_across_report_dashboard_and_download(setup, p95, 
         assert client.get(candidate + "/saved-report").json()["release_readiness"]["status"] == "ready"
 
 
+@pytest.mark.k6
 def test_local_k6_release_walkthrough(setup):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from threading import Event, Thread

@@ -54,3 +54,6 @@ ignore = ["UP017", "UP042"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = [
+    "k6: runs the real k6 binary (slow); skip locally with -m \"not k6\"",
+]

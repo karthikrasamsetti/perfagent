@@ -56,6 +56,7 @@ def test_uploaded_scripts_have_named_identity_without_fake_endpoints(setup, monk
     assert execution['endpoint_summary'] == 'Not recorded (uploaded script)'
 
 
+@pytest.mark.k6
 def test_real_smoke_records_requests_from_local_target(setup):
     from perfagent.runner.k6_binary import find_k6
     if find_k6() is None:

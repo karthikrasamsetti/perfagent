@@ -118,6 +118,7 @@ real `git`, which is slower on Windows):
 ```bash
 uv run pytest -q -n auto            # needs pytest-xdist
 uv run pytest -q -k "not git"       # skip the slow Git integration tests
+uv run pytest -q -m "not k6"        # skip the real-k6 tests (about 2 of the 3 minutes)
 ```
 
 A few tests exercise POSIX-only behaviour (symlinks, `sh`) and are **skipped on Windows**;

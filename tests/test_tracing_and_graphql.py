@@ -1,4 +1,4 @@
-"""Tests for Batch 3: tracing + GraphQL."""
+"""Request tracing and GraphQL support."""
 
 from __future__ import annotations
 
