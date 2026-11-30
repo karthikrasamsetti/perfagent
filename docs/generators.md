@@ -26,6 +26,8 @@ Every experimental file starts with an `EXPERIMENTAL` comment that lists its gap
 
 ## Locust
 
+PerfAgent generates Locust files but does not install or run Locust. To run an exported `locustfile.py`, install it yourself with `pip install locust`.
+
 Each journey is a `SequentialTaskSet`, so its steps run **in order**, one task per
 step (`step_1_…`, `step_2_…`). The journey's user class (`HttpUser`) keeps the plan's
 weight. A small runtime in the generated file handles:

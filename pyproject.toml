@@ -35,10 +35,6 @@ dev = [
     "pytest-xdist>=3.8.0",
 ]
 
-[project.optional-dependencies]
-run = [
-    "locust>=2.29",
-]
 
 [build-system]
 requires = ["hatchling"]

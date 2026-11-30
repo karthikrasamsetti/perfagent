@@ -1,11 +1,11 @@
-"""Phase-2 demo: give the agent endpoints, the AI drafts the LoadModel, then we
-render a runnable script from it.
+"""AI drafting demo: give the agent endpoints, the AI drafts the LoadModel, then we
+render a runnable k6 script from it.
 
 Needs a provider key set in `.env` (see .env.example). Run:
     uv run python examples/plan_and_generate.py
 
-This is the first stage where the AI enters. Notice: the AI only produces a
-*LoadModel* — the same validated contract you already had in Phase 1 — and the
+Notice: the AI only produces a
+*LoadModel* — the same validated contract as the hand-written demo — and the
 generator that turns it into a script is unchanged.
 """
 
@@ -58,7 +58,7 @@ def main() -> None:
     out = Path(__file__).parent / script.filename
     out.write_text(script.content, encoding="utf-8")
     print(f"\nWrote script: {out}  (from plan {script.plan_id})")
-    print(f"Run it with:\n  locust -f {out} --host {model.target_base_url}")
+    print(f"Run it with:\n  k6 run {out}")
 
 
 if __name__ == "__main__":
