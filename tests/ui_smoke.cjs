@@ -456,10 +456,12 @@ async function main(){
    await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
    await pause(340);
    await checkTourPlacement('Dashboard','Mobile');
+   await check('Every tour stop fits the phone width without zooming out', "innerWidth===390");
    await capture('guided-tour-dashboard-mobile');
    for(const title of tourStops.slice(0,-1).reverse()){
      await clickTourButton('nth-child(2)');
      await checkTourPlacement(title,'Mobile Previous');
+     if(title==='Report')await check('Tour Report stop fits the phone without zooming out', "innerWidth===390");
    }
    await send('Emulation.setDeviceMetricsOverride',{width:320,height:568,deviceScaleFactor:1,mobile:true});
    await pause(340);
@@ -484,7 +486,7 @@ async function main(){
    await check('Workspace Home distinguishes its sample comparison and keeps the main actions visible', "document.querySelector('.home-comparison header span').textContent==='Sample' && document.querySelector('.home-comparison footer strong').textContent==='Budget breached' && document.querySelector('.home-lead .btnrow button').textContent.includes('Create a test')");
    await check('Workspace sidebar loads the same mark as the favicon', "document.querySelector('.sb-top .perfagent-mark').src===document.querySelector('link[rel=icon][type*=svg]').href");
    // Shell (D1): light sidebar with the project switcher, one primary action, status bar.
-   await check('Sidebar is light and holds the project switcher', "getComputedStyle(document.getElementById('sidebar')).backgroundColor==='rgb(255, 255, 255)' && document.getElementById('sidebar').contains(document.getElementById('projectPicker')) && document.querySelector('label[for=projectPicker]').textContent==='Project'");
+   await check('Sidebar is the navy frame and holds the project switcher', "getComputedStyle(document.getElementById('sidebar')).backgroundImage.includes('linear-gradient') && document.getElementById('sidebar').contains(document.getElementById('projectPicker')) && document.querySelector('label[for=projectPicker]').textContent==='Project'");
    await check('Header no longer carries the project switcher', "!document.querySelector('.maintop select')");
    await check('Sidebar lists the daily destinations in order', "[...document.querySelectorAll('.sb-destinations .sb-lbl')].map(e=>e.textContent).join(',')==='Home,Projects,Tests,Runs,Dashboard'");
    await check('New test is the one primary action in the sidebar', "getComputedStyle(document.querySelector('.sb-new-test')).backgroundColor==='rgb(91, 69, 224)' && [...document.querySelectorAll('#sidebar .sb-item:not(.sb-new-test)')].every(b=>getComputedStyle(b).backgroundColor!=='rgb(91, 69, 224)')");
@@ -919,7 +921,7 @@ async function main(){
  await evaluate('resetDashboardFilters()');await pause(150);await evaluate("document.querySelector('#sdTable [data-report-id]').click()");await pause(150);
  await check('Saved report opens',"document.getElementById('panel5').classList.contains('show')&&document.getElementById('reportSummary').textContent.startsWith('Product browsing sustained')");
  await check('Report draws the trace from its own stages, leaving out the ramp-down', "(()=>{const host=document.getElementById('reportTrace');const cap=host.querySelector('figcaption');return !host.hidden&&host.querySelectorAll('.pa-trace-dot').length===2&&host.querySelector('.pa-trace-limit text').textContent==='Requirement: under 150 ms'&&cap.textContent==='p95 stayed under 150 ms at every stage up to 20.1 req/s.'})()");
- await check('Report header states the result with a mark, not colour alone, and labels the load answer', "(()=>{const title=document.getElementById('verdictHeadline');const mark=getComputedStyle(title,'::before').content;const answer=getComputedStyle(document.getElementById('reportAnswer'),'::before').content;return ['\"✕\"','\"✓\"','\"!\"'].includes(mark)&&answer==='\"Under load: \"'&&getComputedStyle(document.querySelector('.report-result .report-header')).backgroundImage==='none'})()");
+ await check('Report header states the result with a mark and a status band, and labels the load answer', "(()=>{const title=document.getElementById('verdictHeadline');const mark=getComputedStyle(title,'::before').content;const answer=getComputedStyle(document.getElementById('reportAnswer'),'::before').content;return ['\"✕\"','\"✓\"','\"!\"'].includes(mark)&&answer==='\"Under load: \"'&&parseFloat(getComputedStyle(document.querySelector('.report-result .report-header')).borderTopWidth)>=4})()");
  await check('Report measurements are one ruled strip without boxes', "[...document.querySelectorAll('#kpiGrid .kpi')].every(k=>getComputedStyle(k).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(k).borderTopWidth==='0px')");
  await check('Release decision is a light section, not a dark slab', "!document.querySelector('.release-hero')||getComputedStyle(document.querySelector('.release-hero')).backgroundImage==='none'");
  await check('Report answers the question and shows capacity by stage', "document.getElementById('reportAnswer').textContent.startsWith('The 20 req/s peak stage held')&&!document.getElementById('reportCapacity').hidden&&document.querySelectorAll('#reportCapacity tbody tr').length===3");

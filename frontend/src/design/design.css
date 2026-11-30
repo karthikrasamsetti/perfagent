@@ -81,7 +81,7 @@
 .pa-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ---------- The measurement trace ---------- */
-.pa-trace { margin: 0; color: var(--pa-ink); min-width: 0; width: 100%; }
+.pa-trace { margin: 0; color: var(--pa-ink); min-width: 0; width: 100%; box-sizing: border-box; }
 .pa-trace-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-height: 28px; }
 .pa-trace-title { font: 600 15px var(--pa-font-sans); }
 .pa-trace-head .pa-link-button { margin-inline-start: auto; }
