@@ -54,8 +54,9 @@ The full list with access levels is served at `/docs` (OpenAPI) from `api/docs.p
 | Item | What it covers |
 | --- | --- |
 | `tests/` (78 files, ~680 test functions) | API and access (14), planner (12), generators (15), runner and k6 (10), analyzer and reports (9), AI assist and chat (5), guardrails (3), Git, CI and Jenkins (4), import, DB and other (6) |
-| `tests/test_real_k6_acceptance.py` | Real k6 against a loopback site: peak requirements, breaking point, rate limit |
+| `tests/test_real_k6_acceptance.py` | Real k6 against a loopback site: peak requirements, breaking point, rate limit. Real-k6 tests carry the `k6` marker; `pytest -m "not k6"` skips them |
 | `tests/ui_smoke.cjs` | 304 checks in headless Chrome at desktop and phone width; writes screenshots |
+| `scripts/verify_guardrails.py` | Feeds realistic secrets through the AI guardrails and confirms none reach the model |
 | `.github/workflows/release-checks.yml` | Backend, real k6, frontend, build and Chrome checks on every pull request |
 | `deploy/managed-worker.Dockerfile` | Pinned, no-network k6 worker image for managed execution |
 | `docker-compose.observability.yml` | Local Prometheus and Grafana |

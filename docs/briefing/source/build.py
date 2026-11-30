@@ -21,6 +21,7 @@ esc = html.escape
 
 def inline(text):
     text = esc(text)
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)  # repo-relative links don't resolve in the briefing
     text = re.sub(r"`([^`]+)`", r"<code>\1</code>", text)
     text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
     return text

@@ -4,7 +4,7 @@
 
 Audit of `feat/observability` at `f9a3060` on 29 November 2026. Each item lists the evidence and the recommended action.
 
-**Status (30 November 2026):** items 1–7 and the `.gitignore` additions are done, and all tests pass. Items 8–26 are still open.
+**Status (30 November 2026):** 21 of the 26 items are done, plus the `.gitignore` additions, and all tests pass. Item 8 (the `/legacy` workspace) is deliberately kept for now. Items 14, 20, 23 and 24 are open; see [Still open](#still-open).
 
 **Already clean:**
 - **Tracked files:** no databases, logs, `.env` files or caches are tracked.
@@ -26,42 +26,42 @@ Audit of `feat/observability` at `f9a3060` on 29 November 2026. Each item lists 
 | 6 | Local branches `feat/a3-a4-planner-evidence`, `feat/b3-d2-ai-assist-api`, `feat/d1-k6-output`, `feat/e1-e2-frameworks`, `feat/f-eval-set`, fully merged | Deleted |
 | 7 | Local clutter: `logs/`, `.pytest_cache/`, `.ruff_cache/`, `__pycache__/`, `frontend/dist-demo/`, `tsconfig.tsbuildinfo` (about 22 MB) | Removed; the app recreates `logs/` on start |
 
-## Delete after confirming
+## Done (30 November 2026, second pass)
 
-| # | Path(s) | Evidence | Action |
-| --- | --- | --- | --- |
-| 8 | Legacy workspace `src/perfagent/web/index.html` (264 KB), served at `/legacy` | Kept as a fallback during the React migration, which is long finished. Also referenced by `App.tsx`, two tests, the smoke test and `frontend-development.md`. | Remove the page, the route, the tests and the links together |
-| 9 | `docs/archive/patches/` (5 patches, about 717 KB) | The same content is in git history. | Delete or move out of the repo |
-| 10 | `design-plans/` (3 files) | All three are implemented; nothing links to them. | Delete or archive |
-| 11 | `UI_REVIEW.md`, `SPA_MIGRATION.md` at the root | Stale: they say 415 tests and seven pages. | Delete or archive |
-| 12 | `examples/` scripts | Old Phase 1 demos that print `locust -f …` for a k6 file. | Fix the wording or delete |
-| 13 | `locust` optional dependency in `pyproject.toml` | Nothing imports or runs Locust. | Remove and re-lock |
-| 14 | Remote branches `origin/feat/{conversational-chat, merge-git-integration, modernize-ui-and-readme, postgres, simpler-ui}`, `origin/git_integration` | Already merged into `master`. Local `master` is behind `origin/master`. | Delete if they are yours; fast-forward `master` |
-
-## Consolidate documentation
-
-| # | Docs | Problem | Action |
-| --- | --- | --- | --- |
-| 15 | `roadmap.md`, `planning-roadmap.md`, `feature-tracker.md` | Three status sources. The planning roadmap is now a changelog. | Make the feature tracker the single source; keep a short "what's next" roadmap |
-| 16 | `PROJECT_WORKFLOW.md`, `README-observability.md` at the root | They duplicate `docs/`, and one says the app opens on Projects. | Move into `docs/` and correct them |
-| 17 | `README.md` docs table | Missing the testing guide, generators, release verification and observability. | Add them, with the testing guide prominent |
-| 18 | `docs/model-handoff.md` | An internal AI-agent handoff note. | Label it internal or move it to `docs/internal/` |
-| 19 | `landing-design.md`, `workspace-screen-design.md` | Implemented design briefs. | Archive, or merge into `ui-field-guide.md` |
-
-## Keep, but improve
-
-| # | Item | Action |
+| # | Item | Result |
 | --- | --- | --- |
-| 20 | Five stylesheets with 125 selectors defined more than once, and about 150 selectors that appear unused | After item 8, prune `workspace.css` and merge `redesign.css` with `theme.css`; check with the browser smoke test |
-| 21 | Tests named after old batches: `test_batch1.py`, `test_batch3.py`, `test_trackA.py`; also `test_generator.py` vs `test_generators.py` | Rename by area |
-| 22 | Real-k6 tests take about 109 s of the 172 s suite | Add a `k6` marker for quick local runs; keep the full set in CI |
-| 23 | 3 Postgres tests never run automatically | Add a Postgres service to CI |
-| 24 | CI workflow | Hard-codes the `feat/observability` branch and has no `ruff` step; fix after merging to `master` |
-| 25 | `verify_guardrails.py` at the root | Move to `scripts/` or fold into pytest |
-| 26 | Experimental Locust, JMeter and Gatling generators | Keep, but say clearly in the UI and the pitch that only k6 runs live |
+| 9 | `docs/archive/patches/` (5 patches, about 717 KB) | Removed; still in git history at `5522ab8` (see [archive](archive/README.md)) |
+| 10 | `design-plans/` (3 shipped plans) | Moved to `docs/archive/design-plans/` |
+| 11 | Stale root notes `UI_REVIEW.md`, `SPA_MIGRATION.md` | Moved to `docs/archive/` |
+| 12 | `examples/` scripts told users to run k6 files with `locust -f` | Now print `k6 run`; the output passes `k6 inspect` |
+| 13 | Unused `locust` optional dependency | Removed with 22 packages it pulled in; runtime dependencies unchanged |
+| 15 | Three status sources | Feature tracker is the single source; `roadmap.md` is a short "what's next" list; older roadmaps archived; planner evaluation instructions moved to `architecture.md` |
+| 16 | `PROJECT_WORKFLOW.md`, `README-observability.md` at the root | Moved to `docs/project-workflow.md` (corrected) and `docs/observability.md` |
+| 17 | `README.md` docs table incomplete | Leads with the testing guide and briefing; adds projects, monitoring, generators, release verification and this audit |
+| 18 | `docs/model-handoff.md` | Labelled as an internal note (path kept) |
+| 19 | Implemented design briefs `landing-design.md`, `workspace-screen-design.md` | Moved to `docs/archive/` |
+| 21 | Tests named after old batches | Renamed by area: `test_trends_and_sla_profiles.py`, `test_tracing_and_graphql.py`, `test_token_fields_and_yaml_import.py`, `test_locust_generator.py`, `test_data_generators.py` |
+| 22 | Real-k6 tests dominate the suite time | `k6` marker added to the 8 real-k6 tests; `pytest -m "not k6"` runs the rest in about 45 s; CI runs everything |
+| 25 | `verify_guardrails.py` at the root | Moved to `scripts/verify_guardrails.py`; still passes |
+| 26 | Experimental generators not labelled | No change needed: the UI already shows "Locust (experimental)" and the like from `generator/catalog.py` |
+
+## Kept on purpose
+
+| # | Item | Why |
+| --- | --- | --- |
+| 8 | Legacy workspace `src/perfagent/web/index.html`, served at `/legacy` | Kept as a fallback for now. Retiring it later means removing the page, the route, two tests, the smoke check and the links in `frontend-development.md` together |
+
+## Still open
+
+| # | Item | Why it is not done yet | Action |
+| --- | --- | --- | --- |
+| 14 | Remote branches `origin/feat/{conversational-chat, merge-git-integration, modernize-ui-and-readme, postgres, simpler-ui}`, `origin/git_integration` | Deleting them changes GitHub, so it needs explicit approval | Delete on approval; fast-forward local `master` |
+| 20 | Five stylesheets with 125 selectors defined more than once and about 150 that look unused | Merging them can change how screens look, and the smoke test checks layout but not every pixel | Do it as its own change with before-and-after screenshot comparison of every screen |
+| 23 | 3 Postgres tests never run automatically | Needs a CI change that can only be checked by a hosted run | Add a Postgres service to CI with the first hosted run |
+| 24 | CI has no `ruff` step | `ruff` currently reports about 1,700 existing findings, so adding the step now would fail every build | Fix or baseline the findings first, then add the step |
 
 ## `.gitignore` additions (done)
 
 Added: `.env.*` (keeping `.env.example`), `*.log`, `frontend/dist/`, `.mypy_cache/`, `.coverage`, `htmlcov/`, `.claude/`, `*.sqlite`, `*.sqlite3`.
 
-Still open: the global `*.csv` rule could hide test fixtures. Narrow it, or add `!tests/fixtures/**/*.csv`.
+The global `*.csv` rule hides nothing today (no CSV fixtures exist). If CSV fixtures are added, add `!tests/fixtures/**/*.csv`.
