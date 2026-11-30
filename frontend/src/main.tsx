@@ -18,6 +18,7 @@ import './design/design.css'
 import './styles/shell.css'
 import './styles/report.css'
 import './styles/polish.css'
+import './styles/screens.css'
 
 const PublicPage = lazy(async () => {
   const { LandingPage } = await import('./pages/LandingPage')

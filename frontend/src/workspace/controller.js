@@ -4400,7 +4400,7 @@ function startNamedTest(){
   document.getElementById('endpoints').replaceChildren();
   addEndpoint();
   document.getElementById('goal').value=document.getElementById('newTestPurpose').value.trim();
-  document.querySelector('#panel1 > .card > h2').textContent=name+' — choose how to build the test';
+  document.querySelector('#panel1 > .card > h2').textContent='How do you want to build '+name+'?';
   document.querySelector('#panel1 .modeswitch').style.display='inline-flex';
   document.getElementById('modeScriptBtn').style.display='none';document.getElementById('modeGitBtn').style.display='none';
   setMode('manual');goStep(1);

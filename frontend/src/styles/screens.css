@@ -1,0 +1,57 @@
+/* D4: the remaining workflow screens on the new system. Loaded after polish.css. */
+
+/* ---------- Section headings: no coloured side bars from the earlier theme ---------- */
+.app :is(.workspace-page-heading, .projects-intro, .project-library-heading, .activity-section-heading) {
+  border-left: 0; padding-left: 0; }
+
+/* ---------- Projects ---------- */
+.app .projects-intro { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  background: #fff; border: 1px solid #e1e6ee; border-radius: 12px; box-shadow: var(--pa-elev-1); padding: 18px 22px; }
+.app .projects-intro h2 { margin: 0; font: 600 20px/1.2 var(--pa-font-sans); letter-spacing: 0; color: var(--pa-ink); }
+.app .projects-intro p { margin: 4px 0 0; color: var(--pa-muted); font-size: 14px; }
+.app .project-library-heading h2 { font: 600 18px var(--pa-font-sans); }
+.app .project-card { position: relative; border-radius: 14px; padding: 20px; transition: transform .15s, box-shadow .15s, border-color .15s; }
+.app .project-card:hover { transform: translateY(-2px); border-color: #cfc7fb; box-shadow: 0 2px 4px rgb(17 25 43 / .05), 0 14px 32px rgb(17 25 43 / .1); }
+.app .project-card-mark { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+  background: linear-gradient(135deg, #7c6aff, #4130b8); color: #fff; font: 600 18px var(--pa-font-sans); box-shadow: var(--pa-glow); }
+.app .project-card h3 { font: 600 19px/1.25 var(--pa-font-sans); margin: 14px 0 2px; }
+.app .project-card-meta { display: flex; gap: 0; margin: 14px 0; padding: 10px 0; border-block: 1px solid var(--pa-rule); }
+.app .project-card-meta > div { flex: 1; padding-right: 12px; }
+.app .project-card-meta > div + div { padding-left: 12px; border-left: 1px solid var(--pa-rule); }
+.app .project-card-meta dt { color: var(--pa-muted); font-size: 12.5px; }
+.app .project-card-meta dd { margin: 2px 0 0; font: 600 18px var(--pa-font-sans); color: var(--pa-ink); }
+
+/* ---------- Describe: purposes as compact choices ---------- */
+.app .intent-options { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 10px; }
+.app .intent-card { border-radius: 12px; border: 1px solid #dfe4ec; background: #fff; box-shadow: var(--pa-elev-1); padding: 14px 16px; }
+.app .intent-card strong { font-size: 16px; color: var(--pa-ink); }
+.app .intent-card .intent-question { color: var(--pa-ink); font-size: 14.5px; line-height: 1.4; }
+.app .intent-card .intent-detail small { color: var(--pa-muted); font-size: 13px; }
+.app .intent-card .intent-detail small:not(:first-child) { display: none; }
+.app .intent-card:has(input:checked) { border-color: var(--pa-trace); background: linear-gradient(180deg, #f6f4ff, #fff); box-shadow: 0 0 0 3px var(--pa-trace-tint), var(--pa-elev-2); }
+.app .intent-card:has(input:checked) .intent-detail small { display: block; }
+.app .intent-card:has(input:checked) strong { color: var(--pa-trace-text); }
+.app .intent-picker > legend { font: 600 20px var(--pa-font-condensed); }
+
+/* ---------- Review: the summary stays beside the editors ---------- */
+.app .review-summary { position: sticky; top: 16px; max-height: calc(100dvh - 140px); overflow: auto; background: #fff;
+  border: 1px solid #e1e6ee; border-top: 4px solid var(--pa-trace); border-radius: 12px; box-shadow: var(--pa-elev-2); }
+.app .review-section { background: #fff; border: 1px solid #e8ecf2; border-radius: 12px; padding: 16px 18px; }
+.app .review-section > h3 { font: 600 16px var(--pa-font-sans); }
+.app .review-section > .review-editor > summary.edit-toggle { top: 14px; right: 16px; border-radius: 999px; }
+
+/* ---------- Dashboard ---------- */
+.app .project-context { background: #fff; border: 1px solid #e1e6ee; border-radius: 12px; box-shadow: var(--pa-elev-1);
+  color: var(--pa-ink); font-weight: 500; }
+.app .dashboard-heading, .app .dashboard-heading :is(h2, .refresh-caption) { background: transparent; color: var(--pa-ink); }
+.app .dashboard-heading { padding: 0 0 12px; border-radius: 0; border-bottom: 1px solid var(--pa-rule); }
+.app .dashboard-heading h2 { font: 600 20px var(--pa-font-sans); margin: 0; }
+.app .dashboard-heading .refresh-caption { color: var(--pa-muted); }
+.app .dashboard-heading .btn { background: #fff; color: var(--pa-trace-text); }
+.app .dashboard-filters { background: transparent; border: 0; box-shadow: none; padding: 4px 0; }
+.app .test-decisions { border-radius: 12px; }
+
+@media (max-width: 920px) { .app .review-summary { position: static; max-height: none; } }
+@media (prefers-reduced-motion: reduce) { .app .project-card, .app .project-card:hover { transition: none; transform: none; } }
+.app .dashboard-results { padding: 20px 24px 24px; }
+.app .dashboard-results > .dashboard-heading { margin: 0 0 14px; }
