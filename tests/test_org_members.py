@@ -1,0 +1,164 @@
+"""Members, roles and invitations in hosted workspaces (phase O2).
+
+Runs the real app in managed mode behind a simulated sign-in gateway. Each test has its
+own throw-away database (conftest safety net).
+"""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from sqlalchemy import select
+
+from perfagent import config
+from perfagent.api import access
+from perfagent.config import Settings
+from perfagent.db import get_session
+from perfagent.db.models import InvitationRow, ProjectRow
+from perfagent.tenancy import organization, unscoped
+
+SECRET = "gateway-" * 5
+
+
+@pytest.fixture
+def hosted(monkeypatch):
+    settings = Settings(_env_file=None, perfagent_access_mode="managed",
+                        perfagent_gateway_secret=SecretStr(SECRET), perfagent_workspace_members={"founder"})
+    monkeypatch.setattr(access, "get_settings", lambda: settings)
+    monkeypatch.setattr(config, "get_settings", lambda: settings)
+    from perfagent.api.app import app
+
+    with TestClient(app) as client:
+        def call(method, path, who, org=None, **kwargs):
+            headers = {"X-PerfAgent-Gateway-Secret": SECRET, "X-PerfAgent-Subject": who, "X-PerfAgent-Assurance": "mfa"}
+            if org:
+                headers["X-PerfAgent-Org"] = org
+            return client.request(method, path, headers=headers, **kwargs)
+        yield call
+
+
+def _new_org(call, who="founder", slug="acme"):
+    response = call("POST", "/api/organizations", who, json={"name": slug.title(), "slug": slug})
+    assert response.status_code == 200, response.text
+    return response.json()["id"]
+
+
+def _join(call, org_id, email, role, who):
+    invited = call("POST", "/api/organization/invitations", "founder", org_id, json={"email": email, "role": role})
+    assert invited.status_code == 200, invited.text
+    accepted = call("POST", "/api/invitations/accept", who, json={"token": invited.json()["token"]})
+    assert accepted.status_code == 200, accepted.text
+    return accepted.json()
+
+
+def test_configured_members_start_as_owners_of_the_local_organization(hosted):
+    me = hosted("GET", "/api/me", "founder").json()
+    assert me["mode"] == "managed"
+    assert me["organization"] == {"id": "local", "slug": "local", "name": "Local workspace", "role": "owner"}
+
+
+def test_someone_with_no_organization_can_only_onboard(hosted):
+    assert hosted("GET", "/api/me", "newcomer").json()["organizations"] == []
+    assert hosted("GET", "/api/projects", "newcomer").status_code == 403
+    assert hosted("GET", "/api/organization/members", "newcomer").status_code == 403
+
+
+def test_creating_an_organization_makes_you_its_owner(hosted):
+    acme = _new_org(hosted)
+    me = hosted("GET", "/api/me", "founder", acme).json()
+    assert me["organization"]["id"] == acme and me["organization"]["role"] == "owner"
+    assert {o["slug"] for o in me["organizations"]} == {"local", "acme"}
+    assert hosted("POST", "/api/organizations", "founder", json={"name": "Again", "slug": "acme"}).status_code == 409
+    assert hosted("POST", "/api/organizations", "founder", json={"name": "Bad", "slug": "No Spaces"}).status_code == 422
+
+
+def test_an_invitation_works_once_and_only_its_hash_is_stored(hosted):
+    acme = _new_org(hosted)
+    invited = hosted("POST", "/api/organization/invitations", "founder", acme,
+                     json={"email": "Dana@Example.com", "role": "member"}).json()
+    token = invited["token"]
+    assert invited["email"] == "dana@example.com" and invited["accept_path"].endswith(token)
+    with unscoped(), get_session() as session:
+        stored = session.scalars(select(InvitationRow)).one()
+        assert stored.token_hash != token and len(stored.token_hash) == 64
+    assert hosted("POST", "/api/invitations/accept", "dana", json={"token": token}).json()["role"] == "member"
+    assert hosted("POST", "/api/invitations/accept", "eve", json={"token": token}).status_code == 404
+    assert hosted("POST", "/api/invitations/accept", "eve", json={"token": "x" * 40}).status_code == 404
+
+
+def test_members_only_see_their_own_organization(hosted):
+    acme = _new_org(hosted)
+    _join(hosted, acme, "dana@example.com", "member", "dana")
+    with organization("local"), get_session() as session:
+        session.add(ProjectRow(name="Founder's private project"))
+        session.commit()
+    with organization(acme), get_session() as session:
+        session.add(ProjectRow(name="Acme checkout"))
+        session.commit()
+    names = [p["name"] for p in hosted("GET", "/api/projects", "dana").json()["projects"]]
+    assert names == ["Acme checkout"]
+    assert hosted("GET", "/api/projects", "dana", "local").status_code == 404
+    assert hosted("GET", "/api/me", "dana", "not-an-org").status_code == 404
+    founder_local = [p["name"] for p in hosted("GET", "/api/projects", "founder", "local").json()["projects"]]
+    assert founder_local == ["Founder's private project"]
+
+
+def test_project_access_follows_the_organization_role(hosted):
+    acme = _new_org(hosted)
+    _join(hosted, acme, "vic@example.com", "viewer", "vic")
+    with organization(acme), get_session() as session:
+        project = ProjectRow(name="Acme")
+        session.add(project)
+        session.commit()
+        acme_project = project.id
+    with organization("local"), get_session() as session:
+        other = ProjectRow(name="Local only")
+        session.add(other)
+        session.commit()
+        local_project = other.id
+    assert hosted("GET", f"/api/projects/{acme_project}/dashboard", "vic").status_code == 200
+    assert hosted("PUT", f"/api/projects/{acme_project}", "vic", json={"name": "Renamed"}).status_code == 404
+    assert hosted("GET", f"/api/projects/{local_project}/dashboard", "vic").status_code == 404
+
+
+def test_roles_limit_who_can_manage_members(hosted):
+    acme = _new_org(hosted)
+    _join(hosted, acme, "vic@example.com", "viewer", "vic")
+    _join(hosted, acme, "mo@example.com", "member", "mo")
+    admin = _join(hosted, acme, "ada@example.com", "admin", "ada")
+    assert admin["role"] == "admin"
+    for who in ("vic", "mo"):
+        response = hosted("POST", "/api/organization/invitations", who, json={"email": "x@example.com"})
+        assert response.status_code == 403
+    assert hosted("POST", "/api/organization/invitations", "ada", json={"email": "x@example.com", "role": "owner"}).status_code == 403
+    members = hosted("GET", "/api/organization/members", "vic").json()
+    assert {m["role"] for m in members["members"]} == {"owner", "viewer", "member", "admin"}
+    assert members["invitations"] == []
+    assert len(hosted("GET", "/api/organization/members", "ada").json()["invitations"]) == 0
+
+
+def test_an_organization_always_keeps_an_owner(hosted):
+    acme = _new_org(hosted)
+    _join(hosted, acme, "ada@example.com", "admin", "ada")
+    members = hosted("GET", "/api/organization/members", "founder", acme).json()["members"]
+    founder = next(m["user_id"] for m in members if m["role"] == "owner")
+    ada = next(m["user_id"] for m in members if m["role"] == "admin")
+    assert hosted("PATCH", f"/api/organization/members/{founder}", "founder", acme, json={"role": "admin"}).status_code == 409
+    assert hosted("DELETE", f"/api/organization/members/{founder}", "founder", acme).status_code == 409
+    assert hosted("PATCH", f"/api/organization/members/{founder}", "ada", json={"role": "member"}).status_code == 403
+    assert hosted("PATCH", f"/api/organization/members/{ada}", "founder", acme, json={"role": "owner"}).json()["role"] == "owner"
+    assert hosted("PATCH", f"/api/organization/members/{founder}", "founder", acme, json={"role": "member"}).status_code == 200
+    assert hosted("DELETE", f"/api/organization/members/{founder}", "ada").status_code == 200
+    assert hosted("GET", "/api/projects", "founder", acme).status_code == 404
+
+
+def test_local_mode_has_one_organization_and_no_invitations(monkeypatch):
+    from perfagent.api.app import app
+
+    client = TestClient(app)  # no lifespan: the background tracker is not needed here
+    me = client.get("/api/me").json()
+    assert me["mode"] == "local" and me["organization"]["role"] == "owner"
+    assert client.post("/api/organizations", json={"name": "X", "slug": "xyz"}).status_code == 403
+    assert client.post("/api/invitations/accept", json={"token": "x" * 40}).status_code == 403
+    assert client.get("/api/organization/members").status_code == 200

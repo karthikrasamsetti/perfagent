@@ -66,3 +66,47 @@ def pytest_report_header(config):
         from perfagent.db.connection import safe_url
         return f"perfagent database under test: {safe_url(_PG_URL)} (one schema per test)"
     return "perfagent database under test: SQLite (one temp file per test)"
+
+
+import pytest as _pytest
+
+
+@_pytest.fixture(autouse=True)
+def _never_touch_the_configured_database(request, tmp_path_factory, monkeypatch):
+    """Safety net: a test that does not set up its own database gets a throw-away one.
+
+    Tests must never read or write the database configured in .env. Fixtures that patch
+    get_engine themselves (most API tests) run after this one and take precedence.
+    """
+    if request.node.get_closest_marker("real_engine"):
+        yield  # the test exercises get_engine itself and points it somewhere safe
+        return
+    import threading
+
+    from perfagent.db import models as dbmodels
+
+    original = dbmodels.get_engine
+    holder: dict = {}
+    lock = threading.Lock()
+
+    def isolated_engine(db_url=None):
+        if db_url:
+            return original(db_url)
+        with lock:
+            return _create()
+
+    def _create():
+        if "engine" not in holder:
+            from perfagent.db.connection import build_engine
+            from perfagent.db.migrate import prepare_database
+
+            path = tmp_path_factory.mktemp("isolated-db") / "test.db"
+            holder["engine"] = build_engine(f"sqlite:///{path}")
+            prepare_database(holder["engine"])
+        return holder["engine"]
+
+    monkeypatch.setattr(dbmodels, "_engine", None)
+    monkeypatch.setattr(dbmodels, "get_engine", isolated_engine)
+    yield
+    if "engine" in holder:
+        holder["engine"].dispose()

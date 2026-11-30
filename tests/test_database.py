@@ -77,6 +77,7 @@ def test_engine_options_per_backend():
     lite.dispose()
 
 
+@pytest.mark.real_engine
 def test_unreachable_database_fails_with_a_clear_message(monkeypatch):
     from perfagent import config
     from perfagent.db import models as dbmodels

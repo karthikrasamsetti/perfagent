@@ -592,7 +592,7 @@ def list_projects(request: Request):
     grants = project_grants(request)
     with get_session() as s:
         projects = s.query(ProjectRow)
-        if grants is not None:
+        if grants is not None and not getattr(grants, "whole_organization", False):
             projects = projects.filter(ProjectRow.id.in_(grants))
         return {"projects": [{**project_dict(p), "tests": s.query(PlanRow).filter(PlanRow.project_id == p.id).count()}
                              for p in projects.order_by(ProjectRow.created_at.desc()).all()]}

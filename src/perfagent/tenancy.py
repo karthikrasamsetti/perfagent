@@ -98,12 +98,22 @@ class OrganizationContext:
         if scope["type"] not in {"http", "websocket"}:
             await self.app(scope, receive, send)
             return
-        token = _current.set(_request_org(scope))
+        token = _current.set(_request_org(scope))  # None: no organization, see current_org_id()
         try:
             await self.app(scope, receive, send)
         finally:
             _current.reset(token)
 
 
-def _request_org(scope) -> str:
-    return LOCAL_ORG_ID
+def _request_org(scope) -> str | None:
+    """The organization chosen for this request by the access gateway, or local.
+
+    In managed mode WorkspaceAccess (the outer middleware) records the signed-in person's
+    organization on the request; a person who belongs to none gets no organization, so
+    customer data stays out of reach. Local mode always uses the local organization.
+    """
+    state = scope.get("state") or {}
+    found = state.get("organization")
+    if found:
+        return found["org_id"]
+    return None if state.get("principal") is not None else LOCAL_ORG_ID
