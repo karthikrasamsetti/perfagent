@@ -279,7 +279,9 @@ def test_managed_grants_scope_lists_and_direct_resource_access(setup, monkeypatc
     assert report.json()["project_id"] == allowed
     assert client.put("/api/runs/visible-run/release-policy", headers=viewer,
                       json={"budgets": {"max_p95_ms": 100}}).status_code == 404
-    assert client.get("/api/audit", headers=editor).status_code == 403
+    # The activity log is organization-scoped (O1) and readable by members (D5);
+    # tests/test_org_members.py checks that it never shows another organization.
+    assert client.get("/api/audit", headers=editor).status_code == 200
     settings.perfagent_managed_k6_image = "grafana/k6@sha256:" + "1" * 64
     calls = []
 

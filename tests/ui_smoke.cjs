@@ -1095,9 +1095,10 @@ async function main(){
  for(const view of ['history','monitoring','activity']){await evaluate("showView('"+view+"')");await pause(100);await check(view+' navigation',"document.getElementById('view-"+view+"').classList.contains('show')");}
  if(spaMode){
    await check('Activity opens with only the activity log visible', "document.getElementById('activity-tab-audit').getAttribute('aria-selected')==='true' && !document.getElementById('activity-panel-audit').hidden && document.getElementById('activity-panel-traces').hidden");
+   await check('Activity names actions in plain words and keeps the code name as a tooltip', "(()=>{const b=[...document.querySelectorAll('#view-activity td b')];return b.some(x=>x.textContent==='Load test finished'&&x.title==='run.finished')&&b.some(x=>x.textContent==='Plan drafted')})()");
    await capture('activity-redesign');
    await evaluate("document.getElementById('activity-tab-traces').click()");
-   await check('AI call traces open at the top without losing the activity log', "document.getElementById('activity-panel-audit').hidden && !document.getElementById('activity-panel-traces').hidden && document.getElementById('tracesTable').textContent.includes('fixture-model') && document.getElementById('auditTable').textContent.includes('release.baseline_approved')");
+   await check('AI call traces open at the top without losing the activity log', "document.getElementById('activity-panel-audit').hidden && !document.getElementById('activity-panel-traces').hidden && document.getElementById('tracesTable').textContent.includes('fixture-model') && document.getElementById('auditTable').textContent.includes('Baseline approved')");
    await capture('activity-ai-traces');
    await evaluate("document.getElementById('activity-tab-traces').focus()");
    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowLeft',code:'ArrowLeft',windowsVirtualKeyCode:37});
