@@ -4,22 +4,34 @@ import { BrowserRouter, MemoryRouter, useLocation } from 'react-router'
 import { App } from './App'
 import { demoReportPath, demoTestPath } from './demo/fixtures'
 import { tourStep } from './components/GuidedTour'
-import '@fontsource-variable/geist'
+import '@fontsource/ibm-plex-sans/latin-400.css'
+import '@fontsource/ibm-plex-sans/latin-500.css'
+import '@fontsource/ibm-plex-sans/latin-600.css'
+import '@fontsource/ibm-plex-sans-condensed/latin-600.css'
 import '@fontsource/ibm-plex-mono/latin-400.css'
 import './styles/workspace.css'
 import './styles/spa.css'
 import './styles/workbench.css'
 import './styles/redesign.css'
 import './styles/theme.css'
+import './design/design.css'
 
 const PublicPage = lazy(async () => {
   const { LandingPage } = await import('./pages/LandingPage')
   return { default: LandingPage }
 })
 
+const DesignSystem = lazy(async () => {
+  const { DesignSystemPage } = await import('./design/DesignSystemPage')
+  return { default: DesignSystemPage }
+})
+
 function BrowserShell() {
   const { pathname } = useLocation()
   const path = pathname.replace(/\/$/, '')
+  if (path === '/design-system') return <Suspense fallback={<div className="spa-loading" role="status">Opening the design system…</div>}>
+    <DesignSystem />
+  </Suspense>
   const page = path === '/sign-in' ? 'sign-in' : path === '/sign-up' ? 'sign-up' : !path ? 'landing' : null
   if (!page || (!path && import.meta.env.MODE === 'demo')) return <App />
   const accessMode = document.querySelector<HTMLMetaElement>('meta[name="perfagent-access-mode"]')?.content

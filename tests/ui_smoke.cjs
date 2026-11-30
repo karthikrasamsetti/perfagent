@@ -491,7 +491,7 @@ async function main(){
  }
  await check('Starts at Projects','document.getElementById("view-projects").classList.contains("show")');
  if(spaMode){
- await check('App typography loads from same-origin font assets', "document.fonts.ready.then(()=>[...document.fonts].some(face=>face.family.includes('Geist')&&face.status==='loaded'))");
+ await check('App typography loads from same-origin font assets', "document.fonts.ready.then(()=>[...document.fonts].some(face=>face.family.includes('IBM Plex Sans')&&face.status==='loaded'))");
  await check('Project library is visible', "document.querySelector('.projects-intro h2').textContent==='Performance workspace'&&Boolean(document.querySelector('.project-card-meta'))");
  await check('Project search narrows and restores the library', `(()=>{
    const field=document.getElementById('projectSearch');field.value='Payments';field.dispatchEvent(new Event('input',{bubbles:true}));
@@ -1338,6 +1338,34 @@ async function main(){
  await check('CI upload opens the saved report with its pipeline link', "reportContext?.savedId==='ci-imported'&&document.getElementById('reportPipelineLink').search==='?buildId=10'&&location.pathname.endsWith('/runs/ci-imported')");
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/unknown-workspace-page'});await pause(600);
  await check('Unknown route shows recovery',"document.querySelector('.spa-error')?.textContent.includes('does not exist')");
+ // Design system (D0): tokens, base components and the measurement trace.
+ await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/design-system'});await pause(1500);
+ await check('Design system page uses IBM Plex for text and condensed titles',"getComputedStyle(document.body).fontFamily.startsWith('\"IBM Plex Sans\"') && getComputedStyle(document.querySelector('.pa-ds-head h1')).fontFamily.includes('IBM Plex Sans Condensed') && document.fonts.check('600 16px \"IBM Plex Sans Condensed\"')");
+ await check('Trace draws the held line, the breach and the requirement',"(()=>{const f=document.querySelector('.pa-trace');return f.querySelector('.pa-trace-line:not(.pa-trace-breach)')&&f.querySelector('.pa-trace-line.pa-trace-breach')&&f.querySelector('.pa-trace-limit line')&&f.querySelector('.pa-trace-marker').textContent==='Broke at 20 req/s'})()");
+ await check('Trace caption states the result in a sentence and labels the chart',"(()=>{const f=document.querySelector('.pa-trace');const cap=f.querySelector('figcaption');return cap.textContent==='p95 stayed under 200 ms up to 15 req/s and reached 255 ms at 20 req/s.'&&f.querySelector('svg').getAttribute('aria-labelledby')===cap.id})()");
+ await check('Trace text is drawn at its real size, not scaled',"Math.abs(document.querySelector('.pa-trace-grid text').getBoundingClientRect().height-parseFloat(getComputedStyle(document.querySelector('.pa-trace-grid text')).fontSize))<6 && document.querySelector('.pa-trace svg').getBoundingClientRect().width<=document.querySelector('.pa-trace').getBoundingClientRect().width+1");
+ await evaluate("document.querySelector('.pa-trace .pa-link-button').click()");await pause(150);
+ await check('Trace switches to a table and back',"document.querySelectorAll('.pa-trace')[0].querySelectorAll('.pa-trace-table tbody tr').length===5 && document.querySelector('.pa-trace .pa-link-button').getAttribute('aria-pressed')==='true'");
+ await evaluate("document.querySelector('.pa-trace .pa-link-button').click()");await pause(150);
+ await check('Trace returns to the chart',"document.querySelectorAll('.pa-trace')[0].querySelector('svg')!==null");
+ await check('Status pills repeat their meaning with a mark, not colour alone',"[...document.querySelectorAll('.pa-ds-row .pa-status')].every(p=>p.querySelector('.pa-status-mark').textContent.trim().length===1)");
+ await check('Primary buttons are solid violet with white text',"(()=>{const s=getComputedStyle(document.querySelector('.pa-button-primary'));return s.backgroundColor==='rgb(91, 69, 224)'&&s.color==='rgb(255, 255, 255)'&&s.backgroundImage==='none'})()");
+ await check('No label on the design page is set in all caps',"[...document.querySelectorAll('.pa-ds *')].every(el=>getComputedStyle(el).textTransform!=='uppercase')");
+ await evaluate("(()=>{const i=document.querySelector('.pa-field input');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(i,'not a url');i.dispatchEvent(new Event('input',{bubbles:true}))})()");await pause(150);
+ await check('Invalid field is marked and described by its error',"(()=>{const i=document.querySelector('.pa-field input');const err=document.querySelector('.pa-field-error');return i.getAttribute('aria-invalid')==='true'&&err&&i.getAttribute('aria-describedby').split(' ').includes(err.id)})()");
+ await capture('design-system');
+ await evaluate("document.querySelector('.pa-ds-head .pa-button').click()");await pause(200);
+ await check('Dark theme swaps the tokens on the page',"document.querySelector('.pa-ds').dataset.paTheme==='dark' && getComputedStyle(document.querySelector('.pa-ds')).backgroundColor==='rgb(16, 23, 31)'");
+ await capture('design-system-dark');
+ await evaluate("document.querySelector('.pa-ds-head .pa-button').click()");
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await pause(200);
+ // Device emulation does not always dispatch the resize event a real window change would.
+ await evaluate("window.dispatchEvent(new Event('resize'))");await pause(300);
+ await check('Design system page fits a phone without sideways scrolling',"document.documentElement.scrollWidth<=390");
+ await check('Trace redraws to the phone width',"(()=>{const s=document.querySelector('.pa-trace svg');const r=s.getBoundingClientRect().width;const ok=r<=360&&Math.abs(s.getAttribute('width')-r)<2;return ok||JSON.stringify({rect:r,attr:s.getAttribute('width'),fig:document.querySelector('.pa-trace').getBoundingClientRect().width})})()");
+ await capture('design-system-mobile');
+ await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
  }
  if(checks.some(c=>c.result!==true)||errors.length)process.exitCode=1;console.log(JSON.stringify({mode:(spaMode?'React SPA':'Legacy fallback')+', real Edge, fixture APIs, no performance load',checks,errors},null,2));
 }

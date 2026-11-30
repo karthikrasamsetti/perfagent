@@ -10,6 +10,8 @@ Docs were reorganized on 2026-11-30: `docs/getting-started/`, `docs/guides/`, `d
 
 Next work follows `docs/status/plan-redesign-and-organizations.md` (agreed 2026-11-30): IBM Plex, light sidebar, the measurement trace as the signature element, and organizations with `org_id` on every tenant row, automatic query filtering, PostgreSQL row-level security and a generated cross-organization test suite. Start with phases D0, D1 and O1. Keep element IDs used by `controller.js` and `tests/ui_smoke.cjs`.
 
+D0 is done (2026-11-30): `frontend/src/design/` holds tokens, base components and the trace; `/design-system` shows them; IBM Plex replaced Geist; legacy colour variables point at the `--pa-*` tokens; all-caps labels and decorative shadows are gone app-wide. 317 browser checks pass (13 new). Next is D1, the shell.
+
 All five Claude feature branches are integrated into `feat/observability`. The original React Review work is checkpointed at `3b5badf`. The temporary worktrees have been removed and their branch history is preserved.
 
 **Describe** accepts a target and goal, request imports, request headers and query parameters, response expectations and workload presets. The collection importer carries observed evidence through to drafting. The ten-case offline rules evaluation scores 78%. The rules planner still struggles with dependent requests when the inputs omit evidence of their relationship.

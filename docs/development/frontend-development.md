@@ -30,6 +30,20 @@ The workspace account menu shows Local, Demo, or Managed access and groups AI us
 
 The browser sends planning and reporting requests to FastAPI. The backend owns the guarded AI provider, execution credentials, script generation, verification, and metrics. See the [system architecture](../reference/architecture.md) and [AI roles](../reference/architecture.md#ai-roles).
 
+## Design system
+
+Redesigned screens are built from `frontend/src/design/`, following the [redesign plan](../status/plan-redesign-and-organizations.md#visual-design). Open `/design-system` on a running app to see every token and component in light and dark.
+
+| File | What it holds |
+| --- | --- |
+| `design/tokens.ts` | Colour values and a WCAG contrast function. `styles/theme.css` declares the same values as `--pa-*` custom properties; a unit test keeps them in step |
+| `design/components.tsx` | `Button`, `StatusPill`, `Panel`, `Field` and `DataTable` |
+| `design/Trace.tsx`, `design/traceGeometry.ts` | The measurement trace and its pure geometry and one-sentence summary |
+| `design/design.css` | Component styles and dark-theme values |
+| `design/DesignSystemPage.tsx` | The `/design-system` reference page |
+
+Rules: IBM Plex Sans for text, IBM Plex Sans Condensed for titles and answers, IBM Plex Mono only for code. No all-caps labels. Green and red only on verdicts; violet only on the next action. Status is never shown by colour alone. Earlier colour names (`--brand`, `--ok`, `--danger`, …) now point at the `--pa-*` tokens, so screens that are not yet redesigned follow the new palette.
+
 ## Development
 
 Use Node 22.12 or newer. From `frontend/`:

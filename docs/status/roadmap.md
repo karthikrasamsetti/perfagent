@@ -8,7 +8,7 @@ What comes next, in order. The [feature tracker](feature-tracker.md) is the sing
 
 | Priority | Work | Done when |
 | --- | --- | --- |
-| Now | Redesign and organizations | Phases D0, D1 and O1 of the [redesign and organizations plan](plan-redesign-and-organizations.md) are merged: new design system and shell, organization-ready routes, and `org_id` on every tenant table. |
+| Now | Redesign and organizations | D0 (design system) is done. Next, phases D1 and O1 of the [redesign and organizations plan](plan-redesign-and-organizations.md): the new shell with organization-ready routes, and `org_id` on every tenant table. |
 | Now | Team hands-on testing | The team has worked through the [hands-on testing guide](../getting-started/testing-guide.md) and recorded feedback per section. |
 | Now | Finish the repository cleanup | The open items in the [cleanup audit](cleanup-audit.md) are resolved. Retiring the `/legacy` workspace is deliberately deferred. |
 | P0 | Hosted acceptance | Live GitHub Actions and Azure Pipelines runs (pass, fail, cancel) import correctly, and staging verifies sign-in, MFA, session expiry, the managed k6 worker, enforced egress and PostgreSQL isolation. |
