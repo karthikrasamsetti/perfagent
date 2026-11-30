@@ -2,7 +2,7 @@
 
 [Back to PerfAgent](../README.md)
 
-For project setup, Git frameworks, saved workloads, and administration, see the [project workspace guide](../PROJECT_WORKFLOW.md).
+For project setup, Git frameworks, saved workloads, and administration, see the [project workspace guide](project-workflow.md).
 
 ## Four ways to start
 

@@ -156,7 +156,7 @@ Checks describe individual responses. Thresholds judge aggregate run metrics. Re
 | **Monitoring → Link a dashboard** | Pick a tool and paste its HTTP or HTTPS dashboard URL without tokens or credentials. Use **Open in new tab**. | A browser-saved link to an external dashboard. **Try embedded preview** works when the provider's framing and sign-in settings permit it. |
 | **Report → Diagnosis & baseline comparison** | Configure a target-scoped Prometheus source on the backend. Open a new run report and look for **Service metrics** in the web report or HTML. | Compares service measurements during the run with the preceding two minutes. CPU, memory, and database metrics require instrumentation. |
 
-Start local monitoring from the repo root with Docker Desktop open. Keep the PerfAgent backend running on port 8080. [Monitoring setup and source configuration](../README-observability.md)
+Start local monitoring from the repo root with Docker Desktop open. Keep the PerfAgent backend running on port 8080. [Monitoring setup and source configuration](observability.md)
 
 ```bash
 GRAFANA_ADMIN_PASSWORD='your-local-password' docker compose -f docker-compose.observability.yml up -d

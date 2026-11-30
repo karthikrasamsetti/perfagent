@@ -1,6 +1,8 @@
 # Plan, review, scripts and AI roadmap
 
-[Back to the handoff](model-handoff.md)
+> **Archived on 30 November 2026.** Kept for history; see the current [roadmap](../roadmap.md) and [feature tracker](../feature-tracker.md).
+
+[Back to the handoff](../model-handoff.md)
 
 Principle: **AI proposes, code decides, the user approves.** AI output is a reviewable change to the plan, never a silently applied edit. Script generation stays deterministic and tested.
 

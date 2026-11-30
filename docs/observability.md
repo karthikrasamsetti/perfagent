@@ -1,5 +1,7 @@
 # PerfAgent monitoring
 
+[Back to PerfAgent](../README.md) · [Operations](operations.md)
+
 PerfAgent's **Run** page shows live test metrics. The project **Dashboard** and **Report** pages show saved results and release comparisons. The **Monitoring** page opens external dashboards. Use the bundled Grafana dashboard to chart PerfAgent traffic, or link an existing service dashboard for CPU, memory, database, and application metrics.
 
 ## Start local monitoring

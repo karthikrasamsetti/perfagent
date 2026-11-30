@@ -41,16 +41,24 @@ React, TypeScript, and Vite on the frontend. Python, FastAPI, Pydantic, SQLAlche
 
 ## Documentation
 
+**New here?** Start with the [hands-on testing guide](docs/testing-guide.md): ten short exercises against a safe local sample site, from a first smoke test to a breaking-point report. The [team briefing](docs/briefing/PerfAgent-Briefing.html) ([PDF](docs/briefing/PerfAgent-Briefing.pdf)) lists every feature, screen and code area.
+
 | Guide | What it covers |
 | --- | --- |
+| [Hands-on testing guide](docs/testing-guide.md) | Step-by-step exercises for every main feature against the local sample target |
 | [UI field guide](docs/ui-field-guide.md) | First test, screenshots, feature walkthroughs, and a UI verification checklist |
 | [Workflow](docs/workflow.md) | Planning, traffic models, dynamic data, response checks, and reports |
+| [Projects and Test Library](docs/project-workflow.md) | Projects, reusable tests, workload profiles, dashboards, and Git publication |
 | [Local setup](docs/local-setup.md) | Installation, checkout walkthrough, tests, and troubleshooting |
 | [Frontend](frontend/README.md) | Vite development, demo, build, and browser checks |
 | [Screenshots](docs/screenshots.md) | Current desktop and mobile workspace views |
 | [Architecture and AI roles](docs/architecture.md) | Components, guarded AI, execution boundaries, and managed worker status |
 | [Operations](docs/operations.md) | Database, API, observability, and safety |
+| [Monitoring](docs/observability.md) | Local Prometheus and Grafana, linked dashboards, and service metrics in reports |
+| [Script generators](docs/generators.md) | k6 (live) and the experimental Locust, JMeter, and Gatling exports |
+| [Release verification](docs/release-verification.md) | Reproducible release checks, including real k6 and accessibility |
 | [Git and Jenkins](docs/integrations.md) | Saving, importing, and running tests through integrations |
 | [Feature tracker](docs/feature-tracker.md) | Feature status, verification, and guides |
 | [Repository map](docs/repository-map.md) | Source layout, deployment, and the archive |
-| [Roadmap](docs/roadmap.md) | Remaining implementation and release verification |
+| [Roadmap](docs/roadmap.md) | What comes next |
+| [Cleanup audit](docs/cleanup-audit.md) | Repository cleanup: what was done and what is still open |

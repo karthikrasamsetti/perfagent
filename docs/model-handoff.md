@@ -1,5 +1,7 @@
 # PerfAgent product and engineering handoff
 
+> **Internal.** A running handoff note between the people and AI agents working on PerfAgent. For product documentation, start at the [README](../README.md) and the [feature tracker](feature-tracker.md).
+
 ## Current checkout
 
 All five Claude feature branches are integrated into `feat/observability`. The original React Review work is checkpointed at `3b5badf`. The temporary worktrees have been removed and their branch history is preserved.
@@ -10,7 +12,7 @@ All five Claude feature branches are integrated into `feat/observability`. The o
 
 **Verify** can explain k6 scripts and validation errors, and extract a draft to review. Static extraction covers recognizable k6 constructs and reports limitations. Generated k6 and CI frameworks support setup, timeouts, scoped pass rules, early abort and per-journey timings. k6 is the primary supported engine.
 
-**External acceptance** still needs an approved target and connected test pipelines. Hosted identity, MFA and PostgreSQL tenant isolation require deployment verification. See [the planning roadmap](planning-roadmap.md) and [integration walkthrough](integrations.md).
+**External acceptance** still needs an approved target and connected test pipelines. Hosted identity, MFA and PostgreSQL tenant isolation require deployment verification. See [the planning roadmap](archive/planning-roadmap.md) and [integration walkthrough](integrations.md).
 
 ## Product intent and users
 
@@ -84,4 +86,4 @@ React, TypeScript, React Router and Vite implement the UI; FastAPI serves the bu
 
 ## Useful entry points
 
-[Planning roadmap](planning-roadmap.md) · [UI field guide](ui-field-guide.md) · [Integrations](integrations.md) · [Architecture](architecture.md) · [Feature tracker](feature-tracker.md) · [Screenshots](screenshots.md) · [Plan review checks](../src/perfagent/planner/review.py) · [Planner](../src/perfagent/planner/planner.py) · [Review UI controller](../frontend/src/workspace/controller.js) · [External runs](../src/perfagent/api/external_runs.py) · [Release policies](../src/perfagent/api/release_policies.py)
+[Planning roadmap](archive/planning-roadmap.md) · [UI field guide](ui-field-guide.md) · [Integrations](integrations.md) · [Architecture](architecture.md) · [Feature tracker](feature-tracker.md) · [Screenshots](screenshots.md) · [Plan review checks](../src/perfagent/planner/review.py) · [Planner](../src/perfagent/planner/planner.py) · [Review UI controller](../frontend/src/workspace/controller.js) · [External runs](../src/perfagent/api/external_runs.py) · [Release policies](../src/perfagent/api/release_policies.py)

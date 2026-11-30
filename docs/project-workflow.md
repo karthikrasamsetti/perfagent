@@ -1,6 +1,8 @@
 # Project-based performance testing
 
-PerfAgent opens on **Projects**. Create a project or import a Git framework, then keep its tests and execution history together.
+[Back to PerfAgent](../README.md) · [Feature tracker](feature-tracker.md)
+
+The landing page is at `/` and the workspace is at `/workspace`. In the workspace, open **Projects** to create a project or import a Git framework, then keep its tests and execution history together.
 
 **Open project** takes you to that project's workspace. Search its saved tests on the left. The Git framework panel shows the configured repository, branch, and expected export folders. Use **Project settings** to change those defaults and **Import / sync Git** to browse or import the repository contents.
 
@@ -33,7 +35,7 @@ Git import can import/synchronize every valid test in a discovered framework. Re
 - The admin overview aggregates every project. Set `ADMIN_API_TOKEN` to a long random value in the server environment and restart. Enter that value in **Admin overview**. The browser keeps it in the current page only and sends it as `X-Perfagent-Admin`.
 - Empty `ADMIN_API_TOKEN` disables the admin endpoint. The presentation-role dropdown does not grant administrator access.
 
-This remains a local/shared-instance application without user login or project-membership enforcement. Projects organize data; they are not tenant security boundaries. The admin overview has a real token check, but full account authentication, membership and endpoint-level authorization are a separate hosting milestone.
+In local mode (`PERFAGENT_ACCESS_MODE=local`, the default) there is no user login, and projects organize data rather than enforce access. Managed mode relies on an access gateway and `PERFAGENT_PROJECT_GRANTS` to give invited members `viewer` or `editor` roles per project; see [Architecture](architecture.md). Hosted sign-in still needs verification against the organization's gateway.
 
 ## Git publication
 
@@ -41,6 +43,6 @@ Repository, branch, framework folder and CI selections are inherited from the pr
 
 Generated framework files continue to use the existing secret extraction and export checks. Tokens are supplied per operation. Project Git settings do not change this source repository's Git branch.
 
-## Next UI milestone
+## Legacy workspace
 
-The React SPA now serves the same workflow against FastAPI JSON APIs. See [frontend/README.md](frontend/README.md) for development/build commands and [the archived SPA migration notes](docs/archive/SPA_MIGRATION.md) for remaining state refactors. The previous single-file workspace remains at `/legacy` during the transition.
+The React workspace serves this whole workflow against the FastAPI JSON APIs; see [frontend/README.md](../frontend/README.md) for development and build commands. The previous single-file workspace is still available at `/legacy` as a fallback. The [SPA migration notes](archive/SPA_MIGRATION.md) are archived.
