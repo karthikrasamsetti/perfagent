@@ -3,7 +3,7 @@ name: Standalone release checks
 on:
   pull_request:
   push:
-    branches: [main, master, feat/observability]
+    branches: [master, develop]
   workflow_dispatch:
 
 permissions:

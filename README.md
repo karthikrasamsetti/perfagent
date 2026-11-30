@@ -50,6 +50,7 @@ React, TypeScript, and Vite on the frontend. Python, FastAPI, Pydantic, SQLAlche
 | [Workflow](docs/workflow.md) | Planning, traffic models, dynamic data, response checks, and reports |
 | [Projects and Test Library](docs/project-workflow.md) | Projects, reusable tests, workload profiles, dashboards, and Git publication |
 | [Local setup](docs/local-setup.md) | Installation, checkout walkthrough, tests, and troubleshooting |
+| [Branches and releases](docs/branching.md) | Working on `develop`, feature branches, and releasing to `master` |
 | [Frontend](frontend/README.md) | Vite development, demo, build, and browser checks |
 | [Screenshots](docs/screenshots.md) | Current desktop and mobile workspace views |
 | [Architecture and AI roles](docs/architecture.md) | Components, guarded AI, execution boundaries, and managed worker status |

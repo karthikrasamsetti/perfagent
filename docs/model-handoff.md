@@ -4,6 +4,8 @@
 
 ## Current checkout
 
+From 2026-11-30, work happens on `develop` (or short feature branches off it) and is merged into `master` for releases; see [Branches and releases](branching.md). `master` and `develop` both start at `f77d5f5`, which includes all of `feat/observability`. Older remote branches are kept for now.
+
 All five Claude feature branches are integrated into `feat/observability`. The original React Review work is checkpointed at `3b5badf`. The temporary worktrees have been removed and their branch history is preserved.
 
 **Describe** accepts a target and goal, request imports, request headers and query parameters, response expectations and workload presets. The collection importer carries observed evidence through to drafting. The ten-case offline rules evaluation scores 78%. The rules planner still struggles with dependent requests when the inputs omit evidence of their relationship.
