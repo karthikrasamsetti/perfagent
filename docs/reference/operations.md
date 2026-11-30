@@ -64,6 +64,18 @@ Use a separate, empty database for this. Each test gets its own schema, removed 
 
 ---
 
+## Organizations and data separation
+
+Every customer record (projects, tests, scripts, runs, reports, audit entries, AI traces, saved settings and conversations) belongs to exactly one organization through an `org_id` column. The data layer enforces this, not individual endpoints ([`src/perfagent/tenancy.py`](../../src/perfagent/tenancy.py) and `TenantMixin` in `db/models.py`):
+
+- Every ORM select, update and delete is filtered to the current organization.
+- New records are stamped with the current organization; saving a record that belongs to another organization raises an error.
+- Each HTTP request runs as one organization. In local mode that is the built-in `local` organization, so a single-user workspace needs no setup.
+- In managed (hosted) mode, code that runs without an organization cannot read or write customer data at all; it fails instead of returning everything.
+- `tenancy.unscoped()` lifts the filter for platform tasks that must see every organization. Use it only for that.
+
+Upgrading creates the `organizations` table and assigns all existing data to `local`. Sign-in with several organizations, PostgreSQL row-level security and a generated cross-organization test for every route follow in phases O2 and O3 of the [redesign and organizations plan](../status/plan-redesign-and-organizations.md).
+
 ## API reference
 
 Interactive docs are at **`/docs`** (and the raw OpenAPI file at `/openapi.json`). Every

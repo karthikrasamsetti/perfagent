@@ -121,6 +121,7 @@ from perfagent.api.assist_routes import router as assist_router
 from perfagent.api.azure_pipelines import router as azure_router
 from perfagent.api.schedules import router as schedule_router
 from perfagent.api.external_runs import router as external_runs_router, tracker_lifespan
+from perfagent.tenancy import OrganizationContext
 
 app = FastAPI(
     lifespan=tracker_lifespan,
@@ -130,6 +131,7 @@ app = FastAPI(
     openapi_tags=TAGS,
     dependencies=[Depends(enforce_project_access)],
 )
+app.add_middleware(OrganizationContext)
 app.add_middleware(WorkspaceAccess)
 app.add_middleware(BrowserWriteProtection)
 app.include_router(export_router)
