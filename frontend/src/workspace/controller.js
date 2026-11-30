@@ -8,6 +8,7 @@ import { ApiError, requestJson } from '../api/client'
 import { resolveRoute } from '../routing/routes'
 import { maxTrafficBytes, summarizeTraffic } from './trafficSummary'
 import { renderCapacityReport } from './capacityReport'
+import { renderReportTrace } from './reportTrace'
 import { journeyRouteOptions, normalizedJourneyWeights } from './journeyWeights'
 import { analyzePlan, sortFindings } from './reviewModel'
 import { TEST_INTENTS, intentQuestion, intentTemplateText, isReplaceableRequirementText, isTestIntent } from './testIntents'
@@ -2468,6 +2469,7 @@ function renderReport(j){
     setK('kAvg', lat.avg_ms==null?'Unavailable':Number(lat.avg_ms.toFixed(2))+' ms');
     renderTrafficDelivery('reportTrafficDelivery',j.evidence?.traffic_delivery);
     renderCapacityReport(document.getElementById('reportCapacity'),j.evidence?.capacity,j.evidence?.throttling);
+    renderReportTrace(document.getElementById('reportTrace'),j.evidence?.capacity);
     const outcomes=document.getElementById('reportTrafficDelivery');
     const requirements=j.evidence?.requirements||[];
     const outcomeTone=result=>result==='Met'?'pass':result==='Breached'||result==='Not met'?'fail':'na';

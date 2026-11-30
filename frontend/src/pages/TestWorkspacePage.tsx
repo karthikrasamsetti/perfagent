@@ -1242,6 +1242,7 @@ return <>
     </details>
   </div>
 </div>
+<div id="reportTrace" className="report-trace" hidden />
 <div className="kpi-grid" id="kpiGrid" aria-label="Run measurements">
   {[
     ['kRequests', 'Requests'], ['kErr', 'Error rate'], ['kRps', 'Throughput'],
