@@ -16,6 +16,8 @@ You need three terminals, all in the project folder with the virtual environment
 
 Open **http://127.0.0.1:8080/workspace**. Create a project called `Guide` (Projects → New project) and choose it under **Project** at the top of the sidebar.
 
+Before you start, check the **status bar** along the bottom: it should read *Workspace: Local*, *Load engine: k6 ready* and *Data: SQLite, saved*. If any item is amber or red, it says why; fix that first.
+
 ### What the sample target does
 
 | Endpoint | Behaviour | Use it to try |
@@ -48,9 +50,9 @@ Open **http://127.0.0.1:8080/workspace**. Create a project called `Guide` (Proje
 4. Click **Draft plan**.
 5. **Review plan:** under *What must be true?*, both requirements show a green **Measured** badge. Click **Approve & continue to Verify**.
 6. **Verify:** each check turns green. Click **Start load test**.
-7. **Report** (opens when the run finishes): the header reads *Smoke test · Does the journey work at all?*, then **All 2 requirements met**. The scorecard shows two green cards.
+7. **Report** (opens when the run finishes): the header has a green band. It reads *Smoke test · Does the journey work at all?*, then a **✓** mark and **All 2 requirements met**. The scorecard shows two green cards. A smoke test has one load stage, so no trace chart is drawn.
 
-✅ Pass if: two green requirement cards and a green "Test passed" or "All requirements met" headline.
+✅ Pass if: two green requirement cards and a green ✓ headline ("Test passed" or "All requirements met").
 
 ## 2. Requirements tracing: a requirement that fails (6 minutes)
 
@@ -68,7 +70,7 @@ Open **http://127.0.0.1:8080/workspace**. Create a project called `Guide` (Proje
 5. Try **Add requirement**: type `orders return status 201` and press **Add requirement**. It links only if a matching check already exists. Otherwise it stays amber, and you can link something from the dropdown.
 6. Approve → Verify → **Start load test**. Release check runs 10 users for 1 minute.
 7. **Report:**
-   - Headline: **1 of 3 requirements not met** (red).
+   - Header: a red band and a **✕** mark with **1 of 3 requirements not met**. The reasons are listed under it.
    - Red card: *Orders return an order ID*, with evidence *about 90% passed (N of M failed)*. Every 10th order has no ID.
    - Green card: the p95 requirement. Amber card: **Not measured** for the customer statement.
 8. **Download → Download HTML.** The exported page starts with the same *Release requirements* cards.
@@ -89,10 +91,11 @@ Open **http://127.0.0.1:8080/workspace**. Create a project called `Guide` (Proje
 5. Draft → Approve → Verify → **Start load test**.
 6. **Report:**
    - Header question: *How much load can we take before requirements break?*
-   - Answer sentence: *Highest tested load meeting your requirements: 8 … (stage 2); requirements were first breached at stage 3 … where p95 < 200 ms measured about 255 ms.*
+   - **The trace** under the header: one point per stage, violet while p95 stays under the dashed *Requirement: under 200 ms* line, then red with a **Broke at …** marker at stage 3. The sentence under it says the same in words. *Show as table* lists the numbers.
+   - Answer sentence (labelled **Under load:**): *Highest tested load meeting your requirements: 8 … (stage 2); requirements were first breached at stage 3 … where p95 < 200 ms measured about 255 ms.*
    - **Capacity by stage:** stages 1–2 show **Yes** (green), stage 3 shows **No** (red) with the breached rule.
 
-✅ Pass if: the highest passing stage is 2 and the breach is at stage 3. The answer says "highest tested" and never predicts beyond the tested load.
+✅ Pass if: the highest passing stage is 2, the breach is at stage 3 in both the trace and the table, and the answer says "highest tested" and never predicts beyond the tested load. **Download → Download HTML** shows the same trace.
 
 ## 4. Rate limit: does throttling start where expected? (4 minutes)
 
@@ -113,7 +116,8 @@ Open **http://127.0.0.1:8080/workspace**. Create a project called `Guide` (Proje
 3. Target `http://127.0.0.1:8000`, request `GET /products`.
 4. Draft → Approve → Verify → Start load test (5 minutes; set the duration to `60` to save time).
 5. **Report:**
-   - The answer sentence says whether the 10 req/s hold stage met your rules.
+   - The trace shows the ramp-up and the 10 req/s hold (the ramp-down is left out), with your p95 requirement as the dashed line.
+   - The answer sentence (**Under load:**) says whether the 10 req/s hold stage met your rules.
    - **Traffic delivery** shows time meeting target, coverage and the longest shortfall.
    - The *Sustains 10 req/s* card is green when the rate was achieved.
 
@@ -163,6 +167,25 @@ DummyJSON (`https://dummyjson.com`) is a free public fake API. Use it for **Veri
 3. **Dashboard → Release decision by test** lists every test, blocked first.
 4. **Runs** lists local runs and imported results, with *In progress* and *Needs attention* filters.
 
+## 11. Organizations (hosted mode, optional, 5 minutes)
+
+Organizations need the hosted mode, where a sign-in gateway says who each person is. You can try the API without a gateway by sending its headers yourself. Start a separate server on port 8090 with its own database:
+
+```bash
+PERFAGENT_ACCESS_MODE=managed PERFAGENT_GATEWAY_SECRET=local-gateway-secret-at-least-32-chars \
+PERFAGENT_WORKSPACE_MEMBERS='["founder"]' DATABASE_URL=sqlite:///orgs-trial.db \
+uv run uvicorn perfagent.api.app:app --port 8090
+```
+
+```bash
+H=(-H "X-PerfAgent-Gateway-Secret: local-gateway-secret-at-least-32-chars" -H "X-PerfAgent-Assurance: mfa" -H "Content-Type: application/json")
+curl -s "${H[@]}" -H "X-PerfAgent-Subject: founder" http://127.0.0.1:8090/api/me                        # owner of the local organization
+curl -s "${H[@]}" -H "X-PerfAgent-Subject: founder" -X POST http://127.0.0.1:8090/api/organizations -d '{"name":"Acme","slug":"acme"}'
+curl -s "${H[@]}" -H "X-PerfAgent-Subject: stranger" http://127.0.0.1:8090/api/projects                  # 403: not a member
+```
+
+✅ Pass if: the founder owns two organizations, and a person with no organization cannot read projects. The members dialog (account chip → **Members and invitations**) needs a browser that sends these headers, such as a gateway or a header extension. Delete `orgs-trial.db` afterwards.
+
 ---
 
 ## What to report back
@@ -173,11 +196,16 @@ For each section, note:
 - **Confusing moments:** a label, colour or step that made you hesitate.
 - **Screenshots** of anything that looks wrong. Desktop and phone width both matter.
 
+---
+
 ## Automated checks you can run
 
 ```bash
-.venv/bin/python -m pytest -q                                      # backend, including real-k6 acceptance
-.venv/bin/python -m pytest -q tests/test_real_k6_acceptance.py     # peak, breaking point and rate limit on real k6 (about 90 s)
-cd frontend && npm test && npx tsc --noEmit                        # frontend unit tests and types
-PERFAGENT_EDGE_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" node tests/ui_smoke.cjs  # 300 browser checks
+uv run pytest -q -m "not k6"                                       # backend without real k6 (about 45 s)
+uv run pytest -q                                                   # everything, including real-k6 acceptance (about 3 min)
+uv run pytest -q tests/test_cross_organization_routes.py           # every API route tried against another organization
+cd frontend && npm test && npx tsc -b                              # frontend unit tests and types
+PERFAGENT_EDGE_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" node tests/ui_smoke.cjs  # 333 browser checks
 ```
+
+To run the backend tests on PostgreSQL, point `PERFAGENT_TEST_DATABASE_URL` at an empty database owned by an ordinary role (see [Your database](database.md#your-data-is-safe-from-the-test-suite)).
