@@ -24,11 +24,13 @@ interface TraceProps extends TraceInput {
   title?: string
   /** Draw the line once on first render. Reduced-motion users always see it complete. */
   animate?: boolean
+  /** Offer the table view. Turn off when the chart sits inside a link. */
+  tableToggle?: boolean
   className?: string
 }
 
 /** The measurement trace: load stages, the latency line, the requirement line and where it broke. */
-export function Trace({ title, animate = false, className = '', ...input }: TraceProps) {
+export function Trace({ title, animate = false, tableToggle = true, className = '', ...input }: TraceProps) {
   const [asTable, setAsTable] = useState(false)
   const id = useId()
   const [frame, width] = useWidth<HTMLElement>(TRACE_SIZE.width)
@@ -47,9 +49,9 @@ export function Trace({ title, animate = false, className = '', ...input }: Trac
     <figure ref={frame} className={`pa-trace ${animate ? 'pa-trace-animate' : ''} ${className}`.trim()} aria-labelledby={`${id}-caption`}>
       <div className="pa-trace-head">
         {title && <span className="pa-trace-title">{title}</span>}
-        <button type="button" className="pa-link-button" aria-pressed={asTable} onClick={() => setAsTable(!asTable)}>
+        {tableToggle && <button type="button" className="pa-link-button" aria-pressed={asTable} onClick={() => setAsTable(!asTable)}>
           {asTable ? 'Show as chart' : 'Show as table'}
-        </button>
+        </button>}
       </div>
       {asTable ? (
         <table className="pa-table pa-trace-table">
