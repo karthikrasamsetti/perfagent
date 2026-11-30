@@ -125,6 +125,7 @@ async function main(){
   }else if(p.endsWith('/project'))data={plan_id:'named-plan',project_id:body.project_id};
   else if(p==='/api/usage/total')data={tokens:820,cost_usd:.002};
   else if(p==='/api/workspace/session')data={managed:false};
+  else if(p==='/api/me')data={mode:'local',user:null,organization:{id:'local',slug:'local',name:'Local workspace',role:'owner'},organizations:[{id:'local',slug:'local',name:'Local workspace',role:'owner'}]};
   else if(p==='/api/health')data={status:'ok',database:{backend:'sqlite',host:'',name:'perfagent.db',schema_revision:'0015_organizations',schema_up_to_date:true}};
   else if(p==='/api/run/available')data={k6:true};
   else if(p==='/api/tools')data={tools:['k6','locust','jmeter','gatling']};
@@ -488,7 +489,7 @@ async function main(){
    await check('Workspace sidebar loads the same mark as the favicon', "document.querySelector('.sb-top .perfagent-mark').src===document.querySelector('link[rel=icon][type*=svg]').href");
    // Shell (D1): light sidebar with the project switcher, one primary action, status bar.
    await check('Sidebar is the navy frame and holds the project switcher', "getComputedStyle(document.getElementById('sidebar')).backgroundImage.includes('linear-gradient') && document.getElementById('sidebar').contains(document.getElementById('projectPicker')) && document.querySelector('label[for=projectPicker]').textContent==='Project'");
-   await check('Header no longer carries the project switcher', "!document.querySelector('.maintop select')");
+   await check('Header no longer carries the project switcher', "!document.querySelector('.maintop #projectPicker') && !document.querySelector('.members-dialog')");
    await check('Sidebar lists the daily destinations in order', "[...document.querySelectorAll('.sb-destinations .sb-lbl')].map(e=>e.textContent).join(',')==='Home,Projects,Tests,Runs,Dashboard'");
    await check('New test is the one primary action in the sidebar', "getComputedStyle(document.querySelector('.sb-new-test')).backgroundColor==='rgb(91, 69, 224)' && [...document.querySelectorAll('#sidebar .sb-item:not(.sb-new-test)')].every(b=>getComputedStyle(b).backgroundColor!=='rgb(91, 69, 224)')");
    await check('Tools group is open and lists integrations, monitoring and settings', "document.querySelector('.sb-more').textContent.trim()==='Tools' && !document.getElementById('sidebarMore').hidden && ['integrations','monitoring','activity','settings'].every(v=>document.querySelector('#sidebarMore [data-view='+v+']'))");

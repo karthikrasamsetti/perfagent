@@ -74,7 +74,26 @@ Every customer record (projects, tests, scripts, runs, reports, audit entries, A
 - In managed (hosted) mode, code that runs without an organization cannot read or write customer data at all; it fails instead of returning everything.
 - `tenancy.unscoped()` lifts the filter for platform tasks that must see every organization. Use it only for that.
 
-Upgrading creates the `organizations` table and assigns all existing data to `local`. Sign-in with several organizations, PostgreSQL row-level security and a generated cross-organization test for every route follow in phases O2 and O3 of the [redesign and organizations plan](../status/plan-redesign-and-organizations.md).
+Upgrading creates the `organizations` table and assigns all existing data to `local`.
+
+### Members and roles in hosted workspaces
+
+In managed mode the sign-in gateway says who the person is; PerfAgent decides which organization and role each request acts in ([`api/organizations.py`](../../src/perfagent/api/organizations.py)):
+
+| Role | Can |
+| --- | --- |
+| Viewer | Read projects, tests and reports |
+| Member | Also create, change and run tests |
+| Admin | Also invite people, change roles and remove members |
+| Owner | Also grant or remove the owner role. Every organization keeps at least one owner |
+
+- A request acts in the organization named by the `X-PerfAgent-Org` header, or the person's first organization. Asking for an organization you are not a member of returns 404.
+- People listed in `PERFAGENT_WORKSPACE_MEMBERS` become owners of the local organization the first time they sign in, so existing deployments keep working.
+- Someone who belongs to no organization yet can only call `/api/me`, accept an invitation or create an organization.
+- Invitations are one-time tokens that expire after seven days; only a SHA-256 hash is stored.
+- `PERFAGENT_PROJECT_GRANTS` still applies to the people it names; everyone else gets project access from their role (viewer reads, member and above edit).
+
+PostgreSQL row-level security and a generated cross-organization test for every route follow in phase O3 of the [redesign and organizations plan](../status/plan-redesign-and-organizations.md).
 
 ## API reference
 

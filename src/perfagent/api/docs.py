@@ -49,6 +49,9 @@ redacted first (secrets, personal data, hosts).
 
 # Group name -> description. The order here is the order in the docs.
 TAGS: list[dict] = [
+    {"name": "Organizations",
+     "description": "Who is signed in, the organizations they belong to, members and their "
+                    "roles (owner, admin, member, viewer), and invitations."},
     {"name": "Conversation",
      "description": "The multi-turn planning chat. Builds a draft plan with the user; "
                     "never generates a script or sends load."},
@@ -106,6 +109,22 @@ def _e(tag, summary, description, access="read", uses_ai=False, returns="Success
 
 
 ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
+    ("GET", "/api/me"): _e("Organizations", "Who am I",
+        "The signed-in person, the organization this request acts in with their role, and every organization they belong to. Local mode reports the built-in local organization."),
+    ("POST", "/api/organizations"): _e("Organizations", "Create an organization",
+        "Create an organization with a unique address name; the creator becomes its owner. Hosted workspaces only.", "write"),
+    ("GET", "/api/organization/members"): _e("Organizations", "List members",
+        "Members of the current organization with their roles. Admins and owners also see open invitations."),
+    ("POST", "/api/organization/invitations"): _e("Organizations", "Invite someone",
+        "Invite an email address with a role. Returns a one-time token once; only its hash is stored. Admins and owners only.", "write"),
+    ("DELETE", "/api/organization/invitations/{invitation_id}"): _e("Organizations", "Revoke an invitation",
+        "Revoke an open invitation in the current organization. Admins and owners only.", "write"),
+    ("POST", "/api/invitations/accept"): _e("Organizations", "Accept an invitation",
+        "Join the organization an invitation is for. Each token works once and expires after seven days.", "write"),
+    ("PATCH", "/api/organization/members/{user_id}"): _e("Organizations", "Change a member's role",
+        "Change a member's role. Only owners grant or remove the owner role, and one owner always remains.", "write"),
+    ("DELETE", "/api/organization/members/{user_id}"): _e("Organizations", "Remove a member",
+        "Remove someone from the current organization. The last owner cannot be removed.", "write"),
     ("GET", "/api/projects/{project_id}/schedules/{plan_id}"): _e("Integrations", "Read a saved regression schedule", "Read the opt-in schedule and most recent dispatch status for a saved test.", "read"),
     ("PUT", "/api/projects/{project_id}/schedules/{plan_id}"): _e("Integrations", "Schedule a saved regression test", "Schedule a reviewed GitHub workload and pin the committed script and workflow configuration.", "write"),
     ("DELETE", "/api/projects/{project_id}/schedules/{plan_id}"): _e("Integrations", "Disable a regression schedule", "Disable future scheduled dispatches for this project test.", "write"),

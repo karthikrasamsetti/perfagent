@@ -56,4 +56,5 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 markers = [
     "k6: runs the real k6 binary (slow); skip locally with -m \"not k6\"",
+    "real_engine: exercises perfagent.db.models.get_engine directly instead of the per-test database",
 ]

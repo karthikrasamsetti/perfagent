@@ -4,11 +4,13 @@ from fastapi import HTTPException, Request
 
 from perfagent.api import access
 from perfagent.db import PlanRow, RunResultRow, ScriptRow, get_session
+from perfagent.db.models import ProjectRow
 
 # Endpoints with no project data, including execution routes with their own managed denial.
 _WORKSPACE_ROUTES = {
     ("GET", "/api/tools"),
     ("GET", "/api/workspace/session"),
+    ("GET", "/api/health"),
     ("GET", "/api/run/available"),
     ("GET", "/api/projects"),
     ("POST", "/api/preflight"),
@@ -19,6 +21,15 @@ _WORKSPACE_ROUTES = {
     ("POST", "/api/validation/explain"),
     ("POST", "/api/scripts/{script_id}/run"),
     ("POST", "/api/jenkins/trigger"),
+    # Organization routes check membership and role themselves (api/organizations.py).
+    ("GET", "/api/me"),
+    ("POST", "/api/organizations"),
+    ("GET", "/api/organization/members"),
+    ("POST", "/api/organization/invitations"),
+    ("DELETE", "/api/organization/invitations/{invitation_id}"),
+    ("POST", "/api/invitations/accept"),
+    ("PATCH", "/api/organization/members/{user_id}"),
+    ("DELETE", "/api/organization/members/{user_id}"),
 }
 _QUERY_SCOPED = {
     ("GET", "/api/plans"),
@@ -46,13 +57,42 @@ _PROJECT_ROUTES = {
 }
 
 
+class _OrganizationGrants(dict):
+    """Project grants that follow the person's role in the current organization.
+
+    A viewer reads; a member, admin or owner edits. Only projects that exist in the current
+    organization are granted: the data layer never finds another organization's project.
+    """
+
+    whole_organization = True  # every project the data layer returns is granted
+
+    def __init__(self, role: str) -> None:
+        super().__init__()
+        self.level = "viewer" if role == "viewer" else "editor"
+
+    def get(self, project_id, default=None):
+        if not project_id:
+            return default
+        with get_session() as session:
+            return self.level if session.get(ProjectRow, project_id) is not None else default
+
+
 def project_grants(request: Request) -> dict | None:
-    """Return grants keyed by project ID, or None for local mode."""
+    """Return grants keyed by project ID, or None for local mode.
+
+    Explicit PERFAGENT_PROJECT_GRANTS entries still apply to the people they name; everyone
+    else gets the access their organization role allows.
+    """
     settings = access.get_settings()
     if settings.perfagent_access_mode == "local":
         return None
     principal = getattr(request.state, "principal", None)
-    return settings.perfagent_project_grants.get(principal.subject, {}) if principal else {}
+    if principal is None:
+        return {}
+    if principal.subject in settings.perfagent_project_grants:
+        return settings.perfagent_project_grants[principal.subject]
+    found = getattr(request.state, "organization", None)
+    return _OrganizationGrants(found["role"]) if found else {}
 
 
 def enforce_project_access(request: Request) -> None:
