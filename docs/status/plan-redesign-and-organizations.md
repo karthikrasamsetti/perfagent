@@ -2,7 +2,7 @@
 
 [Back to PerfAgent](../../README.md) · [Roadmap](roadmap.md) · [Feature tracker](feature-tracker.md)
 
-Status: in progress. D0 (design system) is done; D1 (shell) is next. Written 30 November 2026 from a review of every screen and the access, data and execution code at `develop`.
+Status: in progress. D0 (design system) and D1 (shell) are done; organization URLs moved to O1. Next: D2 (Report and Live run). Written 30 November 2026 from a review of every screen and the access, data and execution code at `develop`.
 
 This plan covers two pieces of work that must be designed together:
 

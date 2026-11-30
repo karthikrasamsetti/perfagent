@@ -13,6 +13,7 @@ import { ActivityPage } from '../pages/ActivityPage'
 import { AdminPage } from '../pages/AdminPage'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
+import { StatusBar } from './StatusBar'
 import { WorkspaceDialogs } from './WorkspaceDialogs'
 
 export function WorkspaceLayout() {
@@ -56,6 +57,7 @@ return <>
 <ExternalRunPage />
 <RunsPage />
 </main>
+<StatusBar />
 </div>
 </div>
 <WorkspaceDialogs />

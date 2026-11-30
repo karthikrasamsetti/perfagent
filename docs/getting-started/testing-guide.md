@@ -14,7 +14,7 @@ You need three terminals, all in the project folder with the virtual environment
 | 2 · Sample target | `uv run python -m perfagent.sample_target.app` | `PerfAgent sample target on http://127.0.0.1:8000` |
 | 3 · Spare | `curl http://127.0.0.1:8000/health` | `{"status": "ok"}` |
 
-Open **http://127.0.0.1:8080/workspace**. Create a project called `Guide` (Projects → New project) and select it in the header.
+Open **http://127.0.0.1:8080/workspace**. Create a project called `Guide` (Projects → New project) and choose it under **Project** at the top of the sidebar.
 
 ### What the sample target does
 
@@ -42,19 +42,19 @@ Open **http://127.0.0.1:8080/workspace**. Create a project called `Guide` (Proje
 
 ## 1. Smoke test: does the journey work at all? (3 minutes)
 
-1. **Create test** → name it `Smoke health`.
+1. **New test** → name it `Smoke health`.
 2. Under **What do you need to prove?**, choose **Smoke**. The workload becomes 1 user for 10 seconds, and the requirement box fills with `No errors` and `p95 under 2000 ms`.
 3. **Target URL:** `http://127.0.0.1:8000`. Under **Requests in this journey**, set the request to `GET /health`.
 4. Click **Draft plan**.
 5. **Review plan:** under *What must be true?*, both requirements show a green **Measured** badge. Click **Approve & continue to Verify**.
 6. **Verify:** each check turns green. Click **Start load test**.
-7. **Report** (opens when the run finishes): the header reads *SMOKE TEST · Does the journey work at all?*, then **All 2 requirements met**. The scorecard shows two green cards.
+7. **Report** (opens when the run finishes): the header reads *Smoke test · Does the journey work at all?*, then **All 2 requirements met**. The scorecard shows two green cards.
 
 ✅ Pass if: two green requirement cards and a green "Test passed" or "All requirements met" headline.
 
 ## 2. Requirements tracing: a requirement that fails (6 minutes)
 
-1. **Create test** → `Orders release`. Choose **Release check**.
+1. **New test** → `Orders release`. Choose **Release check**.
 2. Target `http://127.0.0.1:8000`, request `POST /orders`, body `{"sku": "A1"}`. Under the request, set the check field to `orderId`.
 3. Replace the requirement lines with:
    ```text
@@ -77,7 +77,7 @@ Open **http://127.0.0.1:8080/workspace**. Create a project called `Guide` (Proje
 
 ## 3. Breaking point: how much load can we take? (5 minutes)
 
-1. **Create test** → `Search capacity`. Choose **Breaking point**.
+1. **New test** → `Search capacity`. Choose **Breaking point**.
 2. Target `http://127.0.0.1:8000`, request `GET /search`, query parameters `{"q": "item"}`.
 3. Set the requirement lines to `Search p95 under 200 ms` and `Error rate below 1%`.
 4. Under **Traffic and duration**, set *How to schedule* to **Ramp journey starts per second**:
@@ -96,7 +96,7 @@ Open **http://127.0.0.1:8080/workspace**. Create a project called `Guide` (Proje
 
 ## 4. Rate limit: does throttling start where expected? (4 minutes)
 
-1. **Create test** → `Gateway limit`. Choose **Rate limit**. The schedule becomes journey starts per second, 10/s then 30/s.
+1. **New test** → `Gateway limit`. Choose **Rate limit**. The schedule becomes journey starts per second, 10/s then 30/s.
 2. Target `http://127.0.0.1:8000`, request `GET /limited`. Keep the template requirement lines.
 3. Draft → Approve → Verify → **Start load test**.
 4. **Report:**
@@ -108,7 +108,7 @@ Open **http://127.0.0.1:8080/workspace**. Create a project called `Guide` (Proje
 
 ## 5. Planned peak with the seasonal calculator (5 minutes)
 
-1. **Create test** → `Holiday peak`. Choose **Planned peak**. The schedule becomes requests per second with a ramp, and *Calculate from a previous peak* opens.
+1. **New test** → `Holiday peak`. Choose **Planned peak**. The schedule becomes requests per second with a ramp, and *Calculate from a previous peak* opens.
 2. In the calculator, enter last year's peak `4` req/s and a multiplier `2.5`, then apply it. The target becomes `10` req/s, and the requirement line `Sustains 10 req/s` appears.
 3. Target `http://127.0.0.1:8000`, request `GET /products`.
 4. Draft → Approve → Verify → Start load test (5 minutes; set the duration to `60` to save time).
@@ -124,7 +124,7 @@ Open **http://127.0.0.1:8080/workspace**. Create a project called `Guide` (Proje
 
 ## 7. Correlation and auth: a two-step journey (5 minutes)
 
-1. **Create test** → `Account journey`, choose **Release check**.
+1. **New test** → `Account journey`, choose **Release check**.
 2. Requests in order:
    1. `POST /login`, body `{"username": "ada", "password": "x"}`. Capture `token` from the JSON response.
    2. `GET /account`, header `{"Authorization": "Bearer ${token}"}`.
@@ -147,7 +147,7 @@ Open **http://127.0.0.1:8080/workspace**. Create a project called `Guide` (Proje
 
 DummyJSON (`https://dummyjson.com`) is a free public fake API. Use it for **Verify** and the **Smoke** scenario only, because its operators have not agreed to load tests.
 
-1. **Create test** → `DummyJSON smoke`, choose **Smoke**, target `https://dummyjson.com`.
+1. **New test** → `DummyJSON smoke`, choose **Smoke**, target `https://dummyjson.com`.
 2. Requests:
    1. `POST /auth/login`, body `{"username": "emilys", "password": "emilyspass"}`. These are DummyJSON's published demo credentials. Capture `accessToken`.
    2. `GET /auth/me`, header `{"Authorization": "Bearer ${accessToken}"}`. Check field `id`.

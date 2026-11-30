@@ -125,6 +125,8 @@ async function main(){
   }else if(p.endsWith('/project'))data={plan_id:'named-plan',project_id:body.project_id};
   else if(p==='/api/usage/total')data={tokens:820,cost_usd:.002};
   else if(p==='/api/workspace/session')data={managed:false};
+  else if(p==='/api/health')data={status:'ok',database:{backend:'sqlite',host:'',name:'perfagent.db',schema_revision:'0014_plan_ai_draft',schema_up_to_date:true}};
+  else if(p==='/api/run/available')data={k6:true};
   else if(p==='/api/tools')data={tools:['k6','locust','jmeter','gatling']};
   else if(p==='/api/plans/plan-a/github-actions/prelaunch')data={ready:true,commit:'a'.repeat(40),script_id:'version-latest',script_identity:'matched',files:[{label:'Script',path:'commerce/tests/checkout/loadtest.js',present:true}],problems:[]};
   else if(p==='/api/plans/plan-a/github-actions')data=req.method==='POST'
@@ -481,6 +483,14 @@ async function main(){
    await check('Escape closes account disclosure and restores focus', "!document.querySelector('.workspace-account').open && document.activeElement===document.querySelector('.workspace-account summary')");
    await check('Workspace Home distinguishes its sample comparison and keeps the main actions visible', "document.querySelector('.home-comparison header span').textContent==='Sample' && document.querySelector('.home-comparison footer strong').textContent==='Budget breached' && document.querySelector('.home-lead .btnrow button').textContent.includes('Create a test')");
    await check('Workspace sidebar loads the same mark as the favicon', "document.querySelector('.sb-top .perfagent-mark').src===document.querySelector('link[rel=icon][type*=svg]').href");
+   // Shell (D1): light sidebar with the project switcher, one primary action, status bar.
+   await check('Sidebar is light and holds the project switcher', "getComputedStyle(document.getElementById('sidebar')).backgroundColor==='rgb(255, 255, 255)' && document.getElementById('sidebar').contains(document.getElementById('projectPicker')) && document.querySelector('label[for=projectPicker]').textContent==='Project'");
+   await check('Header no longer carries the project switcher', "!document.querySelector('.maintop select')");
+   await check('Sidebar lists the daily destinations in order', "[...document.querySelectorAll('.sb-destinations .sb-lbl')].map(e=>e.textContent).join(',')==='Home,Projects,Tests,Runs,Dashboard'");
+   await check('New test is the one primary action in the sidebar', "getComputedStyle(document.querySelector('.sb-new-test')).backgroundColor==='rgb(91, 69, 224)' && [...document.querySelectorAll('#sidebar .sb-item:not(.sb-new-test)')].every(b=>getComputedStyle(b).backgroundColor!=='rgb(91, 69, 224)')");
+   await check('Tools group is open and lists integrations, monitoring and settings', "document.querySelector('.sb-more').textContent.trim()==='Tools' && !document.getElementById('sidebarMore').hidden && ['integrations','monitoring','activity','settings'].every(v=>document.querySelector('#sidebarMore [data-view='+v+']'))");
+   await check('Status bar states the workspace, load engine and data in words', "(()=>{const v=[...document.querySelectorAll('.statusbar-item')].map(i=>i.querySelector('.statusbar-label').textContent+': '+i.querySelector('.statusbar-value').textContent);return v.join(' | ')==='Workspace: Local | Load engine: k6 ready | Data: SQLite, saved'})()");
+   await check('Status bar stays at the bottom of the window', "(()=>{const r=document.querySelector('.statusbar').getBoundingClientRect();return Math.abs(r.bottom-innerHeight)<2})()");
    await capture('home');
    await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
    await check('Home fits a narrow viewport','document.documentElement.scrollWidth<=390');
@@ -551,7 +561,10 @@ async function main(){
    ).reduce((total,n,i)=>total+n*[0.2126,0.7152,0.0722][i],0);
    return [...document.querySelectorAll('#stepper .step')].every(step=>{
      const text=luminance(getComputedStyle(step.querySelector('.sub')).color);
-     const surface=luminance(getComputedStyle(step).backgroundColor);
+     // The visible surface is the nearest ancestor with an opaque background.
+     let node=step,bg=getComputedStyle(node).backgroundColor;
+     while(node&&(bg.endsWith(', 0)')||bg==='transparent')){node=node.parentElement;bg=node?getComputedStyle(node).backgroundColor:'rgb(255, 255, 255)';}
+     const surface=luminance(bg);
      return (Math.max(text,surface)+0.05)/(Math.min(text,surface)+0.05)>=4.5;
    });
  })()`);

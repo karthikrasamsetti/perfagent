@@ -14,7 +14,7 @@ A hands-on guide for QA engineers, developers, and release reviewers. Follow the
 | Local workspace | Open the [workspace](http://127.0.0.1:8080/workspace). | Create projects, generate scripts, and execute k6 against a target you’re authorized to test. |
 | Organization workspace | Follow the configured organization's sign-in or invitation flow. | The gateway handles identity and MFA. Hosted sign-in and managed execution require staging verification. |
 
-Use **Performance testing** to create a test or reopen the project workspace. **Results** groups the dashboard, monitoring and activity. Open **More → Project settings** to edit the selected project. [Screen map](../archive/workspace-screen-design.md)
+Choose the project at the top of the sidebar, then **New test** to start one. **Home**, **Projects**, **Tests**, **Runs** and **Dashboard** are the daily destinations. **Tools** holds integrations, monitoring, activity, script import, project settings and administration. The status bar at the bottom says whether the load engine is ready and whether data is being saved. [Screen map](../archive/workspace-screen-design.md)
 
 The screenshots use sample data. Open the [screenshot gallery](screenshots.md) for mobile views and additional screens.
 
@@ -55,7 +55,7 @@ Duplicate the exercise as a separate test, change the response check from `order
 
 | Where | Features and how to use them | What they give you |
 | --- | --- | --- |
-| **Projects / Project workspace** | Create and open a project. Search its Test Library, choose **Resume review** or **Verify script**, open the latest report, or inspect the Git framework tree. | Keeps workloads, scripts, and results together by application. |
+| **Projects / Tests** | Create and open a project. Search its Test Library, choose **Resume review** or **Verify script**, open the latest report, or inspect the Git framework tree. | Keeps workloads, scripts, and results together by application. |
 | **Describe** | Enter endpoints manually, import OpenAPI/Swagger, Postman, or HAR, or use conversation mode with a configured provider. Enter target, request methods, paths, traffic model, and any known response checks. | Creates a draft from the information available about the application. Imported routes, sample bodies, and credentials need review. |
 | **Describe → Traffic and duration** | Set VUs, journey-start rate, or HTTP request-rate goal where supported. Choose the duration and phases. Use **Plan from sampled traffic** for aggregate request counts. | Turns a performance question into a workload you can compare with observed traffic. |
 | **Review plan** | Check the AI rationale. Each section (Target, Journeys & response checks, Load & pass rules, Test data) has one **Edit** button; select **Done** to close it. Preview requests, then approve. | Makes the workload and assumptions explicit before execution. |

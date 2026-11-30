@@ -12,6 +12,8 @@ Next work follows `docs/status/plan-redesign-and-organizations.md` (agreed 2026-
 
 D0 is done (2026-11-30): `frontend/src/design/` holds tokens, base components and the trace; `/design-system` shows them; IBM Plex replaced Geist; legacy colour variables point at the `--pa-*` tokens; all-caps labels and decorative shadows are gone app-wide. 317 browser checks pass (13 new). Next is D1, the shell.
 
+D1 is done (2026-11-30): light sidebar with the project switcher (`#projectPicker` moved from the header), a single **New test** action, Home / Projects / Tests / Runs / Dashboard, and a collapsible **Tools** group (`#sidebarMore`, open by default); the header keeps `#viewTitle`, Help and the account menu; a status bar (`components/StatusBar.tsx`) reads `/api/health`, `/api/run/available` and `/api/workspace/session`; the workflow stepper is one connected track. The `history` view is now titled **Tests**. Organization URLs (`/o/<org>/…`) move to O1 with the organization model. 324 browser checks pass.
+
 All five Claude feature branches are integrated into `feat/observability`. The original React Review work is checkpointed at `3b5badf`. The temporary worktrees have been removed and their branch history is preserved.
 
 **Describe** accepts a target and goal, request imports, request headers and query parameters, response expectations and workload presets. The collection importer carries observed evidence through to drafting. The ten-case offline rules evaluation scores 78%. The rules planner still struggles with dependent requests when the inputs omit evidence of their relationship.
