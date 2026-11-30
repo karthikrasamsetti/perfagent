@@ -18,7 +18,7 @@
 }
 
 #root { min-height: 100vh; }
-body { font-family: 'Geist Variable', system-ui, -apple-system, sans-serif; font-size: 15px; }
+body { font-family: var(--pa-font-sans); font-size: 15px; }
 :where(code, pre, kbd, samp), #root :is(code.k,pre,.dep) { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
 .spa-loading { position: fixed; inset: 0; z-index: 5000; background: #f7f8fc; color: #343055; padding: clamp(24px,6vw,70px); }
 .spa-loading > span { display: block; margin: 0 auto 18px; max-width: 960px; font-size: 13px; font-weight: 650; }
