@@ -39,6 +39,10 @@ def run_worker_job(
                         str(summary),
                         "-e",
                         f"BASE_URL={endpoint}",
+                        # The script folder is read-only here; the summary export above
+                        # already captures the results.
+                        "-e",
+                        "PERFAGENT_SUMMARY_FILE=off",
                         str(script),
                     ],
                     env=k6_process_environment(scratch),

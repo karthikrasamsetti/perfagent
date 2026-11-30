@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from perfagent.contracts.artifacts import PlanArtifact
 from perfagent.contracts.load_model import LoadModel, LoadProfile, Stage, Threshold
+from perfagent.planner.evidence import apply_evidence, frequent_journey
 from perfagent.planner.profile import build_profile
 from perfagent.planner.prompts import SYSTEM_PROMPT, build_user_prompt
 from perfagent.planner.spec import PlanRequest
@@ -66,11 +67,16 @@ _LATENCY_METRICS = {"p50_ms", "p90_ms", "p95_ms", "p99_ms", "avg_ms", "median_ms
 def _sanitize_thresholds(model: LoadModel) -> LoadModel:
     """Fix or drop nonsensical thresholds so the pass/fail criteria are meaningful."""
     fixed: list[Threshold] = []
-    seen_metrics: set[str] = set()
+    seen_metrics: set[tuple[str, str, str]] = set()
+    step_names = {step.name for scenario in model.scenarios for step in scenario.steps}
+    journey_names = {scenario.name for scenario in model.scenarios}
     for th in model.thresholds:
-        if th.metric in seen_metrics:
-            continue  # drop duplicate metric
-        seen_metrics.add(th.metric)
+        key = (th.metric, th.step, th.journey)
+        if key in seen_metrics:
+            continue  # drop duplicate metric for the same scope
+        if (th.step and th.step not in step_names) or (th.journey and th.journey not in journey_names):
+            continue  # a rule for a request or journey that is not in the plan
+        seen_metrics.add(key)
 
         if th.metric == "error_rate":
             # error_rate is a fraction 0..1. "< 1" (100%) or "< 0" is meaningless.
@@ -84,14 +90,18 @@ def _sanitize_thresholds(model: LoadModel) -> LoadModel:
             if th.value <= 0:
                 th.value = 500.0
             fixed.append(th)
+        elif th.metric == "checks_rate":
+            # share of checks that must pass, 0..1, as a lower bound
+            if th.op in (">", ">="):
+                fixed.append(th)
         else:
             # unknown metric — drop it (the verdict would be INCONCLUSIVE otherwise)
             continue
 
     # ensure at least a basic, meaningful pass criterion exists
-    if not any(t.metric == "error_rate" for t in fixed):
+    if not any(t.metric == "error_rate" and not t.step and not t.journey for t in fixed):
         fixed.append(Threshold(metric="error_rate", op="<", value=0.05))
-    if not any(t.metric in _LATENCY_METRICS for t in fixed):
+    if not any(t.metric in _LATENCY_METRICS and not t.step and not t.journey for t in fixed):
         fixed.append(Threshold(metric="p95_ms", op="<=", value=500))
 
     model.thresholds = fixed
@@ -104,6 +114,8 @@ def _apply_endpoint_inputs(model: LoadModel, request: PlanRequest) -> None:
     for scenario in model.scenarios:
         for step in scenario.steps:
             endpoint = endpoints[(step.method, step.path)]
+            step.headers.update(endpoint.headers)
+            step.query_params.update(endpoint.query_params)
             if endpoint.example_body is not None:
                 step.body = endpoint.example_body
             if endpoint.assertions is not None:
@@ -145,6 +157,17 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
             target_request_rate=request.target_request_rate,
             pre_allocated_vus=request.max_users,
         )
+        if request.ramp_request_rate:
+            from perfagent.contracts.load_model import ExecutorOptions, RateStage
+            ramp = max(1, request.duration_seconds // 5)
+            hold = request.duration_seconds - 2 * ramp
+            model.load_profile = LoadProfile(
+                stages=model.load_profile.stages, target_request_rate=request.target_request_rate,
+                pre_allocated_vus=request.max_users,
+                executor_options=ExecutorOptions(executor="ramping-arrival-rate", start_rate=0, rate_stages=[
+                    RateStage(duration_seconds=ramp, target_rate=request.target_request_rate),
+                    RateStage(duration_seconds=hold, target_rate=request.target_request_rate),
+                    RateStage(duration_seconds=ramp, target_rate=0)]))
     elif request.executor_options:
         model.load_profile = LoadProfile(
             stages=[Stage(duration_seconds=request.duration_seconds, target_users=request.max_users)],
@@ -152,6 +175,9 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
         )
     elif request.stages is not None:
         model.load_profile.stages = request.stages
+
+    # 2b. Import evidence: captures for detected correlations, status/field checks.
+    apply_evidence(model, request)
 
     # 3. Collapse duplicate/near-identical scenarios (no fake journeys from thin input).
     model = _collapse_duplicate_scenarios(model)
@@ -171,6 +197,13 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
         if not any(k.lower() == "authorization" for k in headers):
             headers["Authorization"] = "Bearer ${" + auth_var + "}"
             model.headers = headers
+
+    model.test_intent = request.test_intent
+
+    # 6. Trace the tester's success criteria to checks and pass rules.
+    from perfagent.planner.criteria import link_success_criteria
+    link_success_criteria(model, request.success_criteria, request.endpoints,
+                          tighten_rules=request.thresholds is None)
 
     return model
 
@@ -195,4 +228,46 @@ def draft_plan(request: PlanRequest, provider: LLMProvider) -> PlanArtifact:
     raise DraftEndpointMismatch(feedback.strip())
 
 
-__all__ = ["draft_plan", "PlanRequest"]
+def _step_name(endpoint) -> str:
+    if endpoint.description and endpoint.description.strip():
+        return endpoint.description.strip()[:80]
+    path = endpoint.path.split("?")[0].strip("/") or "home"
+    return f"{endpoint.method.value} {path}"[:80]
+
+
+def draft_plan_without_ai(request: PlanRequest) -> PlanArtifact:
+    """A plan built only from what the user supplied, for workspaces without an AI provider.
+
+    One journey runs the requests in the order given, with a short realistic pause and
+    the same deterministic load, threshold and target controls as an AI draft. Nothing
+    is invented: captures, checks and a second journey are added only from import
+    evidence (detected correlations, expected statuses, call counts).
+    """
+    from perfagent.contracts.load_model import Scenario, Step, ThinkTime
+
+    seen: dict[str, int] = {}
+    steps = []
+    for endpoint in request.endpoints:
+        name = _step_name(endpoint)
+        seen[name] = seen.get(name, 0) + 1
+        steps.append(Step(
+            name=name if seen[name] == 1 else f"{name} ({seen[name]})",
+            method=endpoint.method, path=endpoint.path,
+            body=endpoint.example_body, headers=endpoint.headers, query_params=endpoint.query_params, assertions=endpoint.assertions or [],
+        ))
+    think_time = ThinkTime(min_seconds=1.0, max_seconds=3.0)
+    scenarios = [Scenario(name="Main journey", weight=1.0, steps=steps, think_time=think_time)]
+    extra = frequent_journey(request, steps, think_time)
+    if extra is not None:
+        scenarios.append(extra)
+    model = LoadModel(
+        target_base_url=request.target_base_url,
+        scenarios=scenarios,
+        load_profile=build_profile(profile_type=request.profile_type, peak_users=request.max_users,
+                                   total_seconds=request.duration_seconds),
+        thresholds=[],
+    )
+    return PlanArtifact(load_model=_apply_deterministic_controls(model, request))
+
+
+__all__ = ["draft_plan", "draft_plan_without_ai", "PlanRequest"]

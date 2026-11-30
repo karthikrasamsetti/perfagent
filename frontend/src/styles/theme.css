@@ -1,0 +1,110 @@
+/* PerfAgent design system — loaded last.
+
+   One meaning per colour, everywhere:
+     brand (violet)  the next thing to do: primary buttons, current step, focus
+     ok (green)      passed, ready, measured, done
+     danger (red)    failed, blocked, must fix, stop
+     warn (amber)    needs attention, not measured, inconclusive
+     info (blue)     neutral information and in-progress work
+   Text colours meet WCAG AA (4.5:1) on their tinted backgrounds. */
+
+:root {
+  --brand: #5b3df5; --brand-d: #4327d4; --brand-dd: #2f1aa6; --brand-l: #f2efff; --brand-ring: #cdc3ff;
+  --brand-grad: linear-gradient(135deg, #6a4cff 0%, #4f37e6 55%, #3d2bc9 100%);
+  --ok: #12a26a; --ok-d: #0b6b47; --ok-l: #e4f7ee; --ok-ring: #9fdcc0;
+  --danger: #d6323f; --danger-d: #a71d2a; --danger-l: #fdebed; --danger-ring: #f4b6bc;
+  --warn: #c27400; --warn-d: #8a4d00; --warn-l: #fff4de; --warn-ring: #f2cf8a;
+  --info: #1f6feb; --info-d: #1849a9; --info-l: #e9f1ff; --info-ring: #b8d0fb;
+  --ink: #141a2e; --muted: #5a6478; --line: #e3e6ef; --bg: #f5f6fb; --card: #ffffff;
+  --shadow-sm: 0 1px 2px rgb(20 26 46 / .06);
+  --shadow: 0 1px 2px rgb(20 26 46 / .05), 0 8px 24px rgb(20 26 46 / .06);
+  --shadow-lg: 0 18px 48px rgb(20 26 46 / .14);
+  --radius: 16px; --radius-sm: 10px;
+  /* Legacy names: brand surfaces keep working, status classes below use the semantic tokens. */
+  --teal: var(--brand); --teal-d: var(--brand-d); --teal-l: var(--brand-l); --teal-ring: var(--brand-ring);
+  --amber: var(--warn-d); --amber-l: var(--warn-l); --amber-line: var(--warn-ring);
+  --red: var(--danger-d); --red-l: var(--danger-l); --blue: var(--info-d); --blue-l: var(--info-l);
+}
+
+body { background: var(--bg); color: var(--ink); }
+.card { border-radius: var(--radius); border-color: var(--line); box-shadow: var(--shadow); }
+a { color: var(--brand-d); }
+:focus-visible { outline: 3px solid var(--brand-ring); outline-offset: 2px; }
+input:focus, select:focus, textarea:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-ring); }
+
+/* ---------- Buttons: one strong primary per screen ---------- */
+.btn { background: var(--brand-grad); color: #fff; border: 0; box-shadow: 0 1px 2px rgb(47 26 166 / .25), 0 4px 14px rgb(79 55 230 / .22);
+  transition: transform .12s ease, box-shadow .12s ease, filter .12s ease; }
+.btn:hover:not(:disabled) { background: var(--brand-grad); filter: brightness(1.06); box-shadow: 0 2px 4px rgb(47 26 166 / .28), 0 8px 22px rgb(79 55 230 / .3); }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:disabled { filter: grayscale(.6); opacity: .55; box-shadow: none; }
+.btn.ghost { background: #fff; color: var(--brand-d); border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
+.btn.ghost:hover:not(:disabled) { background: var(--brand-l); border-color: var(--brand-ring); filter: none; box-shadow: var(--shadow-sm); }
+.btn.amber { background: var(--brand-grad); color: #fff; }
+.btn.danger { background: var(--danger); color: #fff; border: 0; box-shadow: 0 4px 14px rgb(214 50 63 / .28); }
+.btn.danger:hover:not(:disabled) { background: var(--danger-d); filter: none; }
+.btn.danger:disabled { background: var(--danger-l); color: var(--danger-d); opacity: .7; box-shadow: none; }
+/* The action that moves the test forward on each step. */
+#planBtn, #genBtn, #runBtn, #rerunBtn { min-height: 46px; padding-inline: 22px; font-size: 15px; font-weight: 700; border-radius: 12px; }
+
+/* ---------- Status: pills, chips, notes, findings ---------- */
+.pill.pass, .status-chip.pass, .rv-chip.ok { background: var(--ok-l); color: var(--ok-d); }
+.pill.fail, .status-chip.fail { background: var(--danger-l); color: var(--danger-d); }
+.pill.na, .status-chip.na { background: var(--warn-l); color: var(--warn-d); }
+.status-chip.running { background: var(--info-l); color: var(--info-d); }
+.note.ok { background: var(--ok-l); color: var(--ok-d); border: 1px solid var(--ok-ring); }
+.note.info { background: var(--info-l); color: var(--info-d); border: 1px solid var(--info-ring); }
+.note.warn { background: var(--warn-l); color: var(--warn-d); border: 1px solid var(--warn-ring); }
+.note.err { background: var(--danger-l); color: var(--danger-d); border: 1px solid var(--danger-ring); }
+.statusline.ok { color: var(--ok-d); }
+.statusline.err { color: var(--danger-d); }
+.verify-check:has(.note.ok:not([style*="none"])) .verify-check-icon { background: var(--ok); border-color: var(--ok); }
+.review-finding[data-severity="error"] { background: var(--danger-l); border-left-color: var(--danger); }
+.review-finding[data-severity="warning"] { background: var(--warn-l); border-left-color: var(--warn); }
+.review-finding[data-severity="info"] { background: var(--info-l); border-left-color: var(--info); }
+.review-finding[data-severity="info"] .finding-badge { color: var(--info-d); }
+
+/* ---------- Workflow stepper: done is green, current is brand ---------- */
+.app .stepper .step { border: 1px solid var(--line); background: #fff; transition: background-color .15s, border-color .15s, box-shadow .15s; }
+.app .stepper .step .num { background: #eef0f6; color: var(--muted); border: 0; }
+.app .stepper .step.done { border-color: var(--ok-ring); background: var(--ok-l); }
+.app .stepper .step.done .num { background: var(--ok); color: transparent; position: relative; }
+.app .stepper .step.done .num::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-weight: 800; }
+.app .stepper .step.active { border-color: var(--brand); background: var(--brand-l); box-shadow: 0 0 0 3px var(--brand-ring); }
+.app .stepper .step.active .num { background: var(--brand-grad); color: #fff; }
+.app .stepper .step.active .lbl { color: var(--brand-dd); }
+
+/* ---------- Numbers that matter ---------- */
+.kpi { border-radius: 12px; border: 1px solid var(--line); background: #fff; position: relative; overflow: hidden; }
+.kpi::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: var(--brand-grad); opacity: .85; }
+.kpi-v { color: var(--ink); }
+.report-result > #kpiGrid .kpi::before { opacity: .6; }
+.report-kpi-limit { color: var(--muted); }
+
+/* ---------- Requirements and scenarios carry the semantic colours ---------- */
+.req-card { box-shadow: var(--shadow-sm); }
+.req-card.pass { border-inline-start-color: var(--ok); background: linear-gradient(180deg, #fff 60%, var(--ok-l)); }
+.req-card.fail { border-inline-start-color: var(--danger); background: linear-gradient(180deg, #fff 60%, var(--danger-l)); }
+.req-card.na { border-inline-start-color: var(--warn); background: linear-gradient(180deg, #fff 60%, var(--warn-l)); }
+.criterion.covered { border-inline-start-color: var(--ok); }
+.criterion.uncovered { border-inline-start-color: var(--warn); background: linear-gradient(90deg, var(--warn-l), #fff 40%); }
+.criterion.broken { border-inline-start-color: var(--danger); background: linear-gradient(90deg, var(--danger-l), #fff 40%); }
+.criterion-links li { background: var(--ok-l); color: var(--ok-d); }
+.criterion-links li.missing { background: var(--danger-l); color: var(--danger-d); }
+.report-question { color: var(--brand-d); text-transform: uppercase; letter-spacing: .06em; font-size: .76rem; }
+.report-answer { color: var(--ink); }
+
+.intent-card { border-radius: 14px; transition: border-color .15s, box-shadow .15s, transform .15s; }
+.intent-card:hover { border-color: var(--brand-ring); box-shadow: var(--shadow); transform: translateY(-1px); }
+.intent-card:has(input:checked) { border-color: var(--brand); background: var(--brand-l); box-shadow: 0 0 0 3px var(--brand-ring); }
+.intent-card input[type="radio"] { accent-color: var(--brand); }
+.intent-card strong { color: var(--brand-dd); font-size: 1rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn, .intent-card, .app .stepper .step { transition: none; }
+  .intent-card:hover { transform: none; }
+}
+
+/* Live run progress uses the brand; a finished run turns green. */
+.run-progress { background: #e9e6fb; border-radius: 999px; overflow: hidden; }
+.run-progress > span { background: var(--brand-grad); border-radius: 999px; }

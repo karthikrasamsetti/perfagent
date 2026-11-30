@@ -16,6 +16,7 @@ from perfagent.contracts.load_model import (
 )
 from perfagent.gitexport import ExportError, GitTarget, build_framework, publish, slugify
 from perfagent.gitexport.framework import render_export_script
+from perfagent.gitexport.publisher import GitPublishError
 
 SECRET = "Bearer sk-live-SUPERSECRET-123456"
 
@@ -196,6 +197,23 @@ def test_publish_to_empty_repo_then_update(bare_repo, monkeypatch):
     blob = subprocess.run(["git", "--git-dir", str(bare_repo), "log", "-p", "main"],
                           capture_output=True, text=True).stdout
     assert SECRET not in blob
+
+
+def test_publish_includes_the_selected_environment(bare_repo):
+    target = _target(bare_repo)
+    publish(target, _builder("checkout", _model(environment="staging")), "staging test")
+    assert "fw/environments/staging.env" in _remote_files(bare_repo)
+    assert "fw/environments/dev.env" in _remote_files(bare_repo)
+
+
+def test_rejected_first_push_preserves_remote_error(bare_repo):
+    hook = bare_repo / "hooks" / "pre-receive"
+    hook.write_bytes(b"#!/bin/sh\nprintf '%s\\n' 'fixture rejected the push' >&2\nexit 1\n")
+    hook.chmod(0o755)
+    with pytest.raises(GitPublishError, match="git push failed") as error:
+        publish(_target(bare_repo), _builder("one", _model()), "first commit")
+    assert "fixture rejected the push" in str(error.value)
+    assert "git pull failed" not in str(error.value)
 
 
 def test_publish_new_branch(bare_repo):

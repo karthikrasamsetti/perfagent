@@ -46,7 +46,8 @@ from perfagent.analyzer.baseline import compare, metrics_from_snapshot, no_basel
 from perfagent.analyzer.diagnostics import Finding, diagnose
 from perfagent.observability.correlation import correlate
 from perfagent.analyzer.verdict import evaluate_k6_summary
-from perfagent.analyzer.report_evidence import report_evidence
+from perfagent.analyzer.requirements import approved_requirements, requirement_catalog
+from perfagent.analyzer.report_evidence import report_evidence, traffic_delivery
 from perfagent.api import access
 from perfagent.api.access import (
     MANAGED_EXECUTION_DETAIL, WorkspaceAccess, managed_execution_blocked, require_local_execution,
@@ -58,6 +59,8 @@ from perfagent.api.export_routes import router as export_router
 from perfagent.api.git_import_routes import router as git_import_router
 from perfagent.api.integration_routes import router as integration_router
 from perfagent.api.jenkins_routes import router as jenkins_router
+from perfagent.api.github_actions import router as github_actions_router
+from perfagent.api.github_connection import router as github_connection_router
 from perfagent.api.project_access import enforce_project_access
 from perfagent.api.release_policies import release_readiness, router as release_policy_router
 from perfagent.api.reporting_routes import router as reporting_router
@@ -79,6 +82,7 @@ from perfagent.db import DataFileRow, PlanRow, RunResultRow, ScriptRow, SlaProfi
 from perfagent.dynamize import DYNAMIZE_SYSTEM_PROMPT, DynamizedBody, build_dynamize_user_prompt
 from perfagent.evaluation import evaluate_plan, evaluate_report
 from perfagent.generator import generate_script, supported_tools
+from perfagent.generator.catalog import tool_details, tool_info
 from perfagent.importers import ImportError_, import_endpoints
 from perfagent.logging_config import configure as _configure_logging
 from perfagent.logging_config import get_logger
@@ -92,24 +96,34 @@ from perfagent.plan_summary import (
     usage_summary as _usage_summary,
 )
 from perfagent.planner import PlanRequest, draft_plan
-from perfagent.planner.planner import DraftEndpointMismatch
+from perfagent.planner.assumptions import plan_assumptions
+from perfagent.planner.diff import diff_dicts
+from perfagent.planner.review import blocking, review_plan
+from perfagent.planner.planner import DraftEndpointMismatch, draft_plan_without_ai
 from perfagent.planner.profile import build_profile
 from perfagent.planner.review_sources import draft_review_sources, update_review_sources
 from perfagent.preflight import preflight
 from perfagent.providers import build_provider
 from perfagent.request_data import preview_requests
 from perfagent.api.run_checkpoints import checkpoint_run, discard_launch, expired_project_runs, record_launch, saved_checkpoint
-from perfagent.api.run_inputs import freeze_script, planned_phases, script_workload_version
+from perfagent.api.run_inputs import freeze_script, planned_phases, planned_stages, script_workload_version
 from perfagent.api.test_identity import saved_identity
-from perfagent.api.projects import begin_name_write, check_test_name, require_project, router as projects_router
-from perfagent.db.models import RunCheckpointRow, ScriptSnapshotRow, ScriptVerificationRow
+from perfagent.api.projects import (begin_name_write, check_test_name, is_imported_result_plan, require_project,
+                                    router as projects_router)
+from perfagent.db.models import ReleasePolicyRow, RunCheckpointRow, ScriptSnapshotRow, ScriptVerificationRow
 from perfagent.runner import get_run, k6_available, start_run, stop_run
 from perfagent.runner.k6_runner import RunCapacityExceeded
 from perfagent.runner.admission import admission_checks
 from perfagent.runner.isolated_validation import validate_isolated
 from perfagent.runner.validator import preflight_script, validate_script
 
+from perfagent.api.assist_routes import router as assist_router
+from perfagent.api.azure_pipelines import router as azure_router
+from perfagent.api.schedules import router as schedule_router
+from perfagent.api.external_runs import router as external_runs_router, tracker_lifespan
+
 app = FastAPI(
+    lifespan=tracker_lifespan,
     title=API_TITLE,
     description=API_DESCRIPTION,
     version=__version__,
@@ -126,6 +140,12 @@ app.include_router(chat_router)
 app.include_router(reporting_router)
 app.include_router(release_policy_router)
 app.include_router(projects_router)
+app.include_router(github_actions_router)
+app.include_router(external_runs_router)
+app.include_router(schedule_router)
+app.include_router(azure_router)
+app.include_router(assist_router)
+app.include_router(github_connection_router)
 _configure_logging()
 _log = get_logger("perfagent.api")
 
@@ -229,7 +249,8 @@ def workspace_session(request: Request) -> WorkspaceSession:
 
 @app.get("/api/tools", **doc("GET", "/api/tools"))
 def tools() -> dict:
-    return {"tools": supported_tools()}
+    names = supported_tools()
+    return {"tools": names, "details": tool_details(names)}
 
 
 
@@ -261,9 +282,16 @@ def list_runs(limit: int = 50, project_id: str | None = None) -> dict:
         rows = (query
                 .order_by(RunResultRow.created_at.desc())
                 .limit(limit).all())
-        return {"runs": [
-            {
+        owners = dict(s.query(PlanRow.id, PlanRow.project_id)
+                      .filter(PlanRow.id.in_({r.plan_id for r in rows})).all()) if rows else {}
+        runs = []
+        for r in rows:
+            execution = json.loads(r.report_json or "{}").get("execution", {})
+            runs.append({
                 **saved_identity(r, s),
+                "project_id": owners.get(r.plan_id),
+                "environment": execution.get("environment"),
+                "release_label": execution.get("release_label"),
                 "run_id": r.id,
                 "created_at": r.created_at.isoformat(),
                 "target": r.target_base_url,
@@ -274,10 +302,9 @@ def list_runs(limit: int = 50, project_id: str | None = None) -> dict:
                 "p95_ms": r.p95_ms,
                 "rps": r.rps,
                 "has_report": bool(r.report_json),
-                "mode": json.loads(r.report_json or "{}").get("execution", {}).get("mode", "full"),
-            }
-            for r in rows
-        ]}
+                "mode": execution.get("mode", "full"),
+            })
+        return {"runs": runs}
 
 
 
@@ -370,10 +397,13 @@ def get_saved_report(result_id: str) -> dict:
             plan = s.get(PlanRow, r.plan_id)
             report["project_id"] = plan.project_id if plan else None
             report["execution"] = {**saved_identity(r, s), **report.get("execution", {})}
+            if report["execution"].get("source") == "ci_summary" and not report.get("ci_analysis"):
+                from perfagent.analyzer.ci_summary import ci_report_narrative
+                report["narrative"] = ci_report_narrative(report["snapshot"], report["verdict"], status=report.get("status", "finished"))
             if report.get("baseline"):
                 report["baseline"] = refresh_baseline_display(report["baseline"])
-            return {**report, "evidence": report_evidence(report),
-                    "release_readiness": release_readiness(s, r, report, comparison_details=True)}
+            report["release_readiness"] = release_readiness(s, r, report, comparison_details=True)
+            return {**report, "evidence": report_evidence(report)}
         except Exception as e:  # noqa: BLE001
             raise HTTPException(status_code=500, detail="corrupt saved report") from e
 
@@ -494,17 +524,20 @@ def create_plan(request: PlanRequest) -> dict:
             check_test_name(s, request.project_id, request.test_name)
     try:
         provider = build_provider()
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
+    except ValueError:
+        provider = None  # no AI configured: draft from the supplied requests only
 
     tracing.set_step("plan")
-    try:
-        plan = draft_plan(request, provider)
-    except DraftEndpointMismatch as exc:
-        raise HTTPException(422, str(exc)) from exc
+    if provider is None:
+        plan = draft_plan_without_ai(request)
+    else:
+        try:
+            plan = draft_plan(request, provider)
+        except DraftEndpointMismatch as exc:
+            raise HTTPException(422, str(exc)) from exc
     plan.load_model.test_name = request.test_name.strip() or plan.load_model.test_name
     review_sources = draft_review_sources(request, plan.load_model)
-    redaction_counts = getattr(provider, "last_redaction_counts", {}) or {}
+    redaction_counts = (getattr(provider, "last_redaction_counts", {}) or {}) if provider else {}
 
     with get_session() as s:
         begin_name_write(s)
@@ -518,14 +551,17 @@ def create_plan(request: PlanRequest) -> dict:
             goal=request.goal,
             load_model_json=plan.load_model.model_dump_json(),
             review_sources_json=json.dumps(review_sources),
+            # Kept unchanged so Review can show "Changes from the AI draft".
+            ai_draft_json=plan.load_model.model_dump_json() if provider else None,
         )
         s.add(row)
         s.commit()
 
-    _u = _usage_summary(provider)
+    _u = _usage_summary(provider) if provider else {}
     audit.record("plan.created", entity="plan", entity_id=plan.id,
                  target=plan.load_model.target_base_url,
-                 summary=f"AI drafted a plan with {len(plan.load_model.scenarios)} scenario(s)",
+                 summary=(f"AI drafted a plan with {len(plan.load_model.scenarios)} scenario(s)" if provider
+                          else "Drafted a plan from the supplied requests (no AI provider configured)"),
                  tokens=_u.get("total_tokens", 0), cost_usd=_u.get("cost_usd", 0.0))
 
     # Grade the drafted plan against the endpoints that were actually supplied.
@@ -533,13 +569,17 @@ def create_plan(request: PlanRequest) -> dict:
 
     return {
         "plan_id": plan.id,
-        "provider": provider.name,
+        "provider": provider.name if provider else "rules",
+        "drafted_by": "ai" if provider else "rules",
         "load_model": plan.load_model.model_dump(),
+        "ai_draft": plan.load_model.model_dump(mode="json") if provider else None,
         "review_sources": review_sources,
         "guardrail": _summarize_redactions(redaction_counts),
         "evaluation": plan_eval,
         "rationale": _plan_rationale(plan.load_model),
-        "usage": _usage_summary(provider),
+        "assumptions": plan_assumptions(request, plan.load_model, "ai" if provider else "rules"),
+        "findings": [finding.to_dict() for finding in review_plan(plan.load_model)],
+        "usage": _usage_summary(provider) if provider else {},
     }
 
 
@@ -646,6 +686,35 @@ class LoadProfileBody(BaseModel):
     duration_seconds: int = Field(gt=0, le=7 * 24 * 3600)
 
 
+class PlanReviewBody(BaseModel):
+    load_model: LoadModel
+
+
+@app.post("/api/plan-review", **doc("POST", "/api/plan-review"))
+def plan_review(body: PlanReviewBody) -> dict:
+    """Findings for a plan being edited; the same checks run again on approve."""
+    findings = review_plan(body.load_model)
+    return {"findings": [finding.to_dict() for finding in findings],
+            "requirements": approved_requirements(body.load_model),
+            "catalog": requirement_catalog(body.load_model), "errors": len(blocking(findings))}
+
+
+class CriterionSuggestBody(BaseModel):
+    load_model: LoadModel
+    text: str = Field(min_length=1, max_length=300)
+
+
+@app.post("/api/plan-criteria/suggest", **doc("POST", "/api/plan-criteria/suggest"))
+def suggest_criterion_links(body: CriterionSuggestBody) -> dict:
+    """Links to existing plan items only; Review never adds checks or rules silently."""
+    from perfagent.planner.criteria import link_success_criteria
+    existing = {row["ref"] for row in approved_requirements(body.load_model)}
+    trial = body.load_model.model_copy(deep=True)
+    link_success_criteria(trial, [body.text], tighten_rules=False)
+    links = [link for link in (trial.success_criteria[0].links if trial.success_criteria else []) if link in existing]
+    return {"links": links}
+
+
 @app.post("/api/load-profile", **doc("POST", "/api/load-profile"))
 def load_profile(body: LoadProfileBody) -> dict:
     """Build the load stages for a test type, peak users and duration. No AI."""
@@ -703,6 +772,9 @@ def generate(plan_id: str, body: GenerateBody) -> dict:
         row = s.query(PlanRow).filter_by(id=plan_id).with_for_update().one_or_none()
         if row is None:
             raise HTTPException(status_code=404, detail="plan not found")
+        if is_imported_result_plan(row):
+            raise HTTPException(409, "This test only holds an imported k6 result and has no request plan. "
+                                     "Create a test to plan and run load.")
 
         model = body.load_model or LoadModel.model_validate_json(row.load_model_json)
         model.test_name = model.test_name.strip()
@@ -727,6 +799,12 @@ def generate(plan_id: str, body: GenerateBody) -> dict:
         # Attach custom headers (tokens/API keys) — go to the runner, not the LLM.
         if body.headers:
             model.headers = {k: v for k, v in body.headers.items() if k and v}
+
+        # Refuse a script that would send empty values or use a capture before it exists.
+        problems = blocking(review_plan(model))
+        if problems:
+            more = f" ({len(problems) - 1} more problem{'s' if len(problems) > 2 else ''} in Review.)" if len(problems) > 1 else ""
+            raise HTTPException(422, "Fix this before approving: " + problems[0].message + more)
 
         # Persist source labels independently of the frozen execution model.
         review_sources = None
@@ -774,6 +852,7 @@ def generate(plan_id: str, body: GenerateBody) -> dict:
                          target=model.target_base_url,
                          summary=f"Generated {script.tool} script {script.filename}")
 
+        info = tool_info(script.tool)
         return {
             "script_id": latest["script_id"] if reused else script.id,
             "plan_id": plan_id,
@@ -782,6 +861,8 @@ def generate(plan_id: str, body: GenerateBody) -> dict:
             "content": script.content,
             "reused": reused,
             "review_sources": review_sources,
+            "experimental": bool(info and info.experimental),
+            "known_gaps": list(info.known_gaps) if info else [],
         }
 
 
@@ -802,6 +883,16 @@ def list_plans(project_id: str | None = None) -> dict:
         if project_id:
             query = query.filter(PlanRow.project_id == project_id)
         rows = query.order_by(PlanRow.created_at.desc()).all()
+        # Release status is the headline for tests with approved budgets; others keep the k6 verdict.
+        governed = {plan_id for (plan_id,) in s.query(ReleasePolicyRow.plan_id).distinct()}
+        release = {}
+        for r, run_id, _ in rows:
+            if run_id and r.id in governed:
+                row = s.get(RunResultRow, run_id)
+                try:
+                    release[run_id] = release_readiness(s, row, json.loads(row.report_json))["status"]
+                except Exception:  # noqa: BLE001 - a corrupt report must not hide the library
+                    release[run_id] = None
         return {
             "plans": [
                 {
@@ -812,7 +903,9 @@ def list_plans(project_id: str | None = None) -> dict:
                     "goal": r.goal,
                     "created_at": r.created_at.isoformat(),
                     "script_count": len(r.scripts),
-                    "latest_report": {"run_id": run_id, "verdict": verdict} if run_id else None,
+                    "origin": "imported_result" if is_imported_result_plan(r) else None,
+                    "latest_report": {"run_id": run_id, "verdict": verdict,
+                                      "release_status": release.get(run_id)} if run_id else None,
                 }
                 for r, run_id, verdict in rows
             ]
@@ -843,12 +936,16 @@ def get_plan(plan_id: str) -> dict:
         row = s.get(PlanRow, plan_id)
         if row is None:
             raise HTTPException(status_code=404, detail="plan not found")
+        model = LoadModel.model_validate_json(row.load_model_json)
+        ai_draft = LoadModel.model_validate_json(row.ai_draft_json) if row.ai_draft_json else None
         return {
             "plan_id": row.id,
             "project_id": row.project_id,
             "target": row.target_base_url,
             "goal": row.goal,
-            "load_model": LoadModel.model_validate_json(row.load_model_json).model_dump(),
+            "load_model": model.model_dump(),
+            "ai_draft": ai_draft.model_dump(mode="json") if ai_draft else None,
+            "changes_from_ai_draft": diff_dicts(ai_draft, model) if ai_draft else [],
             "review_sources": json.loads(row.review_sources_json) if row.review_sources_json else None,
             "scripts": _plan_script_versions(s, row),
         }
@@ -1187,6 +1284,8 @@ def run_script(script_id: str, body: RunOptions | None = None) -> dict:
             smoke_filename = Path(row.filename).stem[:111] + ".smoke.js"
             model.script_filename = smoke_filename
             from perfagent.contracts.load_model import LoadProfile
+            for scenario in model.scenarios:
+                scenario.target_request_rate = None
             smoke_users = len(model.scenarios)
             model.load_profile = LoadProfile.model_validate({"type": "ramp", "graceful_stop_seconds": 0,
                 "start_users": smoke_users, "stages": [{"duration_seconds": 10, "target_users": smoke_users}]})
@@ -1223,6 +1322,7 @@ def run_script(script_id: str, body: RunOptions | None = None) -> dict:
                      "verification": _latest_verification(s, row.id)}
         if row.tool == "k6" and metadata.get("generated") and not metadata.get("script_edited"):
             execution["planned_phases"] = planned_phases(model)
+            execution.setdefault("planned_stages", planned_stages(model))
         run_id = uuid.uuid4().hex
         record_launch(run_id, row.id, model.target_base_url, execution)
         try:
@@ -1273,6 +1373,7 @@ def run_status(run_id: str) -> dict:
             and not run.metadata.get("script_edited") else None,
         },
         "snapshot": run.snapshot,
+        "traffic_delivery": traffic_delivery(run.metadata, run.snapshot, run.samples, run.status),
         "logs": list(getattr(run, "logs", []) or [])[-200:],   # recent k6 output lines
     }
 
@@ -1336,7 +1437,8 @@ def _build_report(run) -> tuple[dict, str]:
         except ValueError:
             pass
     tracing.set_step('narrate')
-    narrative = narrate(run.target, run.snapshot, verdict, provider)
+    delivery = traffic_delivery(run.metadata, run.snapshot, run.samples, run.status) or {}
+    narrative = narrate(run.target, {**run.snapshot, "traffic_objective": delivery.get("objective")}, verdict, provider)
 
     report_html = render_report_html(
         target=run.target,
@@ -1374,7 +1476,8 @@ def run_report(run_id: str) -> dict:
         readiness = release_readiness(s, row, payload, comparison_details=True) if row else None
     if payload.get("baseline"):
         payload = {**payload, "baseline": refresh_baseline_display(payload["baseline"])}
-    return {**payload, "evidence": report_evidence(payload), "release_readiness": readiness}
+    payload = {**payload, "release_readiness": readiness}
+    return {**payload, "evidence": report_evidence(payload)}
 
 
 def _save_completed_run(run_id: str) -> None:
@@ -1428,7 +1531,8 @@ def _finish_report(run_id: str) -> dict:
         except ValueError:
             pass
     tracing.set_step('narrate')
-    narrative = narrate(run.target, run.snapshot, verdict, provider)
+    delivery = traffic_delivery(run.metadata, run.snapshot, run.samples, run.status) or {}
+    narrative = narrate(run.target, {**run.snapshot, "traffic_objective": delivery.get("objective")}, verdict, provider)
 
     # Check the AI narrative cites only real, computed numbers.
     narrative_text = " ".join([
@@ -1592,7 +1696,8 @@ def run_report_download(run_id: str) -> HTMLResponse:
         narrative=Narrative.model_validate(payload["narrative"]),
         plan_id=payload.get("plan_id", ""), run_id=payload.get("run_id", run_id),
         execution=payload.get("execution"), status=payload.get("status"),
-        samples=payload.get("samples"), release_readiness=payload.get("release_readiness"))
+        samples=payload.get("samples"), logs=payload.get("logs"), release_readiness=payload.get("release_readiness"),
+        server_metrics=(payload.get("diagnostics") or {}).get("server_metrics"))
     return HTMLResponse(report_html, headers={
         "Content-Disposition": f'attachment; filename="report_{run_id[:8]}.html"',
         "Cache-Control": "no-store"})

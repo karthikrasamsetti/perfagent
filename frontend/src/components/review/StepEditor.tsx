@@ -1,0 +1,274 @@
+import { openSuggestChecks, delScenario, delStep } from '../../workspace/controller'
+import { editPlan, selectStep, type ReviewState } from '../../workspace/planStore'
+import {
+  CAPTURE_SOURCES, CHECK_OPS, CHECK_TYPES, FINDING_LABEL, STATUS_LABEL, captureChip, checkChip, provenance, renameStepReferences, stepStatus, useChip,
+  type Assertion, type Capture, type Journey, type PlanStep, type StepInsight,
+} from '../../workspace/reviewModel'
+import { DraftInput } from './DraftInput'
+import { RequestData } from './RequestData'
+
+const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
+const validName = (name: string) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)
+
+export function openConnectionOptions() {
+  const connection = document.getElementById('connDetails') as HTMLDetailsElement | null
+  if (!connection) return
+  const editor = connection.closest('.review-editor') as HTMLDetailsElement | null
+  if (editor) editor.open = true
+  connection.open = true
+  connection.scrollIntoView({ block: 'center' })
+  connection.querySelector('summary')?.focus()
+}
+
+type Props = { state: ReviewState, si: number, sti: number, insight: StepInsight | undefined }
+
+/** Everything about one step, always visible beside the outline. */
+export function StepEditor({ state, si, sti, insight }: Props) {
+  const plan = state.plan!
+  const journey = plan.scenarios[si]
+  const step = journey?.steps[sti]
+  if (!journey || !step) return null
+  const status = stepStatus(state.findings, si, sti)
+  const own = state.findings.filter(item => item.scenario === si && item.step === sti)
+  const journeyFindings = state.findings.filter(item => item.scenario === si && item.step == null)
+  const editStep = (mutate: (step: PlanStep) => void, form = false) => editPlan(current => mutate(current.scenarios[si].steps[sti]), { form })
+  const editJourney = (mutate: (journey: Journey) => void) => editPlan(current => mutate(current.scenarios[si]))
+  const original = state.sources?.snapshot.scenarios?.[si]?.steps?.[sti]
+  const labels = state.sources?.sources.journeys?.[si]?.steps?.[sti]
+  const origin = {
+    endpoint: provenance(labels?.endpoint, original && [original.method || 'GET', original.path], [step.method || 'GET', step.path]),
+    body: provenance(labels?.body, original?.body ?? null, step.body ?? null),
+    checks: provenance(labels?.checks, original?.assertions || [], step.assertions || []),
+  }
+  const headers = Object.keys(state.headers)
+  const think = journey.think_time || { min_seconds: 1, max_seconds: 3 }
+  const totalWeight = plan.scenarios.reduce((sum, item) => sum + (item.weight || 0), 0) || 1
+
+  return <section className="review-step-editor" aria-labelledby="reviewStepEditorTitle" data-status={status}>
+    <header className="review-step-editor-head">
+      <div>
+        <p className="review-step-kicker">{journey.name || 'Journey'} · step {sti + 1} of {journey.steps.length}</p>
+        <h4 id="reviewStepEditorTitle" tabIndex={-1}>
+          <span className={'review-method-badge ' + (step.method || 'GET')}>{step.method || 'GET'}</span> {step.name || step.path || 'Request'}
+        </h4>
+      </div>
+      <span className="review-step-state" data-status={status}><span className="status-dot" data-status={status} aria-hidden="true" />{STATUS_LABEL[status]}</span>
+    </header>
+    {own.length > 0 && <ul className="review-step-findings">
+      {own.map((item, index) => <li key={index} className="review-finding" data-severity={item.severity}>
+        <span className="finding-badge">{FINDING_LABEL[item.severity] || item.severity}</span> <span>{item.message}</span>
+      </li>)}
+    </ul>}
+
+    <div className="review-step-grid">
+      <div className="field">
+        <label htmlFor="reviewStepName">Step name</label>
+        <input id="reviewStepName" value={step.name || ''} placeholder="e.g. Create order" maxLength={120}
+          onChange={event => {
+            const previous = step.name || ''
+            const next = event.target.value
+            editPlan(current => {
+              renameStepReferences(current, previous, next)
+              current.scenarios[si].steps[sti].name = next
+            })
+          }} />
+      </div>
+      <div className="field review-step-request">
+        <label htmlFor="reviewStepPath">Request</label>
+        <div>
+          <select id="reviewStepMethod" aria-label="Method" value={step.method || 'GET'} onChange={event => editStep(current => { current.method = event.target.value })}>
+            {METHODS.map(method => <option key={method}>{method}</option>)}
+          </select>
+          <input id="reviewStepPath" value={step.path || ''} placeholder="/orders/${order_id}" aria-describedby="reviewStepPathHint"
+            onChange={event => editStep(current => { current.path = event.target.value })} />
+        </div>
+        <p className="hint" id="reviewStepPathHint">Relative to the target. Use <code>{'${name}'}</code> for a value saved earlier or a data-file column.</p>
+        {origin.endpoint && <small className="review-source">Endpoint · {origin.endpoint}</small>}
+      </div>
+    </div>
+
+    {insight && (insight.uses.length > 0 || insight.captures.length > 0) && <div className="review-step-flow">
+      <h5>Data flow</h5>
+      <ul className="plan-chips" aria-label="Where this step's values come from and go">
+        {insight.uses.map((use, index) => <li key={'u' + index} className="plan-chip" data-kind={use.kind} title={use.destination}>{useChip(use)}</li>)}
+        {insight.captures.map(capture => <li key={'c' + capture.name} className="plan-chip" data-kind="saves">{captureChip(capture)}</li>)}
+      </ul>
+    </div>}
+
+    <div className="review-step-part">
+      <h5>What it sends</h5>
+      <details><summary>Request execution options</summary>
+        {(['query_params','headers'] as const).map(field=><label key={field}>{field==='headers'?'Request headers':'Query parameters'} (JSON object)
+          <textarea key={JSON.stringify(step[field] || {})} defaultValue={JSON.stringify(step[field]||{})} onBlur={event=>{
+            try {
+              const fields=JSON.parse(event.currentTarget.value||'{}')
+              if(!fields||Array.isArray(fields)||typeof fields!=='object'||Object.values(fields).some(v=>typeof v!=='string'))throw Error()
+              event.currentTarget.setCustomValidity('')
+              editStep(current=>{current[field]=fields})
+            } catch {event.currentTarget.setCustomValidity('Enter a JSON object with text values.');event.currentTarget.reportValidity()}
+          }}/></label>)}
+        <label>Pause after this step (seconds, overrides journey pause)<DraftInput type="number" min="0" step="any" value={String(step.think_time?.min_seconds??'')} onCommit={text=>editStep(current=>{
+          if(!text.trim())delete current.think_time
+          else if(Number.isFinite(Number(text))&&Number(text)>=0)current.think_time={min_seconds:Number(text),max_seconds:Number(text)}
+        })}/></label>
+        <label>Body encoding<select value={step.body_format || 'json'} onChange={event=>editStep(current=>{current.body_format=event.target.value as 'json'|'form'})}>
+          <option value="json">JSON</option><option value="form">URL-encoded form</option></select></label>
+        <label><input type="checkbox" checked={!!step.run_once} onChange={event=>editStep(current=>{current.run_once=event.target.checked})}/> Run once in setup and share captured values</label>
+        <label>Request timeout for this test (seconds)<DraftInput type="number" min="1" max="600" value={String(plan.request_timeout_seconds??'')} onCommit={text=>editPlan(model=>{
+          if(!text.trim())delete model.request_timeout_seconds
+          else if(Number.isInteger(Number(text)) && Number(text)>=1 && Number(text)<=600) model.request_timeout_seconds=Number(text)
+        })}/></label>
+      </details>
+      <RequestData key={si + ':' + sti} plan={plan} si={si} sti={sti} dataColumns={state.dataColumns} dataFileId={state.dataFileId} />
+      {origin.body && <small className="review-source">Request body · {origin.body}</small>}
+    </div>
+
+    <div className="review-step-part">
+      <h5>Headers</h5>
+      <p className="hint">{headers.length ? 'Sent with every request in this test: ' : 'No custom headers. '}
+        {headers.map((name, index) => <code key={name}>{name}{index < headers.length - 1 ? ', ' : ''}</code>)}
+        {headers.length ? ' (values hidden).' : ''}</p>
+      <button type="button" className="btn ghost sm" onClick={openConnectionOptions}>{headers.length ? 'Edit headers' : 'Add a header'}</button>
+    </div>
+
+    <div className="review-step-part">
+      <h5>Checks on the response</h5>
+      <ul className="plan-chips" aria-label="Checks">
+        {(step.assertions || []).length
+          ? (step.assertions || []).map((check, index) => <li key={index} className="plan-chip" data-kind="check">{checkChip(check)}</li>)
+          : <li className="plan-chip" data-kind="default">Default status check only</li>}
+      </ul>
+      {(step.assertions || []).map((check, index) => <CheckRow key={index} check={check}
+        onChange={mutate => editStep(current => mutate(current.assertions![index]))}
+        onRemove={() => editStep(current => { current.assertions!.splice(index, 1) })} />)}
+      <div className="btnrow">
+        <button type="button" className="btn ghost sm" onClick={() => editStep(current => {
+          current.assertions = [...(current.assertions || []), { kind: 'status', op: 'eq', path: '', value: '200' }]
+        })}>+ Add check</button>
+        <button type="button" className="btn ghost sm" onClick={() => openSuggestChecks(si, sti)}>Suggest checks from a response</button>
+      </div>
+      {origin.checks && <small className="review-source">Checks · {origin.checks}</small>}
+    </div>
+
+    <div className="review-step-part">
+      <h5>Values saved for later steps</h5>
+      {insight && insight.captures.length > 0 && <ul className="plan-chips" aria-label="Saved values">
+        {insight.captures.map(capture => <li key={capture.name} className="plan-chip" data-kind="saves">{captureChip(capture)}</li>)}
+      </ul>}
+      {!(step.extract || []).length && <p className="hint">Save a value from this response (an ID or a token) to use it in a later step as <code>{'${name}'}</code>.</p>}
+      {(step.extract || []).map((capture, index) => <CaptureRow key={index} capture={capture}
+        onChange={mutate => editStep(current => mutate(current.extract![index]))}
+        onRemove={() => editStep(current => { current.extract!.splice(index, 1) })} />)}
+      <button type="button" className="btn ghost sm" onClick={() => editStep(current => {
+        const taken = new Set((current.extract || []).map(item => item.var))
+        let name = 'value', n = 1
+        while (taken.has(name)) name = 'value' + ++n
+        current.extract = [...(current.extract || []), { var: name, source: 'json', path: '' }]
+      })}>+ Save a value from this response</button>
+    </div>
+
+    <details className="review-step-part review-graphql" open={Boolean(step.graphql_query) || undefined}>
+      <summary>GraphQL</summary>
+      {step.graphql_query ? <>
+        <p className="hint">This step sends <code>{'{query, variables}'}</code>. The body fields above become the variables.</p>
+        <textarea className="review-json" aria-label="GraphQL query" value={step.graphql_query} onChange={event => editStep(current => { current.graphql_query = event.target.value })} />
+        <button type="button" className="btn ghost sm" onClick={() => editStep(current => { current.graphql_query = '' })}>Stop sending as GraphQL</button>
+      </> : <button type="button" className="btn ghost sm" onClick={() => editStep(current => {
+        current.graphql_query = 'query {\n  \n}'
+        if ((current.method || 'GET') === 'GET') current.method = 'POST'
+      })}>Send this step as a GraphQL query</button>}
+    </details>
+
+    <div className="review-step-actions">
+      <button type="button" className="btn ghost sm" disabled={journey.steps.length <= 1}
+        title={journey.steps.length <= 1 ? 'A journey needs at least one step' : undefined}
+        onClick={() => { if (delStep(si, sti)) selectStep(si, Math.max(0, sti - 1)) }}>Remove this step</button>
+    </div>
+
+    <fieldset className="review-journey-settings">
+      <legend>Journey “{journey.name || 'Journey'}” · applies to all its steps</legend>
+      {journeyFindings.map((item, index) => <p key={index} className="review-finding" data-severity={item.severity}>
+        <span className="finding-badge">{FINDING_LABEL[item.severity] || item.severity}</span> <span>{item.message}</span></p>)}
+      <div className="review-step-grid">
+        <div className="field">
+          <label htmlFor="reviewJourneyName">Journey name</label>
+          <input id="reviewJourneyName" value={journey.name || ''} onChange={event => editJourney(current => { current.name = event.target.value })} />
+        </div>
+        {plan.scenarios.length > 1 && Boolean((plan.load_profile as {target_request_rate?:number})?.target_request_rate) && <div className="field">
+          <label htmlFor="journeyRequestRate">Journey HTTP requests/s</label>
+          <DraftInput id="journeyRequestRate" type="number" min="1" step="1" value={String(journey.target_request_rate ?? '')}
+            onCommit={text => editJourney(current => {
+              if (!text.trim()) delete current.target_request_rate
+              else if (Number.isSafeInteger(Number(text)) && Number(text) > 0) current.target_request_rate = Number(text)
+            })} />
+          <small>Split the workload target across journeys. Requests within each journey run in order.</small>
+        </div>}
+        <div className="field">
+          <label htmlFor="reviewJourneyWeight">Traffic share</label>
+          {plan.scenarios.length > 1 ? <div className="review-inline">
+            <DraftInput id="reviewJourneyWeight" type="number" min="0" step="any" value={String(journey.weight ?? 1)} aria-describedby="reviewJourneyWeightHint"
+              onCommit={text => { const weight = Number(text); if (Number.isFinite(weight) && weight > 0 && weight <= 1_000_000) editJourney(current => { current.weight = weight }) }} />
+            <span id="reviewJourneyWeightHint" className="muted">relative weight = {Math.round((journey.weight || 0) / totalWeight * 100)}% of journeys</span>
+          </div> : <p className="hint" id="reviewJourneyWeight">100%: this is the only journey.</p>}
+        </div>
+      </div>
+      <div className="field">
+        <span className="review-label" id="reviewThinkLabel">Pause after each step (think time)</span>
+        <div className="review-inline" role="group" aria-labelledby="reviewThinkLabel">
+          <DraftInput type="number" min="0" step="0.5" aria-label="Shortest pause (seconds)" value={String(think.min_seconds)}
+            onCommit={text => { const value = Number(text); if (text.trim() && value >= 0) editJourney(current => {
+              const next = { ...think, min_seconds: value }
+              current.think_time = { ...next, max_seconds: Math.max(next.max_seconds, value) }
+            }) }} />
+          <span className="muted">to</span>
+          <DraftInput type="number" min="0" step="0.5" aria-label="Longest pause (seconds)" value={String(think.max_seconds)}
+            onCommit={text => { const value = Number(text); if (text.trim() && value >= think.min_seconds) editJourney(current => { current.think_time = { ...think, max_seconds: value } }) }} />
+          <span className="muted">seconds, chosen at random, like a real user reading the page.</span>
+        </div>
+      </div>
+      <button type="button" className="btn ghost sm" disabled={plan.scenarios.length <= 1}
+        title={plan.scenarios.length <= 1 ? 'A plan needs at least one journey' : undefined}
+        onClick={() => { if (delScenario(si)) selectStep(Math.max(0, si - 1), 0) }}>Remove this journey</button>
+    </fieldset>
+  </section>
+}
+
+function CheckRow({ check, onChange, onRemove }: { check: Assertion, onChange: (mutate: (check: Assertion) => void) => void, onRemove: () => void }) {
+  const type = CHECK_TYPES.find(item => item.kind === check.kind) || CHECK_TYPES[0]
+  return <div className="review-edit-row">
+    <select aria-label="Kind of check" value={check.kind} onChange={event => onChange(current => {
+      current.kind = event.target.value
+      if (current.kind === 'json_path' && !current.op) current.op = 'exists'
+      if (current.kind !== 'json_path') current.op = 'eq'
+    })}>
+      {CHECK_TYPES.map(item => <option key={item.kind} value={item.kind}>{item.label}</option>)}
+      {!CHECK_TYPES.some(item => item.kind === check.kind) && <option value={check.kind}>{check.kind}</option>}
+    </select>
+    {type.path && <>
+      <input aria-label="JSON field" placeholder="e.g. order.id" value={check.path || ''} onChange={event => onChange(current => { current.path = event.target.value })} />
+      <select aria-label="Comparison" value={check.op || 'eq'} onChange={event => onChange(current => { current.op = event.target.value })}>
+        {CHECK_OPS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+      </select>
+    </>}
+    {!(type.path && check.op === 'exists') && <input aria-label="Expected value" placeholder={type.placeholder} value={check.value || ''}
+      onChange={event => onChange(current => { current.value = event.target.value })} />}
+    <button type="button" className="iconbtn" aria-label="Remove this check" onClick={onRemove}>×</button>
+  </div>
+}
+
+function CaptureRow({ capture, onChange, onRemove }: { capture: Capture, onChange: (mutate: (capture: Capture) => void) => void, onRemove: () => void }) {
+  const source = CAPTURE_SOURCES.find(item => item[0] === (capture.source || 'json')) || CAPTURE_SOURCES[0]
+  return <div className="review-edit-row">
+    <span className="muted">Save</span>
+    <input aria-label="Saved value name" placeholder="order_id" value={capture.var} aria-invalid={!validName(capture.var) || undefined}
+      onChange={event => onChange(current => { current.var = event.target.value.trim() })} />
+    <span className="muted">from the</span>
+    <select aria-label="Where to read it" value={capture.source || 'json'} onChange={event => onChange(current => { current.source = event.target.value })}>
+      {CAPTURE_SOURCES.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+    </select>
+    <input aria-label="Field, header, cookie or pattern" placeholder={source[2]} value={capture.path || ''}
+      onChange={event => onChange(current => { current.path = event.target.value })} />
+    <button type="button" className="iconbtn" aria-label={'Stop saving ' + (capture.var || 'this value')} onClick={onRemove}>×</button>
+    {!validName(capture.var) && <p className="review-row-error">Use letters, digits and _ only, starting with a letter, e.g. <code>order_id</code>.</p>}
+  </div>
+}

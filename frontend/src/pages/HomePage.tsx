@@ -2,6 +2,7 @@ import { Link } from 'react-router'
 import { demoRelease, demoReportPath, demoTestPath } from '../demo/fixtures'
 import { Icon } from '../components/Icon'
 import { openHomeAction } from '../workspace/controller'
+import { HomeQueue } from '../components/HomeQueue'
 
 export function HomePage() {
   const demo = document.documentElement.dataset.demo === 'true'
@@ -38,6 +39,7 @@ export function HomePage() {
             <footer><strong>Budget breached</strong><span>+{Number(change.toFixed(1))}% measured · {comparison.maxIncreasePercent}% allowed</span></footer>
           </section>
         </header>
+        {!demo && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed' && <HomeQueue />}
         <section aria-labelledby="homeActionsTitle">
           <h3 className="section-heading" id="homeActionsTitle">Continue your work</h3>
           <div className="home-actions">

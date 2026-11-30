@@ -162,11 +162,11 @@ def assertion_checks(step) -> str:
         if kind == "status":
             # numeric status comparison
             cmp = {"eq": "===", "ne": "!==", "gt": ">", "lt": "<"}.get(op, "===")
-            label = f"status {op} {val}"
+            label = a.label
             parts.append(f"{_json.dumps(label)}: (r) => r.status {cmp} {int(val) if str(val).lstrip('-').isdigit() else 0}")
         elif kind == "json_path":
             getter = f"r.json({_json.dumps(_json_path_to_k6(path))})"
-            label = f"{path} {op}" if op == "exists" else f"{path} {op} {val}"
+            label = a.label
             comparison = "true"
             if op == "contains":
                 comparison = f"String(field).includes({_json.dumps(val)})"
@@ -179,13 +179,13 @@ def assertion_checks(step) -> str:
             parts.append(f"{_json.dumps(label)}: (r) => {{ try {{ const field = {getter}; "
                          f"return field !== undefined && {comparison}; }} catch(e) {{ return false; }} }}")
         elif kind == "body_contains":
-            label = f"body contains {val}"
+            label = a.label
             parts.append(f"{_json.dumps(label)}: (r) => r.body && r.body.includes({_json.dumps(val)})")
         elif kind == "not_contains":
-            label = f"body does NOT contain {val}"
+            label = a.label
             parts.append(f"{_json.dumps(label)}: (r) => !(r.body && r.body.includes({_json.dumps(val)}))")
         elif kind == "response_time":
-            label = f"response under {val}ms"
+            label = a.label
             parts.append(f"{_json.dumps(label)}: (r) => r.timings.duration < {_num(val)}")
     return ", ".join(parts)
 

@@ -23,6 +23,8 @@ dependencies = [
     "alembic>=1.13",
     "langgraph-checkpoint-postgres>=2.0,<4",
     "prometheus-client>=0.26.0",
+    "cryptography>=44",
+    "pyyaml>=6",
 ]
 
 [dependency-groups]
@@ -33,10 +35,6 @@ dev = [
     "pytest-xdist>=3.8.0",
 ]
 
-[project.optional-dependencies]
-run = [
-    "locust>=2.29",
-]
 
 [build-system]
 requires = ["hatchling"]
@@ -56,3 +54,6 @@ ignore = ["UP017", "UP042"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = [
+    "k6: runs the real k6 binary (slow); skip locally with -m \"not k6\"",
+]

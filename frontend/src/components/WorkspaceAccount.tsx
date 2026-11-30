@@ -36,7 +36,7 @@ export function WorkspaceAccount() {
       summary.current?.focus()
     }}>
       <summary className="btn ghost sm" ref={summary} aria-label={`Workspace account, ${session.label}`}>
-        <Icon name="shield" /><span>{session.label}</span>
+        <Icon name="shield" /><span>{mode === 'local' ? 'Workspace' : session.label}</span>
       </summary>
       <div className="workspace-account-panel">
         <strong>{session.title}</strong>

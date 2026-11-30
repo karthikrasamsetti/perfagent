@@ -3,20 +3,67 @@
 from __future__ import annotations
 
 from math import isfinite
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from perfagent.contracts.load_model import Assertion, ExecutorOptions, HttpMethod, LoadProfile, LoadProfileType, Stage, Threshold
 
 
+class DetectedCorrelation(BaseModel):
+    """A value this endpoint sends that came from an earlier response.
+
+    Found by an importer (a HAR response value reused in a later request, or a Postman
+    test script that saves a response field). The endpoint's path/body already carry
+    ``${var}``; the planner adds the matching capture on the earlier request.
+    """
+
+    var: str = Field(..., pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", max_length=64)
+    from_method: HttpMethod
+    from_path: str
+    source: Literal["json", "header"] = "json"
+    source_path: str = Field(..., min_length=1, max_length=200,
+                             description="JSON field (dotted) or header name in the earlier response.")
+    used_in: Literal["path", "body", "header"] = "path"
+    field: str = Field(default="", max_length=200,
+                       description="Body field or header name the value is sent in.")
+    header_value: str | None = Field(default=None, max_length=500,
+                                     description="Header value with the placeholder, e.g. 'Bearer ${token}'.")
+
+
 class EndpointSpec(BaseModel):
-    """One endpoint the user wants covered."""
+    """One endpoint the user wants covered.
+
+    The evidence fields (expected_statuses onwards) are optional and come from an
+    import: they let the planner add real checks, captures and weights instead of
+    guessing. Plans drafted without them behave exactly as before.
+    """
 
     method: HttpMethod = HttpMethod.GET
     path: str
     description: str | None = None
     example_body: dict | None = None
     assertions: list[Assertion] | None = None
+
+    headers: dict[str, str] = Field(default_factory=dict)
+    query_params: dict[str, str] = Field(default_factory=dict)
+    evidence_source: Literal["openapi", "postman", "har"] | None = None
+    expected_statuses: list[int] | None = Field(default=None, max_length=20)
+    response_fields: list[str] | None = Field(default=None, max_length=50)
+    call_count: int | None = Field(default=None, ge=1, le=10_000_000)
+    correlations: list[DetectedCorrelation] | None = Field(default=None, max_length=20)
+
+    @field_validator("expected_statuses")
+    @classmethod
+    def statuses_are_http(cls, values: list[int] | None) -> list[int] | None:
+        if values is not None and any(not 100 <= value <= 599 for value in values):
+            raise ValueError("expected statuses must be HTTP status codes (100-599)")
+        return values
+
+    def success_status(self) -> int | None:
+        """The single 2xx status this endpoint is expected to return, if evidence says so."""
+        success = sorted({code for code in self.expected_statuses or [] if 200 <= code < 300})
+        return success[0] if len(success) == 1 else None
 
     @field_validator("path")
     @classmethod
@@ -43,12 +90,28 @@ class PlanRequest(BaseModel):
 
     traffic_sample_rate: bool = Field(default=False, description="Request rate selected from a local aggregate sample.")
     target_request_rate: int | None = Field(default=None, ge=1, le=1_000_000)
+    ramp_request_rate: bool = False
+    test_intent: Literal["release", "peak", "breaking_point", "spike", "endurance", "rate_limit", "smoke"] | None = None
+    success_criteria: list[str] = Field(
+        default_factory=list, max_length=30,
+        description="Business statements the test must prove, one per item, e.g. "
+                    "'checkout returns an order ID at 125 req/s'.")
     target_iteration_rate: int | None = Field(default=None, ge=1, le=1_000_000)
     stages: list[Stage] | None = Field(default=None, min_length=1, max_length=20)
     executor_options: ExecutorOptions | None = None
 
+    @field_validator("success_criteria")
+    @classmethod
+    def bounded_criteria(cls, values: list[str]) -> list[str]:
+        cleaned = [" ".join(value.split()) for value in values]
+        if any(len(value) > 300 for value in cleaned):
+            raise ValueError("Keep each success criterion under 300 characters.")
+        return [value for value in cleaned if value]
+
     @model_validator(mode="after")
     def validate_workload(self) -> "PlanRequest":
+        if self.ramp_request_rate and (not self.target_request_rate or self.duration_seconds < 5):
+            raise ValueError("A staged HTTP rate needs a target and at least five seconds.")
         if self.target_iteration_rate is not None and self.target_request_rate is not None:
             raise ValueError("Choose requests per second or journey starts per second.")
         if self.executor_options:
@@ -71,10 +134,10 @@ class PlanRequest(BaseModel):
     def known_thresholds(cls, values: list[Threshold] | None) -> list[Threshold] | None:
         for threshold in values or []:
             metric, value = threshold.metric, threshold.value
-            if metric not in {"error_rate", "p50_ms", "p90_ms", "p95_ms", "p99_ms",
+            if metric not in {"error_rate", "checks_rate", "p50_ms", "p90_ms", "p95_ms", "p99_ms",
                               "avg_ms", "median_ms", "max_ms"} or not isfinite(value):
                 raise ValueError("Choose a supported threshold metric and a finite limit.")
-            if value < 0 or (metric == "error_rate" and value > 1):
+            if value < 0 or (metric in ("error_rate", "checks_rate") and value > 1):
                 raise ValueError("Latency limits must be nonnegative and error rate must be between 0 and 1.")
         return values
 

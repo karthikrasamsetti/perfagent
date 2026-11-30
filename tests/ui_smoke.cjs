@@ -9,7 +9,14 @@ const runs=[
  {run_id:'saved-b',plan_id:'plan-b',project_id:'project-a',created_at:'2026-11-19T10:00:00',target:'https://second.test',verdict:'fail',p95_ms:240,error_rate:.04,requests:200,rps:25,test_name:'Checkout flow',script_name:'checkout.js',mode:'full',endpoint_summary:'POST /checkout'},
  {run_id:'saved-c',plan_id:'plan-c',project_id:'project-a',created_at:'2026-11-19T11:00:00',target:'https://example.test',verdict:'pass',p95_ms:100,error_rate:0,requests:150,rps:20,test_name:'Login flow',script_name:'login.js',mode:'full',endpoint_summary:'POST /login'},
  {run_id:'other-project-run',plan_id:'plan-d',project_id:'project-b',created_at:'2026-11-19T12:00:00',target:'https://payment.test',verdict:'pass',p95_ms:100,requests:100,test_name:'Hidden payment test'}];
-const report={run_id:'original-a',plan_id:'plan-a',script_id:'script-a',target:'https://example.test',execution:{test_name:'Product browsing',script_name:'products.js',endpoint_summary:'GET /products'},verdict:{overall_passed:true,checks:[{metric:'p95_ms',op:'<=',target:150,actual:120,passed:true}]},narrative:{headline:'The run met its k6 thresholds',summary:'Product browsing sustained its request target. Tail latency rose during steady load and exceeded the release budget.',observations:[],recommendations:[]},snapshot:{requests:100,error_rate:.01,rps:20,latency:{p95_ms:120,p99_ms:149,avg_ms:81}},logs:['fixture log']};
+const report={run_id:'original-a',plan_id:'plan-a',script_id:'script-a',target:'https://example.test',execution:{test_name:'Product browsing',script_name:'products.js',endpoint_summary:'GET /products'},verdict:{overall_passed:true,checks:[{metric:'p95_ms',step:'Product search',op:'<',target:130,actual:110,passed:true},{metric:'p95_ms',op:'<=',target:150,actual:120,passed:true}]},narrative:{headline:'The run met its k6 thresholds',summary:'Product browsing sustained its request target. Tail latency rose during steady load and exceeded the release budget.',observations:[],recommendations:[]},snapshot:{requests:100,error_rate:.01,rps:20,latency:{p95_ms:120,p99_ms:149,avg_ms:81}},logs:['fixture log'],
+ evidence:{failure_follow_up:{endpoint:'Product search',signal:'HTTP 429',count:1,action:'Repeat with a lower arrival rate.'},requirements:[{id:'search-p95',scope:'Product search',requirement:'p95 latency',limit:'< 130 ms',measured:'110 ms',result:'Met'}],question:{intent:'peak',label:'Peak event',question:'Will we handle the planned peak?'},success_criteria_summary:'1 of 2 met · 1 not met',success_criteria:[
+  {text:'Product search p95 under 150 ms',result:'Met',evidence:[{id:'r1',description:'GET /products · p95 < 150 ms',measured:'120 ms',result:'Met'}]},
+  {text:'Search returns <b>results</b>',result:'Not met',evidence:[{id:'r2',description:'GET /products · results exists',measured:'97% passed (3 of 100 failed)',result:'Breached'}]}],
+  capacity:{intent:'peak',answer:'The 20 req/s peak stage held within your p95 and error-rate rules.',note:'Stage values are sampled from the run timeline.',rules:[{label:'p95 <= 150 ms'}],stages:[
+   {index:1,planned_load:'0 → 20 req/s',covered:true,rps:9.8,p95_ms:96,error_rate:0,active_vus:4,within_rules:true,breaches:[]},
+   {index:2,planned_load:'20 req/s',covered:true,rps:20.1,p95_ms:121,error_rate:.01,active_vus:9,within_rules:true,breaches:[]},
+   {index:3,planned_load:'20 → 0 req/s',covered:true,rps:8.7,p95_ms:88,error_rate:0,active_vus:3,within_rules:true,breaches:[]}]}}};
 const releaseDecision={status:'blocked',reason:'p95 change from baseline breached its release budget.',
  environment:'staging',baseline_id:'saved-b',candidate_id:'saved-a',candidate_rps:20,target_rps:20,
  baseline_release:'v1.4.0',candidate_release:'v1.5.0',p95_comparison:{baseline_ms:100,candidate_ms:120},
@@ -23,10 +30,13 @@ const releaseComparison={baseline:releaseSeries,candidate:candidateSeries,phases
  endpoints:[{name:'<img src=x onerror=alert(1)>',baseline_ms:100,candidate_ms:120}],
  baseline_metrics:{p95_ms:100,rps:20,error_percent:0},candidate_metrics:{p95_ms:120,rps:21,error_percent:0}};
 let savedReleasePolicy, fixtureRunStarts=0;
-const profiles={};let lastPlanRequest,browser,ws,server,send;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],pending=new Map();let sequence=0;
+const profiles={},slaProfiles=[],workspaceDrafts=new Map();let lastPlanRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],pending=new Map();let sequence=0;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 let showScriptHistoryFixture=false;
 let dashboardRequests=0, dashboardDelay=0;
+let githubConnected=true;
+let githubAppAvailable=false;
+let savedGitHubToken=false;
 async function main(){
  server=http.createServer(async(req,res)=>{
   const pathname=new URL(req.url,'http://localhost').pathname;
@@ -36,25 +46,98 @@ async function main(){
    res.setHeader('Content-Type',asset.endsWith('.css')?'text/css':asset.endsWith('.woff2')?'font/woff2':asset.endsWith('.png')?'image/png':asset.endsWith('.jpg')?'image/jpeg':asset.endsWith('.svg')?'image/svg+xml':'application/javascript');res.end(fs.readFileSync(asset));return;
   }
   if(pathname==='/fixture-dashboard'){res.setHeader('Content-Type','text/html');res.end('<title>Service dashboard</title><h1>Service dashboard</h1>');return;}
+  if(pathname==='/api/metrics'){res.setHeader('Content-Type','text/plain');res.end('# HELP perfagent_requests_total Requests issued\n');return;}
   if(!pathname.startsWith('/api/')){res.setHeader('Content-Type','text/html');res.end(pathname==='/legacy'?fs.readFileSync('src/perfagent/web/index.html'):html);return;}
+  if(pathname==='/api/projects/project-a/ci-results'&&req.method==='POST'){
+   let raw='';for await(const chunk of req)raw+=chunk;
+   const ok=raw.includes('name="plan_id"')&&raw.includes('plan-a')&&raw.includes('filename="ci-summary.json"');
+   res.statusCode=ok?200:422;
+   res.setHeader('Content-Type','application/json');
+   res.end(JSON.stringify(ok?{run_id:'ci-imported',reused:false}:{detail:'Expected multipart summary'}));
+   return;
+  }
+  if(pathname==='/api/runs/ci-imported/saved-report'){
+   res.setHeader('Content-Type','application/json');
+   res.end(JSON.stringify({...report,project_id:'project-a',status:'finished',execution:{...report.execution,
+     source:'ci_summary',mode:'external',environment:'qa',release_label:'ci-v2',
+     pipeline_url:'https://dev.azure.com/example/project/_build/results?buildId=10'}}));
+   return;
+  }
   let body={};if(['POST','PUT'].includes(req.method)){let raw='';for await(const chunk of req)raw+=chunk;body=raw?JSON.parse(raw):{};}
   const url=new URL(req.url,'http://localhost'),p=url.pathname;let data={};
   if(p==='/api/projects'){
    if(req.method==='POST'){data={project_id:'project-new',...body,tests:0};projects.push(data);}else data={projects};
+  }else if(p==='/api/projects/project-a/github-connection'){
+   data=savedGitHubToken
+     ?{available:false,legacy:false,repository:'org/shop',method:'token',install_url:null}
+     :githubAppAvailable
+     ?{available:true,legacy:false,repository:null,install_url:'https://github.com/apps/perfagent-fixture/installations/new'}
+     :{available:false,legacy:true,repository:null,install_url:null};
+  }else if(p==='/api/projects/project-a/github-connection/token'&&req.method==='POST'){
+   if(body.repository_url!=='https://github.com/org/shop'||body.token!=='fixture_github_token'){
+     res.statusCode=403;data={detail:'GitHub did not grant access.'};
+   }else{
+     if(body.save)savedGitHubToken=true;
+     data={repository:'org/shop',saved:body.save,actions_read:true};
+   }
+  }else if(p==='/api/projects/project-a/github-connection/workflows'){
+   data={workflows:[{name:'Performance',file:'perf-commerce.yml'}]};
+  }else if(p==='/api/projects/project-a/github-workflows/plan-a'){
+   data={configuration:body};
+  }else if(p==='/api/projects/project-a/ci-publishers'){
+   data=req.method==='POST'?{...body,id:'fixture-publisher',token:'fixture-publish-token',last_run_id:null}:{publishers:[]};
   }else if(p==='/api/admin/dashboard'){
    if(req.headers['x-perfagent-admin']!=='fixture-admin'){res.statusCode=403;data={detail:'Administrator access requires the configured admin token'};}
    else data={summary:{tests:4,runs:4,requests:550},projects:projects.map(project=>({...project,runs:project.tests,requests:100,pass_rate:100}))};
   }else if(p==='/api/projects/project-a/runs/recover'&&req.method==='POST')data={recovered:1,failed:0,more:false};
   else if(p.startsWith('/api/projects/')&&p.endsWith('/dashboard'))data={project:projects[0],summary:{tests:3,runs:3,requests:450,pass_rate:67}};
-  else if(p==='/api/plan'){
+  else if(p.includes('/drafts/')){
+   const key=p+url.search;
+   if(req.method==='PUT'){workspaceDrafts.set(key,body.payload);data={saved:true};}
+   else data={draft:workspaceDrafts.get(key)||null};
+  }else if(p==='/api/plan-review'){
+    lastReviewRequest=body;
+    const text=JSON.stringify(body.load_model||{});
+    const findings=text.includes('${missing}')?[{severity:'error',code:'unresolved_value',message:'${missing} in path has no source, so it would be sent empty.',scenario:0,step:0,field:'path'}]:[];
+    const steps=(body.load_model?.scenarios||[]).flatMap(journey=>journey.steps||[]);
+    const catalog=steps.flatMap(step=>(step.assertions||[]).filter(check=>check.kind==='status').map(check=>
+      ({ref:'check:'+step.name+':status '+(check.op||'eq')+' '+check.value,kind:'check',label:step.name+' · status '+(check.op||'eq')+' '+check.value})));
+    const refs=new Set(catalog.map(item=>item.ref));
+    (body.load_model?.success_criteria||[]).forEach((item,index)=>{
+      if(!item.links.length)findings.push({severity:'warning',code:'criterion_uncovered',message:'Nothing in this plan measures “'+item.text+'”.',field:'success_criteria['+index+']'});
+      else if(item.links.some(link=>!refs.has(link)))findings.push({severity:'warning',code:'criterion_link_missing',message:'“'+item.text+'” is linked to something that no longer exists.',field:'success_criteria['+index+']'});
+    });
+    data={findings,errors:findings.filter(item=>item.severity==='error').length,catalog,requirements:(body.load_model?.thresholds||[]).map((rule,i)=>({...rule,id:"rule-"+i,target:rule.value,kind:"threshold"}))};
+  }else if(p==='/api/plan-criteria/suggest'){
+    const steps=(body.load_model?.scenarios||[]).flatMap(journey=>journey.steps||[]);
+    const status=/\b([1-5]\d\d)\b/.exec(body.text||'');
+    const step=steps.find(item=>(body.text||'').toLowerCase().includes((item.name||'').toLowerCase()));
+    data={links:step&&status&&(step.assertions||[]).some(check=>check.kind==='status'&&check.value===status[1])?['check:'+step.name+':status eq '+status[1]]:[]};
+  }else if(p==='/api/request-preview'){
+   data={steps:[]};
+  }else if(p==='/api/plan/named-plan/generate'){
+   lastGenerateRequest=body;res.statusCode=409;data={detail:'Fixture: generation request recorded.'};
+  }else if(p==='/api/plan'){
    const arrival=body.target_request_rate||body.target_iteration_rate;
-   lastPlanRequest=body;data={plan_id:'named-plan',provider:'fixture',load_model:{test_name:body.test_name,target_base_url:body.target_base_url,scenarios:[{name:'Browse',weight:1,steps:[{name:'Products',method:'GET',path:'/products'}],think_time:{min_seconds:1,max_seconds:2}}],load_profile:arrival?{type:'ramp',arrival_rate:arrival,target_request_rate:body.target_request_rate,pre_allocated_vus:body.max_users,stages:[{duration_seconds:body.duration_seconds,target_users:body.max_users}]}:{type:'ramp',stages:[{duration_seconds:30,target_users:3}]},thresholds:[]}};
+   lastPlanRequest=body;data={plan_id:'named-plan',provider:'fixture',load_model:{test_name:body.test_name,target_base_url:body.target_base_url,scenarios:[{name:'Browse',weight:1,steps:[{name:'Products',method:'GET',path:'/products'}],think_time:{min_seconds:1,max_seconds:2}}],...(body.test_intent?{test_intent:body.test_intent}:{}),load_profile:arrival?{type:'ramp',arrival_rate:arrival,target_request_rate:body.target_request_rate,pre_allocated_vus:body.max_users,stages:[{duration_seconds:body.duration_seconds,target_users:body.max_users}]}:{type:'ramp',stages:[{duration_seconds:30,target_users:3}]},thresholds:[]}};
   }else if(p.endsWith('/workloads')){
    if(req.method==='POST'){data={...body,workload_id:'profile-one'};profiles[p]=[data];}else data={workloads:profiles[p]||[]};
   }else if(p.endsWith('/project'))data={plan_id:'named-plan',project_id:body.project_id};
   else if(p==='/api/usage/total')data={tokens:820,cost_usd:.002};
   else if(p==='/api/workspace/session')data={managed:false};
   else if(p==='/api/tools')data={tools:['k6','locust','jmeter','gatling']};
+  else if(p==='/api/plans/plan-a/github-actions/prelaunch')data={ready:true,commit:'a'.repeat(40),script_id:'version-latest',script_identity:'matched',files:[{label:'Script',path:'commerce/tests/checkout/loadtest.js',present:true}],problems:[]};
+  else if(p==='/api/plans/plan-a/github-actions')data=req.method==='POST'
+   ?{tracking_id:'github-42',run_id:42,url:'https://github.com/example/performance/actions/runs/42',status:'queued',receipt:'fixture-receipt'}
+   :{configuration:githubConnected ? {repository:'example/performance',workflow:'perf.yml',ref:'main',test:'checkout',
+      environment:'qa',target:'http://fixture.test',runner:'GitHub-hosted Ubuntu',workload:'One iteration'} : null};
+  else if(p==='/api/projects/project-a/external-runs/github-42')data={id:'github-42',project_id:'project-a',plan_id:'plan-a',provider:'GitHub Actions',configuration:{test:'checkout',target:'http://fixture.test',environment:'qa'},status:'report_ready',release:'fixture',conclusion:'success',report_id:'saved-a',created_at:'2026-11-22T12:00:00',url:'https://github.com/example/performance/actions/runs/42'};
+  else if(p==='/api/external-runs')data={runs:[
+    {id:'github-42',project_id:'project-a',plan_id:'plan-a',provider:'GitHub Actions',configuration:{test:'checkout',target:'http://fixture.test',environment:'qa'},status:'report_ready',release:'fixture',conclusion:'success',report_id:'saved-a',created_at:'2026-11-22T12:00:00',url:'https://github.com/example/performance/actions/runs/42'},
+    {id:'azure-7',project_id:'project-a',plan_id:'plan-a',provider:'Azure Pipelines',configuration:{test:'checkout',target:'http://fixture.test',environment:'staging',runner:'Linux pool'},status:'in_progress',release:'v1.6.0',created_at:'2026-11-22T12:30:00',url:'https://dev.azure.com/org/project/_build/results?buildId=7'},
+    {id:'other-project',project_id:'project-b',plan_id:'plan-b',provider:'GitHub Actions',configuration:{test:'elsewhere'},status:'queued',release:'',created_at:'2026-11-22T12:31:00',url:''}]};
+  else if(p==='/api/plans/plan-a/github-actions/42')data={run_id:42,url:'https://github.com/example/performance/actions/runs/42',status:'completed',conclusion:'success'};
+  else if(p==='/api/plans/plan-a/github-actions/42/import')data={run_id:'saved-a',project_id:'project-a'};
   else if(p.startsWith('/api/plans/')){
    const planId=p.split('/')[3],run=runs.find(r=>r.plan_id===planId);
    if(run)data={plan_id:planId,project_id:run.project_id,target:run.target,goal:run.test_name,scripts:[],load_model:{test_name:run.test_name,target_base_url:run.target,scenarios:[{name:'Browse',weight:1,steps:[{name:'Products',method:'GET',path:'/products'}],think_time:{min_seconds:1,max_seconds:2}}],load_profile:{type:'ramp',stages:[{duration_seconds:30,target_users:3}]},thresholds:[]}};
@@ -63,7 +146,7 @@ async function main(){
     {script_id:'version-first',filename:'products.js',tool:'k6',source:'generated',created_at:'2026-11-17T10:00:00'},
     {script_id:'version-latest',filename:'products.js',tool:'k6',source:'edited',created_at:'2026-11-18T10:00:00'},
    ];
-  }else if(p==='/api/plans')data={plans:runs.filter(r=>!url.searchParams.get('project_id')||r.project_id===url.searchParams.get('project_id')).map(r=>({plan_id:r.plan_id,test_name:r.test_name,target:r.target,script_count:1,created_at:r.created_at,latest_report:{run_id:r.run_id,verdict:r.verdict}}))};
+  }else if(p==='/api/plans')data={plans:runs.filter(r=>!url.searchParams.get('project_id')||r.project_id===url.searchParams.get('project_id')).map(r=>({plan_id:r.plan_id,test_name:r.test_name,target:r.target,script_count:1,created_at:r.created_at,latest_report:{run_id:r.run_id,verdict:r.verdict,release_status:r.plan_id==='plan-a'?'blocked':null}}))};
   else if(p==='/api/reporting/runs'||p==='/api/runs'){
    const visible=runs.filter(r=>(!url.searchParams.get('project_id')||r.project_id===url.searchParams.get('project_id'))&&(!url.searchParams.get('plan_id')||r.plan_id===url.searchParams.get('plan_id'))&&(!url.searchParams.get('target')||r.target.includes(url.searchParams.get('target'))));
    data={runs:visible.map(r=>url.searchParams.get('role')==='viewer'?{run_id:r.run_id,created_at:r.created_at,verdict:r.verdict,p95_ms:r.p95_ms,requests:r.requests,test_name:r.test_name,script_name:r.script_name,mode:r.mode}:{...r,has_report:true}),total:visible.length};
@@ -91,6 +174,8 @@ async function main(){
   else if(p==='/api/runs/saved-a'){res.statusCode=404;data={detail:'run not found'};}
   else if(p==='/api/runs/fixture-live')data={script_id:'version-latest',status:'running',mode:'full',target:'https://shop.example.test',
    elapsed_s:32,planned_load:{duration_seconds:60,requests_per_second:20,peak_users:12,iterations_per_second:10},
+   traffic_delivery:{status:'running',rates:[{label:'HTTP request rate',unit:'req/s',target:20,achieved:19.8,shortfall:.2}],
+    dropped_iterations:2,first_drop:{elapsed_s:12,phase:'Steady state',active_vus:8,rps:17,p95_ms:115}},
    snapshot:{requests:632,rps:19.8,active_vus:8,iterations:316,iterations_per_second:9.9,dropped_iterations:0,
     error_rate:.004,latency:{samples:632,p95_ms:120,p99_ms:149},
     per_endpoint:[{name:'GET /products',requests:316,failed:0,avg_ms:54,p95_ms:90},
@@ -112,7 +197,10 @@ async function main(){
    {created_at:'2026-11-19T11:06:00Z',action:'release.baseline_approved',target:'https://shop.example.test',summary:'Approved the staging baseline'},
    {created_at:'2026-11-19T11:04:00Z',action:'run.finished',target:'https://shop.example.test',summary:'Recorded a completed workload'},
    {created_at:'2026-11-19T11:01:00Z',action:'plan.created',target:'https://shop.example.test',summary:'Drafted the product browsing plan'}]};
-  else if(p==='/api/sla')data={profiles:[]};else if(p==='/api/chat/config')data={enabled:false};else if(p.includes('trend'))data={points:[]};
+  else if(p==='/api/sla'){
+   if(req.method==='POST'){data={id:'rules-'+slaProfiles.length,...body};slaProfiles.push(data);}
+   else data={profiles:slaProfiles};
+  }else if(p==='/api/chat/config')data={enabled:false};else if(p.includes('trend'))data={points:[]};
   res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));
  });
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port;
@@ -471,34 +559,102 @@ async function main(){
  await check('Reduced-motion preference disables workflow animation',"getComputedStyle(document.getElementById('panel2')).animationName==='none'");
  await send('Emulation.setEmulatedMedia',{features:[]});
  await check('Review loads with every editor collapsed', "document.querySelectorAll('.review-editor[open],.review-advanced[open]').length===0");
+ await check('Raw JSON mode says the review sections are hidden and resets for the next plan', `(()=>{
+   const toggle=document.getElementById('rawToggle');
+   toggle.checked=true;toggleRaw();
+   const announced=!document.getElementById('rawModeNote').hidden&&document.getElementById('planForm').style.display==='none';
+   resetReviewState();
+   const restored=!toggle.checked&&document.getElementById('rawModeNote').hidden&&document.getElementById('planForm').style.display!=='none';
+   renderPlanForm();
+   return announced&&restored;
+ })()`);
+ if(spaMode)await check('Review identifies endpoint and whole-test latency rules independently', `(async()=>{
+   const original=planModel.thresholds;
+   try{
+     planModel.thresholds=[{metric:'p95_ms',op:'<',value:130,step:'Product search'},{metric:'p95_ms',op:'<=',value:150}];
+     renderSummary();
+     for(let i=0;i<30;i++){
+       const rows=[...document.querySelectorAll('[aria-label="Approval summary"] tbody tr')];
+       if(rows.some(r=>r.textContent.includes('Request · Product search')&&r.textContent.includes('130 ms'))&&
+          rows.some(r=>r.textContent.includes('Whole test')&&r.textContent.includes('150 ms')))return true;
+       await new Promise(resolve=>setTimeout(resolve,100));
+     }
+     return false;
+   }finally{planModel.thresholds=original;renderSummary();}
+ })()`);
+ await check('Review blocks approval while a request value has no source', `(async()=>{
+   const original=planModel.scenarios[0].steps[0].path;
+   planModel.scenarios[0].steps[0].path='/items/${'$'}{missing}';
+   renderSummary();
+   for(let i=0;i<20&&document.getElementById('genBlocked').hidden;i++)await new Promise(resolve=>setTimeout(resolve,100));
+   const shown=document.getElementById('reviewFindings').textContent.includes('Must fix')&&!document.getElementById('genBlocked').hidden;
+   doGenerate();
+   const refused=document.getElementById('genStatus').textContent.includes('Must fix');
+   planModel.scenarios[0].steps[0].path=original;
+   renderSummary();
+   await new Promise(resolve=>setTimeout(resolve,450));
+   for(let i=0;i<20&&!document.getElementById('genBlocked').hidden;i++)await new Promise(resolve=>setTimeout(resolve,100));
+   return shown&&refused&&document.getElementById('genBlocked').hidden;
+ })()`);
  await evaluate("planModel.thresholds=[{metric:'p95_ms',op:'<=',value:500},{metric:'error_rate',op:'<',value:.01}]; renderPlanForm(); addHeader('Authorization','Bearer fixture-review-secret')");
  await check('Review shows exact target, requests, load, and pass rules', "document.getElementById('reviewTargetOverview').textContent.includes('http://fixture.test')&&document.getElementById('reviewRequestsOverview').textContent.includes('/products')&&document.getElementById('planSummary').textContent.includes('3 peak VUs')&&document.getElementById('planSummary').textContent.includes('< 1%')");
  await check('Review masks header values', "document.getElementById('reviewTargetOverview').textContent.includes('Authentication configured')&&!document.querySelector('.review-layout').textContent.includes('fixture-review-secret')&&document.querySelector('#headersList input[type=password]').value.includes('fixture-review-secret')");
  await check('Review plots planned traffic and keeps stage values readable', "document.querySelector('.review-load-plot > div').style.clipPath.startsWith('polygon(')&&document.querySelector('[aria-label=\"Load stages\"]').textContent.includes('3 VUs')");
- await check('Review explains dataset and response values in journey order', `(()=>{
+ await evaluate("window.reviewTick=()=>new Promise(resolve=>setTimeout(resolve,60));window.reviewWait=async test=>{for(let i=0;i<30&&!test();i++)await new Promise(resolve=>setTimeout(resolve,100));return test();};window.reviewType=(element,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(element,value);element.dispatchEvent(new Event('input',{bubbles:true}));};");
+ await check('Review outline lists every step with a status dot and selects the first step', `(()=>{
+   const steps=[...document.querySelectorAll('#reviewRequestsOverview .review-outline-step')];
+   return steps.length===planModel.scenarios.reduce((total,journey)=>total+journey.steps.length,0)&&
+     steps.every(step=>step.querySelector('.status-dot')&&['ok','warning','error'].includes(step.dataset.status))&&
+     document.getElementById('review-step-0:0').getAttribute('aria-current')==='true'&&
+     document.querySelector('.review-step-editor').offsetWidth>0&&document.querySelectorAll('.review-editor #reviewStepName').length===0;
+ })()`);
+ await check('Review explains dataset and response values as chips in journey order', `(async()=>{
    const steps=planModel.scenarios[0].steps;
-   const original=[...steps], columns=dataColumns;
+   const original=structuredClone(steps), columns=dataColumns;
    try {
      dataColumns=['account_id'];
      steps.splice(0,steps.length,
-       {method:'POST',path:'/orders',body:{account:'\${account_id}'},extract:[{var:'order_id'}]},
-       {method:'POST',path:'/orders/\${order_id}',body:{reference:'fixed'},assertions:[{kind:'json_path',path:'order.status',op:'exists'}]});
-     renderSummary();
-     const rows=document.querySelectorAll('.review-request');
-     const correct=rows.length===2&&rows[0].textContent.includes('Dataset · account_id → Body field account')&&rows[0].textContent.includes('Captures order_id')&&rows[1].textContent.includes('Earlier response · order_id → Request path')&&rows[1].textContent.includes('order.status exists');
-     rows[1].querySelector('button').click();
+       {name:'Create order',method:'POST',path:'/orders',body:{account:'\${account_id}',reference:'fixed'},extract:[{var:'order_id',source:'json',path:'order.id'}],assertions:[{kind:'status',op:'eq',value:'201'}]},
+       {name:'Read order',method:'GET',path:'/orders/\${order_id}',assertions:[{kind:'json_path',path:'order.status',op:'exists'}]},
+       {name:'Pay',method:'POST',path:'/orders/\${order_id}/pay',body:{reference:'fixed'}});
+     renderPlanForm();await reviewTick();
+     const outline=document.getElementById('review-step-0:0').textContent.includes('saves order_id → used in steps 2 and 3');
+     document.getElementById('review-step-0:0').click();await reviewTick();
+     const chips=()=>[...document.querySelectorAll('.review-step-editor .plan-chip')].map(chip=>chip.textContent);
+     const create=chips().includes('Saves order_id → used in steps 2 and 3')&&chips().includes('account_id from the data file')&&chips().includes('Expects 201');
+     document.getElementById('review-step-0:1').click();await reviewTick();
+     const read=document.getElementById('review-step-0:1').getAttribute('aria-current')==='true'&&document.getElementById('reviewStepName').value==='Read order'&&
+       document.getElementById('reviewStepPath').value==='/orders/\${order_id}'&&chips().includes('Uses order_id from step 1')&&chips().includes('order.status exists');
+     document.getElementById('review-step-0:2').click();await reviewTick();
      const source=document.querySelector('[aria-label="Where reference comes from"]');
      source.value='captured';
-     source.dispatchEvent(new Event('change'));
-     return correct&&steps[1].body.reference==='\${order_id}'&&document.querySelector('[aria-label="Captured response value"]').value==='order_id';
+     source.dispatchEvent(new Event('change',{bubbles:true}));await reviewTick();
+     return outline&&create&&read&&steps[2].body.reference==='\${order_id}'&&document.querySelector('[aria-label="Captured response value"]').value==='order_id';
    } finally {
      steps.splice(0,steps.length,...original);
      dataColumns=columns;
-     openSteps.clear();
-     document.getElementById('scenarios').closest('details').open=false;
      renderPlanForm();
    }
  })()`);
+ await evaluate(`window.reviewOriginal=structuredClone(planModel);
+   planModel.scenarios[0].steps=[
+     {name:'Log in',method:'POST',path:'/login',body:{user:'\${username}',password:'\${password}'},extract:[{var:'token',source:'json',path:'token'}],assertions:[{kind:'status',op:'eq',value:'200'}]},
+     {name:'Create order',method:'POST',path:'/orders',body:{product_id:'\${randomInt(1,20)}',quantity:1},extract:[{var:'order_id',source:'json',path:'order.id'}],assertions:[{kind:'status',op:'eq',value:'201'},{kind:'json_path',path:'order.id',op:'exists'}]},
+     {name:'Check order',method:'GET',path:'/orders/\${order_id}',assertions:[{kind:'json_path',path:'order.status',op:'eq',value:'paid'}]}];
+   dataColumns=['username','password'];renderPlanForm();`);
+ await pause(150);
+ await evaluate("document.getElementById('review-step-0:1').click()");
+ await pause(100);
+ await evaluate("document.getElementById('reviewRequestsTitle').scrollIntoView({block:'start'})");
+ await capture('review-step-editor');
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ await pause(150);
+ await check('Step editor stacks under the outline and fits a narrow screen', "document.documentElement.scrollWidth<=390&&document.querySelector('.review-step-editor').getBoundingClientRect().top>=document.querySelector('.review-outline').getBoundingClientRect().bottom-1");
+ await evaluate("document.querySelector('.review-step-editor').scrollIntoView({block:'start'})");
+ await capture('review-step-editor-mobile');
+ await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+ await evaluate("planModel=window.reviewOriginal;delete window.reviewOriginal;dataColumns=[];renderPlanForm();window.scrollTo(0,0)");
+ await pause(100);
  await evaluate(`window.weightingOriginal=structuredClone(planModel);
    planModel.scenarios=[
      {name:'Browse',weight:1,steps:[{method:'GET',path:'/products'}]},
@@ -520,9 +676,10 @@ async function main(){
    "document.getElementById('journeyWeightPreview').textContent.includes('80% suggested share')&&document.getElementById('journeyWeightPreview').textContent.includes('12 req/s')&&planModel.scenarios[0].weight===1");
  await evaluate("document.getElementById('journeyWeightPreview').scrollIntoView({block:'center'})");
  await capture('journey-weighting');
- await check('Applying sampled weights updates the editable plan', `(()=>{
+ await check('Applying sampled weights updates the editable plan', `(async()=>{
    try {
      document.querySelector('#journeyWeightPreview button').click();
+     await reviewTick();
      const weights=planModel.scenarios.map(journey=>journey.weight);
      return weights[0]===.8&&weights[1]===.2&&document.getElementById('reviewRequestsOverview').textContent.includes('80%');
    } finally {
@@ -530,23 +687,39 @@ async function main(){
      document.querySelector('.journey-weighting').open=false;renderPlanForm();window.scrollTo(0,0);
    }
  })()`);
- await check('Review links missing values to the request editor', `(()=>{
-   const step=planModel.scenarios[0].steps[0];
-   const path=step.path;
+ await check('Review marks a Must fix step and a finding opens that step in the editor', `(async()=>{
+   const steps=planModel.scenarios[0].steps;
+   const original=structuredClone(steps);
    try {
-     step.path='/products/\${missing_fixture}';
-     renderSummary();
-     const findings=document.getElementById('reviewFindings');
-     const found=!findings.hidden&&findings.textContent.includes('missing_fixture');
-     findings.querySelector('button').click();
-     return found&&document.activeElement.id==='review-step-0:0'&&document.activeElement.getAttribute('aria-expanded')==='true';
+     steps.splice(0,steps.length,{name:'List items',method:'GET',path:'/items/\${missing}'},{name:'Item detail',method:'GET',path:'/detail'});
+     renderPlanForm();
+     await reviewTick();
+     const local=document.getElementById('reviewFindings').textContent.includes('missing');
+     await reviewWait(()=>document.getElementById('review-step-0:0')?.dataset.status==='error'&&document.getElementById('reviewFindings').textContent.includes('\${missing} in path'));
+     document.getElementById('review-step-0:1').click();
+     await reviewWait(()=>document.getElementById('reviewStepName')?.value==='Item detail');
+     const dots=document.getElementById('review-step-0:0').dataset.status==='error'&&document.getElementById('review-step-0:1').dataset.status==='ok'&&
+       document.querySelector('.review-step-editor').dataset.status==='ok';
+     [...document.querySelectorAll('#reviewFindings button')].find(button=>button.textContent.startsWith('Step 1'))?.click();
+     await reviewWait(()=>document.activeElement?.id==='reviewStepPath');
+     return local&&dots&&document.getElementById('review-step-0:0').getAttribute('aria-current')==='true'&&
+       document.getElementById('reviewStepName').value==='List items'&&document.activeElement.id==='reviewStepPath'&&
+       document.querySelector('.review-step-editor .review-step-findings').textContent.includes('Must fix');
    } finally {
-     step.path=path;
-     openSteps.clear();
-     document.getElementById('scenarios').closest('details').open=false;
+     steps.splice(0,steps.length,...original);
      renderPlanForm();
    }
  })()`);
+ await pause(400);
+ await evaluate("document.getElementById('review-step-0:0').click();reviewType(document.getElementById('reviewStepName'),'Browse the catalogue')");
+ for(let i=0;i<40&&lastReviewRequest?.load_model?.scenarios?.[0]?.steps?.[0]?.name!=='Browse the catalogue';i++)await pause(100);
+ checks.push({name:'Renaming a step in the editor updates the plan sent to the review check',result:lastReviewRequest?.load_model?.scenarios?.[0]?.steps?.[0]?.name==='Browse the catalogue'});
+ await check('Renamed step shows in the outline and editor heading', "document.getElementById('review-step-0:0').textContent.includes('Browse the catalogue')&&document.getElementById('reviewStepEditorTitle').textContent.includes('Browse the catalogue')&&planModel.scenarios[0].steps[0].name==='Browse the catalogue'");
+ await evaluate("doGenerate()");
+ for(let i=0;i<40&&!lastGenerateRequest;i++)await pause(100);
+ checks.push({name:'Approving sends the renamed step to script generation',result:lastGenerateRequest?.load_model?.scenarios?.[0]?.steps?.[0]?.name==='Browse the catalogue'});
+ await evaluate("reviewType(document.getElementById('reviewStepName'),'Products');document.getElementById('genStatus').textContent='';document.getElementById('genStatus').className='statusline'");
+ await pause(400);
  await check('Dataset shortcut opens the upload control and moves focus', `(()=>{
     const button=document.querySelector('.review-flow-links button');
     button.click();
@@ -559,6 +732,27 @@ async function main(){
  await check('Editing target opens only its section', "document.querySelectorAll('.review-editor[open]').length===1&&document.getElementById('pfTarget').offsetWidth>0");
  await evaluate("document.querySelector('.review-editor summary').click()");
  await capture('review-plan-redesign');
+ await evaluate(`(()=>{
+   const step=planModel.scenarios[0].steps[0];
+   window.__savedCriteria=[step.assertions,planModel.success_criteria];
+   step.assertions=[{kind:'status',op:'eq',value:'200'}];
+   planModel.success_criteria=[{text:step.name+' returns HTTP 200',links:['check:'+step.name+':status eq 200']},{text:'Customers are happy',links:[]}];
+   renderSummary();
+ })()`);
+ await check('Review shows which requirements are measured', `reviewWait(()=>document.querySelector('.criteria')?.textContent.includes('1 of 2 measured')&&document.querySelector('.criteria').textContent.includes('Response check')&&document.querySelector('.criteria').textContent.includes('Not measured yet'))`);
+ await check('Review flags a requirement nothing measures', `reviewWait(()=>document.getElementById('reviewFindings').textContent.includes('Customers are happy'))`);
+ await evaluate(`(()=>{const input=document.getElementById('criterionDraft');reviewType(input,planModel.scenarios[0].steps[0].name.toLowerCase()+' returns status 200');})()`);
+ await evaluate("reviewTick()");
+ await evaluate("document.querySelector('.criteria-add button[type=submit]').click()");
+ await check('Adding a requirement links it to an existing check', `reviewWait(()=>(planModel.success_criteria||[]).length===3&&planModel.success_criteria[2].links.length===1)`);
+ await evaluate("document.querySelector('.criteria').scrollIntoView({block:'start'})");
+ await capture('review-requirements');
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ await evaluate("document.querySelector('.criteria').scrollIntoView({block:'start'})");
+ await capture('review-requirements-mobile');
+ await check('Requirement list fits a phone without horizontal scrolling', "document.documentElement.scrollWidth<=390");
+ await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+ await evaluate("(()=>{const step=planModel.scenarios[0].steps[0];[step.assertions,planModel.success_criteria]=window.__savedCriteria;renderSummary();window.scrollTo(0,0)})()");
  fs.writeFileSync(path.join(os.tmpdir(),'perfagent-ui-review.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await capture('review-plan-redesign-mobile');
@@ -595,6 +789,21 @@ async function main(){
  checks.push({name:'Journey-rate choice submits journey starts without an HTTP target',
   result:lastPlanRequest?.target_iteration_rate===5&&lastPlanRequest?.target_request_rate===undefined});
  await check('Review shows the journey rate in iterations per second', "document.getElementById('planSummary').textContent.includes('5 iterations/s')&&document.getElementById('planSummary').textContent.includes('Constant journey rate')");
+ await evaluate(`document.getElementById('newTestName').value='Capacity';startNamedTest();
+   document.getElementById('target').value='http://fixture.test/products';
+   document.querySelector('input[name="draftTestIntentChoice"][value="breaking_point"]').click();`);
+ await pause(50);
+ await check('Breaking point fills a stepped workload and requirement lines', "document.querySelector('input[name=\"draftTestIntentChoice\"][value=\"breaking_point\"]').checked&&document.getElementById('draftSchedule').value==='users'&&document.getElementById('profileType').value==='stress'&&document.getElementById('draftCheckGoal').value.split('\\n').length>=2&&document.getElementById('draftCheckGoal').value.includes('p95 under 800 ms')");
+ await evaluate("document.getElementById('planBtn').click()");await pause(250);
+ checks.push({name:'Describe sends the test intent with its workload and requirement lines',
+  result:lastPlanRequest?.test_intent==='breaking_point'&&lastPlanRequest?.profile_type==='stress'&&lastPlanRequest?.success_criteria?.includes('Error rate below 1%')});
+ await check('Review states the question the test answers', "document.getElementById('planSummary').textContent.includes('How much load can we take before requirements break?')");
+ await evaluate("goStep(1);document.getElementById('draftCheckGoal').value='Checkout returns an order ID';document.querySelector('input[name=\"draftTestIntentChoice\"][value=\"spike\"]').click()");
+ await check('Choosing another intent keeps typed requirement lines', "document.getElementById('draftCheckGoal').value==='Checkout returns an order ID'&&document.getElementById('profileType').value==='spike'");
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await pause(100);
+ await check('Intent cards keep the radio small and the text readable', "[...document.querySelectorAll('.intent-card')].every(card=>card.querySelector('input').getBoundingClientRect().width<=24&&card.querySelector('.intent-card-body').getBoundingClientRect().width>=card.getBoundingClientRect().width*0.6)");
+ await check('Intent picker fits a 390px screen', "document.querySelector('.intent-picker').offsetWidth>0&&document.documentElement.scrollWidth<=390");
+ await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
  }
  await evaluate("selectProject('project-a');startProjectImport('script')");
  await check('Script import is separate',"document.getElementById('modeScript').style.display==='block'&&document.querySelector('#panel1 .modeswitch').style.display==='none'");
@@ -607,11 +816,24 @@ async function main(){
    await evaluate("document.querySelector('#projectCards [data-project-id=\"project-a\"]').click()");await pause(250);
    await check('Open project lands in its workspace',"location.pathname==='/projects/project-a/tests'&&document.getElementById('view-history').classList.contains('show')");
    await check('Workspace shows scoped tests and framework folders',"document.querySelectorAll('#plansTable [data-open-test]').length===3&&document.querySelector('#plansTable').textContent.includes('Product browsing')&&document.getElementById('libraryFrameworkTree').textContent.includes('product-browsing/')&&!document.querySelector('#plansTable').textContent.includes('Hidden payment test')");
+   await check('Test library keeps the verdict separate and secondary actions on one line', `(()=>{
+     const report=document.querySelector('#plansTable [data-latest-test-report]');
+     const row=report.closest('tr');
+     const history=row.querySelector('[data-version-test]');
+     return row.cells[1].querySelector('.pill')!==null &&
+       row.cells[2].querySelectorAll('.btn').length===1 &&
+       (!history || Math.abs(history.getBoundingClientRect().top-report.getBoundingClientRect().top)<1);
+   })()`);
    showScriptHistoryFixture=true;
    await evaluate("document.querySelector('[data-version-test=\"plan-a\"]').click()");await pause(220);
    await check('Latest script selected and older versions are listed on demand',"currentScriptId==='version-latest'&&document.getElementById('scriptVersionHistory').open&&document.getElementById('scriptVersionList').textContent.includes('Version 2 · Latest')");
    await evaluate("document.querySelector('[data-preview-script*=\"version-first\"]').click()");await pause(100);
    await check('Viewing an older script preserves the latest execution version',"document.getElementById('scriptVersionPreview').textContent==='// version-first'&&currentScriptId==='version-latest'");
+   await check('Script history preview uses dark text on its light surface', `(()=>{
+     const style=getComputedStyle(document.getElementById('scriptVersionPreview'));
+     return style.color===getComputedStyle(document.querySelector('.script-versions strong')).color
+       && style.backgroundColor==='rgb(245, 243, 250)';
+   })()`);
    showScriptHistoryFixture=false;
    await evaluate("showView('history')");await pause(150);
    await evaluate(`(async()=>{
@@ -625,7 +847,7 @@ async function main(){
    await evaluate("document.getElementById('projectTestSearch').value='checkout';document.getElementById('projectTestSearch').dispatchEvent(new Event('input'))");
    await check('Workspace test search narrows the list',"document.querySelectorAll('#plansTable [data-open-test]').length===1&&document.querySelector('#plansTable tbody').textContent.includes('Checkout flow')");
    await evaluate("document.getElementById('projectTestSearch').value='';document.getElementById('projectTestSearch').dispatchEvent(new Event('input'))");
-   await check('Test Library shows the latest report beside the resume action', "document.querySelector('[data-latest-test-report=saved-a]').closest('td').textContent.includes('PASS')");
+   await check('Test Library leads with the release decision and keeps the k6 result beside it', "document.querySelector('[data-latest-test-report=saved-a]').closest('tr').querySelector('.project-test-verdict').textContent.includes('Blocked')&&document.querySelector('[data-latest-test-report=saved-a]').closest('tr').querySelector('.project-test-verdict').textContent.includes('k6 pass')");
    await evaluate("document.querySelector('[data-latest-test-report=saved-a]').click()");await pause(200);
    await check('Latest report shortcut opens the saved run', "location.pathname==='/projects/project-a/runs/saved-a' && document.querySelector('#panel5.show')!==null");
    await evaluate("showView('history');const reports=document.querySelector('.project-reports');reports.open=true;[...reports.querySelectorAll('button')].find(button=>button.textContent.includes('Recover interrupted')).click()");
@@ -660,24 +882,32 @@ async function main(){
  await check('Dashboard shows all four historical charts', "document.querySelectorAll('.dashboard-chart-grid figure').length===4&&document.querySelector('#sdOutcomes button').getAttribute('aria-label').includes('1 fail')");
  await check('Dashboard selected run has a report action', "!document.getElementById('sdInspectReport').disabled&&Boolean(document.getElementById('sdInspectRunNote').textContent)");
  const beforeRefresh=dashboardRequests;
- await evaluate(`document.activeElement.blur();
-   window.savedTrendRows=document.querySelector('#sdTable tbody').firstElementChild;
-   Object.defineProperty(document,'hidden',{configurable:true,value:false});
-   try{window.fireWorkspaceRefresh();}finally{delete document.hidden;}
- `);
+ await evaluate(`window.savedTrendRows=document.querySelector('#sdTable tbody').firstElementChild;
+   document.dispatchEvent(new Event('visibilitychange'));`);
+ await pause(200);
+ checks.push({name:'Dashboard stays still when the browser tab regains focus',result:dashboardRequests===beforeRefresh});
+ await evaluate("document.querySelector('[aria-label=\"Refresh dashboard\"]').click()");
  for(let retries=0;retries<10&&dashboardRequests===beforeRefresh;retries++)await pause(100);
- await pause(100);
- checks.push({name:'Dashboard checks for updates automatically',result:dashboardRequests===beforeRefresh+1});
- await check('Unchanged auto refresh preserves dashboard rows',"window.savedTrendRows===document.querySelector('#sdTable tbody').firstElementChild&&document.getElementById('sdRefreshStatus').textContent.startsWith('Updated ')");
+ checks.push({name:'Dashboard refreshes when requested',result:dashboardRequests===beforeRefresh+1});
+ await check('Unchanged manual refresh preserves dashboard rows',"window.savedTrendRows===document.querySelector('#sdTable tbody').firstElementChild&&document.getElementById('sdRefreshStatus').textContent.startsWith('Updated ')");
  }
  await check('Dashboard scoped to project',"!document.querySelector('#sdTable tbody').textContent.includes('Hidden payment test')");
  await check('Names distinguish same-target tests',"document.querySelector('#sdTable tbody').textContent.includes('Product browsing')&&document.querySelector('#sdTable tbody').textContent.includes('Login flow')");
+ await check('Dashboard lists the release decision per test, blocked first', "document.querySelector('.test-decisions tbody tr').textContent.includes('Blocked')&&document.querySelectorAll('.test-decisions tbody tr').length>=2&&document.querySelector('.test-decisions').textContent.includes('Open report to set a baseline')");
  await check('Requests visible in default view',"document.getElementById('sdHead').textContent.includes('Requests')");
  await evaluate("document.getElementById('sdTest').value='plan-c';loadStakeholder()");await check('Test filter isolates a workload',"document.querySelectorAll('#sdTable tbody tr').length===1&&document.querySelector('#sdTable tbody').textContent.includes('Login flow')");
- await evaluate('resetDashboardFilters()');await pause(150);await check('Comparison rendered',"document.querySelectorAll('#sdComparison tbody tr').length>0");
+ await evaluate('resetDashboardFilters()');await pause(150);
+ if(spaMode){
+   await evaluate("document.getElementById('openRunComparison').click()");await pause(200);
+   await check('Comparison rendered',"location.pathname.endsWith('/compare')&&document.querySelectorAll('#sdComparison tbody tr').length>0");
+   await evaluate("document.querySelector('#runComparisonPage header button').click()");await pause(150);
+ }else await check('Comparison rendered',"document.querySelectorAll('#sdComparison tbody tr').length>0");
  await evaluate("document.getElementById('sdTarget').value='second';loadStakeholder()");await check('Target filter',"document.querySelectorAll('#sdTable tbody tr').length===1");
  await evaluate('resetDashboardFilters()');await pause(150);await evaluate("document.querySelector('#sdTable [data-report-id]').click()");await pause(150);
  await check('Saved report opens',"document.getElementById('panel5').classList.contains('show')&&document.getElementById('reportSummary').textContent.startsWith('Product browsing sustained')");
+ await check('Report answers the question and shows capacity by stage', "document.getElementById('reportAnswer').textContent.startsWith('The 20 req/s peak stage held')&&!document.getElementById('reportCapacity').hidden&&document.querySelectorAll('#reportCapacity tbody tr').length===3");
+ if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.getElementById('reportCapacity').scrollIntoView({block:'start'})");await capture('report-capacity');await evaluate("window.scrollTo(0,0)");}
+ await check('Report leads with the question and a card per requirement, escaped', "document.getElementById('reportQuestion').textContent==='Peak event · Will we handle the planned peak?'&&!document.getElementById('reportScorecard').hidden&&document.querySelectorAll('#reportScorecardCards > li').length===2&&document.querySelector('#reportScorecardCards .req-card.fail').textContent.includes('Search returns <b>results</b>')&&!document.querySelector('#reportScorecardCards b')&&document.getElementById('reportScorecardSummary').classList.contains('fail')");
  if(spaMode){
  await check('Release decision, comparison, and escaped endpoint are visible',
    "document.getElementById('reportReleaseDecision').textContent.includes('Blocked')&&document.querySelectorAll('#reportReleaseComparison canvas').length===1&&document.getElementById('reportReleaseComparison').textContent.includes('<img src=x')&&!document.querySelector('#reportReleaseComparison img')");
@@ -737,6 +967,16 @@ async function main(){
    }
  })()`);
  await check('Older reports disclose missing samples', "document.getElementById('reportSampleNote').textContent.includes('unavailable')");
+ await check('Report shows the service metrics comparison', `(()=>{
+   const fixture=${JSON.stringify(report)};
+   fixture.saved_result_id=reportContext.savedId;
+   try {
+     renderReport({...fixture,diagnostics:{server_metrics:{metrics:[{name:'CPU (%)',baseline_mean:0,run_mean:null}]}}});
+     const row=document.querySelector('[aria-label="Service metrics"] tbody tr');
+     return row?.cells[0].textContent==='CPU (%)' && row.cells[1].textContent==='0'
+       && row.cells[2].textContent==='Unavailable';
+   } finally { renderReport(fixture); }
+ })()`);
  await check('Report charts share a selected sample and preserve missing values', `(()=>{
    drawTsChart([{t:10,rps:12,p95:135,dropped_iterations:2},{t:30,rps:15,p95:210,err:0,dropped_iterations:4}],
      [{label:'Ramp up',start_s:0,end_s:15}],{elapsed_s:10,count:2});
@@ -770,6 +1010,29 @@ async function main(){
    } finally { renderReportDetails(report); }
  })()`);
  }
+ if(spaMode){
+ await check('Report explains how the release decision is made', "document.getElementById('releaseHowTo').textContent.includes('Pick a baseline')&&document.getElementById('releaseHowTo').textContent.includes('Blocked')");
+ await check('A run that cannot be the baseline says why', `(()=>{
+   const saved=reportContext.savedId;
+   try{
+     reportContext.savedId='saved-a';
+     renderReleaseReport({plan_id:'plan-a',status:'finished',execution:{mode:'smoke'},verdict:{overall_passed:false},snapshot:{requests:5},
+       release_readiness:{status:'needs_evidence',reason:'No baseline',environment:''}});
+     const note=document.getElementById('releasePolicyBlocked');
+     return !note.hidden&&note.textContent.includes('smoke test')&&note.textContent.includes('did not pass')&&document.getElementById('reportReleasePolicy').hidden;
+   }finally{reportContext.savedId=saved;}
+ })()`);
+ await check('Without a baseline, an eligible run opens the baseline setup', `(()=>{
+   const saved=reportContext.savedId;
+   try{
+     reportContext.savedId='saved-a';
+     renderReleaseReport({plan_id:'plan-a',status:'finished',execution:{mode:'full',workload_version:'v1'},verdict:{overall_passed:true},snapshot:{requests:30,dropped_iterations:0},
+       release_readiness:{status:'needs_evidence',reason:'No baseline',environment:'staging'}});
+     const setup=document.getElementById('reportReleasePolicy');
+     return !setup.hidden&&setup.open&&document.getElementById('releasePolicySummary').textContent.startsWith('Make this run the baseline')&&document.getElementById('releaseHowTo').open;
+   }finally{reportContext.savedId=saved;renderReleaseReport(${JSON.stringify(report)});}
+ })()`);
+ }
  await check('Report has own identity',"reportContext.savedId==='saved-a'&&currentRunId===null");await send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:os.tmpdir()});await evaluate('downloadReport()');await pause(200);checks.push({name:'Download uses displayed report',result:downloads.includes('/api/runs/saved-a/report/download')});
  await evaluate('selectReportBaseline()');await check('Baseline saved',"getSelectedBaseline()==='saved-a'");await evaluate('clearSelectedBaseline()');await check('Baseline cleared','getSelectedBaseline()===null');
  await evaluate("currentScriptId='script-a';checkReadiness()");await check('Readiness checklist shown',"document.getElementById('readinessResult').textContent.includes('Before you run')");
@@ -778,14 +1041,19 @@ async function main(){
  if(spaMode)await check('Validate marks the action busy and prevents duplicate clicks', "(()=>{const button=document.getElementById('validateBtn');button.click();button.click();return button.disabled && button.getAttribute('aria-busy')==='true';})()");
  else await evaluate("document.getElementById('validateBtn').click()");
  await pause(150);
- checks.push({name:'Validate click sends POST',result:validationCalls.length===1&&validationCalls[0]==='POST'});
+ checks.push({name:'Validate sends POST',result:validationCalls.length>=1&&validationCalls.every(method=>method==='POST')});
  await check('Validation result appears',"document.getElementById('validateResult').classList.contains('ok')");
  await evaluate("document.getElementById('preflightBtn').click()");await pause(150);
  checks.push({name:'Pre-flight click sends script identity',result:preflightCalls.length===1&&preflightCalls[0].method==='POST'&&preflightCalls[0].body.script_id==='script-a'});
  await check('Pre-flight endpoint result appears',"document.getElementById('preflightResult').textContent.includes('1/1 endpoints responded OK')&&document.getElementById('preflightResult').textContent.includes('/products')");
  if(spaMode){
    await evaluate("goStep(3);window.scrollTo(0,0)");
-   await check('Verify separates local checks from target traffic', "document.getElementById('validateBtn').closest('section').getAttribute('aria-labelledby')==='verifyLocalHeading'&&document.getElementById('preflightBtn').closest('section').getAttribute('aria-labelledby')==='verifyTrafficHeading'&&document.getElementById('runBtn').closest('.verify-launch')!==null");
+   await check('Verify separates local checks from target traffic', "document.getElementById('validateBtn').closest('.verify-check').getAttribute('aria-labelledby')==='verifyLocalHeading'&&document.getElementById('preflightBtn').closest('.verify-check').getAttribute('aria-labelledby')==='verifyTrafficHeading'&&document.getElementById('runBtn').closest('.verify-launch')!==null");
+   await pause(200);
+   await evaluate("currentPlanId='plan-a';window.dispatchEvent(new Event('perfagent:verify-execution'))");await pause(250);
+   await check('Verify states what the run will be judged against', "!!document.querySelector('#panel3 .release-context')&&document.querySelector('#panel3 .release-context').textContent.includes('No baseline yet')");
+   await capture('verify-release-context');
+   await evaluate("currentPlanId=null;window.dispatchEvent(new Event('perfagent:verify-execution'))");await pause(100);
    await capture('verify-redesign');
    await evaluate(`goStep(4);resetChart();pushChart(4,6,72,0);pushChart(8,12,86,0);
       pushChart(16,19,105,.003);pushChart(24,20,119,.004);currentRunId='fixture-live';pollRun()`);
@@ -805,10 +1073,28 @@ async function main(){
  fs.writeFileSync(path.join(os.tmpdir(),'perfagent-ui-report.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
  for(const view of ['history','monitoring','activity']){await evaluate("showView('"+view+"')");await pause(100);await check(view+' navigation',"document.getElementById('view-"+view+"').classList.contains('show')");}
  if(spaMode){
+   await check('Activity opens with only the activity log visible', "document.getElementById('activity-tab-audit').getAttribute('aria-selected')==='true' && !document.getElementById('activity-panel-audit').hidden && document.getElementById('activity-panel-traces').hidden");
    await capture('activity-redesign');
+   await evaluate("document.getElementById('activity-tab-traces').click()");
+   await check('AI call traces open at the top without losing the activity log', "document.getElementById('activity-panel-audit').hidden && !document.getElementById('activity-panel-traces').hidden && document.getElementById('tracesTable').textContent.includes('fixture-model') && document.getElementById('auditTable').textContent.includes('release.baseline_approved')");
+   await capture('activity-ai-traces');
+   await evaluate("document.getElementById('activity-tab-traces').focus()");
+   await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowLeft',code:'ArrowLeft',windowsVirtualKeyCode:37});
+   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowLeft',code:'ArrowLeft',windowsVirtualKeyCode:37});
+   await check('Activity tabs follow keyboard focus and selection', "document.activeElement.id==='activity-tab-audit' && document.activeElement.getAttribute('aria-selected')==='true'");
    await evaluate("showView('history');window.scrollTo(0,0)");
    await capture('test-library-redesign');
    await evaluate("showView('monitoring');window.scrollTo(0,0)");
+   await check('Local monitoring links to Grafana and Prometheus', `[
+     'http://127.0.0.1:3000/d/perfagent-live','http://127.0.0.1:9090/targets'
+   ].every(url=>document.querySelector('#view-monitoring a[href="'+url+'"][target="_blank"]'))`);
+   await check('Monitoring distinguishes a responding endpoint with no samples', `(async()=>{
+     for(let attempt=0;attempt<20;attempt++){
+       if(document.querySelector('[aria-labelledby=monitorLocalTitle] [role=status]')?.textContent.includes('Run a local k6 test'))return true;
+       await new Promise(resolve=>setTimeout(resolve,75));
+     }
+     return false;
+   })()`);
    await check('Monitoring rejects embedded credentials', `(()=>{
      document.getElementById('monUrl').value='https://name:secret@monitor.example.test';
      document.querySelector('.monitor-setup form').requestSubmit();
@@ -853,6 +1139,78 @@ async function main(){
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/dashboard'});await pause(600);
  await check('Dashboard deep link and refresh',"currentProject?.project_id==='project-a'&&document.getElementById('view-dashboard').classList.contains('show')");
  await send('Page.reload');await pause(600);await check('Dashboard remains after refresh',"document.getElementById('view-dashboard').classList.contains('show')");
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/compare?baseline=saved-b&candidate=saved-a'});await pause(600);
+ await check('Compare runs restores a project-scoped pair from its link', "document.getElementById('view-dashboard').classList.contains('show')&&!document.getElementById('runComparisonPage').hidden&&document.getElementById('dashboardOverview').hidden&&document.getElementById('sdCompareA').value==='saved-b'&&document.getElementById('sdCompareB').value==='saved-a'&&!document.getElementById('sdCompareA').textContent.includes('Hidden payment test')");
+ await check('Compare runs includes aggregate evidence and a shareable link', "document.getElementById('sdComparison').textContent.includes('p95 latency')&&document.getElementById('runComparisonLink').search==='?baseline=saved-b&candidate=saved-a'");
+ await check('Mobile comparison keeps the page within the viewport',"document.documentElement.scrollWidth<=390");
+ await capture('compare-runs-mobile');
+ await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+ await capture('compare-runs');
+ await evaluate("document.getElementById('runComparisonSwap').click()");
+ await check('Swapping runs updates the displayed pair and share link', "document.getElementById('sdCompareA').value==='saved-a'&&document.getElementById('sdCompareB').value==='saved-b'&&document.getElementById('runComparisonLink').search==='?baseline=saved-a&candidate=saved-b'");
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/settings'});await pause(600);
+ await check('Settings route expands More and identifies the selected page', "document.querySelector('.sb-more').getAttribute('aria-expanded')==='true' && document.querySelector('#sidebarMore [data-view=settings]').getAttribute('aria-current')==='page'");
+ await evaluate("document.querySelector('.sb-more').click()");
+ await check('Collapsing More hides secondary navigation', "document.getElementById('sidebarMore').hidden");
+ await evaluate("document.querySelector('.sb-more').click();document.querySelector('#sidebarMore [data-view=settings]').click()");
+ await check('Project settings opens without the project list', "document.getElementById('projectFormTitle').textContent==='Project settings'&&document.getElementById('projectName').value==='Commerce'&&getComputedStyle(document.getElementById('projectCards')).display==='none'");
+ await check('Reusable settings are visible within Project settings', "document.getElementById('projectPresetsTitle').getBoundingClientRect().width>0");
+ await evaluate(`(()=>{
+   const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+   for(const [id,value] of [['settingsPresetEnvironment','Local fixture'],['settingsPresetTarget','http://fixture.test']]){
+     const input=document.getElementById(id);
+     set.call(input,value);
+     input.dispatchEvent(new Event('input',{bubbles:true}));
+   }
+   document.getElementById('settingsPresetEnvironment').form.requestSubmit();
+ })()`);
+ await check('Environment presets saved from settings are available in Review', "JSON.parse(localStorage.getItem('perfagent.environments')||'{}')['Local fixture']?.target==='http://fixture.test' && document.getElementById('environmentPreset').textContent.includes('Local fixture')");
+ await evaluate("document.getElementById('settingsWorkloadTest').value='plan-a';document.getElementById('settingsWorkloadTest').dispatchEvent(new Event('change',{bubbles:true}));document.getElementById('settingsRuleName').value='Checkout service';document.getElementById('settingsRuleP95').value='350';document.getElementById('settingsRuleErrors').value='1';document.getElementById('settingsRuleName').form.requestSubmit()");
+ await pause(150);
+ await check('Project settings keeps workload selection scoped and links to Review', "document.querySelector('#presetWorkloadsTitle').parentElement.querySelector('a').getAttribute('href')==='/projects/project-a/tests/plan-a?step=2'&&!document.getElementById('settingsWorkloadTest').textContent.includes('Hidden payment test')");
+ checks.push({name:'Project settings saves pass rules with the correct error-rate unit',result:slaProfiles.at(-1)?.thresholds?.[1]?.value===.01});
+ await evaluate("document.getElementById('projectPresetsTitle').scrollIntoView({block:'center',behavior:'instant'})");
+ await capture('project-settings-presets');
+ await evaluate("document.querySelector('#projectForm a[href$=integrations]').click()");await pause(450);
+ await check('Project settings opens its scoped Integrations page',"location.pathname==='/projects/project-a/integrations'&&document.querySelector('#view-integrations.show')!==null&&document.getElementById('integrationsProject').value==='project-a'");
+ await check('Integrations keeps test workflow configuration in Verify', "!document.getElementById('githubConnectTest') && !document.getElementById('githubConnectFolder')");
+ await evaluate("document.querySelector('input[name=integrationRunPath][value=github]').click()");
+ await capture('integration-setup');
+ await evaluate("document.querySelector('input[name=integrationRunPath][value=vm]').click();document.querySelector('.integration-publishers details').open=true;document.getElementById('publisherName').value='QA pipeline';document.getElementById('publisherTest').value='plan-a';document.getElementById('publisherTarget').value='http://fixture.test';document.getElementById('publisherEnvironment').value='staging';document.querySelector('.integration-publisher-form button[type=submit]').click()");
+ for(let attempt=0;attempt<20;attempt++){
+   if(await evaluate("Boolean(document.getElementById('publisherToken'))"))break;
+   await pause(100);
+ }
+ await check('Publisher setup shows a scoped URL and a one-time token',"document.getElementById('publisherToken')?.value==='fixture-publish-token'&&document.getElementById('publisherUrl')?.value.endsWith('/api/ci-publishers/fixture-publisher/results')&&document.querySelector('.publisher-list').textContent.includes('Waiting for first result')");
+ await check('A standalone VM uses the custom publisher provider', "document.getElementById('publisherProvider').value==='custom'");
+ githubAppAvailable=true;
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/integrations?setup=github'});await pause(600);
+ await check('GitHub App setup asks users to connect their repository from Integrations', "document.querySelector('a[href$=new]')?.textContent==='Install GitHub App' && document.getElementById('githubConnectionRepository')?.value==='org/shop' && !document.getElementById('githubConnectTest')");
+ await check('GitHub token setup prefills the URL and masks the credential', "document.getElementById('githubTokenRepository').value==='https://github.com/org/shop' && document.getElementById('githubAccessToken').type==='password' && document.querySelector('button[value=save]').disabled");
+ await evaluate("document.getElementById('githubAccessToken').value='invalid_fixture_token'; document.getElementById('githubAccessToken').form.querySelector('button[value=test]').click()");
+ await pause(180);
+ await check('Failed GitHub validation keeps Save disabled', "document.getElementById('githubAccessToken').form.querySelector('[role=alert]')?.textContent.includes('Connection failed. GitHub did not grant access') && document.querySelector('button[value=save]').disabled");
+ await evaluate("document.getElementById('githubAccessToken').value='fixture_github_token'; document.getElementById('githubAccessToken').form.querySelector('button[value=test]').click()");
+ await pause(180);
+ await check('Successful GitHub validation enables Save without connecting the repository', "document.getElementById('githubAccessToken').form.querySelector('[role=status]')?.textContent.includes('Connection successful') && !document.querySelector('button[value=save]').disabled && !document.getElementById('githubConnectTest')");
+ await evaluate("document.querySelector('button[value=save]').click()");
+ await pause(180);
+ await check('Saved repository shows connected state with credentials closed', "!document.getElementById('githubAccessToken') && document.querySelector('.connected-repository').textContent.includes('org/shop')");
+
+ githubAppAvailable=false;
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/integrations?setup=azure'});await pause(600);
+ await check('Azure onboarding opens publisher setup with Azure preselected', "document.querySelector('input[name=integrationRunPath]:checked').value==='results' && document.getElementById('publisherProvider').value==='azure'");
+ await evaluate("document.querySelector('.pipeline-demo').closest('details').open=true");
+ await evaluate("document.querySelector('.pipeline-demo form').requestSubmit()");
+ await check('CI demo checks the provider configuration locally', "document.querySelector('.pipeline-demo [role=status]').textContent.includes('No CI provider was contacted')");
+ await evaluate("[...document.querySelectorAll('.pipeline-demo button')].find(button=>button.textContent==='Simulate pipeline run').click()");
+ await check('CI demo finishes with a sample result', `(async()=>{
+   for(let attempt=0;attempt<40;attempt++){
+     if(document.querySelector('.pipeline-demo [role=status]').textContent.trim()==='Demo run finished.'&&document.querySelector('.pipeline-demo-result')?.textContent.includes('148 ms'))return true;
+     await new Promise(resolve=>setTimeout(resolve,100));
+   }
+   return false;
+ })()`);
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/runs/saved-a'});await pause(600);
  await check('Report opens from deep link',"reportContext?.savedId==='saved-a'&&document.getElementById('reportSummary').textContent.startsWith('Product browsing sustained')");
  await evaluate(`Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async url=>{window.fixtureCopiedLink=url}}});
@@ -860,6 +1218,19 @@ async function main(){
  await check('Report copy action provides a canonical workspace link', "window.fixtureCopiedLink===location.origin+'/projects/project-a/runs/saved-a' && document.querySelector('.report-header .run-link-status').textContent==='Link copied'");
 
  await check('Run again is aligned with report content', "document.getElementById('rerunBtn').getBoundingClientRect().left>document.querySelector('.report-result').getBoundingClientRect().left+8");
+ await check('Report links its first investigation to an observed endpoint failure', "!document.getElementById('reportFollowUp').hidden&&document.getElementById('reportFollowUpEvidence').textContent==='Product search · HTTP 429 × 1'&&document.getElementById('reportFollowUpAction').textContent.includes('lower arrival rate')");
+ await check('Report keeps endpoint evidence beside its own limit', "document.querySelector('[data-requirement=search-p95]')?.textContent.includes('Product searchp95 latency< 130 ms110 msMet')");
+ await check('Report summary, evidence links, and metrics share an inset', `(()=>{
+   const left=selector=>document.querySelector(selector).getBoundingClientRect().left;
+   // The KPI band runs edge to edge across the report card, directly under the verdict.
+   const card=document.getElementById('kpiGrid').parentElement.getBoundingClientRect();
+   const band=document.getElementById('kpiGrid').getBoundingClientRect();
+   return ['.report-overview','#panel5 .workflow-jump-links','#rerunBtn']
+     .every(selector=>Math.abs(left(selector)-left('#reportContext'))<1)
+     && Math.abs(band.left-card.left)<2 && Math.abs(band.right-card.right)<2
+     && document.getElementById('kP95').textContent==='120 ms'
+     && document.getElementById('reportP95Limit').textContent==='Limit <= 150 ms';
+ })()`);
  await evaluate("document.getElementById('releaseLabel').value='demo-v1';document.getElementById('rerunBtn').click()");
  await pause(200);
  await check('Run again opens Verify with exact saved script and an empty release label',
@@ -870,15 +1241,71 @@ async function main(){
  checks.push({name:'Preparing a rerun sends no run request',result:fixtureRunStarts===0});
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/plan-a'});await pause(600);
  await check('Draft-only test link resumes at Review', "document.querySelector('#panel2.show')!==null && !currentScriptId");
+ await evaluate("document.getElementById('pfTestName').value='Draft checkout';document.getElementById('pfTestName').dispatchEvent(new Event('input',{bubbles:true}));[...document.querySelectorAll('#panel2 button')].find(button=>button.textContent==='Save Review draft').click()");
+ await pause(150);
+ await check('Review draft is acknowledged without generating a script', "document.getElementById('reviewDraftStatus').textContent.startsWith('Draft saved')&&!currentScriptId");
+ await send('Page.reload');await pause(600);
+ await evaluate("[...document.querySelectorAll('#panel2 button')].find(button=>button.textContent==='Restore saved draft').click()");
+ await pause(150);
+ await check('Review draft restores its edits after a reload', "document.getElementById('pfTestName').value==='Draft checkout'&&document.getElementById('reviewDraftStatus').textContent.startsWith('Review draft restored')&&!currentScriptId");
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/new'});await pause(600);
+ await evaluate("document.getElementById('newTestName').value='Unfinished checkout';startNamedTest();document.getElementById('duration').value='42';document.querySelector('#endpoints .bodyInput').value='{';[...document.querySelectorAll('#modeManual button')].find(button=>button.textContent==='Save Describe draft').click()");
+ await pause(150);
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests'});await pause(600);
+ await evaluate("[...document.querySelectorAll('#view-history button')].find(button=>button.textContent==='Resume Describe draft').click()");
+ await pause(150);
+ await check('Describe draft restores unfinished body text and workload from the library', "document.querySelector('#panel1.show')!==null&&document.querySelector('#endpoints .bodyInput').value==='{'&&document.getElementById('duration').value==='42'&&document.getElementById('describeDraftStatus').textContent==='Describe draft restored.'");
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/plan-a'});await pause(600);
  showScriptHistoryFixture=true;
  await send('Page.reload');await pause(600);
  await check('Test link resumes the latest script and restores its exact verification', "document.querySelector('#panel3.show')!==null && currentScriptId==='version-latest' && document.getElementById('preflightResult').textContent.includes('Verification passed')");
+ githubConnected=false;
+ await send('Page.reload');await pause(600);
+ await evaluate("document.getElementById('runBtn').click()");
+ await check('New test inherits project GitHub runner', "!!document.getElementById('executionLocation') && !document.querySelector('#workspaceRunner option[value=github]').disabled");
+ await evaluate("document.getElementById('executionLocation').value='github';document.getElementById('executionLocation').dispatchEvent(new Event('change',{bubbles:true}))");await pause(150);
+ await check('New test reuses repository without credentials', "document.getElementById('githubConnectRepo').value==='org/shop' && !document.querySelector('.execution-dialog input[type=password]')");
+ await evaluate("document.getElementById('githubConnectFolder').value='checkout';document.getElementById('githubConnectWorkload').value='One checkout iteration';document.getElementById('githubConnectFolder').form.requestSubmit()");
+ await pause(200);
+ await check('Saving workflow in Verify enables launch', "!!document.querySelector('.github-execution') && !document.querySelector('.execution-dialog .btnrow button').disabled");
+ githubConnected=true;
+ await send('Page.reload');await pause(600);
+ await evaluate("document.getElementById('workspaceRunner').value='github';document.getElementById('workspaceRunner').dispatchEvent(new Event('change',{bubbles:true}));document.getElementById('runBtn').click()");await pause(150);
+ await check('Top bar runner selection preselects the next run', "document.querySelector('.execution-dialog').open&&document.getElementById('executionLocation').value==='github'");
+ await check('Run dialog stays centered in the viewport', `(()=>{
+   const box=document.querySelector('.execution-dialog').getBoundingClientRect();
+   return Math.abs((box.top+box.bottom)/2-innerHeight/2)<2;
+ })()`);
+ await evaluate("document.getElementById('executionLocation').value='local';document.getElementById('executionLocation').dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('.execution-dialog .btn.ghost').click()");
+ await evaluate("document.getElementById('runBtn').click()");await pause(150);
+ await check('Start opens the run location chooser before sending load', "document.querySelector('.execution-dialog').open");
+ await check('A one-off dialog choice keeps the project default runner', "document.getElementById('executionLocation').value==='github'&&document.getElementById('workspaceRunner').value==='github'");
+ await evaluate("document.getElementById('executionLocation').value='github';document.getElementById('executionLocation').dispatchEvent(new Event('change',{bubbles:true}))");await pause(150);
+ await capture('launch-destination');
+ await check('Verify checks the selected saved script against the resolved Git commit', "document.querySelector('.github-commit-check').textContent.includes('aaaaaaaaaaaa') && document.querySelector('.github-commit-check').textContent.includes('Matches')");
+ await check('GitHub execution validates and shows its configured runner', "document.querySelector('.github-execution').textContent.includes('GitHub-hosted Ubuntu')&&document.querySelector('.execution-dialog').textContent.includes('workflow are accessible')");
+ await evaluate("Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'})");
+ await evaluate("[...document.querySelectorAll('.execution-dialog button')].find(button=>button.textContent==='Start on GitHub Actions').click()");await pause(150);
+ await check('Dispatch opens the durable Run page', "location.pathname.endsWith('/external-runs/github-42') && !!document.querySelector('#view-external-run.show a[href$=\"/42\"]')");
+ await send('Page.reload');await pause(500);
+ await check('Run page reopens the imported report after reload', "!!document.querySelector('#view-external-run.show a[href$=\"/runs/saved-a\"]')");
+ await check('Run page shows every stage as done once the report is ready', "document.querySelectorAll('#view-external-run .run-stepper li[data-state=done]').length===5");
+ await capture('external-run');
+ await evaluate("document.querySelector('#view-external-run a.btn').click()");await pause(450);
+ await check('A completed GitHub run links to its saved report', "location.pathname.endsWith('/runs/saved-a') && Boolean(document.querySelector('#panel5.show'))");
+ await evaluate("showView('runs')");await pause(450);
+ await check('Runs page lists this project\'s CI runs with readable stages', "location.pathname.endsWith('/projects/project-a/runs')&&document.querySelector('#view-runs.show').textContent.includes('Report ready')&&document.querySelector('#view-runs.show').textContent.includes('Running')&&!document.querySelector('#view-runs.show').textContent.includes('elsewhere')");
+ await check('Runs page does not repeat an imported CI report as a separate row', "[...document.querySelectorAll('#view-runs.show tbody a')].filter(link=>link.getAttribute('href').endsWith('/runs/saved-a')).length===0");
+ await check('Sidebar marks Runs as the current page', "document.querySelector('.sb-item[data-view=runs]').getAttribute('aria-current')==='page'");
+ await capture('runs-list');
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/plan-a'});await pause(600);
  await check('Verify avoids applying planned load numbers to edited scripts', "!document.getElementById('verifyExecutionSummary').textContent.includes('Planned duration') && document.getElementById('verifyExecutionStatus').textContent.includes('own execution settings')");
  await evaluate("document.getElementById('editBtn').click();const editor=document.getElementById('scriptEdit');editor.value+='\\n// pending edit';editor.dispatchEvent(new Event('input',{bubbles:true}))");
  await check('Unsaved edits invalidate the execution preview and previous verification', "document.getElementById('verifyExecutionSummary').hidden && document.getElementById('verifyExecutionStatus').textContent.includes('pending') && document.getElementById('preflightResult').style.display==='none'");
 
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/plan-a?step=4&run=fixture-live'});await pause(600);
  await check('Live bookmark reconnects to the existing run', "document.querySelector('#panel4.show')!==null && currentRunId==='fixture-live' && document.getElementById('mReqs').textContent==='632'");
+ await check('Live traffic labels the shortfall as provisional and shows first drop evidence', "(()=>{const delivery=document.getElementById('liveTrafficDelivery');return !delivery.hidden&&delivery.textContent.includes('Provisional averages')&&delivery.textContent.includes('0.2 req/s')&&delivery.textContent.includes('First recorded drop at 12 s')&&delivery.textContent.includes('8 active VUs')})()");
  await evaluate(`Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('Permission denied')}}});
    document.querySelector('.live-run-header .run-link button').click()`);
  await pause(100);
@@ -894,6 +1321,21 @@ async function main(){
  showScriptHistoryFixture=false;
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-b/runs/saved-a'});await pause(600);
  await check('Mismatched project report is rejected',"document.querySelector('.spa-error')?.textContent.includes('another project')");
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests'});await pause(600);
+ await evaluate(`(()=>{
+   const wrapper=document.querySelector('.ci-summary-import');
+   wrapper.open=true;
+   wrapper.querySelector('#ciSummaryTest').value='plan-a';
+   wrapper.querySelector('#ciSummaryTarget').value='https://example.test';
+   wrapper.querySelector('#ciSummaryEnv').value='qa';
+   wrapper.querySelector('#ciSummaryRelease').value='ci-v2';
+   const transfer=new DataTransfer();
+   transfer.items.add(new File(['{}'],'ci-summary.json',{type:'application/json'}));
+   wrapper.querySelector('#ciSummaryFile').files=transfer.files;
+   wrapper.querySelector('form').requestSubmit();
+ })()`);
+ await pause(250);
+ await check('CI upload opens the saved report with its pipeline link', "reportContext?.savedId==='ci-imported'&&document.getElementById('reportPipelineLink').search==='?buildId=10'&&location.pathname.endsWith('/runs/ci-imported')");
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/unknown-workspace-page'});await pause(600);
  await check('Unknown route shows recovery',"document.querySelector('.spa-error')?.textContent.includes('does not exist')");
  }

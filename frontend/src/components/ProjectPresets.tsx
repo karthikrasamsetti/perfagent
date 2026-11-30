@@ -1,0 +1,164 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
+import { requestJson } from '../api/client'
+import { environmentPresets, loadSlaProfiles, storeEnvironmentPresets } from '../workspace/controller'
+
+type Environment = Record<string, { target: string }>
+type Test = { plan_id: string; test_name?: string; goal?: string }
+type Threshold = { metric: string; op: string; value: number }
+type PassRules = { id: string; name: string; thresholds: Threshold[] }
+type Workload = { workload_id: string; name: string; thresholds: Threshold[] }
+
+export function ProjectPresets({ projectId }: { projectId: string }) {
+  const [environments, setEnvironments] = useState<Environment>(environmentPresets)
+  const [environmentName, setEnvironmentName] = useState('')
+  const [target, setTarget] = useState('')
+  const [environmentStatus, setEnvironmentStatus] = useState('')
+  const [rules, setRules] = useState<PassRules[]>([])
+  const [rulesStatus, setRulesStatus] = useState('Loading pass-rule sets…')
+  const [saving, setSaving] = useState(false)
+  const [tests, setTests] = useState<Test[]>([])
+  const [testId, setTestId] = useState('')
+  const [workloads, setWorkloads] = useState<Workload[]>([])
+  const [testStatus, setTestStatus] = useState('Loading project tests…')
+  const [workloadStatus, setWorkloadStatus] = useState('')
+  const projectPath = '/projects/' + encodeURIComponent(projectId)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    requestJson<{ profiles: PassRules[] }>('/api/sla', { signal }).then(data => {
+      setRules(data.profiles)
+      setRulesStatus('')
+    }).catch(() => { if (!signal.aborted) setRulesStatus('Pass-rule sets could not be loaded.') })
+    requestJson<{ plans: Test[] }>('/api/plans?project_id=' + encodeURIComponent(projectId), { signal }).then(data => {
+      setTests(data.plans)
+      setTestStatus(data.plans.length ? '' : 'Create a test before saving workload profiles.')
+    }).catch(() => { if (!signal.aborted) setTestStatus('Project tests could not be loaded.') })
+    return () => controller.abort()
+  }, [projectId])
+
+  useEffect(() => {
+    setWorkloads([])
+    if (!testId) return
+    const controller = new AbortController()
+    const { signal } = controller
+    setWorkloadStatus('Loading workload profiles…')
+    requestJson<{ workloads: Workload[] }>('/api/plans/' + encodeURIComponent(testId) + '/workloads', { signal }).then(data => {
+      if (signal.aborted) return
+      setWorkloads(data.workloads)
+      setWorkloadStatus(data.workloads.length ? '' : 'This test has no saved workloads.')
+    }).catch(() => { if (!signal.aborted) setWorkloadStatus('Workload profiles could not be loaded.') })
+    return () => controller.abort()
+  }, [testId])
+
+  function saveEnvironment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const name = environmentName.trim()
+    try {
+      const url = new URL(target.trim())
+      if (!name || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+        throw new Error('Enter a name and HTTP or HTTPS base URL without credentials, a query, or a fragment.')
+      }
+      const updated = { ...environmentPresets(), [name]: { target: target.trim() } }
+      storeEnvironmentPresets(updated)
+      setEnvironments(updated)
+      setEnvironmentStatus('Environment preset saved.')
+    } catch (error) {
+      setEnvironmentStatus(error instanceof TypeError ? 'Enter a full HTTP or HTTPS URL.' : (error as Error).message)
+    }
+  }
+
+  async function saveRules(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (saving) return
+    const form = event.currentTarget
+    const data = new FormData(form)
+    const name = String(data.get('name') || '').trim()
+    const p95 = String(data.get('p95') || '')
+    const errors = String(data.get('errors') || '')
+    if (!name || (!p95 && !errors)) {
+      setRulesStatus('Enter a name and at least one pass rule.')
+      return
+    }
+    const thresholds: Threshold[] = []
+    if (p95) thresholds.push({ metric: 'p95_ms', op: '<=', value: Number(p95) })
+    if (errors) thresholds.push({ metric: 'error_rate', op: '<', value: Number(errors) / 100 })
+    setSaving(true)
+    setRulesStatus('Saving pass-rule set…')
+    try {
+      const result = await requestJson<{ id: string; name: string }>('/api/sla', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, thresholds }),
+      })
+      setRules(previous => [{ ...result, thresholds }, ...previous])
+      form.reset()
+      setRulesStatus('Pass-rule set saved.')
+      void loadSlaProfiles()
+    } catch (error) {
+      setRulesStatus((error as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section className="card project-presets" aria-labelledby="projectPresetsTitle">
+      <h2 id="projectPresetsTitle">Reusable settings</h2>
+      <div className="project-preset-grid">
+        <section aria-labelledby="presetEnvironmentsTitle">
+          <h3 id="presetEnvironmentsTitle">Environment presets</h3>
+          <p className="hint">Saved in this browser. Available in Review across local tests.</p>
+          <form onSubmit={saveEnvironment}>
+            <label htmlFor="settingsPresetEnvironment">Environment name</label>
+            <input id="settingsPresetEnvironment" required maxLength={100} value={environmentName} onChange={event => setEnvironmentName(event.target.value)} />
+            <label htmlFor="settingsPresetTarget">Target base URL</label>
+            <input id="settingsPresetTarget" type="url" required maxLength={2048} value={target} onChange={event => setTarget(event.target.value)} />
+            <button className="btn ghost sm" type="submit">Save environment</button>
+          </form>
+          <p role="status">{environmentStatus}</p>
+          {Object.entries(environments).length ? <ul>
+            {Object.entries(environments).map(([name, entry]) => <li key={name}>
+              <button className="btn ghost sm" type="button" onClick={() => {
+                setEnvironmentName(name)
+                setTarget(entry.target)
+                document.getElementById('settingsPresetEnvironment')?.focus()
+              }}>Edit {name}</button>
+            </li>)}
+          </ul> : <p className="hint">No environment presets saved.</p>}
+        </section>
+        <section aria-labelledby="presetRulesTitle">
+          <h3 id="presetRulesTitle">Pass-rule sets</h3>
+          <p className="hint">Shared across this PerfAgent instance. Apply a set in Review.</p>
+          <form onSubmit={saveRules}>
+            <label htmlFor="settingsRuleName">Rule set name</label>
+            <input id="settingsRuleName" name="name" required maxLength={100} />
+            <label htmlFor="settingsRuleP95">Maximum p95 (ms)</label>
+            <input id="settingsRuleP95" name="p95" type="number" min="0.01" max="3600000" step="any" />
+            <label htmlFor="settingsRuleErrors">Error rate under (%)</label>
+            <input id="settingsRuleErrors" name="errors" type="number" min="0.01" max="100" step="any" />
+            <button className="btn ghost sm" type="submit" disabled={saving}>Save pass rules</button>
+          </form>
+          <p role="status">{rulesStatus}</p>
+          {rules.length ? <ul>{rules.map(rule => <li key={rule.id}>{rule.name} · {rule.thresholds.length} rules</li>)}</ul>
+            : !rulesStatus && <p className="hint">No pass-rule sets saved.</p>}
+        </section>
+        <section aria-labelledby="presetWorkloadsTitle">
+          <h3 id="presetWorkloadsTitle">Saved workloads</h3>
+          <p className="hint">Workloads belong to a test. Save and apply them from its Review plan.</p>
+          <label htmlFor="settingsWorkloadTest">Test</label>
+          <select id="settingsWorkloadTest" value={testId} onChange={event => setTestId(event.target.value)} disabled={!tests.length}>
+            <option value="">Select a test</option>
+            {tests.map(test => <option key={test.plan_id} value={test.plan_id}>{test.test_name || test.goal || 'Saved test'}</option>)}
+          </select>
+          <p role="status">{testStatus || (testId ? workloadStatus : '')}</p>
+          {testId && <>
+            {!!workloads.length && <ul>{workloads.map(workload => <li key={workload.workload_id}>{workload.name}</li>)}</ul>}
+            <Link className="btn ghost sm" to={projectPath + '/tests/' + encodeURIComponent(testId) + '?step=2'}>Open Review plan</Link>
+          </>}
+        </section>
+      </div>
+    </section>
+  )
+}

@@ -7,7 +7,7 @@ const stops = [
   { title: 'Home', path: '/workspace', target: '.home-lead .btnrow', detail: 'Start with the example checkout test, open the sample project, or jump to its release report.' },
   { title: 'Projects', path: '/projects', target: '#view-projects .projects-intro', detail: 'Open a project to find its tests, saved runs, and dashboard.' },
   { title: 'Describe', path: demoTestPath + '?step=1', target: '#target', detail: 'Enter the target URL here, then add requests and choose how to schedule traffic. You can set a user count or throughput goal.' },
-  { title: 'Review plan', path: demoTestPath + '?step=2', target: '#reviewRequestsTitle', detail: 'Review the drafted requests, add response checks, attach data, or capture a value for a later request. Preview sample requests before you approve.' },
+  { title: 'Review plan', path: demoTestPath + '?step=2', target: '#reviewGuideTitle', detail: 'Check what needs attention, then use the section links to review requests, checks, and data before approving.' },
   { title: 'Verify', path: demoTestPath + '?step=3', target: '#verifyTrafficHeading', detail: 'Inspect the k6 script and verify the requests and checks. Use Release or commit to label a candidate for comparison.' },
   { title: 'Run', path: demoTestPath + '?step=4', target: '#panel4 .live-run-header h2', detail: 'This is where live measurements appear after you start a run from Verify. Watch throughput, errors, and latency here.' },
   { title: 'Report', path: demoReportPath, target: '#releaseReadinessTitle', detail: 'Compare the candidate with its baseline and check the release verdict. Scroll farther down for k6 thresholds, timelines, and endpoint results.' },

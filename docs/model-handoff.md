@@ -1,0 +1,89 @@
+# PerfAgent product and engineering handoff
+
+> **Internal.** A running handoff note between the people and AI agents working on PerfAgent. For product documentation, start at the [README](../README.md) and the [feature tracker](feature-tracker.md).
+
+## Current checkout
+
+All five Claude feature branches are integrated into `feat/observability`. The original React Review work is checkpointed at `3b5badf`. The temporary worktrees have been removed and their branch history is preserved.
+
+**Describe** accepts a target and goal, request imports, request headers and query parameters, response expectations and workload presets. The collection importer carries observed evidence through to drafting. The ten-case offline rules evaluation scores 78%. The rules planner still struggles with dependent requests when the inputs omit evidence of their relationship.
+
+**Review** provides the journey outline, step editor, data bindings, checks, captures, execution options and validation findings. A draft can show assumptions. Ask AI previews a proposal which the user can accept or reject. Changes to the underlying plan invalidate outstanding proposals.
+
+**Verify** can explain k6 scripts and validation errors, and extract a draft to review. Static extraction covers recognizable k6 constructs and reports limitations. Generated k6 and CI frameworks support setup, timeouts, scoped pass rules, early abort and per-journey timings. k6 is the primary supported engine.
+
+**External acceptance** still needs an approved target and connected test pipelines. Hosted identity, MFA and PostgreSQL tenant isolation require deployment verification. See [the planning roadmap](archive/planning-roadmap.md) and [integration walkthrough](integrations.md).
+
+## Product intent and users
+
+PerfAgent helps someone who has never written k6 describe an HTTP workload, inspect what will be sent, run it on an authorized target, and explain the result to a release stakeholder. Engineers can also bring existing scripts, datasets, repositories and CI. Keep it standalone, usable through its UI, and generic across domains. QuickPizza, commerce and checkout are only examples.
+
+Three questions stay separate and labeled: **Where will k6 run?** (local backend, GitHub Actions or Azure Pipelines), **What receives traffic?** (the test’s target and environment), and **Can this release proceed?** (release budgets against an approved baseline).
+
+Main path: **Describe → Review plan → Verify → Run → Report**.
+
+## Where we are
+
+### Team briefing and cleanup audit (2026-11-29)
+
+- `docs/briefing/PerfAgent-Briefing.html` and `.pdf` are the team pitch: features, screens, code map, status and next steps. Rebuild them with `docs/briefing/source/build.py`.
+- `docs/cleanup-audit.md` lists the 26 cleanup items. Items 1–7 were applied on 2026-11-30: `requirements.txt` regenerated from `uv.lock` (verified with a clean pip install), the two pasted patch files and 15 unreferenced screenshots removed, 11 merged or duplicate local branches deleted, local caches cleared, and `.gitignore` extended. A second pass the same day did items 9–13, 15–19, 21, 22, 25 and 26, one commit per group: stale briefs and root notes moved to `docs/archive/`, historical patches removed (still in git history), the feature tracker made the single status source with a short `roadmap.md`, `PROJECT_WORKFLOW.md` and `README-observability.md` moved into `docs/`, example scripts fixed, the unused Locust extra removed, `verify_guardrails.py` moved to `scripts/`, batch-named tests renamed, and a `k6` pytest marker added (`pytest -m "not k6"` for a 45-second local run). Kept on purpose: the `/legacy` workspace (item 8). Still open: remote branch deletion (14, needs approval), the CSS merge (20, needs screenshot comparison), Postgres and `ruff` in CI (23, 24).
+
+### Design system and hands-on testing (2026-11-28)
+
+- `frontend/src/styles/theme.css` is loaded last. It defines semantic tokens (brand violet = next action, ok green, danger red, warn amber, info blue) and remaps legacy `--teal` names; status classes use the semantic tokens.
+- `docs/testing-guide.md` walks through every scenario against the extended sample target. That target now has `/search` (slow above 15/s), `/limited` (429 above 8/s), `/orders` (missing ID every 10th), `/flash-sale`, `/health`, and login with `/account`. DummyJSON is used for one-user checks only.
+- `tests/test_real_k6_acceptance.py` runs peak, breaking point and rate limit on real k6 when it is installed.
+- A real run found that capacity skipped step-scoped p95 rules. It now judges rules scoped to the only request, and lists the other scoped rules as not judged per stage.
+
+### Earlier batch (committed as `4230cfd`)
+
+| Area | What now works |
+| --- | --- |
+| **Test purpose** | `LoadModel.test_intent` (release, peak, breaking_point, spike, endurance, rate_limit or smoke). The Describe picker (`frontend/src/workspace/testIntents.ts`, mirrored by `planner/intents.py`; a test keeps the two in sync) sets the workload and requirement templates. Review and Verify show the question; run metadata stores it. |
+| **Capacity by stage (#41)** | `analyzer/capacity.py` judges each planned stage (`planned_stages` in run metadata) from windowed samples against the whole-test p95 and error-rate rules. It gives an answer tailored to the intent and counts HTTP 429 separately. Samples now carry running totals and a latency window, locally and in CI. |
+| **Requirement-led report** | When a plan has requirements, the headline leads with them (“1 of 2 requirements not met”, “All N requirements met”). The question and the capacity answer sit in the hero. A requirement scorecard follows the KPI band on the web, and the requirements come first in the HTML export. |
+
+### Previous batch (committed as `b4f6a8f`)
+
+| Area | What now works |
+| --- | --- |
+| **Earlier uncommitted batch** | Seasonal ramped rate target, independent journey rates, sustained-traffic windows, failure examples with log links, threshold-results heading, percentage check rates, and a first approved-requirements table. Tracker rows 29–33. |
+| **Requirement-to-result coverage (#34)** | Describe takes one requirement per line (`PlanRequest.success_criteria`) and stores it on `LoadModel.success_criteria` as `{text, links}`. `src/perfagent/planner/criteria.py` links each statement to a check (`check:<step>:<label>`), pass rule (`threshold:<metric>:<test\|step\|journey>:<name>`) or `traffic`. It adds a check or rule only for exact statements, and it tightens a planner default but never a rule the tester supplied. Review (`ApprovalSummary.tsx`) shows coverage, link and unlink controls, and an Add requirement action backed by `POST /api/plan-criteria/suggest`, which links only and never edits. Findings: `criterion_uncovered`, `criterion_link_missing`. Renaming a step rewrites its links and step-scoped rules. Local runs and the CI collector record `checks_by_scope`. `analyzer/requirements.py` gives each requirement and statement an outcome in Report and HTML ("Release requirements"). The check label is now `Assertion.label`, shared with the k6 generator. |
+| **Artifact-only import (#36)** | `POST /api/projects/{id}/imported-results` creates a report-only test with `artifact_only: true`; generating a script from it returns 409. Test Library → **Import k6 result**. |
+| **Migration fidelity (#38)** | `extract_plan_report` in `importers/k6_script.py` records preserved / changed / unsupported rows as the extractor converts or skips each construct. Both extract-plan endpoints return `fidelity` and `fidelity_summary`. Verify renders the table (`frontend/src/workspace/migrationFidelity.ts`). The extractor now also keeps regex and findBetween captures, `abortOnFail` and `gracefulStop`. |
+
+### Done in an earlier session (since commit `820bb56`)
+
+| Area | What now works |
+| --- | --- |
+| **CI runs** | GitHub Actions and Azure Pipelines runs are tracked on the server, survive closed tabs and restarts, retry transient provider errors for about 10 minutes, and import exactly one report. GitHub runs can be pinned to the reviewed commit (needs a re-exported workflow). Azure launch suggests branches and agent pools. Azure URLs match regardless of organization casing or legacy `visualstudio.com` hosts. Opt-in live runner telemetry. |
+| **Runs and Run page** | **Results → Runs** lists local runs, imported CI results and pipeline runs, with In progress / Needs attention filters. A pipeline Run page shows a five-step progress bar, a next-step sentence, and where it ran, what received traffic and which script. |
+| **Release decision** | Report and library lead with **Ready / Blocked / Needs evidence**; the k6 result is secondary. The report explains how the decision is made, opens “Make this run the baseline” when a test has none, and says why a run cannot be a baseline. Verify states which baseline and budgets the next run is judged against. Dashboard has **Release decision by test**. Baselines are per test and environment. |
+| **UI redesign** | Page header names test, project and target; slim stepper. Verify is a checklist (syntax and readiness run automatically, no traffic) plus one launch card with **Runs on**. Live run has a progress bar and four primary numbers. Review sections each have one Edit/Done button. Home opens with your work queue. Dashboard view tabs. Report downloads in one menu. |
+| **Plan review (phase A1/A2)** | Server-side review findings (`src/perfagent/planner/review.py`): values with no source (would be sent empty), captures used too early, header tokens before login, missing checks, duplicate step names, no think time, unused captures, missing or loose pass rules. Shown live in Review as Must fix / Check / Suggestion; errors block approval in the UI and API. Without an AI key, drafting builds a plan from the supplied requests instead of failing. |
+| **Fixes** | Postgres schema drift for `external_runs` (migration `0012`); Run page polling forever; stuck GitHub dispatches; schedules blocked by one bad entry; Azure failure counter; raw-JSON mode hiding Review for later plans; `pyyaml` declared. |
+
+Migrations added: `0012_external_run_telemetry`, `0013_external_run_timestamps`. Both run automatically on startup.
+
+### Remaining acceptance work
+
+Verify GitHub and Azure dispatch, a threshold-failing report import and retry against authorized live pipelines. Run the AI-backed planner evaluation separately to compare its results with the offline rules benchmark. Exercise hosted identity, MFA and tenant isolation on the deployment.
+
+## How the system fits together
+
+React, TypeScript, React Router and Vite implement the UI; FastAPI serves the built SPA and JSON API. Pydantic contracts define the workload (`src/perfagent/contracts/load_model.py`). SQLAlchemy and Alembic persist state (SQLite locally, PostgreSQL supported; the user’s local workspace uses PostgreSQL on port 5433). LangGraph manages conversational drafting. The planner, check suggester and report narrator share a guarded provider interface with redaction (`src/perfagent/guardrails`). Script generation is deterministic Jinja (`src/perfagent/generator`). External runs are reconciled by a background loop (`src/perfagent/api/external_runs.py`); release decisions come from `src/perfagent/api/release_policies.py` and `src/perfagent/analyzer/release.py`.
+
+## Working rules
+
+- **AI proposes, code decides, the user approves.** AI output is a reviewable plan change, never a silent edit.
+- Keep Review traffic-free. Show the effect of Verify, smoke and full load before the user starts them.
+- Preserve test history, backward-compatible imports, secret redaction and project scoping.
+- Tests must never write to the database configured in `.env`; use a temporary SQLite engine like the `client` fixture in `tests/test_api.py`.
+- Rebuild the SPA after frontend changes (`cd frontend && npm run build`) and commit the output in `src/perfagent/web/spa`.
+- Verify with `.venv/bin/python -m pytest -q`, `cd frontend && npm test && npx tsc --noEmit`, and `PERFAGENT_EDGE_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" node tests/ui_smoke.cjs` (add `PERFAGENT_SCREENSHOT_DIR=docs/screenshots` to refresh screenshots).
+- No push, external account creation or real load run without the user’s explicit approval. The personal remote is `origin`; the company remote needs separate permission.
+
+## Useful entry points
+
+[Planning roadmap](archive/planning-roadmap.md) · [UI field guide](ui-field-guide.md) · [Integrations](integrations.md) · [Architecture](architecture.md) · [Feature tracker](feature-tracker.md) · [Screenshots](screenshots.md) · [Plan review checks](../src/perfagent/planner/review.py) · [Planner](../src/perfagent/planner/planner.py) · [Review UI controller](../frontend/src/workspace/controller.js) · [External runs](../src/perfagent/api/external_runs.py) · [Release policies](../src/perfagent/api/release_policies.py)

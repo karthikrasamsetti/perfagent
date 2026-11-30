@@ -16,6 +16,6 @@
 | [Tests](../tests) and [release workflow](../.github/workflows/release-checks.yml) | Backend tests, browser smoke checks, and standalone GitHub Actions jobs. |
 | [Deployment](../deploy) and [observability](../observability) | Managed worker build and optional Prometheus/Grafana provisioning. |
 | [Examples](../examples) and [sample target](../src/perfagent/sample_target) | Sample workloads and a local HTTP target. |
-| [Screenshots](screenshots.md) and [patch archive](archive/patches/README.md) | Documentation captures and historical development patches. |
+| [Screenshots](screenshots.md) and [archive](archive/README.md) | Documentation captures and finished design briefs. Historical patches are in git history. |
 
 Local credentials, databases, logs, dependencies, and temporary build caches are ignored by Git. The packaged production SPA is tracked because FastAPI can serve it directly.

@@ -8,9 +8,14 @@ describe('workspace routes', () => {
   })
   it('recognizes project-scoped screens and test steps', () => {
     expect(resolveRoute('/projects/commerce/dashboard')).toMatchObject({ kind: 'dashboard', projectId: 'commerce' })
+    expect(resolveRoute('/projects/commerce/compare?baseline=a&candidate=b')).toMatchObject({
+      kind: 'compare', projectId: 'commerce', baselineId: 'a', candidateId: 'b',
+    })
     expect(resolveRoute('/projects/commerce/tests/checkout?step=3')).toMatchObject({ kind: 'test', testId: 'checkout', step: 3 })
     expect(resolveRoute('/projects/commerce/tests/new?stage=setup&step=1')).toMatchObject({ kind: 'new-test', setup: true, step: 1 })
     expect(resolveRoute('/projects/commerce/runs/run-a')).toMatchObject({ kind: 'report', runId: 'run-a' })
+    expect(resolveRoute('/projects/commerce/runs')).toMatchObject({ kind: 'runs', projectId: 'commerce' })
+    expect(resolveRoute('/projects/commerce/external-runs/job-1')).toMatchObject({ kind: 'external-run', runId: 'job-1' })
   })
   it('recognizes live bookmarks and limits them to the run step', () => {
     expect(resolveRoute('/projects/a/tests/b')).toMatchObject({ explicitStep: false })

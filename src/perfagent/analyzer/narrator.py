@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from perfagent.analyzer.verdict import format_threshold_value
+from perfagent.analyzer.verdict import format_threshold_value, threshold_label
 from perfagent.providers.base import LLMProvider
 
 
@@ -40,6 +40,8 @@ Rules:
 - Error-rate targets and measurements include percent signs. Preserve their units.
 - Recommendations are hypotheses to investigate, not proven causes. Phrase them as \
 suggestions ("consider", "investigate"), never as certainties.
+- When an endpoint investigation is supplied, link the next check to its observed status and count.
+- Suggest changing one variable per experiment. Attribute resource saturation only when supporting server telemetry is supplied.
 - Keep it concise.
 """
 
@@ -57,7 +59,7 @@ def _facts_block(target: str, snapshot: dict, verdict: dict) -> str:
     lines = [
         f"Target: {target}",
         f"Total requests: {snapshot.get('requests', 0)}",
-        f"Failed requests: {snapshot.get('failed', 0)}",
+        f"Failed requests: {snapshot.get('failed', 'unavailable')}",
         f"Error rate: {snapshot.get('error_rate', 0) * 100:.2f}%",
         f"Throughput: {snapshot.get('rps', 0)} requests/sec",
         f"Latency avg: {lat.get('avg_ms', 0)} ms",
@@ -72,16 +74,30 @@ def _facts_block(target: str, snapshot: dict, verdict: dict) -> str:
     for c in verdict.get("checks", []):
         status = "PASS" if c["passed"] else "FAIL" if c["passed"] is False else "N/A"
         lines.append(
-            f"  - {c['metric']} {c['op']} {format_threshold_value(c['metric'], c['target'])}"
+            f"  - {threshold_label(c)} {c['op']} {format_threshold_value(c['metric'], c['target'])}"
             f" | actual {format_threshold_value(c['metric'], c['actual'])} | {status}"
         )
     lines.append("")
+    if snapshot.get("traffic_objective"):
+        lines.append(snapshot["traffic_objective"])
+    from perfagent.analyzer.report_evidence import failure_follow_up, failure_groups, status_breakdown
+    for row in status_breakdown(snapshot):
+        lines.append(f"HTTP {row['status']}: {row['count']} requests ({row['percent']}% of all requests)")
+    if follow := failure_follow_up(failure_groups(snapshot)):
+        lines.append(f"Investigation supported by {follow['signal']} × {follow['count']} at {follow['endpoint']}: {follow['action']}")
     lines.append("Per-endpoint:")
     for e in snapshot.get("per_endpoint", []):
         lines.append(
             f"  - {e['name']}: {e['requests']} reqs, {e['failed']} failed, "
             f"avg {e['avg_ms']}ms, p95 {e['p95_ms']}ms"
         )
+    if decision := snapshot.get("release_decision"):
+        lines.append("Release decision: " + str(decision.get("status")))
+        lines.append(str(decision.get("reason", "")))
+        for rule in decision.get("rules", []):
+            lines.append(f"{rule['name']}: {rule.get('actual')} {rule['unit']}; budget {rule['op']} {rule['limit']} {rule['unit']}.")
+    if snapshot.get("evidence_scope"):
+        lines.append(snapshot["evidence_scope"])
     return "\n".join(lines)
 
 
@@ -103,12 +119,14 @@ def _fallback_narrative(target: str, snapshot: dict, verdict: dict) -> Narrative
         f"The system handled {reqs} requests with a {err:.2f}% error rate and a "
         f"95th-percentile latency of {p95} ms. "
     )
+    if snapshot.get("traffic_objective"):
+        summary += snapshot["traffic_objective"] + " "
     checks = verdict.get("checks", [])
     failed_checks = [check for check in checks if check["passed"] is False]
     display_checks = failed_checks if failed_checks else checks
     for check in display_checks[:4]:
         metric = check["metric"]
-        label = "Error rate" if metric == "error_rate" else metric.removesuffix("_ms")
+        label = threshold_label(check)
         target_value = format_threshold_value(metric, check["target"])
         actual_value = format_threshold_value(metric, check["actual"])
         outcome = {True: "passed", False: "failed", None: "was inconclusive"}[check["passed"]]
@@ -145,6 +163,7 @@ def narrate(
     snapshot: dict,
     verdict: dict,
     provider: LLMProvider | None,
+    *, fallback_on_error: bool = True,
 ) -> Narrative:
     """Produce a stakeholder narrative. Uses the LLM if available, else a fallback."""
     if provider is None:
@@ -158,4 +177,6 @@ def narrate(
     try:
         return provider.structured(response_model=Narrative, system=_SYSTEM, user=user)
     except Exception:  # noqa: BLE001
+        if not fallback_on_error:
+            raise
         return _fallback_narrative(target, snapshot, verdict)

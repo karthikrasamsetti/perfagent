@@ -151,6 +151,8 @@ def approve_release_policy(run_id: str, body: PolicyInput, request: Request) -> 
                 422,
                 "Choose a completed full run with passing thresholds and no dropped iterations.",
             )
+        if body.budgets.max_p95_regression_percent is not None and not report["execution"].get("workload_version"):
+            raise HTTPException(422, "A regression budget needs a run with a recorded workload identity.")
         if body.budgets.max_p95_regression_percent is not None and not measurements(report).get(
             "p95_ms"
         ):
@@ -190,3 +192,28 @@ def approve_release_policy(run_id: str, body: PolicyInput, request: Request) -> 
         )
         session.commit()
         return release_readiness(session, row, report)
+
+
+_PLAN_POLICIES_PATH = "/api/plans/{plan_id}/release-policies"
+
+
+@router.get(_PLAN_POLICIES_PATH, **doc("GET", _PLAN_POLICIES_PATH))
+def list_release_policies(plan_id: str) -> dict:
+    """Baselines and budgets for one test, by environment, so a user can see what the next run is judged against."""
+    with get_session() as session:
+        if session.get(PlanRow, plan_id) is None:
+            raise HTTPException(404, "Test not found.")
+        policies = []
+        for policy in session.query(ReleasePolicyRow).filter_by(plan_id=plan_id).order_by(ReleasePolicyRow.environment):
+            baseline = session.get(RunResultRow, policy.baseline_id)
+            report = json.loads(baseline.report_json or "{}") if baseline else {}
+            policies.append({
+                "environment": policy.environment,
+                "baseline_id": policy.baseline_id,
+                "baseline_release": (report.get("execution") or {}).get("release_label"),
+                "baseline_created_at": baseline.created_at.isoformat() if baseline else None,
+                "baseline_p95_ms": measurements(report).get("p95_ms") if report else None,
+                "approved_at": policy.approved_at.isoformat() + "Z",
+                "budgets": ReleaseBudgets.model_validate_json(policy.budgets_json).model_dump(),
+            })
+        return {"policies": policies}

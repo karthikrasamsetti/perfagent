@@ -1,6 +1,8 @@
 import { Icon } from '../components/Icon'
-import type { CSSProperties } from 'react'
-import { handlers, openDashboardTrendPoint, refreshDashboardTrend } from '../workspace/controller'
+import { TestDecisions } from '../components/TestDecisions'
+import { useState, type CSSProperties } from 'react'
+import { initializeDisabled } from '../components/initializeDisabled'
+import { handlers, openRunComparison, swapRunComparison, showView, openDashboardTrendPoint, refreshDashboardTrend } from '../workspace/controller'
 
 export function DashboardPage() {
 return <>
@@ -9,32 +11,31 @@ return <>
 <div className={"project-context"} id={"projectDashboardSummary"} role={"status"}>
 
 </div>
-<div className="card dashboard-results">
-<div className="section-header dashboard-heading">
-<h2>Performance overview</h2>
-<button className="btn ghost sm refresh-action" type="button" aria-label="Refresh dashboard" title="Refresh dashboard" onClick={handlers.h79}><Icon name="refresh" /></button>
-<small className="refresh-caption" id="sdRefreshStatus">Updates automatically</small>
-<div className={"spacer"}>
-
+<div className="card dashboard-results" id="dashboardOverview">
+<header className="section-header dashboard-heading">
+  <div>
+    <h2>Performance overview</h2>
+    <div className="dashboard-refresh">
+      <small className="refresh-caption" id="sdRefreshStatus">Refresh to check for updates</small>
+      <button className="btn ghost sm refresh-action" type="button" aria-label="Refresh dashboard" title="Refresh dashboard" onClick={handlers.h79}><Icon name="refresh" /></button>
+    </div>
+  </div>
+  <button className="btn ghost sm" id="openRunComparison" type="button" onClick={() => openRunComparison()}>Compare runs</button>
+</header>
+<div className="dashboard-audience">
+  <AudienceTabs />
+  <div className="field sr-only">
+    <label htmlFor="sdRole">Dashboard view</label>
+    <select id="sdRole" aria-describedby="sdRoleHelp" onChange={handlers.h80} tabIndex={-1}>
+      <option value="executive">Executive overview</option>
+      <option value="qa_lead">QA results</option>
+      <option value="engineer">Engineering details</option>
+      <option value="viewer">Basic summary</option>
+    </select>
+  </div>
+  <p id="sdRoleHelp">Release readiness, run outcomes, and key performance metrics.</p>
 </div>
-<label htmlFor={"sdRole"} style={{"margin": "0", "fontSize": "12px"} as CSSProperties}>
-{"View as"}
-</label>
-<select id={"sdRole"} style={{"width": "auto", "padding": "5px 9px"} as CSSProperties} onChange={handlers.h80}>
-<option value={"executive"}>
-{"Executive"}
-</option>
-<option value={"qa_lead"}>
-{"QA lead"}
-</option>
-<option value={"engineer"}>
-{"Engineer"}
-</option>
-<option value={"viewer"}>
-{"Viewer"}
-</option>
-</select>
-</div>
+<TestDecisions />
 <details className="dashboard-filters">
 <summary>Filters</summary>
 <div className="grid3">
@@ -185,8 +186,13 @@ return <>
 <div className={"muted"} id={"sdEmpty"} style={{"display": "none", "padding": "10px 2px"} as CSSProperties}>
 {"No runs recorded yet. Run a plan to populate this."}
 </div>
-<details className="dashboard-compare">
-<summary>Compare saved runs</summary>
+</div>
+<section className="card dashboard-compare" id="runComparisonPage" hidden aria-labelledby="runComparisonTitle">
+<header className="section-header">
+  <h2 id="runComparisonTitle" tabIndex={-1}>Compare runs</h2>
+  <button className="btn ghost sm" type="button" onClick={() => showView('dashboard')}>Back to dashboard</button>
+</header>
+<p className="hint">Select two of the project’s 50 most recent saved runs. Use comparable workloads for release decisions.</p>
 <div className={"grid2"}>
 <div className={"field"}>
 <label htmlFor={"sdCompareA"}>
@@ -198,20 +204,50 @@ return <>
 </div>
 <div className={"field"}>
 <label htmlFor={"sdCompareB"}>
-{"Comparison run"}
+{"Candidate run"}
 </label>
 <select id={"sdCompareB"} onChange={handlers.h88}>
 
 </select>
 </div>
 </div>
+<div className="btnrow comparison-actions">
+  <button id="runComparisonSwap" className="btn ghost sm" type="button" onClick={swapRunComparison} ref={initializeDisabled}>Swap runs</button>
+  <a id="runComparisonLink" className="btn ghost sm" hidden>Link to this comparison</a>
+</div>
+<p id="runComparisonStatus" role="status" />
 <div id={"sdComparison"} className={"table-scroll"} aria-live={"polite"}>
 
 </div>
-</details>
-
-</div>
+<div id="runComparisonEndpoints" className="table-scroll" aria-live="polite" />
+</section>
 </div>
 </section>
 </>
+}
+
+const audiences: [string, string][] = [
+  ['executive', 'Release overview'], ['qa_lead', 'QA results'], ['engineer', 'Engineering'], ['viewer', 'Summary'],
+]
+
+function AudienceTabs() {
+  const [active, setActive] = useState('executive')
+  function choose(value: string) {
+    const select = document.getElementById('sdRole') as HTMLSelectElement | null
+    if (!select) return
+    select.value = value
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    setActive(value)
+  }
+  return <div className="segmented" role="tablist" aria-label="Dashboard view">
+    {audiences.map(([value, label], index) =>
+      <button key={value} type="button" role="tab" aria-selected={active === value} tabIndex={active === value ? 0 : -1}
+        onClick={() => choose(value)}
+        onKeyDown={event => {
+          if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+          const next = audiences[(index + (event.key === 'ArrowRight' ? 1 : audiences.length - 1)) % audiences.length][0]
+          choose(next)
+          ;(event.currentTarget.parentElement?.querySelector(`[data-value="${next}"]`) as HTMLButtonElement | null)?.focus()
+        }} data-value={value}>{label}</button>)}
+  </div>
 }

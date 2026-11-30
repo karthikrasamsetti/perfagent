@@ -60,10 +60,14 @@ def preflight(model: LoadModel, sample_row: dict | None = None,
             path = _fill_placeholders(st.path, sample_row)
             url = base + path
             body = _fill_body(st.body, sample_row)
-            req_headers = dict(headers)
+            req_headers = {**headers, **(_fill_body(st.headers, sample_row) or {})}
+            if st.query_params:
+                url = str(httpx.URL(url).copy_merge_params(_fill_body(st.query_params, sample_row)))
             try:
-                if method in ("GET", "DELETE"):
+                if method in ("GET", "HEAD", "OPTIONS", "DELETE"):
                     resp = client.request(method, url, headers=req_headers)
+                elif st.body_format == "form":
+                    resp = client.request(method, url, headers=req_headers, data=body or {})
                 else:
                     req_headers.setdefault("Content-Type", "application/json")
                     resp = client.request(method, url, headers=req_headers,

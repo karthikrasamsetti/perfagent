@@ -1,0 +1,63 @@
+{
+  "id": "iot-telemetry-ingest",
+  "domain": "IoT",
+  "description": "Register a device, then send telemetry for it at a fixed journey rate.",
+  "request": {
+    "target_base_url": "https://iot.example.test",
+    "goal": "Ingest telemetry from many devices",
+    "max_users": 25,
+    "duration_seconds": 180,
+    "target_iteration_rate": 20,
+    "endpoints": [
+      {
+        "method": "POST",
+        "path": "/devices/register",
+        "description": "Register device",
+        "example_body": {
+          "model": "sensor-v2",
+          "serial": "${uuid}"
+        },
+        "assertions": [
+          {
+            "kind": "json_path",
+            "op": "exists",
+            "path": "device_id"
+          }
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/telemetry",
+        "description": "Send reading",
+        "example_body": {
+          "device_id": "${device_id}",
+          "temperature": 21.5
+        },
+        "assertions": [
+          {
+            "kind": "status",
+            "op": "eq",
+            "value": "202"
+          }
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "grounding": true,
+    "profile": true,
+    "think_time": true,
+    "weights_sum": true,
+    "pass_rules": true,
+    "unique_step_names": true,
+    "checks_on_writes": true,
+    "no_blocking_findings": true,
+    "step_order": [
+      "POST /devices/register",
+      "POST /telemetry"
+    ],
+    "captures": [
+      "device_id"
+    ]
+  }
+}

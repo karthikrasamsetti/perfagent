@@ -174,8 +174,18 @@ def publish(
             return PublishResult(target.repo_url, target.branch, None, False, files)
 
         git("commit", "-m", commit_message, cwd=repo)
-        push = git("push", "origin", f"HEAD:refs/heads/{target.branch}", check=False, cwd=repo)
+        push = git("push", "--porcelain", "origin", f"HEAD:refs/heads/{target.branch}",
+                   check=False, cwd=repo)
         if push.returncode != 0:
+            concurrent_update = any(
+                line.startswith("!\t") and line.endswith((
+                    "[rejected] (fetch first)", "[rejected] (non-fast-forward)",
+                ))
+                for line in push.stdout.splitlines()
+            )
+            if not concurrent_update or not heads:
+                detail = git._scrub("\n".join((push.stdout, push.stderr)))
+                raise GitPublishError(f"git push failed: {detail}")
             # Someone pushed in between: rebase our single commit on top and retry once.
             git("pull", "--rebase", "origin", target.branch, cwd=repo)
             git("push", "origin", f"HEAD:refs/heads/{target.branch}", cwd=repo)

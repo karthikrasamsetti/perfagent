@@ -71,8 +71,9 @@
   .btn.ghost:hover{background:var(--teal-l)}
   .btn.amber{background:var(--amber)}.btn.amber:hover{filter:brightness(.95)}
   .btn.sm{padding:7px 12px;font-size:12.5px}
-  .btn.danger{background:var(--red-l);color:var(--red);border:1px solid #f0c8c3}
-  .btn.danger:hover{background:#f7ddd9}
+  .btn.danger{background:var(--red);color:#fff;border:1px solid var(--red)}
+  .btn.danger:hover:not(:disabled){filter:brightness(.92)}
+  .btn.danger:disabled{background:var(--red-l);color:var(--red);border-color:#f0c8c3;opacity:.6}
   .btnrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
   .spacer{flex:1}
 

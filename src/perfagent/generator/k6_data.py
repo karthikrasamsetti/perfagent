@@ -19,6 +19,7 @@ def referenced_fields(model) -> set[str]:
     for sc in model.scenarios:
         for st in sc.steps:
             found.update(_PLACEHOLDER.findall(st.path))
+            found.update(_PLACEHOLDER.findall(json.dumps([st.headers, st.query_params])))
             if st.body:
                 found.update(_PLACEHOLDER.findall(json.dumps(st.body)))
     return found

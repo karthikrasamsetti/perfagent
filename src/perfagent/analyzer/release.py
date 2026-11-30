@@ -46,8 +46,8 @@ def full_measurement(report: dict) -> bool:
     execution = report.get("execution") or {}
     return bool(
         report.get("status") == "finished"
-        and execution.get("mode", "full") == "full"
-        and execution.get("workload_version")
+        and ((execution.get("mode", "full") == "full" and execution.get("workload_version"))
+             or (execution.get("mode") == "external" and execution.get("source") == "ci_summary"))
         and any(value is not None for value in measurements(report).values())
     )
 
@@ -59,7 +59,9 @@ def compatible(candidate: dict, baseline: dict) -> bool:
         and candidate.get("target") == baseline.get("target")
         and candidate.get("tool", "k6") == baseline.get("tool", "k6")
         and environment(candidate) == environment(baseline)
-        and candidate["execution"]["workload_version"] == baseline["execution"]["workload_version"]
+        and bool(candidate["execution"].get("workload_version"))
+        and candidate["execution"].get("mode", "full") == baseline["execution"].get("mode", "full")
+        and candidate["execution"]["workload_version"] == baseline["execution"].get("workload_version")
     )
 
 

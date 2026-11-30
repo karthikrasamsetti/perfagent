@@ -1,0 +1,64 @@
+import { useState } from 'react'
+import { requestJson } from '../../api/client'
+import { editPlan, getReviewState, useReviewState } from '../../workspace/planStore'
+import type { Plan } from '../../workspace/reviewModel'
+
+type Proposal = { proposed: Plan, changes: { label: string }[], explanation: string }
+export function PlanAssistant() {
+  const { planId, plan, draftEvidence } = useReviewState()
+  return planId && plan ? <div key={planId}>
+    {!!draftEvidence?.assumptions.length && <details><summary>Draft assumptions</summary><ul>{draftEvidence.assumptions.map((item,i)=><li key={i}><strong>{item.source}</strong> · {item.text}</li>)}</ul></details>}
+    <ProposalEditor id={planId} plan={plan} originalDraft={draftEvidence?.original} />
+  </div> : null
+}
+
+function ProposalEditor({ id, plan, originalDraft }: { id: string, plan: Plan, originalDraft?: Plan }) {
+  const [instruction, setInstruction] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const [proposal, setProposal] = useState<Proposal | null>(null)
+  const [original, setOriginal] = useState('')
+  async function propose() {
+    setBusy(true)
+    setProposal(null)
+    setMessage('')
+    setOriginal(JSON.stringify(plan))
+    try {
+      const result = await requestJson<Proposal>('/api/plan/' + encodeURIComponent(id) + '/refine', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ instruction, load_model: plan }),
+      })
+      setMessage(result.explanation)
+      if (result.changes.length) setProposal(result)
+    } catch (error) { setMessage(String(error)) }
+    finally { setBusy(false) }
+  }
+  async function compareDraft() {
+    setBusy(true)
+    try {
+      const result = await requestJson<Pick<Proposal,'changes'>>('/api/plan-diff', {
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({before:originalDraft,after:plan}),
+      })
+      setMessage(result.changes.map(change=>change.label).join(' · ') || 'The plan matches the AI draft.')
+    } catch(error) { setMessage(String(error)) }
+    finally { setBusy(false) }
+  }
+  function accept() {
+    if (!proposal) return
+    if (getReviewState().planId !== id || JSON.stringify(getReviewState().plan) !== original) {
+      setMessage('Your draft changed. Request a fresh proposal.')
+    } else {
+      editPlan(draft => Object.assign(draft, proposal.proposed), { form: true })
+      setMessage('Changes applied. Review the updated plan before approval.')
+    }
+    setProposal(null)
+  }
+  return <details className="card"><summary>Ask AI to change this plan</summary>
+    <label className="field">Requested change<textarea maxLength={2000} value={instruction} onChange={e => setInstruction(e.target.value)} placeholder="Add a check for order_id after checkout" /></label>
+    <button type="button" className="btn ghost" disabled={busy || !instruction.trim()} onClick={propose}>{busy ? 'Preparing proposal…' : 'Preview changes'}</button>
+    {originalDraft && <button className="btn ghost" disabled={busy} onClick={compareDraft}>Changes from the AI draft</button>}
+    <p role="status">{message}</p>
+    {proposal && <><ul>{proposal.changes.map((change,i) => <li key={i}>{change.label}</li>)}</ul>
+      <div className="btnrow"><button className="btn" onClick={accept}>Accept changes</button><button className="btn ghost" onClick={() => {setProposal(null);setMessage('Proposal discarded.')}}>Reject changes</button></div></>}
+  </details>
+}

@@ -5,8 +5,10 @@ import json
 from fastapi import HTTPException
 
 from perfagent.contracts.load_model import LoadModel
+from perfagent.generator.k6_renderer import scenario_key
 from perfagent.db import DataFileRow
 from perfagent.db.models import ScriptSnapshotRow
+from perfagent.analyzer.requirements import approved_requirements
 from perfagent.api.test_identity import model_identity
 
 
@@ -21,6 +23,12 @@ def planned_phases(model: LoadModel) -> list[dict]:
         phases = []
         for stage in options.rate_stages:
             end = elapsed + stage.duration_seconds
+            if profile.target_request_rate:
+                previous = options.start_rate if not phases else phases[-1]["target_rps"]
+                label = "Ramp up" if stage.target_rate > previous else "Ramp down" if stage.target_rate < previous else "Steady state"
+                phases.append({"label": label, "start_s": elapsed, "end_s": end, "target_rps": stage.target_rate})
+                elapsed = end
+                continue
             phases.append({"label": f"Target {stage.target_rate} iterations/s", "start_s": elapsed, "end_s": end})
             elapsed = end
         return phases
@@ -35,6 +43,39 @@ def planned_phases(model: LoadModel) -> list[dict]:
         phases.append({"label": label, "start_s": elapsed, "end_s": end})
         elapsed, users = end, stage.target_users
     return phases
+
+
+def planned_stages(model: LoadModel) -> list[dict]:
+    """Planned load per stage, for stage-by-stage capacity findings.
+
+    Each stage ramps linearly from `start_load` to `target_load` in `unit`
+    (VUs, req/s or iterations/s) between `start_s` and `end_s`.
+    """
+    profile = model.load_profile
+    options = profile.executor_options
+    stages = []
+    if options and options.executor == "ramping-arrival-rate":
+        unit = "req/s" if profile.target_request_rate else "iterations/s"
+        elapsed, load = 0, options.start_rate
+        for stage in options.rate_stages:
+            stages.append({"index": len(stages) + 1, "start_s": elapsed, "end_s": elapsed + stage.duration_seconds,
+                           "unit": unit, "start_load": load, "target_load": stage.target_rate})
+            elapsed, load = elapsed + stage.duration_seconds, stage.target_rate
+        return stages
+    if options:
+        return [{"index": 1, "start_s": 0, "end_s": profile.total_seconds, "unit": "VUs",
+                 "start_load": profile.peak_users, "target_load": profile.peak_users}]
+    if profile.arrival_rate:
+        rate = profile.target_request_rate or model.planned_iteration_rate
+        unit = "req/s" if profile.target_request_rate else "iterations/s"
+        return [{"index": 1, "start_s": 0, "end_s": profile.total_seconds, "unit": unit,
+                 "start_load": rate, "target_load": rate}]
+    elapsed, users = 0, profile.start_users
+    for stage in profile.stages:
+        stages.append({"index": len(stages) + 1, "start_s": elapsed, "end_s": elapsed + stage.duration_seconds,
+                       "unit": "VUs", "start_load": users, "target_load": stage.target_users})
+        elapsed, users = elapsed + stage.duration_seconds, stage.target_users
+    return stages
 
 
 def script_workload_version(content: str, model_json: str, data_content: str) -> str:
@@ -58,19 +99,26 @@ def freeze_script(session, script, model: LoadModel, *, generated=False):
     model_json = model.model_dump_json()
     signature = script_workload_version(script.content, model_json, content)
     metadata = {
+        **({"approved_requirements": approved_requirements(model),
+           "success_criteria": [item.model_dump() for item in model.success_criteria]} if generated else {}),
         **model_identity(model, script.filename),
         "workload_version": signature,
         "data_version": hashlib.sha256(content.encode()).hexdigest() if content else None,
         "environment": model.environment,
+        "test_intent": model.test_intent,
+        "step_names": [step.name for scenario in model.scenarios for step in scenario.steps],
         "duration_seconds": model.load_profile.total_seconds,
         "peak_users": model.load_profile.peak_users,
         "arrival_rate": model.load_profile.arrival_rate,
         "planned_iteration_rate": model.planned_iteration_rate,
-        "requests_per_iteration": model.iteration_time_unit_seconds if model.load_profile.target_request_rate else None,
+        "requests_per_iteration": model.iteration_time_unit_seconds if model.load_profile.target_request_rate and len(model.scenarios) == 1 else None,
         "target_request_rate": model.load_profile.target_request_rate,
+        "journey_rate_targets": {scenario_key(sc, i): sc.target_request_rate for i, sc in enumerate(model.scenarios)
+                                 if sc.target_request_rate and model.load_profile.request_hold},
         "executor": model.load_profile.executor,
         "planned_iterations": model.load_profile.planned_iterations,
         "generated": generated,
+        **({"planned_stages": planned_stages(model)} if generated else {}),
     }
     saved = ScriptSnapshotRow(script_id=script.id, load_model_json=model_json,
                               data_filename=filename, data_content=content,

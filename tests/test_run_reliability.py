@@ -470,7 +470,8 @@ def test_dashboard_regression_requires_comparable_measurements(
     (240, "v2", "needs_evidence"),
     (None, "v1", "needs_evidence"),
 ])
-def test_release_policy_agrees_across_report_dashboard_and_download(setup, p95, workload, status):
+@pytest.mark.parametrize("mode", ["full", "external"])
+def test_release_policy_agrees_across_report_dashboard_and_download(setup, p95, workload, status, mode):
     from perfagent.ci.release_gate import gate_report
 
     client, engine, _, _, _ = setup
@@ -483,7 +484,8 @@ def test_release_policy_agrees_across_report_dashboard_and_download(setup, p95, 
         ]:
             payload = {
                 "run_id": run_id, "plan_id": "plan", "target": target, "tool": "k6",
-                "status": "finished", "execution": {"environment": "staging", "mode": "full",
+                "status": "finished", "execution": {"environment": "staging", "mode": mode,
+                    "source": "ci_summary" if mode == "external" else "local",
                     "workload_version": version, "release_label": release, "target_request_rate": 15},
                 "snapshot": {"requests": 30, "rps": 15, "error_rate": 0,
                              "latency": {"samples": 30 if latency is not None else 0, "p95_ms": latency},
@@ -502,6 +504,13 @@ def test_release_policy_agrees_across_report_dashboard_and_download(setup, p95, 
     assert client.put(path, json={"budgets": {}}).status_code == 422
     assert client.put(path, json={"budgets": {"max_p95_ms": "300"}}).status_code == 422
     assert client.put(path, json=policy).status_code == 200
+    listed = client.get("/api/plans/plan/release-policies").json()["policies"]
+    assert listed == [{
+        "environment": "staging", "baseline_id": "release-baseline", "baseline_release": baseline_label,
+        "baseline_created_at": listed[0]["baseline_created_at"], "baseline_p95_ms": 224,
+        "approved_at": listed[0]["approved_at"], "budgets": {**dict.fromkeys(("max_error_percent",)), **policy["budgets"]},
+    }]
+    assert client.get("/api/plans/missing/release-policies").status_code == 404
     audit = client.get("/api/audit").json()["events"]
     assert any(event["action"] == "release.baseline_approved" and event["entity_id"] == "release-baseline"
                for event in audit)
@@ -513,6 +522,8 @@ def test_release_policy_agrees_across_report_dashboard_and_download(setup, p95, 
         "ready": 0, "blocked": 1, "needs_evidence": 2,
     }[status]
     assert client.get(candidate + "/report").json()["release_readiness"] == decision
+    library = next(plan for plan in client.get("/api/plans").json()["plans"] if plan["plan_id"] == "plan")
+    assert library["latest_report"] == {"run_id": "release-candidate", "verdict": "pass", "release_status": status}
     overview = client.get("/api/reporting/runs", params={
         "include_overview": "true", "role": "engineer",
     }).json()["overview"]
@@ -538,14 +549,18 @@ def test_release_policy_agrees_across_report_dashboard_and_download(setup, p95, 
     if status == "blocked":
         explanation = "The run passed its k6 thresholds. The release is blocked."
         assert explanation in decision["explanation"]
-        assert explanation in html
-        assert "Measured checkout." not in html
+        if mode == "external":
+            assert "Measured checkout." in html
+        else:
+            assert explanation in html
+            assert "Measured checkout." not in html
         assert not decision["rules"][-1]["passed"]
         assert decision["rules"][0]["passed"]
         assert client.put(path, json={"budgets": {"max_p95_regression_percent": 20}}).status_code == 200
         assert client.get(candidate + "/saved-report").json()["release_readiness"]["status"] == "ready"
 
 
+@pytest.mark.k6
 def test_local_k6_release_walkthrough(setup):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from threading import Event, Thread
@@ -657,7 +672,7 @@ def test_local_k6_release_walkthrough(setup):
             pytest.fail("The runner did not save its report before a report was requested.")
         listed = client.get("/api/plans").json()["plans"]
         test = next(item for item in listed if item["plan_id"] == "plan")
-        assert test["latest_report"] == {"run_id": run_id, "verdict": stored.verdict}
+        assert test["latest_report"] == {"run_id": run_id, "verdict": stored.verdict, "release_status": None}
         response = client.get(f"/api/runs/{run_id}/report")
         assert response.status_code == 200, response.text
         report = response.json()
@@ -673,14 +688,22 @@ def test_local_k6_release_walkthrough(setup):
         return report
 
     try:
+        def request_histogram_count():
+            response = client.get("/api/metrics")
+            assert response.status_code == 200
+            return sum(float(line.split()[-1]) for line in response.text.splitlines()
+                       if line.startswith("perfagent_request_duration_seconds_count{"))
+
         webpage = {"name": "Open page", "path": "/", "assertions": [
             {"kind": "body_contains", "op": "contains", "value": "Release fixture"},
         ]}
         script = generate([webpage])
         assert verify(script)["all_ok"] is True
+        count_before = request_histogram_count()
         report = finish(start(script, "webpage"))
         assert report["snapshot"]["requests"] == 1
         assert report["verdict"]["overall_passed"] is True
+        assert request_histogram_count() == count_before + 1
 
         account = {"name": "Read account", "path": "/api/account", "assertions": [
             {"kind": "json_path", "op": "exists", "path": "account_id"},
@@ -780,3 +803,17 @@ def test_expired_checkpoint_recovers_partial_report_without_restarting_load(setu
     assert client.get(path + "/saved-report").status_code == 200
     with Session(engine) as session:
         assert session.get(RunCheckpointRow, run_id) is None
+
+
+def test_first_throttle_in_batched_k6_output_is_retained(monkeypatch):
+    from types import SimpleNamespace
+    from perfagent.runner import k6_runner
+
+    ticks = iter([100, 100.01, 100.02, 100.03])
+    monkeypatch.setattr(k6_runner, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+    run = RunState(run_id="batch", script_id="probe", tool="k6", target="http://fixture.test")
+    points = [json.dumps({"type": "Point", "metric": "http_reqs",
+                          "data": {"value": 1, "tags": {"name": "probe", "status": status}}})
+              for status in ("200", "429", "429")]
+    k6_runner._stream_metrics(run, SimpleNamespace(stdout=points))
+    assert [(point["t"], point["throttled"]) for point in run.samples] == [(0.01, 0), (0.02, 1)]

@@ -69,8 +69,8 @@ def _full(r: RunResultRow, session=None) -> dict:
         "error_rate": r.error_rate,
         "p50_ms": (report.get("snapshot", {}).get("latency") or {}).get("p50_ms"),
         "p95_ms": r.p95_ms,
-        "p99_ms": r.p99_ms,
-        "avg_ms": r.avg_ms,
+        "p99_ms": (report.get("snapshot", {}).get("latency") or {}).get("p99_ms") if execution.get("source") == "ci_summary" else r.p99_ms,
+        "avg_ms": (report.get("snapshot", {}).get("latency") or {}).get("avg_ms") if execution.get("source") == "ci_summary" else r.avg_ms,
         "rps": r.rps,
         "has_report": bool(r.report_json),
         "environment": execution.get("environment", ""),
@@ -165,7 +165,8 @@ def _overview(query, role: Role, session) -> dict:
         latency = snapshot.get("latency") or {}
         version = execution.get("workload_version")
         p95_limit = next((rule.get("target") for rule in (report.get("verdict") or {}).get("checks", [])
-                          if rule.get("metric") == "p95_ms" and rule.get("op") in ("<", "<=")), None)
+                          if rule.get("metric") == "p95_ms" and rule.get("op") in ("<", "<=")
+                          and not rule.get("step") and not rule.get("journey")), None)
         group = [row.plan_id, row.target_base_url, execution.get("environment"),
                  execution.get("mode", "full"), version] if version else [row.id]
         trend.append({

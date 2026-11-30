@@ -208,6 +208,7 @@ def test_no_exec_import_when_the_file_is_not_used():
     assert "k6/execution" not in s and "DATA" not in s
 
 
+@pytest.mark.k6
 def test_real_k6_uses_each_row_once_and_stops_when_rows_run_out(tmp_path):
     """End to end with the real engine: what the target receives, per row mode."""
     from perfagent.runner.k6_binary import find_k6
@@ -344,13 +345,13 @@ def test_api_generate_applies_and_remembers_the_row_mode(client):
     up = _upload(client)
     with get_session() as s:
         plan = PlanRow(target_base_url="http://127.0.0.1:8000",
-                       load_model_json=json.dumps(_plan_json()))
+                       load_model_json=json.dumps(_plan_json(extract=True)))
         s.add(plan)
         s.commit()
         pid = plan.id
 
     g = client.post(f"/api/plan/{pid}/generate", json={
-        "tool": "k6", "load_model": _plan_json(), "data_file_id": up["data_file_id"],
+        "tool": "k6", "load_model": _plan_json(extract=True), "data_file_id": up["data_file_id"],
         "data_row_mode": "unique"})
     assert g.status_code == 200, g.text
     assert "exec.test.abort(" in g.json()["content"]

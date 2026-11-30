@@ -2,17 +2,22 @@
 
 No LLM. Same input always yields the same output. This is pure templating plus a
 little arithmetic to turn the load profile into Locust LoadTestShape stages.
+
+Experimental: each journey becomes a SequentialTaskSet so steps run in order, with
+captures, checks, headers, data rows and think time handled by a small runtime in
+the generated file. See generator/catalog.py for the known gaps.
 """
 
 from __future__ import annotations
 
-import json
 import math
 import re
 
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
 from perfagent.contracts.load_model import LoadModel
+from perfagent.generator.catalog import experimental_header
+from perfagent.generator.k6_data import uses_data
 
 _env = Environment(
     loader=PackageLoader("perfagent.generator", "templates"),
@@ -25,7 +30,7 @@ _env = Environment(
 
 def _identifier(text: str, fallback: str) -> str:
     """Turn an arbitrary label into a safe Python identifier."""
-    cleaned = re.sub(r"\W+", "_", text.strip()).strip("_")
+    cleaned = re.sub(r"\W+", "_", text.strip(), flags=re.ASCII).strip("_")
     if not cleaned:
         cleaned = fallback
     if cleaned[0].isdigit():
@@ -38,31 +43,71 @@ def _class_name(name: str, index: int) -> str:
     return "".join(part.capitalize() for part in ident.split("_")) or f"Scenario{index}"
 
 
+def _doc_text(text: str) -> str:
+    """Text that is safe inside a triple-quoted docstring on one line."""
+    return " ".join(text.replace('"', "'").replace("\\", "/").splitlines())
+
+
+def _literal(value, level: int = 0) -> str:
+    """A readable Python literal for plain data (dicts, lists, strings, numbers, None)."""
+    pad, inner = "    " * level, "    " * (level + 1)
+    if isinstance(value, dict) and value:
+        items = [f"{inner}{key!r}: {_literal(item, level + 1)}," for key, item in value.items()]
+        return "{\n" + "\n".join(items) + f"\n{pad}}}"
+    if isinstance(value, (list, tuple)) and value and any(isinstance(v, (dict, list)) for v in value):
+        items = [f"{inner}{_literal(item, level + 1)}," for item in value]
+        return "[\n" + "\n".join(items) + f"\n{pad}]"
+    if isinstance(value, tuple):
+        value = list(value)
+    if isinstance(value, list):
+        return "[" + ", ".join(_literal(item, level + 1) for item in value) + "]"
+    return repr(value)
+
+
 def _prepare_scenarios(model: LoadModel) -> list[dict]:
     scenarios = []
+    # Names the generated file already uses; a journey class must not shadow them.
+    used_classes = {"Journey", "HttpUser", "LoadTestShape", "SequentialTaskSet",
+                    "GeneratedLoadShape", "StopUser", "Path"}
     for i, sc in enumerate(model.scenarios):
         steps = []
+        step_data = []
+        used: set[str] = set()
         for j, st in enumerate(sc.steps):
-            steps.append(
-                {
-                    "func_name": _identifier(st.name, f"step_{j}"),
-                    "name": st.name,
-                    "method": st.method.value,
-                    "method_lower": st.method.value.lower(),
-                    "path": st.path,
-                    "body_literal": json.dumps(st.body or {}),
-                }
-            )
+            # SequentialTaskSet runs tasks in definition order; the numeric prefix
+            # keeps names unique and makes the order obvious when reading the file.
+            func = f"step_{j + 1}_{_identifier(st.name, 'request')}".lower()
+            while func in used:
+                func += "_"
+            used.add(func)
+            steps.append({"func_name": func, "name": st.name})
+            step_data.append({
+                "name": st.name,
+                "method": st.method.value,
+                "path": st.path,
+                "body": st.body,
+                "body_format": st.body_format,
+                "graphql": st.graphql_query or "",
+                "extract": [{"var": e.var, "source": e.source, "path": e.path} for e in st.extract],
+                "checks": [{"kind": a.kind, "op": a.op, "path": a.path, "value": a.value}
+                           for a in st.assertions],
+            })
+        class_name = _class_name(sc.name, i)
+        while class_name in used_classes or class_name + "Journey" in used_classes:
+            class_name += "_"
+        used_classes.update({class_name, class_name + "Journey"})
         scenarios.append(
             {
-                "class_name": _class_name(sc.name, i),
+                "class_name": class_name,
                 "name": sc.name,
+                "doc_name": _doc_text(sc.name),
                 "weight": sc.weight,
                 # Locust weights are integers; scale relative weights to whole numbers.
                 "weight_int": max(1, round(sc.weight * 10)),
                 "min_think": sc.think_time.min_seconds,
-                "max_think": sc.think_time.max_seconds,
+                "max_think": max(sc.think_time.min_seconds, sc.think_time.max_seconds),
                 "steps": steps,
+                "steps_literal": _literal(step_data, 1),
             }
         )
     return scenarios
@@ -94,13 +139,21 @@ def render_locust(model: LoadModel, filename: str = "locustfile.py") -> str:
     template = _env.get_template("locust.py.j2")
     peak = model.load_profile.peak_users
     total = model.load_profile.total_seconds
+    data = model.data_file if uses_data(model) else None
     return template.render(
-        target_base_url=model.target_base_url,
-        filename=filename,
+        target_base_url=_doc_text(model.target_base_url),
+        filename=_doc_text(filename),
+        experimental_note=experimental_header("locust", "").rstrip(),
         profile_type=model.load_profile.type.value,
         peak_users=peak,
         total_seconds=total,
         spawn_rate=max(1, math.ceil(peak / max(1, total // 10 or 1))),
+        headers_literal=_literal(dict(model.headers or {})),
+        data_file_literal=repr(data.filename if data else None),
+        data_format_literal=repr(data.source_format if data else "csv"),
+        row_mode_literal=repr(data.row_mode if data else "random"),
+        thresholds_literal=_literal([(t.metric, t.op, t.value) for t in model.thresholds]),
+        insecure_tls=bool(model.insecure_tls),
         scenarios=_prepare_scenarios(model),
         shape_stages=_shape_stages(model),
     )

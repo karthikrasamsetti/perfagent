@@ -1,8 +1,13 @@
+import { Link, useLocation } from 'react-router'
+import { ProjectPresets } from '../components/ProjectPresets'
+import { resolveRoute } from '../routing/routes'
 import { Icon } from '../components/Icon'
 import type { CSSProperties } from 'react'
 import { filterProjects, handlers, loadProjects } from '../workspace/controller'
 
 export function ProjectsPage() {
+const { pathname } = useLocation()
+const route = resolveRoute(pathname)
 return <>
 <section className={"view show"} id={"view-projects"}>
 <div className={"viewwrap"}>
@@ -17,9 +22,11 @@ return <>
   </div>
 </section>
 <div id={"projectForm"} className={"card"} style={{"display": "none"} as CSSProperties}>
-<h2 id={"projectFormTitle"}>
+<h2 id={"projectFormTitle"} tabIndex={-1}>
 {"Create project"}
 </h2>
+{route.kind === 'settings' && route.projectId && <Link className="btn ghost sm" to={`/projects/${route.projectId}/integrations`}>Integrations</Link>}
+<p className="hint">Set defaults for test targets and configure the Git framework and CI templates.</p>
 <div className={"grid2"}>
 <div className={"field"}>
 <label htmlFor={"projectName"}>
@@ -45,6 +52,24 @@ return <>
 </label>
 <input id={"projectEnvironment"} defaultValue={"staging"} />
 </div>
+</div>
+<div className="field">
+  <label htmlFor="projectDefaultRunner">Connect an external runner?</label>
+  <select id="projectDefaultRunner" defaultValue="local">
+    <option value="local">Set up later · run locally</option>
+    <option value="github">GitHub Actions</option>
+    <option value="azure">Azure DevOps</option>
+    <option value="gitlab">GitLab CI</option>
+    <option value="jenkins">Jenkins</option>
+    <option value="custom">Custom pipeline</option>
+    <option value="vm">VM or self-hosted environment</option>
+  </select>
+  <p className="hint">Local runs are always available. GitHub Actions supports launch from PerfAgent. Other pipelines and VMs can publish their results.</p>
+</div>
+<details className="project-git-defaults">
+<summary>Git and CI options</summary>
+<h3>Git framework</h3>
+<div className="grid2">
 <div className={"field"}>
 <label htmlFor={"projectRepo"}>
 {"Git repository (optional)"}
@@ -68,7 +93,7 @@ return <>
 </div>
 <div className={"field"}>
 <label>
-{"CI templates"}
+{"CI templates for Git export"}
 </label>
 <label className={"chk"}>
 <input type={"checkbox"} className={"projectCi"} defaultValue={"jenkins"} defaultChecked />
@@ -87,6 +112,7 @@ return <>
 {" GitLab CI"}
 </label>
 </div>
+</details>
 <div className={"btnrow"}>
 <button className={"btn"} onClick={handlers.h2}>
 {"Save project"}
@@ -99,6 +125,7 @@ return <>
 
 </div>
 </div>
+{route.kind === 'settings' && route.projectId && <ProjectPresets key={route.projectId} projectId={route.projectId} />}
 <div id={"activeProject"} className={"card"} style={{"display": "none"} as CSSProperties}>
 <h2 id={"activeProjectName"}>
 

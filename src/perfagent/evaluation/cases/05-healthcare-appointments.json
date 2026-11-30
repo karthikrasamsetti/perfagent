@@ -1,0 +1,47 @@
+{
+  "id": "healthcare-appointments",
+  "domain": "Healthcare",
+  "description": "Find a clinic slot and book an appointment while load steps up.",
+  "request": {
+    "target_base_url": "https://clinic.example.test",
+    "goal": "Find the booking limit",
+    "max_users": 40,
+    "duration_seconds": 300,
+    "profile_type": "stress",
+    "endpoints": [
+      {
+        "method": "GET",
+        "path": "/clinics",
+        "description": "List clinics"
+      },
+      {
+        "method": "GET",
+        "path": "/clinics/${clinic_id}/slots",
+        "description": "Open slots"
+      },
+      {
+        "method": "POST",
+        "path": "/appointments",
+        "description": "Book appointment",
+        "example_body": {
+          "slot_id": "${slot_id}",
+          "patient_ref": "${uuid}"
+        }
+      }
+    ]
+  },
+  "expect": {
+    "grounding": true,
+    "profile": true,
+    "think_time": true,
+    "weights_sum": true,
+    "pass_rules": true,
+    "unique_step_names": true,
+    "checks_on_writes": true,
+    "no_blocking_findings": true,
+    "captures": [
+      "clinic_id",
+      "slot_id"
+    ]
+  }
+}

@@ -15,6 +15,7 @@ from __future__ import annotations
 from xml.sax.saxutils import escape
 
 from perfagent.contracts.load_model import LoadModel
+from perfagent.generator.catalog import experimental_header
 
 
 def _largest_remainder(peak: int, fractions: list[float]) -> list[int]:
@@ -130,7 +131,12 @@ def render_jmeter(model: LoadModel, filename: str = "loadtest.jmx") -> str:
       </hashTree>''')
 
     groups_xml = "\n".join(thread_groups)
+    # XML comments may not contain "--".
+    note = experimental_header("jmeter", "").replace("--", "- -").rstrip()
     return f'''<?xml version="1.0" encoding="UTF-8"?>
+<!--
+{note}
+-->
 <jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6">
   <hashTree>
     <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="{escape(model.target_base_url)} load test" enabled="true">

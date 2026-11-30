@@ -12,6 +12,11 @@ _WORKSPACE_ROUTES = {
     ("GET", "/api/run/available"),
     ("GET", "/api/projects"),
     ("POST", "/api/preflight"),
+    ("POST", "/api/plan-review"),
+    ("POST", "/api/plan-diff"),
+    ("POST", "/api/scripts/explain"),
+    ("POST", "/api/scripts/extract-plan"),
+    ("POST", "/api/validation/explain"),
     ("POST", "/api/scripts/{script_id}/run"),
     ("POST", "/api/jenkins/trigger"),
 }
@@ -31,9 +36,13 @@ _PROJECT_ROUTES = {
     ("GET", "/api/scripts/{script_id}/download"): ("script_id", "editor"),
     ("POST", "/api/scripts/{script_id}/validate"): ("script_id", "editor"),
     ("POST", "/api/scripts/{script_id}/edit"): ("script_id", "editor"),
+    ("POST", "/api/scripts/{script_id}/extract-plan"): ("script_id", "editor"),
+    ("POST", "/api/plan/{plan_id}/refine"): ("plan_id", "editor"),
     ("GET", "/api/runs/{result_id}/saved-report"): ("result_id", "viewer"),
     ("GET", "/api/runs/{run_id}/report/download"): ("run_id", "viewer"),
+    ("POST", "/api/runs/{run_id}/ci-analysis"): ("run_id", "editor"),
     ("PUT", "/api/runs/{run_id}/release-policy"): ("run_id", "editor"),
+    ("GET", "/api/plans/{plan_id}/release-policies"): ("plan_id", "viewer"),
 }
 
 

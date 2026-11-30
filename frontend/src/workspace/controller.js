@@ -7,7 +7,10 @@
 import { ApiError, requestJson } from '../api/client'
 import { resolveRoute } from '../routing/routes'
 import { maxTrafficBytes, summarizeTraffic } from './trafficSummary'
+import { renderCapacityReport } from './capacityReport'
 import { journeyRouteOptions, normalizedJourneyWeights } from './journeyWeights'
+import { analyzePlan, sortFindings } from './reviewModel'
+import { TEST_INTENTS, intentQuestion, intentTemplateText, isReplaceableRequirementText, isTestIntent } from './testIntents'
 
 let projects=[],currentProject=null,editingProjectId=null,newTestName='',importAfterProject=false,savedWorkloads=[];
 let currentPlanId=null, currentScriptId=null, currentDataFileId=null, currentRunId=null, pollTimer=null;
@@ -15,6 +18,20 @@ let planModel=null;        // the editable plan object
 let dataColumns=[];        // uploaded data file columns
 
 /* ---------- stepper ---------- */
+export function updateTestFocus(n){
+  const title=n===5 ? reportContext?.testName : (n===1 ? newTestName : planModel?.test_name || newTestName);
+  document.getElementById('focusTestName').textContent=title || 'Test workspace';
+  const target=n===5 ? reportContext?.target : n>1 ? planModel?.target_base_url : document.getElementById('modeManual')?.offsetWidth ? document.getElementById('target')?.value.trim() : '';
+  const focusTarget=document.getElementById('focusTarget');
+  focusTarget.hidden=!target;
+  focusTarget.textContent=target ? 'Target · '+target : '';
+  // The page header names the test, its project and target; no separate banner repeats it.
+  if(document.getElementById('view-create')?.classList.contains('show')){
+    document.getElementById('viewTitle').textContent=(title||(n===1?'New test':'Test workspace'))+(n===5?' · Report':'');
+    document.getElementById('viewSub').textContent=[currentProject?.name,target].filter(Boolean).join(' · ')||
+      'Describe, review, verify, and run your workload.';
+  }
+}
 function goStep(n){
   const priorPanel=document.querySelector('#view-create.show .panel.show');
   const shouldMoveFocus=priorPanel&&priorPanel.id!=='panel'+n&&priorPanel.contains(document.activeElement);
@@ -23,6 +40,12 @@ function goStep(n){
     if(verification && verification.dataset.scriptId!==currentScriptId) verification.style.display='none';
     updateVerifyExecution();
     loadScriptHistory();
+    // Checks that send no traffic run on arrival, once per script version.
+    const validation=document.getElementById('validateResult');
+    if(currentScriptId&&!_scriptEdited&&validation&&validation.dataset.autoFor!==currentScriptId&&document.documentElement.dataset.tour!=='true'){
+      validation.dataset.autoFor=currentScriptId;
+      setTimeout(()=>{if(document.querySelector('#panel3.show')){doValidate();checkReadiness();}},0);
+    }
   }
   // the 5 panels live inside the Create view; make sure it is the visible view
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('show', s.id==='view-create'));
@@ -44,6 +67,7 @@ function goStep(n){
       s.disabled=si!==n&&!canOpenStep(si);
     }
   });
+  updateTestFocus(n);
   const announcement=document.getElementById('workflowAnnouncement');
   const activeStep=document.querySelector('.step.active');
   if(announcement&&activeStep){
@@ -54,8 +78,19 @@ function goStep(n){
   if(document.documentElement.dataset.tour!=='true')window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
 
 publishStep(n);
+window.dispatchEvent(new Event('perfagent:verify-execution'));
+syncRunnerPicker();
 }
 
+
+
+export function verifyScriptId(){ return currentScriptId || undefined; }
+/** Environment label the next local run records; release baselines are kept per test and environment. */
+export function verifyEnvironment(){ return (planModel?.environment||'').trim().toLowerCase(); }
+
+export function verifyExecutionPlanId(){
+  return document.querySelector('#view-create.show #panel3.show') ? currentPlanId||undefined : undefined;
+}
 
 
 
@@ -315,19 +350,23 @@ async function convOpenPlan(p){
 
 
 /* ---------- endpoints (step 1) ---------- */
-function addEndpoint(method="GET",path="",body=""){
+function addEndpoint(method="GET",path="",body="", evidence=null){
   const d=document.createElement('div');d.className='endpoint';
-  d.innerHTML=`<select>${["GET","POST","PUT","PATCH","DELETE"].map(m=>`<option ${m===method?'selected':''}>${m}</option>`).join('')}</select>
+  d.innerHTML=`<select>${["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS"].map(m=>`<option ${m===method?'selected':''}>${m}</option>`).join('')}</select>
     <input placeholder="/path" aria-label="Endpoint path" />
     <input class="bodyInput" aria-label="JSON request body" placeholder='body JSON e.g. {"user":"demo"}' />
     <button class="iconbtn gbtn" type="button" aria-label="Edit request body" title="Edit request body" onclick="openBodyEditor(this)">⋯</button>
     <button class="iconbtn" type="button" aria-label="Remove endpoint" onclick="this.parentElement.remove()">×</button>
     <details style="grid-column:1 / -1">
-      <summary>Require a JSON field in the response</summary>
+      <summary>Parameters, headers and expected response</summary>
+      <label>Query parameters (JSON object)<textarea class="draftQuery" placeholder='{"page":"1"}'></textarea></label>
+      <label>Request headers (JSON object)<textarea class="draftHeaders" placeholder='{"Accept":"application/json"}'></textarea></label>
+      <label>Expected HTTP status <input class="draftStatus" type="number" min="100" max="599" placeholder="200" /></label>
       <label>JSON field path <input class="draftJsonPath" placeholder="e.g. order.id" /></label>
       <p class="hint">Use this when a field must be present, even when the endpoint returns a successful status.</p>
     </details>`;
   const [pathInput, bodyInput]=d.querySelectorAll('input');
+  d.importEvidence=evidence;
   pathInput.value=path;
   bodyInput.value=body;
   d.querySelector('select').setAttribute('aria-label', 'HTTP method');
@@ -450,11 +489,24 @@ function readEndpoints(){
     const path=ins[0].value.trim(); const bodyRaw=ins[1].value.trim();
     const jsonPath=d.querySelector('.draftJsonPath').value.trim();
     if(!path){
-      if(bodyRaw||jsonPath) throw new Error('Enter a path for the endpoint with a body or response check.');
+      if(bodyRaw||jsonPath||d.querySelector('.draftStatus').value||d.querySelector('.draftHeaders').value||d.querySelector('.draftQuery').value) throw new Error('Enter a path for the endpoint with a body or response check.');
       return null;
     }
     const ep={method,path};
+    const imported=d.importEvidence;
+    if(imported && imported.method===method && imported.path===path){
+      for(const key of ["description","evidence_source","expected_statuses","response_fields","call_count","correlations"]) if(imported[key]!=null) ep[key]=imported[key];
+    }
+    for(const [key,selector] of [['query_params','.draftQuery'],['headers','.draftHeaders']]){
+      const raw=d.querySelector(selector).value.trim();
+      if(!raw)continue;
+      let fields;try{fields=JSON.parse(raw);}catch{throw Error(method+' '+path+': '+key+' must be a JSON object.');}
+      if(!fields||Array.isArray(fields)||typeof fields!=='object'||Object.values(fields).some(v=>typeof v!=='string'))throw Error(key+' must contain string values.');
+      ep[key]=fields;
+    }
     if(jsonPath) ep.assertions=[{kind:'json_path',op:'exists',path:jsonPath}];
+    const expected=d.querySelector(".draftStatus").value;
+    if(expected){if(!/^[1-5][0-9]{2}$/.test(expected))throw Error("Enter an HTTP status between 100 and 599.");(ep.assertions??=[]).push({kind:"status",op:"eq",value:expected});}
     if(bodyRaw){ try{ep.example_body=JSON.parse(bodyRaw)}catch(e){throw new Error(`Body for ${method} ${path} isn't valid JSON: ${e.message}`)} }
     return ep;
   }).filter(Boolean);
@@ -473,7 +525,92 @@ export function applyTrafficRate(rate){
   schedule.dispatchEvent(new Event('change',{bubbles:true}));
   input.value=String(rate);
   input.dataset.trafficRate=String(rate);
+  updateDescribeWorkload();
 }
+export function updateDescribeWorkload(){
+  const output=document.getElementById('describeWorkloadValues');
+  if(!output)return;
+  const value=id=>document.getElementById(id).value;
+  const schedule=value('draftSchedule'), users=value('maxUsers'), duration=value('duration');
+  const settings={
+    rate:[value('draftRequestRate'),'requests/s goal'],
+    'journey-rate':[value('draftJourneyRate'),'journey starts/s'],
+    'ramping-arrival-rate':[Math.max(value('draftStartRate'),...[0,1,2].map(index=>Number(value('draftRateTarget'+index)))),'peak journey starts/s'],
+    'shared-iterations':[value('draftIterations'),'total iterations'],
+    'per-vu-iterations':[value('draftIterations'),'iterations per user'],
+  }[schedule];
+  const userLabel=['rate','journey-rate','ramping-arrival-rate'].includes(schedule)?'preallocated VUs':'VUs';
+  output.textContent=[settings?.[0] !== undefined&&settings[0]!==''?settings.join(' '):'',users?users+' '+userLabel:'',duration?duration+' s':''].filter(Boolean).join(' · ');
+  refreshIntentTemplate();
+}
+
+/* ---------- "What do you need to prove?" (test intent) ---------- */
+function intentRequestRate(){
+  return document.getElementById('draftSchedule')?.value==='rate'?document.getElementById('draftRequestRate').valueAsNumber:null;
+}
+function selectedTestIntent(){
+  const value=document.getElementById('draftTestIntent')?.value;
+  return isTestIntent(value)?value:null;
+}
+export function syncTestIntentChoice(){
+  const intent=selectedTestIntent();
+  for(const radio of document.querySelectorAll('input[name="draftTestIntentChoice"]'))radio.checked=radio.value===intent;
+  const clear=document.getElementById('draftTestIntentClear');
+  if(clear)clear.hidden=!intent;
+}
+// Rewrite the requirement lines only while they are still exactly what the picker wrote.
+function refreshIntentTemplate(){
+  const intent=selectedTestIntent(), box=document.getElementById('draftCheckGoal');
+  if(!intent||!box||!box.dataset.intentTemplate||box.value.trim()!==box.dataset.intentTemplate.trim())return;
+  const text=intentTemplateText(intent,intentRequestRate());
+  if(text!==box.value){box.value=text;box.dataset.intentTemplate=text;}
+}
+export function applyTestIntent(intent){
+  const info=TEST_INTENTS[intent];
+  if(!info)return;
+  document.getElementById('draftTestIntent').value=intent;
+  syncTestIntentChoice();
+  const workload=info.workload;
+  const set=(id,value)=>{document.getElementById(id).value=String(value);};
+  if(workload.kind==='preset')applyDescribePreset(workload.preset);
+  else{
+    for(const id of ['draftRampUp','draftHold','draftRampDown'])set(id,'');
+    set('profileType','ramp');set('duration',workload.duration);set('maxUsers',workload.maxUsers);
+    if(workload.kind==='rate'){
+      set('draftSchedule','rate');
+      document.getElementById('draftRampRate').checked=true;
+      // Point the tester at the seasonal calculator when no target is set yet.
+      if(!document.getElementById('draftRequestRate').value){
+        const calculator=document.getElementById('historicalPeakRate')?.closest('details');
+        if(calculator)calculator.open=true;
+      }
+    }else{
+      set('draftSchedule','ramping-arrival-rate');set('draftStartRate',workload.startRate);
+      workload.stages.forEach(([duration,target],index)=>{set('draftRateDuration'+index,duration);set('draftRateTarget'+index,target);});
+    }
+  }
+  const box=document.getElementById('draftCheckGoal');
+  const replace=isReplaceableRequirementText(box.value,box.dataset.intentTemplate||'');
+  if(replace){
+    const text=intentTemplateText(intent,intentRequestRate());
+    box.value=text;box.dataset.intentTemplate=text;
+  }
+  updateDescribeWorkload();
+  const status=document.getElementById('draftTestIntentStatus');
+  if(status)status.textContent=info.label+' selected. Workload set to '+info.workloadSummary+'. '+
+    (replace?'Requirement lines added below; edit them to match your release.':'Your requirement lines were kept.')+
+    (workload.kind==='rate'&&!document.getElementById('draftRequestRate').value?' Enter or calculate the target requests per second.':'');
+}
+export function clearTestIntent(){
+  document.getElementById('draftTestIntent').value='';
+  const box=document.getElementById('draftCheckGoal');
+  if(box.dataset.intentTemplate&&box.value.trim()===box.dataset.intentTemplate.trim())box.value='';
+  delete box.dataset.intentTemplate;
+  syncTestIntentChoice();
+  const status=document.getElementById('draftTestIntentStatus');
+  if(status)status.textContent='';
+}
+
 function setWorkflowBusy(button, busy){
   button.disabled=busy;
   if(busy) button.setAttribute('aria-busy','true');
@@ -487,6 +624,115 @@ function invalidWorkflowField(input, message, feedbackId){
   input.setAttribute('aria-errormessage',feedbackId);
   input.focus();
   throw new Error(message);
+}
+
+const describeDraftFields=[
+  'draftTestIntent','target','goal','draftCheckGoal','draftSchedule','duration','profileType','draftRequestRate','draftJourneyRate',
+  'draftIterations','draftStartRate','draftRampUp','draftHold','draftRampDown','maxUsers',
+  'draftP95','draftErrorRate',...[0,1,2].flatMap(index=>['draftRateDuration'+index,'draftRateTarget'+index]),
+];
+
+function workspaceDraftUrl(stage,projectId=currentProject?.project_id,planId=currentPlanId){
+  return '/api/projects/'+encodeURIComponent(projectId)+'/drafts/'+stage+
+    (stage==='review'?'?plan_id='+encodeURIComponent(planId):'');
+}
+
+export async function saveWorkspaceDraft(stage,button){
+  const projectId=currentProject?.project_id,planId=currentPlanId;
+  if(!projectId||(stage==='review'&&!planId)||button.disabled)return;
+  const status=document.getElementById(stage+'DraftStatus');
+  setWorkflowBusy(button,true);
+  status.textContent='Saving draft…';
+  try{
+    const raw=document.getElementById('rawToggle').checked;
+    const payload=stage==='describe'?{
+      name:newTestName,
+      fields:Object.fromEntries(describeDraftFields.map(id=>[id,document.getElementById(id).value])),
+      endpoints:[...document.querySelectorAll('#endpoints .endpoint')].map(row=>({
+        method:row.querySelector('select').value,path:row.querySelector('[aria-label="Endpoint path"]').value,
+        expected:row.querySelector('.draftStatus').value,query:row.querySelector('.draftQuery').value,headers:row.querySelector('.draftHeaders').value,evidence:row.importEvidence||undefined,body:row.querySelector('.bodyInput').value,check:row.querySelector('.draftJsonPath').value,
+      })),
+      rampRequestRate:document.getElementById("draftRampRate").checked,
+      sampledRate:document.getElementById('draftRequestRate').dataset.trafficRate,
+    }:{
+      model:{...planModel,headers:readHeaders()},tool:document.getElementById('tool').value,
+      raw:raw?document.getElementById('planJson').value:null,
+      dataFileId:currentDataFileId,rowMode:dataRowMode,
+    };
+    await requestJson(workspaceDraftUrl(stage,projectId,planId),{
+      method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({payload}),
+    });
+    if(currentProject?.project_id===projectId&&(stage==='describe'||currentPlanId===planId)){
+      status.textContent='Draft saved. Restore it when you return.';
+    }
+  }catch(error){status.textContent=error.message;}
+  finally{setWorkflowBusy(button,false);}
+}
+
+export async function restoreWorkspaceDraft(stage,button){
+  const projectId=currentProject?.project_id,planId=currentPlanId;
+  if(!projectId||(stage==='review'&&!planId)||button.disabled)return;
+  const libraryStatus=document.getElementById('projectDraftStatus');
+  const status=stage==='describe'?libraryStatus:document.getElementById('reviewDraftStatus');
+  setWorkflowBusy(button,true);
+  status.textContent='Loading draft…';
+  try{
+    const {draft}=await requestJson(workspaceDraftUrl(stage,projectId,planId),{cache:'no-store'});
+    if(currentProject?.project_id!==projectId||currentPlanId!==planId||
+      !button.closest('.view')?.classList.contains('show')||(stage==='review'&&!document.getElementById('panel2').classList.contains('show')))return;
+    if(!draft){status.textContent='No '+(stage==='describe'?'Describe':'Review')+' draft saved yet.';return;}
+    if(stage==='describe'){
+      if(typeof draft.name!=='string'||!draft.name||!Array.isArray(draft.endpoints))throw Error('This Describe draft is incomplete.');
+      document.getElementById('newTestName').value=draft.name;
+      startNamedTest();
+      if(currentPlanId!==null||!document.getElementById('panel1').classList.contains('show'))return;
+      for(const id of describeDraftFields){
+        if(typeof draft.fields?.[id]==='string')document.getElementById(id).value=draft.fields[id];
+      }
+      document.getElementById('draftRampRate').checked=draft.rampRequestRate===true;
+      if(!isTestIntent(document.getElementById('draftTestIntent').value))document.getElementById('draftTestIntent').value='';
+      syncTestIntentChoice();
+      if(typeof draft.sampledRate==='string')document.getElementById('draftRequestRate').dataset.trafficRate=draft.sampledRate;
+      document.getElementById('endpoints').replaceChildren();
+      for(const endpoint of draft.endpoints){
+        addEndpoint(endpoint.method,endpoint.path,endpoint.body,endpoint.evidence);
+        const row=document.querySelector('#endpoints .endpoint:last-child');
+        row.querySelector('.draftStatus').value=endpoint.expected||'';row.querySelector('.draftQuery').value=endpoint.query||'';row.querySelector('.draftHeaders').value=endpoint.headers||'';
+        document.querySelector('#endpoints .endpoint:last-child .draftJsonPath').value=endpoint.check||'';
+      }
+      updateDescribeWorkload();
+      libraryStatus.textContent='';
+      document.getElementById('describeDraftStatus').textContent='Describe draft restored.';
+      return;
+    }
+    if(!draft.model?.load_profile||!Array.isArray(draft.model?.scenarios))throw Error('This Review draft is incomplete.');
+    let dataset=null;
+    if(draft.dataFileId){
+      try{dataset=await requestJson('/api/data/'+encodeURIComponent(draft.dataFileId));}catch{}
+    }
+    if(currentProject?.project_id!==projectId||currentPlanId!==planId||
+      !button.closest('.view')?.classList.contains('show')||!document.getElementById('panel2').classList.contains('show'))return;
+    planModel=draft.model;
+    resetReviewState();
+    if(dataset){
+      currentDataFileId=dataset.data_file_id;
+      dataColumns=dataset.fields||[];
+      dataFileInfo={filename:dataset.filename,row_count:dataset.row_count,sample_rows:dataset.sample_rows||[]};
+    }
+    if(['random','sequential','unique'].includes(draft.rowMode))dataRowMode=draft.rowMode;
+    const tool=document.getElementById('tool');
+    if([...tool.options].some(option=>option.value===draft.tool))tool.value=draft.tool;
+    renderPlanForm();renderRawFromModel();
+    const rawToggle=document.getElementById('rawToggle');
+    rawToggle.checked=typeof draft.raw==='string';
+    toggleRaw();
+    if(rawToggle.checked){
+      document.getElementById('planJson').value=draft.raw;
+      rawToggle.closest('details').open=true;
+    }
+    status.textContent=draft.dataFileId&&!dataset?'Draft restored. Reattach the dataset before approving.':'Review draft restored. Approve to generate a script.';
+  }catch(error){status.textContent=error.message;}
+  finally{setWorkflowBusy(button,false);}
 }
 
 async function doPlan(){
@@ -557,16 +803,20 @@ async function doPlan(){
         throw Error('Arrival-rate stages must add up to the test duration.');
     }
     const body={project_id:currentProject.project_id,test_name:newTestName,environment:currentProject.environment||'',target_base_url:target,
-      goal:document.getElementById('goal').value.trim(),
+      goal:[document.getElementById('goal').value.trim(),document.getElementById('draftCheckGoal').value.trim()].filter(Boolean).join('\n'),
+      success_criteria:document.getElementById('draftCheckGoal').value.split('\n').map(line=>line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/,'').trim()).filter(Boolean).slice(0,30),
       max_users:users, duration_seconds:duration, profile_type:profileType, endpoints:eps,
-      ...(rate?{target_request_rate:rate, ...(document.getElementById('draftRequestRate').dataset.trafficRate===String(rate)?{traffic_sample_rate:true}:{})}:{}), ...(journeyRate?{target_iteration_rate:journeyRate}:{}), ...(stages?{stages}:{}),
+      ...(selectedTestIntent()?{test_intent:selectedTestIntent()}:{}),
+      ...(rate?{target_request_rate:rate, ramp_request_rate:document.getElementById("draftRampRate").checked, ...(document.getElementById('draftRequestRate').dataset.trafficRate===String(rate)?{traffic_sample_rate:true}:{})}:{}), ...(journeyRate?{target_iteration_rate:journeyRate}:{}), ...(stages?{stages}:{}),
       ...(executorOptions?{executor_options:executorOptions}:{}), ...(rules.length?{thresholds:rules}:{})};
     const moveFocus=document.activeElement===button;
     setWorkflowBusy(button,true);
-    status.className='statusline info'; status.textContent='Drafting your test plan…';
+    status.className='statusline info'; status.textContent='Inputs checked · Drafting your test plan…';
     const r=await fetch('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const j=await r.json(); if(!r.ok) throw new Error(j.detail||'plan failed');
-    currentPlanId=j.plan_id; planModel=j.load_model; planRationale=j.rationale||'';
+    status.textContent='Draft received · Preparing Review…';
+    currentPlanId=j.plan_id; planModel=j.load_model; planRationale=(j.drafted_by==='rules'?'Drafted from your requests in the order given, without AI (no AI provider is configured). ':'')+(j.rationale||'');
+    draftEvidence={id:currentPlanId,original:j.ai_draft,assumptions:j.assumptions||[]};
     setReviewSources(j.review_sources);
     document.getElementById('importNote').style.display='none';
     applyIntegrations(j.plan_id);
@@ -575,6 +825,7 @@ async function doPlan(){
     document.getElementById('planMeta').style.display='inline-flex';
     document.getElementById('planMeta').textContent='drafted by '+j.provider;
     status.textContent='';
+    document.getElementById('reviewDraftStatus').textContent='';
     goStep(2);
     if(moveFocus&&document.activeElement===document.body) document.querySelector('.step.active')?.focus({preventScroll:true});
     loadPlans();
@@ -598,7 +849,7 @@ function showPlanEval(e){
 }
 
 /* ---------- session token usage (top bar) ---------- */
-async function refreshUsage(){
+export async function refreshUsage(){
   try{
     const j=await (await fetch('/api/usage/total')).json();
     const t=document.getElementById('sessionTokens'); const c=document.getElementById('sessionCost');
@@ -623,7 +874,7 @@ function showUsage(u){
 
 /* ---------- suggest checks from a response (Option B) ---------- */
 let _suggestTarget=null; let _suggested=[];
-function openSuggestChecks(si,sti){
+export function openSuggestChecks(si,sti){
   _suggestTarget={si,sti};
   document.getElementById('suggestSample').value='';
   document.getElementById('suggestNote').style.display='none';
@@ -675,7 +926,7 @@ function applySuggestedChecks(){
 }
 
 /* ---------- SLA / threshold profiles ---------- */
-async function loadSlaProfiles(){
+export async function loadSlaProfiles(){
   try{
     const j=await (await fetch('/api/sla')).json();
     window._slaProfiles=j.profiles||[];
@@ -703,6 +954,7 @@ async function saveSla(){
 }
 
 /* ---------- plain-English plan summary ---------- */
+let draftEvidence=null;
 let planRationale = "";   // the AI's "why", set when a plan is drafted
 let reviewDraftInputs=null;
 function formatJourneyRate(rate){
@@ -737,6 +989,7 @@ function reviewLoadChart(profile, stages, duration, peak){
 }
 
 function renderSummary(){
+  if(document.querySelector('#panel2.show'))updateTestFocus(2);
   const summary=document.getElementById('planSummary');
   if(!summary||!planModel) return;
 
@@ -749,7 +1002,8 @@ function renderSummary(){
   const typeLabel={ramp:'Load',stress:'Stress',spike:'Spike',soak:'Soak'}[type]||type;
   const arrival=profile?.arrival_rate;
   const requestRate=profile?.target_request_rate;
-  const journeyRate=requestRate&&scenarios.length===1&&requestCount?requestRate/requestCount:null;
+  const repeatedSteps=scenarios.length===1?scenarios[0].steps.filter(step=>!step.run_once).length:0;
+  const journeyRate=requestRate&&repeatedSteps?requestRate/repeatedSteps:null;
   const options=profile?.executor_options;
   const executor=options?.executor||(arrival?'constant-arrival-rate':'ramping-vus');
   const iterations=options?.iterations;
@@ -776,7 +1030,8 @@ function renderSummary(){
     const value=rule.metric==='error_rate'?Number((rule.value*100).toPrecision(15))+'%':rule.value+' ms';
     return '<li><span>'+esc(labels[rule.metric]||rule.metric)+'</span><strong>'+esc(rule.op+' '+value)+'</strong></li>';
   }).join('');
-  summary.innerHTML='<h3>What will run</h3><p>'+esc(requestCount)+' '+(requestCount===1?'request':'requests')+' across '+
+  const question=intentQuestion(planModel.test_intent);
+  summary.innerHTML='<h3>What will run</h3>'+(question?'<p class="review-intent"><strong>Question this test answers:</strong> '+esc(question)+'</p>':'')+'<p>'+esc(requestCount)+' '+(requestCount===1?'request':'requests')+' across '+
     esc(scenarios.length)+' '+(scenarios.length===1?'journey':'journeys')+'</p><div class="review-summary-load"><strong>'+
     esc(requestRate?requestRate+' requests/s':arrival?arrival+' iterations/s':
       iterations!=null?plannedIterations+' planned iterations':
@@ -785,12 +1040,12 @@ function renderSummary(){
     sourceLabel(inputs?.sources.load,inputs?.snapshot.load_profile,profile)+
     reviewLoadChart(profile,stages,duration,peak)+
     (arrival?'<p>'+esc(profile.pre_allocated_vus)+' preallocated VUs</p>'+(requestRate?
-      (journeyRate!=null?'<p>'+esc(requestRate)+' requests/s ÷ '+esc(requestCount)+' '+(requestCount===1?'request':'requests')+
+      (journeyRate!=null?'<p>'+esc(requestRate)+' requests/s ÷ '+esc(repeatedSteps)+' '+(repeatedSteps===1?'request':'requests')+
         ' per journey = '+esc(formatJourneyRate(journeyRate))+' journey starts/s. Actual throughput depends on completed requests and available VUs.</p>':
-        '<p>Combine requests into one ordered journey to generate an HTTP request-rate target.</p>')+
+        '<p>Set each journey’s HTTP requests/s under Journey settings. The rates must add up to the workload target.</p>')+
       '<p>At least '+esc(requestRate*duration)+' HTTP requests and zero dropped iterations.</p>':
       '<p>Each iteration starts one journey and can send multiple requests.</p>'):
-      rateStages.length?'<p>Start at '+esc(options.start_rate)+' iterations/s with '+esc(peak)+' preallocated VUs.</p><ol class="review-summary-list" aria-label="Arrival-rate stages">'+rateStages.map(stage=>'<li><span>'+esc(stage.duration_seconds)+' s</span><strong>'+esc(stage.target_rate)+' iterations/s at end</strong></li>').join('')+'</ol>':
+      rateStages.length?'<p>Start at '+esc(options.start_rate)+(requestRate?' req/s with ':' iterations/s with ')+esc(peak)+' preallocated VUs.</p><ol class="review-summary-list" aria-label="Arrival-rate stages">'+rateStages.map(stage=>'<li><span>'+esc(stage.duration_seconds)+' s</span><strong>'+esc(stage.target_rate)+(requestRate?' req/s':' iterations/s')+' at end</strong></li>').join('')+'</ol>':
       iterations!=null?'<p>'+esc(peak)+' VUs · '+(executor==='per-vu-iterations'?esc(iterations)+' iterations per VU':'iterations shared across users')+'</p>':
       executor==='constant-vus'?'<p>Hold '+esc(peak)+' virtual users for '+esc(duration)+' seconds.</p>':
       stageRows?'<ol class="review-summary-list" aria-label="Load stages">'+stageRows+'</ol>':'')+
@@ -807,80 +1062,10 @@ function renderSummary(){
     (planModel.insecure_tls?' · TLS verification off':'')+'</p>'+
     sourceLabel(inputs?.sources.target,inputs?targetValues(inputs.snapshot):null,targetValues(planModel));
 
-  const columns=new Set(dataColumns);
-  const allCaptures=capturedVars();
-  const findings=[];
-  const requests=document.getElementById('reviewRequestsOverview');
-  requests.innerHTML=scenarios.map((scenario,si)=>{
-    const capturedHere=new Set();
-    const originalJourney=inputs?.snapshot.scenarios[si];
-    const journeySources=inputs?.sources.journeys[si];
-    const journeyFields=value=>value&&[value.name,value.weight,value.think_time];
-    const rows=scenario.steps.map((step,sti)=>{
-      const requestInputs=[
-        ['Request path',step.path],
-        ...headers.map(([name,value])=>['Header '+name,value]),
-        ...flattenBody(step.body||{}).map(field=>['Body field '+pathLabel(field.path),field.value]),
-      ];
-      const sources=new Set();
-      const unavailable=new Set();
-      for(const [destination,input] of requestInputs){
-        if(typeof input!=='string') continue;
-        for(const match of input.matchAll(/\$\{([^}]+)\}/g)){
-          const token=match[1].trim();
-          const generator=token.split('(')[0];
-          if(GEN_NAMES.has(generator)) sources.add('Generated · '+generator+' → '+destination);
-          else if(capturedHere.has(token)) sources.add('Earlier response · '+token+' → '+destination);
-          else if(allCaptures.has(token)) unavailable.add('Check capture order · '+token+' → '+destination);
-          else if(columns.has(token)) sources.add('Dataset · '+token+' → '+destination);
-          else unavailable.add('Unresolved · '+token+' → '+destination);
-        }
-      }
-      if(unavailable.size) findings.push({si,sti,label:step.name||step.path||'Request',messages:[...unavailable]});
-      const captures=[];
-      for(const capture of step.extract||[]){
-        if(capture.var){
-          capturedHere.add(capture.var);
-          captures.push('Captures '+capture.var+(capture.path?' from '+capture.path:''));
-        }
-      }
-      const group=(label,values)=>values.length?'<div><strong>'+label+'</strong> '+values.map(esc).join(' · ')+'</div>':'';
-      const checks=(step.assertions||[]).map(checkLabel);
-      const originalStep=originalJourney?.steps[sti];
-      const stepSources=journeySources?.steps[sti];
-      const endpoint=value=>value&&[value.method||'GET',value.path];
-      return '<li class="review-request"><span class="review-method">'+esc(step.method||'GET')+'</span>'+
-        '<div class="review-request-path"><code>'+esc(step.path||'Path required')+'</code>'+
-        '<button type="button" class="btn ghost sm" data-review-step="'+si+':'+sti+
-        '" aria-label="Edit '+esc((step.method||'GET')+' '+(step.path||'request'))+'">Edit</button></div>'+
-        '<div class="review-request-tags">'+sourceLabel(stepSources?.endpoint,endpoint(originalStep),endpoint(step),'Endpoint')+
-        sourceLabel(stepSources?.body,originalStep?.body??null,step.body??null,'Request body')+
-        group('Checks',checks.length?checks:['Default HTTP status check'])+
-        sourceLabel(stepSources?.checks,originalStep?.assertions||[],step.assertions||[],'Checks')+
-        group('Data sources',[...sources,...unavailable])+group('Capture for later requests',captures)+'</div></li>';
-    }).join('');
-    return '<div class="review-journey"><div class="review-journey-title"><strong>'+esc(scenario.name||'Journey')+
-      '</strong><span>'+Math.round((scenario.weight||0)/totalWeight*100)+'% of traffic</span>'+
-      sourceLabel(journeySources?.source,journeyFields(originalJourney),journeyFields(scenario))+'</div><ol>'+rows+'</ol></div>';
-  }).join('')||'<p class="hint">Add a journey to define the requests.</p>';
-  const reviewFindings=document.getElementById('reviewFindings');
-  if(reviewFindings){
-    reviewFindings.innerHTML=findings.map(({si,sti,label,messages})=>'<li><button type="button" class="btn ghost sm" data-review-step="'+si+':'+sti+
-      '">Review '+esc(label)+'</button> '+messages.map(esc).join(' · ')+'</li>').join('');
-    reviewFindings.hidden=!findings.length;
-  }
-  for(const container of [requests,reviewFindings]){
-    container?.querySelectorAll('[data-review-step]').forEach(button=>{
-      button.onclick=()=>{
-        const key=button.dataset.reviewStep;
-        const editor=document.getElementById('scenarios').closest('details');
-        if(editor) editor.open=true;
-        openSteps.add(key);
-        renderPlanForm();
-        document.getElementById('review-step-'+key)?.focus();
-      };
-    });
-  }
+  // Local findings show at once; the server's (the same checks approval runs) replace them.
+  localReviewFindings=analyzePlan(planModel,{dataColumns,headers:readHeaders()}).findings;
+  setReviewFindings(localReviewFindings.concat((serverReviewFindings||[]).filter(item=>item.severity!=='error')));
+  scheduleServerReview();
 
   const modes={random:'Random rows',sequential:'Read in order',unique:'Use each row once'};
   document.getElementById('reviewDataOverview').textContent=dataFileInfo
@@ -894,24 +1079,97 @@ function renderSummary(){
   }
 }
 
+/* ---------- review findings (server-checked, the same checks approval runs) ----------
+   React renders the findings, the per-step status and the step editor from reviewSnapshot(). */
+let approvalRequirements=[];
+let approvalCatalog=[];
+let localReviewFindings=[], serverReviewFindings=null, reviewFindings=[], reviewBlocking=0, reviewRequestSeq=0, reviewTimer=null, planVersion=0;
+function setReviewFindings(findings){
+  reviewFindings=sortFindings(findings);
+  reviewBlocking=reviewFindings.filter(item=>item.severity==='error').length;
+  publishPlan();
+}
+function publishPlan(){
+  planVersion++;
+  window.dispatchEvent(new CustomEvent('perfagent:plan-changed',{detail:{version:planVersion}}));
+}
+/** What the React Review components read. The plan object is the live, mutable planModel. */
+export function reviewSnapshot(){
+  const inputs=reviewDraftInputs?.planId===currentPlanId?reviewDraftInputs:null;
+  return {requirements:approvalRequirements,catalog:approvalCatalog,draftEvidence:draftEvidence?.id===currentPlanId?draftEvidence:null,version:planVersion,planId:currentPlanId,plan:planModel,findings:reviewFindings,blocking:reviewBlocking,
+    dataColumns:[...(dataColumns||[])],dataFileId:currentDataFileId,headers:planModel?readHeaders():{},
+    sources:inputs?{snapshot:inputs.snapshot,sources:inputs.sources}:null};
+}
+/** The tester's own requirements, one card each, directly under the headline numbers. */
+function renderRequirementScorecard(evidence,outcomeTone){
+  const section=document.getElementById('reportScorecard');
+  if(!section)return;
+  const criteria=evidence?.success_criteria||[];
+  section.hidden=!criteria.length;
+  if(!criteria.length)return;
+  const met=criteria.filter(row=>row.result==='Met').length;
+  const badge=document.getElementById('reportScorecardSummary');
+  badge.textContent=evidence.success_criteria_summary||(met+' of '+criteria.length+' met');
+  badge.className='pill '+(met===criteria.length?'pass':criteria.some(row=>row.result==='Not met')?'fail':'na');
+  document.getElementById('reportScorecardCards').innerHTML=criteria.map(row=>{
+    const tone=outcomeTone(row.result);
+    return '<li class="req-card '+tone+'"><span class="pill '+tone+'">'+esc(row.result)+'</span><strong>'+esc(row.text)+'</strong>'+
+      (row.evidence.length?'<ul>'+row.evidence.map(item=>'<li><span>'+esc(item.description)+'</span><span class="req-measure">'+esc(item.measured)+
+        ' · '+esc(item.result)+'</span></li>').join('')+'</ul>':'<p class="muted">No linked check, pass rule or rate.</p>')+'</li>';
+  }).join('');
+}
+/** Links to checks, pass rules or the rate already in the plan that measure a requirement. */
+export async function suggestCriterionLinks(text){
+  if(!planModel)return [];
+  const result=await requestJson('/api/plan-criteria/suggest',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({load_model:planModel,text})});
+  return Array.isArray(result?.links)?result.links:[];
+}
+/** React edits go through here so the summary, findings and server review stay in step. */
+export function editPlan(mutate,{form=false}={}){
+  if(!planModel)return;
+  mutate(planModel);
+  if(form)renderPlanForm(); else renderSummary();
+}
+function scheduleServerReview(){
+  clearTimeout(reviewTimer);
+  const sequence=++reviewRequestSeq;
+  reviewTimer=setTimeout(async()=>{
+    if(!planModel)return;
+    try{
+      const result=await requestJson('/api/plan-review',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({load_model:planModel})});
+      if(sequence!==reviewRequestSeq||!Array.isArray(result?.findings))return;
+      approvalRequirements=result.requirements||[];
+      approvalCatalog=result.catalog||[];
+      serverReviewFindings=result.findings;
+      setReviewFindings(serverReviewFindings);
+    }catch{
+      if(sequence!==reviewRequestSeq)return;
+      approvalRequirements=[];
+      approvalCatalog=[];
+      serverReviewFindings=null;
+      setReviewFindings(localReviewFindings);
+    }
+  },250);
+}
+
 /* ---------- editable plan form (review step) ----------
-   Summary first, details on demand: each journey lists its steps as one line each;
-   clicking a step opens its request data, checks and advanced options. */
-const METHODS=["GET","POST","PUT","PATCH","DELETE"];
+   Target, load, pass rules and data are edited here; journeys and steps are edited
+   by the React outline and step editor (components/review), through editPlan(). */
 let _reviewPlanId=null;                 // which plan the review state below belongs to
-let openSteps=new Set();                // "si:sti" of steps whose details are open
-let jsonSteps=new Set();                // steps whose body is being edited as raw JSON
-let advSteps=new Set();                 // steps whose "Advanced" block is open
-let dynUndo={};                         // "si:sti" -> body before the last AI suggestion
 let dataFileInfo=null;                  // {filename,row_count,sample_rows} of the attached file
 let dataRowMode='random';               // random | sequential | unique
 let _loadAsked=null;                    // {users,duration} as typed on this page, if changed
 
-function stepKey(si,sti){ return si+':'+sti; }
 
 /* A different plan was opened: start its review from a clean slate. */
 function resetReviewState(){
-  openSteps=new Set(); jsonSteps=new Set(); advSteps=new Set(); dynUndo={}; _loadAsked=null;
+  approvalRequirements=[];approvalCatalog=[];reviewRequestSeq++;
+  serverReviewFindings=null;localReviewFindings=[];reviewFindings=[];reviewBlocking=0;
+  // A raw-JSON session belongs to the plan it was opened on; a new plan starts in the review sections.
+  if(document.getElementById('rawToggle')?.checked) setRawMode(false);
+  _loadAsked=null;
   document.getElementById('previewBox').style.display='none';
   document.getElementById('journeyWeightCsv').value='';
   document.getElementById('journeyWeightStatus').textContent='';
@@ -937,7 +1195,6 @@ export function openReviewEditor(contentId, focusId){
 }
 
 function renderPlanForm(){
-  _rdPaths=[];
   if(_reviewPlanId!==currentPlanId){ _reviewPlanId=currentPlanId; resetReviewState(); }
   document.getElementById('pfTarget').value=planModel.target_base_url||'';
   document.getElementById('pfTestName').value=planModel.test_name||'';
@@ -949,14 +1206,11 @@ function renderPlanForm(){
   document.getElementById("pfArrival").value=planModel.load_profile.arrival_rate||"";
   document.getElementById("pfArrivalVus").value=planModel.load_profile.pre_allocated_vus||10;
   renderEnvironmentPresets();
-  const host=document.getElementById('scenarios'); host.innerHTML='';
-  (planModel.scenarios||[]).forEach((sc,si)=>host.appendChild(scenarioCard(sc,si)));
   const th=document.getElementById('thresholds'); th.innerHTML='';
   (planModel.thresholds||[]).forEach((t,ti)=>th.appendChild(thresholdRow(t,ti)));
   if(!(planModel.thresholds||[]).length){
     th.innerHTML='<div class="note warn">No rules yet — without at least one, the result cannot be judged pass or fail.</div>';
   }
-  updateWeightBadges();
   renderSummary();
 }
 
@@ -1027,7 +1281,14 @@ function renderExecutorOptions(options){
       item[key]=value;
       return true;
     };
-    host.append(numberInput('Starting iterations per second',options.start_rate,0,value=>changeRate(options,'start_rate',value)));
+    if(profile.target_request_rate){
+      host.append(numberInput('Steady-state HTTP requests per second',profile.target_request_rate,1,value=>{
+        profile.target_request_rate=value;
+        options.rate_stages[0].target_rate=value;
+        options.rate_stages[1].target_rate=value;
+        return true;
+      }));
+    }else host.append(numberInput('Starting iterations per second',options.start_rate,0,value=>changeRate(options,'start_rate',value)));
     options.rate_stages.forEach((stage,index)=>{
       const row=document.createElement('div');row.className='grid2';
       row.append(numberInput('Stage '+(index+1)+' duration (seconds)',stage.duration_seconds,1,value=>{
@@ -1036,7 +1297,8 @@ function renderExecutorOptions(options){
         profile.stages[0].duration_seconds=duration;
         document.getElementById('pfDuration').value=String(duration);
         return true;
-      }),numberInput('Stage '+(index+1)+' target iterations per second',stage.target_rate,0,value=>changeRate(stage,'target_rate',value)));
+      }));
+      if(!profile.target_request_rate)row.append(numberInput('Stage '+(index+1)+' target iterations per second',stage.target_rate,0,value=>changeRate(stage,'target_rate',value)));
       host.append(row);
     });
   }
@@ -1131,332 +1393,9 @@ function removeDataFile(){
   renderPlanForm();
 }
 
-/* ----- 3 · journeys ----- */
-function scenarioCard(sc,si){
-  const el=document.createElement('div'); el.className='scn'; el.dataset.si=si;
-  const tt=sc.think_time||{min_seconds:1,max_seconds:3};
-  el.innerHTML=`
-    <div class="scn-head">
-      <input class="name" value="${esc(sc.name||'')}" oninput="planModel.scenarios[${si}].name=this.value;renderSummary()" placeholder="Journey name" aria-label="Journey name"/>
-      <div class="weightwrap">
-        <span class="muted" style="font-size:11px;white-space:nowrap">Traffic share<i class="infohint" data-tip="How much of the scheduled workload this journey receives. With several journeys, relative weights are normalized into shares. With one journey it is always 100%.">i</i></span>
-        ${(planModel.scenarios||[]).length>1
-          ? `<input type="number" min="0" max="1000000" step="any" value="${esc(sc.weight)}" onchange="if(!setWeight(${si},this.value)) this.value=planModel.scenarios[${si}].weight" aria-label="Relative journey weight"/>`
-          : ''}
-        <span class="wbadge" id="wb${si}">—</span>
-      </div>
-      <button class="iconbtn" title="Remove this journey" onclick="delScenario(${si})">×</button>
-    </div>
-    <div id="steps${si}"></div>
-    <div class="btnrow" style="margin-top:6px;flex-wrap:wrap">
-      <button class="btn ghost sm" onclick="addStep(${si})">+ Add step</button>
-      <div class="spacer"></div>
-      <span class="muted" style="font-size:12px">Pause between steps<i class="infohint" data-tip="Real users pause between actions. Each virtual user waits a random time in this range after every step.">i</i></span>
-      <input type="number" min="0" step="0.5" value="${tt.min_seconds}" style="width:64px;margin:0;padding:5px 7px;font-size:12.5px" aria-label="Shortest pause (seconds)" onchange="setThink(${si},'min_seconds',this.value)"/>
-      <span class="muted" style="font-size:12px">to</span>
-      <input type="number" min="0" step="0.5" value="${tt.max_seconds}" style="width:64px;margin:0;padding:5px 7px;font-size:12.5px" aria-label="Longest pause (seconds)" onchange="setThink(${si},'max_seconds',this.value)"/>
-      <span class="muted" style="font-size:12px">seconds</span>
-    </div>`;
-  const sh=el.querySelector('#steps'+si);
-  (sc.steps||[]).forEach((st,sti)=>sh.appendChild(stepRow(si,sti,st)));
-  return el;
-}
-function setThink(si,key,v){
-  const sc=planModel.scenarios[si]; sc.think_time=sc.think_time||{min_seconds:1,max_seconds:3};
-  sc.think_time[key]=Math.max(0,parseFloat(v)||0);
-  if(sc.think_time.max_seconds<sc.think_time.min_seconds){
-    if(key==='min_seconds') sc.think_time.max_seconds=sc.think_time.min_seconds;
-    else sc.think_time.min_seconds=sc.think_time.max_seconds;
-  }
-  renderPlanForm();
-}
-function toggleStep(si,sti){ const k=stepKey(si,sti); if(openSteps.has(k)) openSteps.delete(k); else openSteps.add(k); renderPlanForm(); }
-
-/* one line per step; details only when open */
-function stepRow(si,sti,st){
-  const k=stepKey(si,sti), open=openSteps.has(k);
-  const el=document.createElement('div'); el.className='stp'+(open?' open':'');
-  const fields=st.body?flattenBody(st.body):[];
-  const kinds=fields.map(f=>classifyValue(f.value).source);
-  const nDyn=kinds.filter(s=>s==='file'||s==='generated'||s==='mixed').length;
-  const missing=fields.filter(f=>{ const c=classifyValue(f.value); return c.source==='captured' && !capturedVars().has(c.token); }).length;
-  const tags=[];
-  if(st.body) tags.push(nDyn ? `<span class="stp-tag dyn">${nDyn} changing value${nDyn===1?'':'s'}</span>` : '<span class="stp-tag">fixed body</span>');
-  if(missing) tags.push(`<span class="stp-tag warn">${missing} value${missing===1?'':'s'} with no source</span>`);
-  const nChk=(st.assertions||[]).length; if(nChk) tags.push(`<span class="stp-tag">${nChk} check${nChk===1?'':'s'}</span>`);
-  const ex=(st.extract&&st.extract[0])||null; if(ex&&ex.var) tags.push(`<span class="stp-tag">captures ${esc(ex.var)}</span>`);
-  if(st.graphql_query) tags.push('<span class="stp-tag">GraphQL</span>');
-  const head=document.createElement('div'); head.className='stp-head';
-  head.id='review-step-'+k;
-  head.setAttribute('role','button'); head.setAttribute('tabindex','0'); head.setAttribute('aria-expanded',open?'true':'false');
-  head.onclick=()=>toggleStep(si,sti);
-  head.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); toggleStep(si,sti); } };
-  head.innerHTML=`<span class="stp-chev">▶</span><span class="stp-m ${esc(st.method||'GET')}">${esc(st.method||'GET')}</span>`+
-    `<span class="stp-path">${esc(st.path||'/')}</span><span class="stp-tags">${tags.join('')}</span>`;
-  const del=document.createElement('button'); del.className='iconbtn'; del.title='Remove this step'; del.textContent='×';
-  del.onclick=e=>{ e.stopPropagation(); delStep(si,sti); };
-  head.appendChild(del);
-  el.appendChild(head);
-  if(!open) return el;
-
-  const body=document.createElement('div'); body.className='stp-body';
-  let h=`<div class="stp-req">
-      <select aria-label="Method" onchange="planModel.scenarios[${si}].steps[${sti}].method=this.value;renderPlanForm()">
-        ${METHODS.map(m=>`<option ${m===(st.method||'GET')?'selected':''}>${m}</option>`).join('')}</select>
-      <input aria-label="Path" value="${esc(st.path||'')}" placeholder="/path" oninput="planModel.scenarios[${si}].steps[${sti}].path=this.value" onchange="renderPlanForm()"/>
-    </div>`;
-  h+=requestDataHtml(si,sti,st);
-  // checks
-  h+=`<div class="stp-h">Checks on the response<i class="infohint" data-tip="Beyond a successful status: confirm the response really is right (contains a value, a field equals something, answers fast enough).">i</i></div>`;
-  (st.assertions||[]).forEach((a,ai)=>{ h+=assertRowHtml(si,sti,ai,a); });
-  if(!(st.assertions||[]).length) h+='<div class="rd-empty">None yet — only the status code is checked.</div>';
-  h+=`<button class="btn ghost sm" style="padding:4px 10px" onclick="addAssertion(${si},${sti})">✔ Add check</button> `+
-     `<button class="btn ghost sm" style="padding:4px 10px" onclick="openSuggestChecks(${si},${sti})">✨ Suggest checks from a response</button>`;
-  // advanced: capture + GraphQL
-  const advOpen=advSteps.has(k)||!!ex||!!st.graphql_query;
-  h+=`<details class="rv-more" ${advOpen?'open':''} ontoggle="this.open?advSteps.add('${k}'):advSteps.delete('${k}')">
-        <summary>Advanced — reuse a value from this response, GraphQL</summary><div style="margin-top:10px">`;
-  if(ex){
-    const src=ex.source||'json';
-    const srcOpts=['json','header','cookie','regex'].map(o=>`<option ${o===src?'selected':''}>${o}</option>`).join('');
-    const ph=src==='header'?'header name e.g. X-Auth-Token':src==='cookie'?'cookie name e.g. session':src==='regex'?'pattern e.g. token=([A-Za-z0-9]+)':'json path e.g. token or data[0].id';
-    h+=`<div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--muted)">🔗 Capture
-        <input style="width:110px;margin:0;padding:5px 8px" value="${esc(ex.var)}" placeholder="name" oninput="setExtract(${si},${sti},'var',this.value)" onchange="renderPlanForm()"/> from the
-        <select style="width:auto;margin:0;padding:5px 8px" onchange="setExtract(${si},${sti},'source',this.value);renderPlanForm()">${srcOpts}</select>
-        <input style="width:170px;margin:0;padding:5px 8px" value="${esc(ex.path)}" placeholder="${ph}" oninput="setExtract(${si},${sti},'path',this.value)" onchange="renderSummary()"/>
-        then use it in later steps as <code class="k">\${${esc(ex.var||'name')}}</code>
-        <button class="iconbtn" onclick="removeExtract(${si},${sti})" style="padding:2px 7px">×</button></div>`;
-  } else {
-    h+=`<button class="btn ghost sm" style="padding:4px 10px" onclick="addExtract(${si},${sti})">🔗 Capture a value from this response to reuse later</button>`;
-  }
-  h+='<div style="margin-top:8px">';
-  if(st.graphql_query){
-    h+=`<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:12.5px;color:var(--muted)">⬡ GraphQL query<i class="infohint" data-tip="This step sends a GraphQL request: body = {query, variables}. The request data above becomes the variables.">i</i><button class="iconbtn" style="padding:2px 7px" onclick="removeGql(${si},${sti})">×</button></div>`+
-       `<textarea style="width:100%;min-height:60px;font-family:ui-monospace,monospace;font-size:11.5px" oninput="setGql(${si},${sti},this.value)" placeholder="query { ... }">${esc(st.graphql_query)}</textarea>`;
-  } else {
-    h+=`<button class="btn ghost sm" style="padding:4px 10px" onclick="addGql(${si},${sti})">⬡ Make this a GraphQL query</button>`;
-  }
-  h+='</div></div></details>';
-  body.innerHTML=h;
-  el.appendChild(body);
-  return el;
-}
-
-/* ----- request data: where each value of the body comes from -----
-   A value is one of:  fixed text/number · a column of the data file (${column}) ·
-   generated fresh for every request (${uuid}, ${randomEmail} …) · captured from an
-   earlier response (${token}).  No ${...} has to be typed by hand. */
-const GEN_KINDS=[
-  ['uuid','Unique ID'],['randomEmail','Unique email'],['sequential','Unique number'],
-  ['randomInt','Random number between…'],['randomString','Random text of length…'],
-  ['randomFrom','Random pick from a list…'],['timestamp','Current time (ms)'],
-  ['dateOffset','Date some days from now…'],
-  ['randomFullName','Random full name'],['randomFirstName','Random first name'],['randomLastName','Random last name'],
-  ['randomCompanyName','Random company'],['randomStreetAddress','Random street address'],['randomCity','Random city'],
-  ['randomState','Random state'],['randomZipCode','Random zip code'],['randomPhone','Random phone'],
-  ['randomCatchPhrase','Random phrase'],['randomBic','Random code (BIC-like)'],
-];
-const GEN_NAMES=new Set(GEN_KINDS.map(g=>g[0]).concat(['vu','iter','randomBankAccountBic']));
-const GEN_DEFAULT_ARGS={randomInt:'1,100',randomString:'8',randomFrom:'a,b,c',dateOffset:"3,'days'"};
-
-function flattenBody(v,path){
-  path=path||[]; const out=[];
-  if(Array.isArray(v)){ if(!v.length&&path.length) out.push({path,value:v}); v.forEach((x,i)=>out.push(...flattenBody(x,path.concat(i)))); }
-  else if(v&&typeof v==='object'){ const ks=Object.keys(v); if(!ks.length&&path.length) out.push({path,value:v}); ks.forEach(k=>out.push(...flattenBody(v[k],path.concat(k)))); }
-  else out.push({path,value:v});
-  return out;
-}
-function pathLabel(path){ return path.map((p,i)=>typeof p==='number'?'['+p+']':(i?'.':'')+p).join(''); }
-function getAt(obj,path){ return path.reduce((o,k)=>(o==null?o:o[k]),obj); }
-function setAt(obj,path,val){ let o=obj; for(let i=0;i<path.length-1;i++) o=o[path[i]]; o[path[path.length-1]]=val; }
-function delAt(obj,path){ let o=obj; for(let i=0;i<path.length-1;i++) o=o[path[i]]; const k=path[path.length-1]; if(Array.isArray(o)) o.splice(k,1); else delete o[k]; }
-function capturedVars(){
-  const s=new Set(); (planModel.scenarios||[]).forEach(sc=>(sc.steps||[]).forEach(st=>(st.extract||[]).forEach(e=>{ if(e.var) s.add(e.var); })));
-  return s;
-}
-function classifyValue(v){
-  if(typeof v!=='string') return {source:'fixed',token:''};
-  const m=v.trim().match(/^\$\{([^}]+)\}$/);
-  if(!m) return {source:/\$\{[^}]+\}/.test(v)?'mixed':'fixed',token:''};
-  const token=m[1].trim(), base=token.split('(')[0];
-  if(GEN_NAMES.has(base)) return {source:'generated',token,base,args:(token.match(/\((.*)\)$/)||[,''])[1]};
-  if(capturedVars().has(token)) return {source:'captured',token};
-  if((dataColumns||[]).includes(token)) return {source:'file',token};
-  return {source:'captured',token};
-}
-let _rdPaths=[];        // field paths of the open tables, addressed by index from the handlers
-function requestDataHtml(si,sti,st){
-  const k=stepKey(si,sti);
-  let h=`<div class="stp-h">Request data<i class="infohint" data-tip="What this step sends. For each value choose: Fixed (always the same), From data file (a column of your uploaded file), or Generated (new for every request, so requests are unique).">i</i></div>`;
-  if(!st.body){
-    return h+`<div class="rd-empty">This request sends no body.</div>`+
-      `<button class="btn ghost sm" style="padding:4px 10px" onclick="planModel.scenarios[${si}].steps[${sti}].body={};renderPlanForm()">+ Add a body</button>`;
-  }
-  if(jsonSteps.has(k)){
-    h+=`<textarea id="bodyJson_${si}_${sti}" style="width:100%;min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:12px" oninput="setBodyJson(${si},${sti},this.value)">${esc(JSON.stringify(st.body,null,2))}</textarea>`+
-       `<div class="statusline" id="bodyJsonMsg_${si}_${sti}"></div>`+
-       `<button class="btn ghost sm" style="padding:4px 10px" onclick="jsonSteps.delete('${k}');renderPlanForm()">← Back to the field list</button>`;
-    return h;
-  }
-  const fields=flattenBody(st.body);
-  if(!fields.length) h+='<div class="rd-empty">The body is empty — add a field.</div>';
-  else{
-    h+='<table class="rd"><thead><tr><th>Field</th><th>Comes from</th><th>Value</th><th></th></tr></thead><tbody>';
-    fields.forEach(f=>{ const fi=_rdPaths.push({si,sti,path:f.path})-1; h+=fieldRowHtml(fi,f); });
-    h+='</tbody></table>';
-  }
-  h+=`<div class="btnrow" style="margin-top:8px;flex-wrap:wrap">
-        <input id="newField_${si}_${sti}" placeholder="new field name" style="width:170px;margin:0;padding:6px 8px;font-size:12.5px" aria-label="New field name"
-               onkeydown="if(event.key==='Enter'){event.preventDefault();addBodyField(${si},${sti})}"/>
-        <button class="btn ghost sm" style="padding:4px 10px" onclick="addBodyField(${si},${sti})">+ Add field</button>
-        <div class="spacer"></div>
-        <button class="btn ghost sm" style="padding:4px 10px" id="dynBtn_${si}_${sti}" onclick="suggestSources(${si},${sti})">✨ Suggest with AI</button>
-        <button class="btn ghost sm" style="padding:4px 10px" onclick="jsonSteps.add('${k}');renderPlanForm()">Edit as JSON</button>
-      </div>
-      <div class="note" id="dynNote_${si}_${sti}" style="display:none;margin-top:8px"></div>`;
-  if(dynUndo[k]){
-    h+=`<div class="note ok" style="margin-top:8px"><span>✨ The AI filled in the sources above. Check them — nothing is final until you approve.</span>
-        <button class="btn ghost sm" style="padding:3px 9px;margin-left:auto" onclick="undoSuggest(${si},${sti})">Undo</button></div>`;
-  }
-  return h;
-}
-function fieldRowHtml(fi,f){
-  const c=classifyValue(f.value);
-  const {si,sti}=_rdPaths[fi];
-  const earlier=earlierResponseValues(si,sti);
-  const opts=[['fixed','Fixed value'],['file','From data file'],['generated','Generated']];
-  if(earlier.length||c.source==='captured') opts.push(['captured','From an earlier response']);
-  if(c.source==='mixed') opts.push(['mixed','Text with values in it']);
-  const srcSel=`<select aria-label="Where ${esc(pathLabel(f.path))} comes from" onchange="setFieldSource(${fi},this.value)">`+
-    opts.map(o=>`<option value="${o[0]}" ${o[0]===c.source?'selected':''}>${o[1]}</option>`).join('')+'</select>';
-  let val='';
-  if(c.source==='fixed'){
-    const t = f.value===null?'null':typeof f.value==='boolean'?'bool':typeof f.value==='number'?'number':typeof f.value==='object'?'json':'text';
-    const shown = t==='text'?f.value:(t==='null'?'':JSON.stringify(f.value));
-    val=`<div class="rd-val"><input value="${esc(shown)}" ${t==='null'?'disabled placeholder="(empty)"':''} aria-label="Value" oninput="setFieldFixed(${fi},this.value)"/>`+
-        `<select class="sm" aria-label="Kind of value" onchange="setFieldType(${fi},this.value)">`+
-        [['text','text'],['number','number'],['bool','true / false'],['null','empty (null)']].concat(t==='json'?[['json','list / object']]:[])
-          .map(o=>`<option value="${o[0]}" ${o[0]===t?'selected':''}>${o[1]}</option>`).join('')+'</select></div>';
-  } else if(c.source==='file'){
-    const cols=(dataColumns||[]);
-    val=`<div class="rd-val"><select aria-label="Column" onchange="setFieldToken(${fi},this.value)">`+
-        cols.map(col=>`<option value="${esc(col)}" ${col===c.token?'selected':''}>column: ${esc(col)}</option>`).join('')+'</select></div>';
-  } else if(c.source==='generated'){
-    const known=GEN_KINDS.some(g=>g[0]===c.base);
-    val=`<div class="rd-val"><select aria-label="What to generate" onchange="setFieldGen(${fi},this.value)">`+
-        GEN_KINDS.map(g=>`<option value="${g[0]}" ${g[0]===c.base?'selected':''}>${g[1]}</option>`).join('')+
-        (known?'':`<option selected value="${esc(c.base)}">${esc(c.token)}</option>`)+'</select>'+genArgsHtml(fi,c)+'</div>';
-  } else if(c.source==='captured'){
-    const unavailable=earlier.includes(c.token)?'':`<option value="" selected disabled>${esc(c.token)} (unavailable)</option>`;
-    val=`<div class="rd-val"><select aria-label="Captured response value" onchange="setFieldToken(${fi},this.value)">`+
-        unavailable+earlier.map(name=>`<option value="${esc(name)}" ${name===c.token?'selected':''}>${esc(name)}</option>`).join('')+
-        '</select></div>';
-  } else {
-    val=`<div class="rd-val"><input value="${esc(f.value)}" aria-label="Text" oninput="setFieldRaw(${fi},this.value)"/></div>`;
-  }
-  return `<tr class="${c.source}"><td class="f" title="${esc(pathLabel(f.path))}">${esc(pathLabel(f.path))}</td><td class="src">${srcSel}</td><td>${val}</td>`+
-         `<td class="x"><button class="iconbtn" title="Remove this field" style="padding:2px 7px" onclick="delBodyField(${fi})">×</button></td></tr>`;
-}
-function genArgsHtml(fi,c){
-  const a=(c.args||'').split(',').map(s=>s.trim());
-  if(c.base==='randomInt') return `<input class="sm" type="number" value="${esc(a[0]||'1')}" aria-label="From" onchange="setFieldGenArgs(${fi},this.value+','+this.nextElementSibling.nextElementSibling.value)"/><span class="muted">to</span><input class="sm" type="number" value="${esc(a[1]||'100')}" aria-label="To" onchange="setFieldGenArgs(${fi},this.previousElementSibling.previousElementSibling.value+','+this.value)"/>`;
-  if(c.base==='randomString') return `<input class="sm" type="number" min="1" value="${esc(a[0]||'8')}" aria-label="Length" onchange="setFieldGenArgs(${fi},this.value)"/><span class="muted">characters</span>`;
-  if(c.base==='randomFrom') return `<input value="${esc(c.args||'')}" placeholder="a, b, c" aria-label="Choices, comma-separated" onchange="setFieldGenArgs(${fi},this.value)"/>`;
-  if(c.base==='dateOffset') return `<input class="sm" type="number" value="${esc(a[0]||'3')}" aria-label="How many" onchange="setFieldGenArgs(${fi},this.value+',\\'days\\'')"/><span class="muted">days from now</span>`;
-  return '';
-}
-function rdTarget(fi){ const t=_rdPaths[fi]; return {t, body:planModel.scenarios[t.si].steps[t.sti].body}; }
-function earlierResponseValues(si,sti){
-  return [...new Set(planModel.scenarios[si].steps.slice(0,sti)
-    .flatMap(step=>(step.extract||[]).map(capture=>capture.var)).filter(Boolean))];
-}
-function rdSet(fi,value,rerender){ const {t,body}=rdTarget(fi); setAt(body,t.path,value); if(rerender) renderPlanForm(); }
-function setFieldSource(fi,src){
-  const {t,body}=rdTarget(fi); const cur=getAt(body,t.path);
-  if(src==='fixed') return rdSet(fi, typeof cur==='string'&&/\$\{/.test(cur)?'':cur, true);
-  if(src==='generated') return rdSet(fi,'${uuid}',true);
-  if(src==='captured'){
-    const [name]=earlierResponseValues(t.si,t.sti);
-    if(name) return setFieldToken(fi,name);
-  }
-  if(src==='file'){
-    if(!(dataColumns||[]).length){
-      const sec=document.getElementById('dz'); renderPlanForm();
-      const editor=sec.closest('details');
-      if(editor) editor.open=true;
-      const n=document.getElementById('dataInfo'); n.style.display='flex'; n.className='note warn';
-      n.textContent='Upload a data file first — then its columns can be chosen for a field.';
-      sec.scrollIntoView({behavior:'smooth',block:'center'}); return;
-    }
-    // prefer a column whose name matches the field
-    const name=String(t.path[t.path.length-1]).toLowerCase();
-    const col=dataColumns.find(c=>c.toLowerCase()===name)||dataColumns[0];
-    return rdSet(fi,'${'+col+'}',true);
-  }
-  renderPlanForm();
-}
-function setFieldFixed(fi,text){
-  const {t,body}=rdTarget(fi); const cur=getAt(body,t.path);
-  let v=text;
-  if(typeof cur==='number'){ const n=Number(text); v=(text.trim()!==''&&!isNaN(n))?n:cur; }
-  else if(typeof cur==='boolean'){ v=/^(true|yes|1)$/i.test(text.trim()); }
-  else if(cur&&typeof cur==='object'){ try{ v=JSON.parse(text); }catch(e){ return; } }
-  setAt(body,t.path,v);
-}
-function setFieldType(fi,type){
-  const {t,body}=rdTarget(fi); const cur=getAt(body,t.path);
-  const text = cur===null?'':(typeof cur==='object'?JSON.stringify(cur):String(cur));
-  let v=text;
-  if(type==='number'){ const n=Number(text); v=isNaN(n)||text.trim()===''?0:n; }
-  else if(type==='bool') v=/^(true|yes|1)$/i.test(text.trim());
-  else if(type==='null') v=null;
-  rdSet(fi,v,true);
-}
-function setFieldToken(fi,token){ rdSet(fi,'${'+token+'}',true); }
-function setFieldGen(fi,base){ rdSet(fi,'${'+base+(GEN_DEFAULT_ARGS[base]?'('+GEN_DEFAULT_ARGS[base]+')':'')+'}',true); }
-function setFieldGenArgs(fi,args){
-  const {t,body}=rdTarget(fi); const c=classifyValue(getAt(body,t.path));
-  rdSet(fi,'${'+c.base+'('+String(args).trim()+')}',false);
-}
-function setFieldRaw(fi,text){ rdSet(fi,text,false); }
-function delBodyField(fi){ const {t,body}=rdTarget(fi); delAt(body,t.path); renderPlanForm(); }
-function addBodyField(si,sti){
-  const inp=document.getElementById('newField_'+si+'_'+sti); const name=(inp.value||'').trim();
-  if(!name){ inp.focus(); return; }
-  const st=planModel.scenarios[si].steps[sti]; if(!st.body||Array.isArray(st.body)) st.body={};
-  // "address.city" adds a field inside address
-  const parts=name.split('.').map(s=>s.trim()).filter(Boolean); let o=st.body;
-  parts.slice(0,-1).forEach(p=>{ if(!o[p]||typeof o[p]!=='object'||Array.isArray(o[p])) o[p]={}; o=o[p]; });
-  o[parts[parts.length-1]]='';
-  renderPlanForm();
-  const again=document.getElementById('newField_'+si+'_'+sti); if(again) again.focus();
-}
-function setBodyJson(si,sti,text){
-  const msg=document.getElementById('bodyJsonMsg_'+si+'_'+sti);
-  try{
-    const v=text.trim()?JSON.parse(text):null;
-    if(v!==null&&(typeof v!=='object'||Array.isArray(v))) throw new Error('the body must be a JSON object { … }');
-    planModel.scenarios[si].steps[sti].body=v; msg.className='statusline ok'; msg.textContent='✓ Valid JSON — saved.';
-  }catch(e){ msg.className='statusline err'; msg.textContent='Not saved yet: '+e.message; }
-}
-/* AI proposes a source for each field; the user reviews (and can undo). */
-async function suggestSources(si,sti){
-  const st=planModel.scenarios[si].steps[sti], k=stepKey(si,sti);
-  const n=document.getElementById('dynNote_'+si+'_'+sti), btn=document.getElementById('dynBtn_'+si+'_'+sti);
-  n.style.display='flex'; n.className='note info'; n.textContent='The AI is choosing a source for each field…'; btn.disabled=true;
-  try{
-    const payload={body:st.body}; if(currentDataFileId) payload.data_file_id=currentDataFileId;
-    const r=await fetch('/api/dynamize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-    const j=await r.json(); if(!r.ok) throw new Error(j.detail||'failed');
-    dynUndo[k]=JSON.parse(JSON.stringify(st.body));
-    st.body=j.body; refreshUsage(); renderPlanForm();
-  }catch(e){ n.className='note err'; n.textContent='Could not get a suggestion: '+e.message; btn.disabled=false; }
-}
-function undoSuggest(si,sti){ const k=stepKey(si,sti); if(dynUndo[k]){ planModel.scenarios[si].steps[sti].body=dynUndo[k]; delete dynUndo[k]; } renderPlanForm(); }
-
 /* ----- preview: the requests that will be sent (nothing is sent now) ----- */
 async function fetchPreview(){
-  const payload={load_model:planModel, samples:3};
+  const payload={load_model:planModel, samples:2};
   if(currentDataFileId){ payload.data_file_id=currentDataFileId; payload.data_row_mode=dataRowMode; }
   else if(planModel.data_file){ payload.data_row_mode=dataRowMode; }
   const r=await fetch('/api/request-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
@@ -1474,8 +1413,8 @@ async function previewRequests(){
     j.steps.forEach(s=>{
       h+='<div class="pv-step"><div style="font-size:12.5px"><span class="stp-m '+esc(s.method)+'">'+esc(s.method)+'</span> <b>'+esc(s.path)+'</b> <span class="muted">· '+esc(s.scenario)+'</span>'+
          (s.dynamic?'':' <span class="muted">· the same every time</span>')+'</div>';
-      s.requests.forEach(q=>{
-        h+='<div class="pv-req"><div class="pv-url">'+esc(q.method)+' '+esc(q.url)+(q.row_number?' <span class="muted" style="font-weight:400">· data row '+q.row_number+'</span>':'')+'</div>'+
+      s.requests.forEach((q,index)=>{
+        h+='<div class="pv-req"><div class="pv-url">'+(s.dynamic?'Iteration '+(index+1)+' · ':'')+esc(q.method)+' '+esc(q.url)+(q.row_number?' <span class="muted" style="font-weight:400">· data row '+q.row_number+'</span>':'')+'</div>'+
            (q.body?'<pre>'+esc(JSON.stringify(q.body,null,2))+'</pre>':'')+'</div>';
       });
       if(s.run_time_values.length) h+='<div class="muted" style="font-size:12px">Filled in while the test runs (from an earlier response): '+s.run_time_values.map(v=>'<code class="k">'+esc(v)+'</code>').join(' ')+'</div>';
@@ -1487,58 +1426,6 @@ async function previewRequests(){
   finally{ btn.disabled=false; }
 }
 
-function setGql(si,sti,v){ planModel.scenarios[si].steps[sti].graphql_query=v; }
-function addGql(si,sti){ const st=planModel.scenarios[si].steps[sti]; st.graphql_query='query {\n  \n}'; if(st.method==='GET'){st.method='POST';} advSteps.add(stepKey(si,sti)); renderPlanForm(); }
-function removeGql(si,sti){ planModel.scenarios[si].steps[sti].graphql_query=''; renderPlanForm(); }
-const CHECK_TYPES=[
-  {k:'body_contains', label:'Response body contains', vph:'text e.g. <Rate>'},
-  {k:'not_contains',  label:'Response body does NOT contain', vph:'text e.g. <Error>'},
-  {k:'status',        label:'Status code is', vph:'e.g. 200'},
-  {k:'json_path',     label:'JSON field compares', vph:'expected value', path:true},
-  {k:'response_time', label:'Response time under (ms)', vph:'e.g. 2000'},
-];
-function assertRowHtml(si,sti,ai,a){
-  const typeOpts=CHECK_TYPES.map(t=>`<option value="${t.k}" ${t.k===a.kind?'selected':''}>${t.label}</option>`).join('');
-  const ct=CHECK_TYPES.find(t=>t.k===a.kind)||CHECK_TYPES[0];
-  const ops=['eq','ne','gt','lt','contains','exists'];
-  const opOpts=ops.map(o=>`<option ${o===a.op?'selected':''}>${o}</option>`).join('');
-  return `<div style="display:flex;gap:6px;align-items:center;margin-bottom:5px;flex-wrap:wrap;background:#f7faf8;padding:6px 8px;border-radius:8px">`+
-    `<span style="color:var(--teal-d)">✔</span>`+
-    `<select style="width:auto;padding:4px 7px" onchange="setAssert(${si},${sti},${ai},'kind',this.value);renderPlanForm()">${typeOpts}</select>`+
-    (ct.path?`<input style="width:100px;padding:4px 7px" value="${esc(a.path||'')}" placeholder="field" oninput="setAssert(${si},${sti},${ai},'path',this.value)"/>`+
-      `<select style="width:auto;padding:4px 7px" onchange="setAssert(${si},${sti},${ai},'op',this.value);renderPlanForm()">${opOpts}</select>`:'')+
-    (ct.path&&a.op==='exists'?'':`<input style="width:130px;padding:4px 7px" value="${esc(a.value||'')}" placeholder="${ct.vph}" oninput="setAssert(${si},${sti},${ai},'value',this.value)"/>`)+
-    `<button class="iconbtn" style="padding:2px 7px" onclick="removeAssertion(${si},${sti},${ai})">×</button></div>`;
-}
-function setAssert(si,sti,ai,key,val){
-  const st=planModel.scenarios[si].steps[sti];
-  if(!st.assertions) st.assertions=[];
-  if(!st.assertions[ai]) st.assertions[ai]={kind:'status',op:'eq',path:'',value:''};
-  st.assertions[ai][key]=val;
-}
-function addAssertion(si,sti){
-  const st=planModel.scenarios[si].steps[sti];
-  if(!st.assertions) st.assertions=[];
-  st.assertions.push({kind:'status',op:'eq',path:'',value:'200'});
-  renderPlanForm();
-}
-function removeAssertion(si,sti,ai){
-  planModel.scenarios[si].steps[sti].assertions.splice(ai,1);
-  renderPlanForm();
-}
-function setExtract(si,sti,key,val){
-  const st=planModel.scenarios[si].steps[sti];
-  if(!st.extract||!st.extract.length) st.extract=[{var:'',source:'json',path:''}];
-  st.extract[0][key]=val;
-}
-function addExtract(si,sti){
-  planModel.scenarios[si].steps[sti].extract=[{var:'token',source:'json',path:'token'}];
-  renderPlanForm();
-}
-function removeExtract(si,sti){
-  planModel.scenarios[si].steps[sti].extract=[];
-  renderPlanForm();
-}
 const RULES=[
   ['p95_ms','95% of responses are faster than','ms'],
   ['p99_ms','99% of responses are faster than','ms'],
@@ -1546,11 +1433,31 @@ const RULES=[
   ['avg_ms','The average response is faster than','ms'],
   ['max_ms','The slowest response is faster than','ms'],
   ['error_rate','The error rate stays under','%'],
+  ['checks_rate','At least this share of checks pass','%'],
 ];
+function addRuleScope(row,rule){
+  const options=document.createElement('details');
+  const summary=document.createElement('summary');summary.textContent=rule.step||rule.journey||'Rule scope and early stop';options.append(summary);
+  const select=document.createElement('select');select.setAttribute('aria-label','Apply pass rule to');
+  select.add(new Option('Entire test',''));
+  for(const journey of planModel.scenarios){
+    select.add(new Option('Journey · '+journey.name,'journey:'+journey.name));
+    for(const step of journey.steps)select.add(new Option('Request · '+step.name,'step:'+step.name));
+  }
+  select.value=rule.step?'step:'+rule.step:rule.journey?'journey:'+rule.journey:'';
+  select.onchange=()=>{
+    delete rule.step;delete rule.journey;
+    if(select.value){const separator=select.value.indexOf(':');rule[select.value.slice(0,separator)]=select.value.slice(separator+1);}
+    summary.textContent=rule.step||rule.journey||'Rule scope and early stop';renderSummary();
+  };
+  const label=document.createElement('label'),abort=document.createElement('input');abort.type='checkbox';abort.checked=!!rule.abort_on_fail;
+  abort.onchange=()=>{rule.abort_on_fail=abort.checked;renderSummary();};
+  label.append(abort,' Stop early if this rule fails');options.append(select,label);row.append(options);return row;
+}
 function thresholdRow(t,ti){
   const el=document.createElement('div');
   const rule=RULES.find(r=>r[0]===t.metric);
-  if(rule && (t.op==='<'||t.op==='<=')){
+  if(rule && (t.metric==='checks_rate'?t.op==='>=':t.op==='<'||t.op==='<=')){
     // a sentence: only the number needs editing
     el.className='rule';
     const pct=rule[2]==='%';
@@ -1560,7 +1467,7 @@ function thresholdRow(t,ti){
       <input type="number" step="any" min="0" value="${shown}" aria-label="Limit" oninput="setRuleValue(${ti},this.value)"/>
       <span class="unit">${pct?'%':'ms'}</span>
       <button class="iconbtn" title="Remove this rule" onclick="delThreshold(${ti})">×</button>`;
-    return el;
+    return addRuleScope(el,t);
   }
   // anything unusual (a custom metric, or a "greater than" rule) keeps the full editor
   el.className='thr';
@@ -1573,17 +1480,19 @@ function thresholdRow(t,ti){
       ${["<","<=",">",">="].map(o=>`<option ${o===t.op?'selected':''}>${o}</option>`).join('')}</select>
     <input type="number" step="any" value="${t.value}" oninput="planModel.thresholds[${ti}].value=parseFloat(this.value);renderSummary()"/>
     <button class="iconbtn" onclick="delThreshold(${ti})">×</button>`;
-  return el;
+  return addRuleScope(el,t);
 }
 function setRuleMetric(ti,metric){
   const t=planModel.thresholds[ti]; const wasPct=t.metric==='error_rate', isPct=metric==='error_rate';
   t.metric=metric;
-  if(wasPct!==isPct) t.value = isPct ? 0.05 : 500;      // the old number was in the other unit
+  if(metric==='checks_rate'){t.op='>=';t.value=.99;}
+  else if(t.op==='>='){t.op='<';t.value=isPct?.05:500;}
+  else if(wasPct!==isPct) t.value = isPct ? 0.05 : 500;      // the old number was in the other unit
   renderPlanForm();
 }
 function setRuleValue(ti,text){
   const t=planModel.thresholds[ti]; const n=parseFloat(text); if(isNaN(n)) return;
-  t.value = t.metric==='error_rate' ? n/100 : n;
+  t.value = ['checks_rate','error_rate'].includes(t.metric) ? n/100 : n;
   renderSummary();
 }
 export async function previewJourneyWeights(file){
@@ -1598,7 +1507,7 @@ export async function previewJourneyWeights(file){
   const current=signature();
   if(plan.scenarios.length<2){status.textContent='Add at least two journeys before mapping the sample.';return;}
   if(plan.load_profile.target_request_rate){
-    status.textContent='An exact HTTP request-rate target uses one journey. Choose a journey-start or virtual-user workload for multiple journeys.';
+    status.textContent='Set HTTP requests/s directly in each journey’s settings. CSV weight suggestions apply to relative traffic shares.';
     return;
   }
   try{
@@ -1647,46 +1556,53 @@ export async function previewJourneyWeights(file){
     if(input.files[0]===file&&planModel===plan)status.textContent=error.message;
   }
 }
-function setWeight(si,value){
-  const weight=Number(value);
-  if(!Number.isFinite(weight)||weight<=0||weight>1000000){showError('Journey weight must be greater than zero and no more than 1,000,000.');return false;}
-  planModel.scenarios[si].weight=weight;
-  updateWeightBadges();
-  renderSummary();
-  return true;
+/* Journey and step structure: React calls these; alerts keep the old guard rails. */
+export function addScenario(){
+  planModel.scenarios.push({name:'New journey',weight:1,steps:[{name:'New step',method:'GET',path:'/',body:null}],
+    think_time:{min_seconds:1,max_seconds:3}});
+  renderPlanForm();
+  return planModel.scenarios.length-1;
 }
-function updateWeightBadges(){
-  const total=(planModel.scenarios||[]).reduce((a,s)=>a+(s.weight||0),0)||1;
-  (planModel.scenarios||[]).forEach((s,i)=>{
-    const b=document.getElementById('wb'+i); if(b) b.textContent=Math.round((s.weight/total)*100)+'%';
-  });
+export function delScenario(si){
+  if((planModel.scenarios||[]).length<=1){ showError('A plan needs at least one journey.'); return false; }
+  planModel.scenarios.splice(si,1); renderPlanForm(); return true;
 }
-function addScenario(){ planModel.scenarios.push({name:"New scenario",weight:1,
-  steps:[{name:"step",method:"GET",path:"/",body:null}],think_time:{min_seconds:1,max_seconds:3}});
-  openSteps.add(stepKey(planModel.scenarios.length-1,0)); renderPlanForm(); }
-function forgetOpenSteps(){ openSteps=new Set(); jsonSteps=new Set(); advSteps=new Set(); dynUndo={}; }
-function delScenario(si){
-  if((planModel.scenarios||[]).length<=1){ alert('A plan needs at least one journey.'); return; }
-  planModel.scenarios.splice(si,1); forgetOpenSteps(); renderPlanForm(); }
-function addStep(si){
-  const steps=planModel.scenarios[si].steps; steps.push({name:"step",method:"GET",path:"/",body:null});
-  openSteps.add(stepKey(si,steps.length-1)); renderPlanForm(); }     // open it, ready to fill in
-function delStep(si,sti){
-  if(planModel.scenarios[si].steps.length<=1){ alert('A journey needs at least one step.'); return; }
-  planModel.scenarios[si].steps.splice(sti,1); forgetOpenSteps(); renderPlanForm(); }
+export function addStep(si){
+  const steps=planModel.scenarios[si].steps; steps.push({name:'New step',method:'GET',path:'/',body:null});
+  renderPlanForm();
+  return steps.length-1;
+}
+export function delStep(si,sti){
+  if(planModel.scenarios[si].steps.length<=1){ showError('A journey needs at least one step. Remove the journey instead.'); return false; }
+  planModel.scenarios[si].steps.splice(sti,1); renderPlanForm(); return true;
+}
 function addThreshold(){ planModel.thresholds=planModel.thresholds||[];
   planModel.thresholds.push({metric:"p95_ms",op:"<=",value:500}); renderPlanForm(); }
 function delThreshold(ti){ planModel.thresholds.splice(ti,1); renderPlanForm(); }
 
 /* raw <-> form sync */
 function renderRawFromModel(){ document.getElementById('planJson').value=JSON.stringify(planModel,null,2); }
+function setRawMode(raw){
+  document.getElementById('rawToggle').checked=raw;
+  document.getElementById('planForm').style.display=raw?'none':'block';
+  document.getElementById('planJson').style.display=raw?'block':'none';
+  const note=document.getElementById('rawModeNote');
+  if(note) note.hidden=!raw;
+}
 function toggleRaw(){
   const raw=document.getElementById('rawToggle').checked;
-  if(raw){ renderRawFromModel(); document.getElementById('planForm').style.display='none';
-           document.getElementById('planJson').style.display='block'; }
-  else{ try{ planModel=JSON.parse(document.getElementById('planJson').value); }catch(e){ alert('Raw JSON is invalid — fix it before switching back.'); document.getElementById('rawToggle').checked=true; return; }
-        document.getElementById('planForm').style.display='block';
-        document.getElementById('planJson').style.display='none'; _loadAsked=null; renderPlanForm(); }
+  if(raw){ renderRawFromModel(); setRawMode(true); }
+  else{
+    try{ planModel=JSON.parse(document.getElementById('planJson').value); }
+    catch(e){
+      document.getElementById('rawToggle').checked=true;
+      const status=document.getElementById('genStatus');
+      status.className='statusline err';
+      status.textContent='The raw JSON is invalid ('+e.message+'). Fix it before returning to the review sections.';
+      return;
+    }
+    setRawMode(false); _loadAsked=null; renderPlanForm();
+  }
 }
 function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
@@ -1695,6 +1611,12 @@ async function doGenerate(){
   const status=document.getElementById('genStatus');
   const button=document.getElementById('genBtn');
   if(button.disabled) return;
+  if(reviewBlocking&&!document.getElementById('rawToggle').checked){
+    status.className='statusline err';
+    status.textContent='Fix the problems marked Must fix in “Before you approve” first.';
+    document.getElementById('reviewFindings')?.scrollIntoView({block:'center'});
+    return;
+  }
   // sync model from the active editor
   document.getElementById('pfTarget') && (planModel.target_base_url=document.getElementById('pfTarget').value.trim());
   if(document.getElementById('rawToggle').checked){
@@ -2206,6 +2128,55 @@ async function ensureScriptId(){
   return currentScriptId;
 }
 
+function renderHoldConsistency(data, journey) {
+  if (!data) return '';
+  const title = journey ? '<h4>'+esc(journey)+'</h4>' : '<h3>Was the target sustained?</h3>';
+  if (!data.covered) return title+'<p>Insufficient evidence. This run has no measured steady-state windows.</p>';
+  const rows = data.windows.map(w=>'<tr><th scope="row">'+esc(w.start)+'–'+esc(w.end)+' s</th><td>'+
+    (w.rate == null ? 'Unavailable' : esc(w.rate)+' req/s')+'</td></tr>').join('');
+  return '<section class="hold-consistency">'+title+'<p><strong>'+esc(data.met)+' of '+esc(data.duration)+
+    ' s</strong> in windows meeting '+esc(data.target)+' req/s.</p><p>Measured coverage '+esc(data.covered)+
+    ' s · Longest observed shortfall '+esc(data.longest)+' s · Window size '+esc(data.width)+' s</p>'+
+    '<details><summary>Inspect steady-state windows</summary><table><thead><tr><th>Time into hold</th><th>Average rate</th></tr></thead><tbody>'+
+    rows+'</tbody></table></details></section>';
+}
+
+function renderTrafficDelivery(id,delivery){
+  const host=document.getElementById(id);
+  host.hidden=!delivery;
+  if(!delivery){host.replaceChildren();return;}
+  const number=(value,unit)=>Number.isFinite(value)?esc(Number(value.toFixed(4)))+' '+unit:'Unavailable';
+  const live=id==='liveTrafficDelivery';
+  const finishedCaption=delivery.rates.some(rate=>rate.label==='Steady-state HTTP request rate')
+    ?'Steady-state HTTP throughput is measured during the hold.':'Measured averages across the run.';
+  const context=['starting','preparing','running'].includes(delivery.status)
+    ?'Provisional averages so far.' : delivery.status&&delivery.status!=='finished'
+      ?'Partial run averages. The full workload was not completed.' : finishedCaption;
+  const rows=delivery.rates.map(rate=>'<tr><th scope="row">'+esc(rate.label)+'</th><td>'+number(rate.target,rate.unit)+
+    '</td><td>'+number(rate.achieved,rate.unit)+'</td><td>'+number(rate.shortfall,rate.unit)+'</td></tr>').join('');
+  const table=rows?'<div class="table-scroll" role="region" aria-label="Planned and achieved traffic" tabindex="0"><table><thead><tr><th>Traffic</th><th>Planned</th><th>Achieved</th><th>Shortfall</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'';
+  const first=delivery.first_drop;
+  const details=[
+    delivery.dropped_iterations!=null?number(delivery.dropped_iterations,'dropped iterations'):null,
+    delivery.observed_vus!=null?'Peak '+number(delivery.observed_vus,'VUs'):null,
+    delivery.planned_vus!=null?'Planned '+number(delivery.planned_vus,'VUs'):null,
+    delivery.p95_ms!=null?'p95 '+number(delivery.p95_ms,'ms'):null,
+  ].filter(Boolean);
+  const sample=first?[
+    'First recorded drop at '+number(first.elapsed_s,'s'),
+    first.phase?esc(first.phase):null,
+    first.active_vus!=null?number(first.active_vus,'active VUs'):null,
+    first.rps!=null?number(first.rps,'req/s')+' so far':null,
+    first.p95_ms!=null?'p95 '+number(first.p95_ms,'ms')+' so far':null,
+  ].filter(Boolean).join(' · '):delivery.dropped_iterations>0?'First drop timing unavailable.':'';
+  host.innerHTML=(live?'':'<h2>Traffic delivery</h2>')+(delivery.objective?'<p><strong>'+esc(delivery.objective)+'</strong></p>':'')+'<p class="hint">'+context+'</p>'+table+renderHoldConsistency(delivery.consistency)+
+    (delivery.journeys?.length?'<details><summary>Traffic delivery by journey</summary>'+delivery.journeys.map(row=>renderHoldConsistency(row,row.journey)).join('')+'</details>':'')+
+    (details.length?'<p class="traffic-delivery-detail">'+details.join(' · ')+'</p>':'')+
+    (sample?'<p class="traffic-delivery-detail">'+sample+'</p>':'')+
+    ((delivery.rates.some(rate=>rate.shortfall>0)||delivery.dropped_iterations>0)
+      ?'<p class="hint">Compare virtual-user allocation and latency to investigate the shortfall or drops.</p>':'');
+}
+
 async function runScript(smoke=false){
   if(pollTimer||runStarting){showError("Wait for the active run to finish first.");return;}
   runStarting=true;
@@ -2215,6 +2186,7 @@ async function runScript(smoke=false){
   currentRunId=null;
   goStep(4);
   resetChart();
+  renderTrafficDelivery('liveTrafficDelivery',null);
   document.getElementById('liveRunScope').textContent=smoke?'Smoke test':'Full workload';
   document.getElementById('runPill').textContent='Starting';
   document.getElementById('runPill').className='pill ghost';
@@ -2222,6 +2194,8 @@ async function runScript(smoke=false){
     document.getElementById(id).textContent='—';
   }
   document.getElementById('mIterationsTile').hidden=true;
+  const progress=document.getElementById('runProgress');
+  if(progress){progress.hidden=true;progress.firstElementChild.style.width='0%';}
   document.querySelector('#epTable tbody').replaceChildren();
   document.getElementById('runLogs').textContent='';
   document.getElementById('logCount').textContent='';
@@ -2253,9 +2227,18 @@ async function pollRun(existing){
     };
     pill.textContent=({running:'Running',finished:'Finished',stopped:'Stopped',error:'Run error'})[j.status]||j.status; pill.className='pill '+(j.status==='running'?'pass':j.status==='finished'?'pass':j.status==='error'?'fail':'ghost');
     const s=j.snapshot||{}; const lat=s.latency||{}; window._lastSnap=s; window._lastElapsed=j.elapsed_s;
-    document.getElementById('mElapsed').textContent=(j.elapsed_s??0)+'s';
-    document.getElementById('mReqs').textContent=s.requests??0;
     const planned=j.planned_load||{};
+    const elapsed=j.elapsed_s??0, plannedSeconds=planned.duration_seconds;
+    document.getElementById('mElapsed').textContent=elapsed+'s'+(plannedSeconds?' / '+plannedSeconds+'s':'');
+    const progress=document.getElementById('runProgress');
+    if(progress){
+      const percent=plannedSeconds?Math.min(100,Math.round(elapsed/plannedSeconds*100)):0;
+      progress.hidden=!plannedSeconds;
+      progress.setAttribute('aria-valuenow',String(j.status==='finished'?100:percent));
+      progress.firstElementChild.style.width=(j.status==='finished'?100:percent)+'%';
+    }
+    document.getElementById('mReqs').textContent=s.requests??0;
+    renderTrafficDelivery('liveTrafficDelivery',j.traffic_delivery);
     const runScope=[j.mode==='smoke'?'Smoke test':'Full workload'];
     if(j.target)runScope.push(j.target);
     if(planned.duration_seconds)runScope.push(planned.duration_seconds+' s planned');
@@ -2271,8 +2254,8 @@ async function pollRun(existing){
     }
     document.getElementById('mDroppedIterations').textContent=s.dropped_iterations??'—';
     document.getElementById('mErr').textContent=((s.error_rate??0)*100).toFixed(2)+'%';
-    document.getElementById('mP95').textContent=lat.samples===0||lat.p95_ms==null?'—':lat.p95_ms+' ms';
-    document.getElementById('mP99').textContent=lat.samples===0||lat.p99_ms==null?'—':lat.p99_ms+' ms';
+    document.getElementById('mP95').textContent=lat.samples===0||lat.p95_ms==null?'—':Number(lat.p95_ms.toFixed(2))+' ms';
+    document.getElementById('mP99').textContent=lat.samples===0||lat.p99_ms==null?'—':Number(lat.p99_ms.toFixed(2))+' ms';
     pushChart(j.elapsed_s??0, s.rps??null, lat.samples===0?null:lat.p95_ms??null, s.error_rate??null);
     document.querySelector('#epTable tbody').innerHTML=(s.per_endpoint||[]).map(e=>
       `<tr><td>${esc(e.name)}</td><td>${esc(e.requests??'—')}</td><td>${esc(e.failed??'—')}</td><td>${esc(e.avg_ms??'—')}</td><td>${esc(e.p95_ms??'—')}</td></tr>`).join('');
@@ -2454,7 +2437,9 @@ async function loadTrend(planId){
 }
 
 function renderReport(j){
-  reportContext={planId:j.plan_id||null,scriptId:j.script_id||null,runId:j.run_id||null,savedId:j.saved_result_id||j.run_id||null,testName:j.execution?.test_name||'',workloadVersion:j.execution?.workload_version||'',mode:j.execution?.mode||'full'};
+  const comparisonPanel=document.getElementById('reportReleaseComparison');
+  if(comparisonPanel)comparisonPanel.dataset.baselineId=j.release_readiness?.baseline_id||'';
+  reportContext={target:j.target||'',planId:j.plan_id||null,scriptId:j.script_id||null,runId:j.run_id||null,savedId:j.saved_result_id||j.run_id||null,testName:j.execution?.test_name||'',workloadVersion:j.execution?.workload_version||'',mode:j.execution?.mode||'full'};
   renderReleaseReport(j);
   renderReportDetails(j);
   renderReportEvidenceSummary(j);
@@ -2464,19 +2449,76 @@ function renderReport(j){
   try{
     const v=j.verdict.overall_passed;
     const hero=document.getElementById('verdictHero');
-    hero.className='rpt-hero '+(v===true?'pass':v===false?'fail':'na');
+    const release=j.status==='finished'?j.release_readiness?.status:null;
+    hero.className='rpt-hero '+(release?{ready:'pass',blocked:'fail'}[release]||'na':v===true?'pass':v===false?'fail':'na');
     // Metrics belong to this report; older reports can have unavailable fields.
     const s=j.snapshot||{}; const lat=s.latency||{};
     const setK=(id,val)=>{const el=document.getElementById(id); if(el) el.textContent=val;};
     setK('kRequests', s.requests==null?'Unavailable':s.requests.toLocaleString());
     const er=s.error_rate==null?null:s.error_rate*100; const erEl=document.getElementById('kErr');
     if(erEl){ erEl.textContent=er==null?'Unavailable':er.toFixed(2)+'%'; erEl.classList.toggle('bad', er>0); }
-    const targetRps=j.evidence?.metrics.target_rps??(j.execution?.script_edited?null:j.execution?.target_request_rate);
+    const targetRps=j.evidence?.metrics?.target_rps??(j.execution?.script_edited?null:j.execution?.target_request_rate);
     setK('kRps', s.rps==null?'Unavailable':s.rps.toFixed(2)+(targetRps!=null?' / '+targetRps:'')+' req/s');
-    const p95Rule=(j.verdict.checks||[]).find(check=>check.metric==='p95_ms'&&check.target!=null);
-    setK('kP95',lat.p95_ms==null?'Unavailable':lat.p95_ms+' ms'+(p95Rule?' / '+p95Rule.op+' '+p95Rule.target+' ms':''));
-    setK('kP99', lat.p99_ms==null?'Unavailable':lat.p99_ms+' ms');
-    setK('kAvg', lat.avg_ms==null?'Unavailable':lat.avg_ms+' ms');
+    const p95Rule=(j.verdict.checks||[]).find(check=>check.metric==='p95_ms'&&!check.step&&!check.journey&&check.target!=null);
+    setK('kP95',lat.p95_ms==null?'Unavailable':Number(lat.p95_ms.toFixed(2))+' ms');
+    const limit=document.getElementById('reportP95Limit');
+    limit.hidden=!p95Rule;
+    limit.textContent=p95Rule?'Limit '+p95Rule.op+' '+p95Rule.target+' ms':'';
+    setK('kP99', lat.p99_ms==null?'Unavailable':Number(lat.p99_ms.toFixed(2))+' ms');
+    setK('kAvg', lat.avg_ms==null?'Unavailable':Number(lat.avg_ms.toFixed(2))+' ms');
+    renderTrafficDelivery('reportTrafficDelivery',j.evidence?.traffic_delivery);
+    renderCapacityReport(document.getElementById('reportCapacity'),j.evidence?.capacity,j.evidence?.throttling);
+    const outcomes=document.getElementById('reportTrafficDelivery');
+    const requirements=j.evidence?.requirements||[];
+    const outcomeTone=result=>result==='Met'?'pass':result==='Breached'||result==='Not met'?'fail':'na';
+    const outcomeCell=result=>'<td><span class="pill '+outcomeTone(result)+'">'+esc(result)+'</span></td>';
+    if(requirements.length){
+      outcomes.hidden=false;
+      const panel=document.createElement('section');
+      panel.innerHTML='<h2>Approved requirements</h2><div class="table-scroll"><table><thead><tr><th>Scope</th><th>Requirement</th><th>Limit</th><th>Measured</th><th>Outcome</th></tr></thead><tbody>'+
+        requirements.map(rule=>'<tr data-requirement="'+esc(rule.id)+'">'+['scope','requirement','limit','measured'].map(key=>'<td>'+esc(rule[key]??rule.metric??'')+'</td>').join('')+outcomeCell(rule.result)+'</tr>').join('')+'</tbody></table></div>';
+      outcomes.prepend(panel);
+    }
+    renderRequirementScorecard(j.evidence,outcomeTone);
+    if(j.evidence?.http_statuses?.length){
+      outcomes.hidden=false;
+      const summary=document.createElement('p');
+      summary.textContent='HTTP outcomes · '+j.evidence.http_statuses.map(row=>'HTTP '+row.status+' · '+row.count+' ('+row.percent+'% of all requests)').join(' · ');
+      outcomes.append(summary);
+    }
+    const failures=j.evidence?.failure_groups || [];
+    document.getElementById('reportFailureJump').hidden=!(failures.length || j.snapshot?.error_rate > 0);
+    if(failures.length || j.snapshot?.error_rate > 0){
+      outcomes.hidden=false;
+      const panel=document.createElement('section');
+      panel.id='reportFailureEvidence';
+      panel.tabIndex=-1;
+      panel.innerHTML='<h2>Investigate failures</h2>'+(failures.length?
+        '<p>One request can trigger multiple signals. Percentages use requests to the affected endpoint.</p><div class="table-scroll"><table><thead><tr><th>Endpoint</th><th>Signal</th><th>Phase</th><th>Count</th><th>Measure</th><th>Request example</th></tr></thead><tbody>'+
+        failures.map(row=>'<tr>'+[row.endpoint,row.signal,row.phase||'Unavailable',row.count,row.share].map(value=>'<td>'+esc(value)+'</td>').join('')+'<td>'+(Number.isFinite(row.example_ms)?'<details><summary>View example</summary><p>One observed request took '+esc(row.example_ms)+' ms.</p></details>':row.log_example?'':'Unavailable')+(row.log_example?'<button type="button" class="btn ghost sm" data-log-line="'+esc(row.log_example.line)+'">Inspect log line '+esc(row.log_example.line)+'</button>':'')+'</td></tr>').join('')+
+        '</tbody></table></div>':'<p>This run recorded errors. Endpoint-level failure details are unavailable.</p>');
+      panel.addEventListener('click',event=>{
+        const button=event.target.closest('button[data-log-line]');
+        if(!button)return;
+        const index=Number(button.dataset.logLine)-1;
+        const card=document.getElementById('reportLogsCard'), pre=document.getElementById('reportLogs');
+        const lines=window._reportLogs||[];
+        if(!pre.firstChild||!lines[index])return;
+        card.open=true;
+        const start=lines.slice(0,index).reduce((n,line)=>n+line.length+1,0);
+        const range=document.createRange();
+        range.setStart(pre.firstChild,start);
+        range.setEnd(pre.firstChild,start+lines[index].length);
+        pre.tabIndex=-1;
+        pre.focus();
+        const selection=window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        const rect=range.getBoundingClientRect();
+        pre.scrollTop+=rect.top-pre.getBoundingClientRect().top-pre.clientHeight/2;
+      });
+      outcomes.append(panel);
+    }
     const dropped=j.evidence?.first_dropped_sample;
     drawTsChart(j.samples||[],j.execution?.planned_phases||[],dropped); loadTrend(reportContext.planId);
 
@@ -2506,15 +2548,76 @@ function renderReport(j){
         }).join('')+'</tbody></table>';
     } else if(cc){ cc.style.display='none'; }
 
-    const outcomeLabel=j.status==='stopped'?'STOPPED — partial results':j.status==='error'?'ERROR — partial results':
-      v===true?'k6 PASS — all thresholds met':v===false?'k6 FAIL — a threshold was breached':'INCONCLUSIVE — no final verdict';
-    document.getElementById('verdictHeadline').textContent=outcomeLabel;
+    // The release decision answers the stakeholder's question; k6 thresholds are supporting evidence.
+    const k6Label=v===true?'k6 thresholds met':v===false?'k6 threshold breached':'k6 result inconclusive';
+    const summary=j.evidence?.stakeholder_summary;
+    const outcomeLabel=j.status==='stopped'?'Stopped — partial results':j.status==='error'?'Error — partial results':
+      release?'Release '+(releaseStates[release]||'Needs evidence').toLowerCase():
+      v===true?'k6 PASS — all thresholds met':v===false?'k6 FAIL — a threshold was breached':'Inconclusive — no final verdict';
+    hero.className='rpt-hero '+(summary?.tone || (v===false||release==='blocked'?'fail':v===true?'pass':'na'));
+    document.getElementById('verdictHeadline').textContent=summary?.headline || outcomeLabel;
+    const question=document.getElementById('reportQuestion');
+    question.textContent=j.evidence?.question?j.evidence.question.label+' · '+j.evidence.question.question:'';
+    question.hidden=!j.evidence?.question;
+    const answer=document.getElementById('reportAnswer');
+    answer.textContent=j.evidence?.capacity?.answer||'';
+    answer.hidden=!answer.textContent;
+    const impact=document.getElementById('reportImpact');
+    impact.replaceChildren(...(summary?.reasons||[]).map(reason=>{
+      const line=document.createElement('li');
+      line.textContent=reason;
+      return line;
+    }));
+    impact.hidden=!impact.childElementCount;
+    const followUp=j.evidence?.failure_follow_up;
+    const followUpPanel=document.getElementById('reportFollowUp');
+    if(followUpPanel){
+      followUpPanel.hidden=!followUp;
+      document.getElementById('reportFollowUpEvidence').textContent=followUp
+        ? followUp.endpoint+' · '+followUp.signal+' × '+followUp.count : '';
+      document.getElementById('reportFollowUpAction').textContent=followUp?.action||'';
+    }
     const n=j.narrative||{};
     const checks=j.verdict.checks||[];
     const total=j.evidence?.total_thresholds??checks.length;
     const passed=j.evidence?.passed_count??checks.filter(check=>check.passed===true).length;
-    document.getElementById('verdictSub').textContent=total?passed+' of '+total+' thresholds passed':n.headline||'';
-    document.getElementById('reportSummary').textContent=j.release_readiness?.explanation||n.summary||'No explanation was recorded for this run.';
+    const thresholdLine=total?passed+' of '+total+' k6 thresholds passed':n.headline||'';
+    document.getElementById('verdictSub').textContent=release&&j.status==='finished'?
+      [k6Label,total?passed+' of '+total+' passed':''].filter(Boolean).join(' · '):thresholdLine;
+    document.getElementById('reportSummary').textContent=(j.release_readiness?.explanation || n.summary)||'No explanation was recorded for this run.';
+    const ciAnalysis=document.getElementById('reportCiAnalysis');
+    const ciButton=document.getElementById('reportCiAnalysisButton');
+    const ciStatus=document.getElementById('reportCiAnalysisStatus');
+    ciAnalysis.hidden=j.execution?.source!=='ci_summary';
+    ciAnalysis.querySelector('.hint').textContent=j.execution?.ci_evidence_version ?
+      'This runner included sampled timing, endpoint and check evidence. Percentile estimates use bounded samples.' :
+      'This CI summary contains aggregate measurements. Timeline and endpoint evidence were unavailable.';
+    if(j.execution?.source==='ci_summary' && j.release_readiness?.explanation && n.summary){
+      document.getElementById('reportSummary').textContent=j.release_readiness.explanation+' '+n.summary;
+    }
+    for(const [id,available] of Object.entries({reportTimeline: j.samples?.length,
+        reportEndpointDetails:s.per_endpoint?.length || s.checks?.length || s.iterations!=null,
+        reportDiagnosisDetails:j.baseline || j.diagnostics?.findings?.length || j.diagnostics?.server_metrics?.metrics?.length})){
+      const hide=j.execution?.source==='ci_summary'&&!available;
+      document.getElementById(id).hidden=hide;
+      document.querySelector('.workflow-jump-links a[href="#'+id+'"]').hidden=hide;
+    }
+    ciButton.hidden=Boolean(j.ci_analysis);
+    ciButton.disabled=false;
+    ciStatus.textContent=j.ci_analysis ? n.summary || 'Analysis saved.' : '';
+    ciButton.onclick=async()=>{
+      const context=reportContext;
+      ciButton.disabled=true;
+      ciStatus.textContent='Generating AI analysis…';
+      try {
+        const response=await fetch('/api/runs/'+encodeURIComponent(context.savedId)+'/ci-analysis',{method:'POST'});
+        const result=await response.json();
+        if(!response.ok)throw Error(result.detail||'AI analysis could not be generated.');
+        if(reportContext===context)renderReport({...j,narrative:result.narrative,ci_analysis:true});
+      } catch(error) {
+        if(reportContext===context){ciStatus.textContent=error.message;ciButton.disabled=false;}
+      }
+    };
     const dropSummary=document.getElementById('reportDropsSummary');
     const dropLink=document.getElementById('reportDropsLink');
     dropSummary.hidden=!dropped&&!(s.dropped_iterations>0);
@@ -2572,10 +2675,17 @@ function renderReport(j){
     } else { blEl.style.display='none'; }
     // diagnostics
     const dg=j.diagnostics; const dgEl=document.getElementById('diagnostics');
-    if(dg && dg.findings && dg.findings.length){
+    const serviceMetrics=dg?.server_metrics?.metrics||[];
+    if(dg?.findings?.length||serviceMetrics.length){
       dgEl.style.display='block';
+      const measurement=value=>Number.isFinite(value)?Number(value.toPrecision(4)).toString():'Unavailable';
+      const serviceRows=serviceMetrics.map(metric=>`<tr><th scope="row">${esc(metric.name)}</th>
+        <td>${measurement(metric.baseline_mean)}</td><td>${measurement(metric.run_mean)}</td></tr>`).join('');
+      const serviceTable=serviceRows?`<h3>Service metrics</h3><div class="table-scroll" tabindex="0" role="region" aria-label="Service metrics">
+        <table><thead><tr><th>Metric</th><th>Before run (2 min)</th><th>During run</th></tr></thead>
+        <tbody>${serviceRows}</tbody></table></div>`:'';
       dgEl.innerHTML=
-        dg.findings.map(f=>{
+        serviceTable+(dg.findings||[]).map(f=>{
           const emoji={high:'🔴',medium:'🟠',low:'🔵',info:'🟢'}[f.severity]||'•';
           return `<div class="finding ${f.severity}"><div class="ttl">${emoji} ${esc(f.title)} <span class="sevdot ${f.severity}">${f.severity}</span></div>`+
                  `<div>${esc(f.detail)}</div>`+
@@ -2688,11 +2798,13 @@ async function loadAudit(background=false){
       'script.downloaded':'#6b7280','run.started':'#9a6412','run.finished':'#0f6e56'};
     if(!loading.accept(j.events||[]))return;
     loading.body.innerHTML=(j.events||[]).map(e=>{
-      const c=colors[e.action]||'#6b7280';
+      const c=e.action==='release.budget_breached'?'#b4342b':colors[e.action]||'#6b7280';
+      const alertLink=e.report_project_id && e.action==='release.budget_breached'
+        ? ' <a href="/projects/'+encodeURIComponent(e.report_project_id)+'/runs/'+encodeURIComponent(e.entity_id)+'">Open report</a>' : '';
       const tok = e.tokens ? (e.tokens.toLocaleString()+' tok'+(e.cost_usd?(' · $'+e.cost_usd.toFixed(4)):'')) : '';
       return `<tr><td>${new Date(e.created_at).toLocaleString()}</td>`+
              `<td><b style="color:${c}">${esc(e.action)}</b></td>`+
-             `<td>${esc(e.target||'')}</td><td>${esc(e.summary||'')}</td>`+
+             `<td>${esc(e.target||'')}</td><td>${esc(e.summary||'')}${alertLink}</td>`+
              `<td style="color:var(--muted);white-space:nowrap">${tok}</td></tr>`;
     }).join('')||'<tr><td colspan="5" class="muted">No activity yet.</td></tr>';
   }catch(e){
@@ -2721,6 +2833,14 @@ function sdFmt(k,v){
   if(k==='rps') return (+v).toFixed(2)+'/s';
   if(k==='run_id') return String(v).slice(0,8);
   return v;
+}
+// Library rows: the release decision leads when budgets exist; the k6 result is secondary.
+function latestOutcomeBadge(report){
+  const release=report.release_status;
+  if(!release)return sdVerdict(report.verdict);
+  const cls={ready:'pass',blocked:'fail'}[release]||'na';
+  const k6={pass:'k6 pass',fail:'k6 fail'}[report.verdict]||'k6 inconclusive';
+  return '<span class="pill '+cls+'">'+esc(releaseStates[release]||'Needs evidence')+'</span> <span class="muted">'+esc(k6)+'</span>';
 }
 function sdVerdict(v){
   const m={pass:['pass','PASS'],fail:['fail','FAIL'],inconclusive:['na','INCONCLUSIVE']}[v]||['ghost',(v||'?').toUpperCase()];
@@ -2892,6 +3012,12 @@ async function loadStakeholder(offset=0,background=false){
   if(!currentProject||background&&dashboardPending)return;
   const projectId=currentProject.project_id;
   const role=document.getElementById('sdRole').value;
+  document.getElementById('sdRoleHelp').textContent={
+    executive:'Release readiness, run outcomes, and key performance metrics.',
+    qa_lead:'Review pass and fail outcomes with p99, average latency, throughput, and errors.',
+    engineer:'Inspect the full set of dashboard measurements and run metadata.',
+    viewer:'See test outcomes, request counts, and p95. Target, environment, and release filters are unavailable in this view.',
+  }[role];
   const head=document.getElementById('sdHead');
   const body=document.querySelector('#sdTable tbody');
   const empty=document.getElementById('sdEmpty');
@@ -2970,7 +3096,6 @@ async function loadStakeholder(offset=0,background=false){
     ? 'Totals include all matching saved runs. Trends show up to 120 recent matches.'
     : 'History is paginated. Full-history summary is unavailable.';
   dashboardRuns=runs;
-  populateRunComparison();
   const present = runs.length ? new Set(Object.keys(runs[0])) : new Set();
   const cols = SD_COLS.filter(([k])=>present.has(k));
   head.innerHTML = cols.map(([,l])=>'<th>'+l+'</th>').join('')+'<th>Report</th>';
@@ -3028,28 +3153,131 @@ function resetDashboardFilters(){
   });
   loadStakeholder();
 }
-function populateRunComparison(){
+let comparisonRuns=[], comparisonRequest=0, comparisonSelection=0;
+function comparisonPath(baseline='',candidate=''){
+  const query=new URLSearchParams();
+  if(baseline)query.set('baseline',baseline);
+  if(candidate)query.set('candidate',candidate);
+  return projectPath()+'/compare'+(query.size?'?'+query:'');
+}
+
+export function openRunComparison(fromReport=false){
+  if(!currentProject)return;
+  const baseline=fromReport?document.getElementById('reportReleaseComparison').dataset.baselineId:'';
+  const candidate=fromReport?reportContext?.savedId:'';
+  void showRunComparison(baseline,candidate);
+}
+
+async function showRunComparison(baseline='',candidate=''){
+  const projectId=currentProject.project_id;
+  showView('dashboard',true);
+  publishRoute(comparisonPath(baseline,candidate));
+  document.getElementById('runComparisonTitle').focus();
+  const request=++comparisonRequest;
+  const status=document.getElementById('runComparisonStatus');
+  comparisonRuns=[];
+  populateRunComparison(baseline,candidate);
+  status.textContent='Loading saved runs…';
+  try{
+    const role=document.getElementById('sdRole').value;
+    const query=new URLSearchParams({project_id:projectId,role,limit:'50'});
+    const result=await requestJson('/api/reporting/runs?'+query);
+    if(request!==comparisonRequest||currentProject?.project_id!==projectId)return;
+    comparisonRuns=result.runs||[];
+    populateRunComparison(baseline,candidate);
+    const missing=[baseline,candidate].some(id=>id&&!comparisonRuns.some(run=>run.run_id===id));
+    status.textContent=missing?'A linked run is outside the recent run list or is unavailable.':
+      comparisonRuns.length<2?'Save at least two runs to start comparing.':'';
+  }catch{
+    if(request===comparisonRequest)status.textContent='Saved runs could not be loaded. Retry from the dashboard.';
+  }
+}
+
+function populateRunComparison(baseline='',candidate=''){
+  candidate=candidate||comparisonRuns.find(run=>run.run_id!==baseline)?.run_id||'';
+  baseline=baseline||comparisonRuns.find(run=>run.run_id!==candidate)?.run_id||'';
   ['sdCompareA','sdCompareB'].forEach((id,index)=>{
-    const el=document.getElementById(id),previous=el.value;
-    el.innerHTML='<option value="">Select a run</option>'+dashboardRuns.map(r=>'<option value="'+esc(r.run_id)+'">'+esc((r.test_name||r.script_name||'Test')+' | '+(r.mode||'full')+' | '+new Date(r.created_at).toLocaleString()+' | '+r.run_id.slice(0,8))+'</option>').join('');
-    el.value=dashboardRuns.some(r=>r.run_id===previous)?previous:((dashboardRuns[index]||{}).run_id||'');
+    const el=document.getElementById(id);
+    el.innerHTML='<option value="">Select a run</option>'+comparisonRuns.map(r=>'<option value="'+esc(r.run_id)+'">'+esc((r.test_name||r.script_name||'Test')+' | '+(r.release_label||r.mode||'full')+' | '+new Date(r.created_at).toLocaleString()+' | '+r.run_id.slice(0,8))+'</option>').join('');
+    el.value=[baseline,candidate][index];
   });
+  renderRunComparison();
+}
+export function swapRunComparison(){
+  const baseline=document.getElementById('sdCompareA'),candidate=document.getElementById('sdCompareB');
+  [baseline.value,candidate.value]=[candidate.value,baseline.value];
   renderRunComparison();
 }
 function renderRunComparison(){
   const host=document.getElementById('sdComparison');
-  const a=dashboardRuns.find(r=>r.run_id===document.getElementById('sdCompareA').value);
-  const b=dashboardRuns.find(r=>r.run_id===document.getElementById('sdCompareB').value);
-  if(!a||!b||a.run_id===b.run_id){host.textContent='Select two different runs to compare.';return;}
+  const link=document.getElementById('runComparisonLink');
+  const endpointHost=document.getElementById('runComparisonEndpoints');
+  const selection=++comparisonSelection;
+  endpointHost.textContent='';
+  const a=comparisonRuns.find(r=>r.run_id===document.getElementById('sdCompareA').value);
+  const b=comparisonRuns.find(r=>r.run_id===document.getElementById('sdCompareB').value);
+  link.hidden=!a||!b||a.run_id===b.run_id;
+  document.getElementById('runComparisonSwap').disabled=link.hidden;
+  if(link.hidden){host.textContent='Select two different runs to compare.';return;}
+  link.href=comparisonPath(a.run_id,b.run_id);
+  const compareCard=(run,label)=>'<section><h3>'+label+'</h3><strong>'+esc(run.test_name||run.script_name||'Saved run')+'</strong>'+
+    '<p>'+esc([run.release_label,run.environment,new Date(run.created_at).toLocaleString()].filter(Boolean).join(' · '))+'</p>'+
+    sdVerdict(run.verdict)+'</section>';
+  const cards='<div class="comparison-run-cards">'+compareCard(a,'Baseline')+compareCard(b,'Candidate')+'</div>';
+  const reportLink=(run,label)=>run.has_report===false?'':'<a href="'+esc(projectPath()+'/runs/'+encodeURIComponent(run.run_id))+'">'+label+'</a>';
+  const reportLinks='<p class="workflow-jump-links">'+reportLink(a,'Open baseline report')+reportLink(b,'Open candidate report')+'</p>';
   const metrics=[['requests','Requests'],['error_rate','Errors'],['p95_ms','p95 latency'],['p99_ms','p99 latency'],['avg_ms','Average latency'],['rps','Throughput']].filter(([k])=>k in a&&k in b);
-  host.innerHTML=(a.workload_version&&b.workload_version&&a.workload_version!==b.workload_version?'<p class="note warn">Different workload versions: these runs may use different loads, thresholds or data.</p>':'')+(a.target&&b.target&&a.target!==b.target?'<p class="note warn">These runs use different targets.</p>':'')+(a.environment&&b.environment&&a.environment!==b.environment?'<p class="note warn">These runs use different environments.</p>':'')+'<table><thead><tr><th>Metric</th><th>Baseline</th><th>Comparison</th><th>Change</th></tr></thead><tbody>'+metrics.map(([k,label])=>{
+  host.innerHTML=cards+'<p id="runComparability" class="note info">Checking workload comparability…</p>'+reportLinks+'<table><thead><tr><th>Metric</th><th>Baseline</th><th>Candidate</th><th>Change</th></tr></thead><tbody>'+metrics.map(([k,label])=>{
     let change='Unavailable';
     if(a[k]!=null&&b[k]!=null){const delta=Number(b[k])-Number(a[k]);change=(delta>0?'+':'')+(k==='error_rate'?(delta*100).toFixed(2)+' percentage points':delta.toFixed(2)+(k.endsWith('_ms')?' ms':k==='rps'?'/s':''));}
     const relative=a[k]&&b[k]!=null?(Number(b[k])-Number(a[k]))/Math.abs(a[k])*100:null;
     return '<tr><td>'+label+'</td><td>'+esc(sdFmt(k,a[k]))+'</td><td>'+esc(sdFmt(k,b[k]))+'</td><td>'+change+
       (relative==null?'':' ('+(relative>0?'+':'')+relative.toFixed(1)+'%)')+'</td></tr>';
   }).join('')+'</tbody></table><p class="muted">Lower latency and errors are better; higher throughput is better. Compare similar load profiles.</p>';
+  void compareEndpoints(a,b,endpointHost,selection);
 }
+async function compareEndpoints(a,b,host,selection){
+  const setComparability=(first,second)=>{
+    const status=document.getElementById('runComparability');
+    const fields=[['test', 'plan_id'],['workload version','workload_version'],['environment','environment'],['target','target'],['run mode','mode']];
+    const different=fields.filter(([,key])=>first[key]&&second[key]&&first[key]!==second[key]).map(([name])=>name);
+    const complete=fields.every(([,key])=>first[key]&&second[key]);
+    status.className='note '+(complete&&!different.length?'info':'warn');
+    status.textContent=different.length?'Differences found in '+different.join(', ')+'. Review these before using the comparison for a release.':
+      complete?'Same test, workload version, target, environment, and run mode. Check both run outcomes before making a release decision.':
+      'Comparable workload could not be confirmed. Some run metadata is unavailable.';
+  };
+  if(a.has_report===false||b.has_report===false){setComparability(a,b);return;}
+  host.textContent='Loading endpoint results…';
+  try{
+    const reports=await Promise.all([a,b].map(run=>requestJson('/api/runs/'+encodeURIComponent(run.run_id)+'/saved-report')));
+    if(selection!==comparisonSelection)return;
+    const metadata=([run,report])=>({
+      ...run,
+      plan_id:run.plan_id||report.plan_id,
+      workload_version:run.workload_version||report.execution?.workload_version,
+      environment:run.environment||report.execution?.environment,
+      target:run.target||report.target,
+      mode:run.mode||report.execution?.mode,
+    });
+    setComparability(metadata([a,reports[0]]),metadata([b,reports[1]]));
+    const baseline=new Map((reports[0].snapshot?.per_endpoint||[]).map(item=>[item.name,item.p95_ms]));
+    const rows=(reports[1].snapshot?.per_endpoint||[]).flatMap(item=>{
+      const before=baseline.get(item.name),after=item.p95_ms;
+      return Number.isFinite(before)&&Number.isFinite(after)?[{name:item.name,before,after,delta:after-before}]:[];
+    }).sort((left,right)=>right.delta-left.delta);
+    host.innerHTML=rows.length?'<h3>Endpoint p95 changes</h3><table><thead><tr><th>Endpoint</th><th>Baseline</th><th>Candidate</th><th>Change</th></tr></thead><tbody>'+
+      rows.map(row=>'<tr><th scope="row">'+esc(row.name)+'</th><td>'+row.before.toFixed(2)+' ms</td><td>'+row.after.toFixed(2)+
+        ' ms</td><td>'+(row.delta>0?'+':'')+row.delta.toFixed(2)+' ms</td></tr>').join('')+'</tbody></table>':
+      '<p class="muted">No matching endpoints with p95 measurements.</p>';
+  }catch{
+    if(selection===comparisonSelection){
+      setComparability(a,b);
+      host.textContent='Endpoint results are unavailable for this comparison.';
+    }
+  }
+}
+
 async function rerunReport(){
   if(!reportContext?.planId)return;
   const context=reportContext;
@@ -3152,6 +3380,36 @@ async function openSavedReport(id){
   }catch(e){ alert('Error opening report: '+e.message); }
 }
 
+// An empty Test choice creates a report-only test from the artifact alone.
+export function syncCiSummaryTarget(form){
+  const nameField=form?.querySelector('#ciSummaryNameField');
+  if(nameField)nameField.hidden=Boolean(form.elements.plan_id.value);
+}
+
+export async function importCiSummary(form){
+  const projectId=currentProject?.project_id;
+  if(!projectId)return;
+  const status=form.querySelector('[role="status"]');
+  const button=form.querySelector('button[type="submit"]');
+  if(button.disabled)return;
+  const data=new FormData(form);
+  const artifactOnly=!data.get('plan_id');
+  data.delete(artifactOnly?'plan_id':'test_name');
+  setWorkflowBusy(button,true);
+  status.textContent='Importing k6 summary…';
+  try{
+    const path=artifactOnly?'/imported-results':'/ci-results';
+    const result=await requestJson('/api/projects/'+encodeURIComponent(projectId)+path,{method:'POST',body:data});
+    if(currentProject?.project_id!==projectId||!form.closest('.view')?.classList.contains('show'))return;
+    status.textContent=result.reused?'This result was already imported.':
+      artifactOnly?'Result imported into a report-only test. Create a test to plan and run load.':'CI result imported.';
+    form.elements.file.value='';
+    if(artifactOnly){form.elements.test_name.value='';void loadPlans(true);}
+    await openSavedReport(result.run_id);
+  }catch(error){status.textContent=error.message;}
+  finally{setWorkflowBusy(button,false);}
+}
+
 async function loadPlans(background=false){
   const project=currentProject;
   if(!project)return;
@@ -3198,6 +3456,14 @@ function renderProjectTests(plans){
   const search=document.getElementById('projectTestSearch');
   const status=document.getElementById('projectTestListStatus');
   const body=document.querySelector('#plansTable tbody');
+  const ciTest=document.getElementById('ciSummaryTest');
+  if(ciTest){
+    const selected=ciTest.value;
+    ciTest.innerHTML='<option value="">New test from this result</option>'+plans.filter(plan=>plan.origin!=='imported_result').map(plan=>
+      '<option value="'+esc(plan.plan_id)+'">'+esc(plan.test_name||plan.goal||'Saved test')+'</option>').join('');
+    if(plans.some(plan=>plan.plan_id===selected&&plan.origin!=='imported_result'))ciTest.value=selected;
+    syncCiSummaryTarget(ciTest.form);
+  }
   const render=()=>{
     const query=search.value.trim().toLowerCase();
     const matches=plans.filter(plan=>[plan.test_name,plan.goal,plan.target]
@@ -3206,11 +3472,17 @@ function renderProjectTests(plans){
       matches.length+' of '+plans.length+' saved tests';
     body.innerHTML=matches.map(plan=>'<tr><td><strong>'+esc(plan.test_name||plan.goal||'Saved test')+
       '</strong><span class="project-test-target">'+esc(plan.target||'')+'</span>'+
-      (plan.goal&&plan.goal!==plan.test_name?'<small>'+esc(plan.goal)+'</small>':'')+
-      '</td><td>'+(plan.script_count?'<button class="btn ghost sm" data-version-test="'+esc(plan.plan_id)+'">View history</button>':'—')+'</td><td><button class="btn ghost sm" data-open-test="'+
-      esc(plan.plan_id)+'">Resume test</button>'+
-      (plan.latest_report?'<div class="project-latest-report"><button class="btn ghost sm" type="button" data-latest-test-report="'+
-        esc(plan.latest_report.run_id)+'">Latest report</button>'+sdVerdict(plan.latest_report.verdict)+'</div>':'')+
+      (plan.origin==='imported_result'?'<small>Imported k6 result · report only, no request plan</small>':
+        plan.goal&&plan.goal!==plan.test_name?'<small>'+esc(plan.goal)+'</small>':'')+
+      '</td><td class="project-test-verdict">'+(plan.latest_report?latestOutcomeBadge(plan.latest_report):'<span class="muted">—</span>')+
+      '</td><td class="project-test-action-cell"><div class="project-test-actions">'+(plan.origin==='imported_result'?
+      (plan.latest_report?'<button class="btn ghost sm" type="button" data-latest-test-report="'+esc(plan.latest_report.run_id)+'">Open report</button>':''):
+      '<button class="btn ghost sm" type="button" data-open-test="'+
+      esc(plan.plan_id)+'">'+(plan.script_count?'Verify script':'Resume review')+'</button>')+
+      (plan.origin!=='imported_result'&&(plan.script_count||plan.latest_report)?'<div class="project-test-secondary">'+
+        (plan.script_count?'<button type="button" data-version-test="'+esc(plan.plan_id)+'" aria-label="View script history">History</button>':'')+
+        (plan.latest_report?'<button type="button" data-latest-test-report="'+esc(plan.latest_report.run_id)+'" aria-label="Open latest report">Report</button>':'')+
+        '</div>':'')+'</div>'+
       '</td></tr>').join('')||
       '<tr><td colspan="3" class="workspace-list-empty">'+
       (plans.length?'No tests match your search.':'Create a test or import a script to get started.')+'</td></tr>';
@@ -3278,7 +3550,8 @@ async function openPlan(id, saved){
   document.getElementById('scriptEdit').style.display='none';
   document.getElementById('editNote').style.display='none';
   document.getElementById('scriptOut').style.display='';
-  currentPlanId=id; planModel=j.load_model; planRationale=''; setReviewSources(j.review_sources);
+  document.getElementById('reviewDraftStatus').textContent='';
+  currentPlanId=id; planModel=j.load_model; planRationale=''; draftEvidence={id,original:j.ai_draft,assumptions:j.assumptions||[]}; setReviewSources(j.review_sources);
   renderPlanForm(); renderRawFromModel();
   document.getElementById('guardrailBadge').style.display='none';
   document.getElementById('planEval').style.display='none';
@@ -3403,13 +3676,13 @@ async function importEndpoints(){
     if(j.base_url){ document.getElementById('target').value=j.base_url; }
     // clear existing endpoints and add imported
     document.getElementById('endpoints').innerHTML='';
-    (j.endpoints||[]).forEach(e=>addEndpoint(e.method, e.path, e.example_body?JSON.stringify(e.example_body):''));
+    (j.endpoints||[]).forEach(e=>addEndpoint(e.method, e.path, e.example_body?JSON.stringify(e.example_body):'',e));
     info.className='note ok';
     let msg=`📥 Imported <b>${j.endpoints.length}</b> endpoints from ${j.source}`;
     if(j.base_url) msg+=` · target set to <code class="k">${esc(j.base_url)}</code>`;
-    if(j.warnings&&j.warnings.length) msg+=`<br><span class="muted">${j.warnings.join('; ')}</span>`;
+    if(j.warnings&&j.warnings.length) msg+=`<br><span class="muted">${esc(j.warnings.join('; '))}</span>`;
     info.innerHTML=msg;
-    document.getElementById('impdz').innerHTML='📥 '+input.files[0].name+' — click to re-import';
+    document.getElementById('impdz').textContent='📥 '+input.files[0].name+' — click to re-import';
   }catch(e){ info.className='note err'; info.textContent='Import error: '+e.message; }
 }
 
@@ -3475,6 +3748,48 @@ async function uploadExisting(){
 }
 
 /* ---------- validate script (syntax/configuration; no traffic) ---------- */
+export function applyDescribePreset(name){
+  const presets={Smoke:['constant-vus','ramp',1,10],Average:['users','ramp',10,60],Stress:['users','stress',20,120],Spike:['users','spike',20,60],Soak:['users','soak',5,600]};
+  const values=presets[name];
+  if(!values)return;
+  ['draftSchedule','profileType','maxUsers','duration'].forEach((id,i)=>document.getElementById(id).value=values[i]);
+  for(const id of ['draftRampUp','draftHold','draftRampDown'])document.getElementById(id).value='';
+  updateDescribeWorkload();
+}
+export async function assistScript(action){
+  const planId=currentPlanId, scriptId=currentScriptId, script=currentScriptText();
+  const out=document.getElementById('scriptAssistantOutput');
+  const fidelity=document.getElementById('scriptFidelity');
+  const clearFidelity=()=>{if(fidelity){fidelity.replaceChildren();fidelity.hidden=true;}};
+  out.textContent='Reading the script…';
+  clearFidelity();
+  try{
+    const result=await requestJson(action==='extract'?'/api/scripts/extract-plan':'/api/scripts/explain',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({script,kind:'k6',target_base_url:planModel?.target_base_url,test_name:planModel?.test_name})
+    });
+    if(scriptId!==currentScriptId||planId!==currentPlanId||script!==currentScriptText())return;
+    out.textContent=[result.ai_summary||result.summary,...(result.notes||[]),...(result.warnings||[])].filter(Boolean).join(' ');
+    if(action==='extract'){
+      out.append(document.createTextNode(' Review the extracted requests and assumptions before generating a new version. '));
+      const review=document.createElement('button');
+      review.className='btn ghost sm';review.textContent='Open extracted draft in Review';
+      review.onclick=()=>{
+        if(scriptId!==currentScriptId||planId!==currentPlanId||script!==currentScriptText())return;
+        planModel=result.load_model;resetReviewState();renderPlanForm();goStep(2);out.replaceChildren();clearFidelity();
+      };
+      out.append(review);
+      // Migration fidelity: what the draft preserves, changes or cannot represent, before it is accepted.
+      if(fidelity&&Array.isArray(result.fidelity)&&result.fidelity.length){
+        const {fidelityTableHtml}=await import('./migrationFidelity');
+        if(scriptId!==currentScriptId||planId!==currentPlanId||script!==currentScriptText())return;
+        fidelity.innerHTML=fidelityTableHtml(result.fidelity);
+        fidelity.hidden=false;
+      }
+    }
+  }catch(e){out.textContent=e.message;}
+}
+
 async function doValidate(){
   const button=document.getElementById('validateBtn');
   if(button.disabled) return;
@@ -3489,12 +3804,22 @@ async function doValidate(){
     if(!r.ok) throw new Error(j.detail||j.message||'Script validation failed');
     if(j.ok){
       el.className='note ok';
-      el.innerHTML='✅ <b>Script validation passed</b> — syntax and configuration checked without sending traffic. Use Verify test to exercise the configured journeys.';
+      el.innerHTML='<b>Syntax and configuration are valid.</b> No traffic was sent.';
     } else if(j.status==='k6_missing'){
-      el.className='note warn'; el.textContent='⚠ '+j.message;
+      el.className='note warn'; el.textContent=j.message;
     } else {
       el.className='note err';
-      el.innerHTML='🔴 <b>Script failed validation</b> — fix this before a full run:<br><pre style="margin:6px 0 0;max-height:160px;font-size:11px">'+esc(j.detail||j.message)+'</pre>';
+      el.innerHTML='<b>Script failed validation.</b> Fix this before a full run:<br><pre style="margin:6px 0 0;max-height:160px;font-size:11px">'+esc(j.detail||j.message)+'</pre>';
+      const help=document.createElement('button');
+      help.className='btn ghost sm';help.textContent='Explain validation error';
+      help.onclick=async()=>{
+        help.disabled=true;
+        try{
+          const result=await requestJson('/api/validation/explain',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({errors:[j.detail||j.message]})});
+          help.replaceWith(document.createTextNode(result.items.map(item=>[item.explanation,item.suggested_fix].filter(Boolean).join(' ')).join(' ')));
+        }catch(error){help.disabled=false;help.textContent=error.message+' · Retry';}
+      };
+      el.append(help);
     }
   }catch(e){ el.className='note err'; el.textContent='Validation error: '+e.message; }
   finally{ setWorkflowBusy(button,false); }
@@ -3522,6 +3847,7 @@ export async function updateVerifyExecution(){
     const execution=result.execution||{};
     const generated=execution.generated===true&&!execution.script_edited;
     const label=[
+      ['Question this test answers',generated&&currentPlanId&&planModel?intentQuestion(planModel.test_intent):null],
       ['Saved script',document.getElementById('scriptMeta').textContent],
       ['Target configured in the plan',result.target],
       ['Environment',execution.environment],
@@ -3591,13 +3917,12 @@ async function doPreflight(){
       return;
     }
     const rows=j.results.map(x=>{
-      const dot = x.ok ? '🟢' : '🔴';
       const status = [x.status, x.error].filter(Boolean).join(' · ') || 'no response';
-      return `${dot} <b>${esc(x.method)}</b> ${esc(x.path)} → ${esc(status)}`;
+      return `<span class="pf-result ${x.ok?'ok':'fail'}">${x.ok?'OK':'Failed'}</span> <b>${esc(x.method)}</b> ${esc(x.path)} → ${esc(status)}`;
     }).join('<br>');
     el.className = j.all_ok ? 'note ok' : 'note warn';
-    el.innerHTML = `<div><b>Pre-flight: ${j.ok}/${j.total} endpoints responded OK</b>` +
-      (j.all_ok ? ' — endpoint requests succeeded; review authentication and response checks before running.' : ' — check the failures below before a full run.') +
+    el.innerHTML = `<div><b>${j.ok}/${j.total} endpoints responded OK.</b>` +
+      (j.all_ok ? '' : ' Check the failures below before a full run.') +
       `<div style="margin-top:6px">${rows}</div></div>`;
   }catch(e){ el.className='note err'; el.textContent='Verification error: '+e.message; }
   finally{
@@ -3649,6 +3974,9 @@ const VIEW_META={
   history:['Project workspace','Manage this project’s tests, Git framework, and reports.'],
   monitoring:['Monitoring','Your Grafana, Datadog and other dashboards in one place'],
   activity:['Activity','Audit log and AI call traces'],
+  'external-run':['Pipeline run','Where it ran, its progress and its report'],
+  runs:['Runs','Every local and CI run in this project'],
+  integrations:['Integrations','Connect Git repositories and receive CI results'],
 };
 export function openHomeAction(action){
   if(!currentProject){
@@ -3661,6 +3989,7 @@ export function openHomeAction(action){
   else if(action==='dashboard')showView('dashboard');
 }
 function markNavigation(view){
+  if(view==='external-run')view='runs';
   document.querySelectorAll('.sb-item').forEach(button=>{
     const active=button.dataset.view===view;
     button.classList.toggle('active',active);
@@ -3668,40 +3997,37 @@ function markNavigation(view){
     else button.removeAttribute('aria-current');
   });
 }
-export function showView(v){
-  if(['dashboard','history'].includes(v)&&!currentProject){showError('Open a project first.');v='projects';}
+export function showView(v,comparison=false){
+  if(['dashboard','history','runs'].includes(v)&&!currentProject){showError('Open a project first.');v='projects';}
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('show', s.id==='view-'+v));
+  window.dispatchEvent(new Event('perfagent:verify-execution'));
+  syncRunnerPicker();
   markNavigation(v);
-  const m=VIEW_META[v]||VIEW_META.create;
+  const m=comparison?['Compare runs','Review two saved runs side by side.']:VIEW_META[v]||VIEW_META.create;
+  const projectsView=document.getElementById('view-projects');
+  if(projectsView.classList.contains('project-settings-view')){
+    projectsView.classList.remove('project-settings-view');
+    document.getElementById('projectForm').style.display='none';
+  }
+  const comparisonPage=document.getElementById('runComparisonPage');
+  if(comparisonPage){
+    comparisonPage.hidden=!comparison;
+    document.getElementById('dashboardOverview').hidden=comparison;
+  }
+  if(!comparison){comparisonRequest++;comparisonSelection++;}
   document.getElementById('viewTitle').textContent=m[0];
   document.getElementById('viewSub').textContent=m[1];
   if(v==='projects')loadProjects();
-  if(v==='dashboard'){loadProjectSummary();loadDashboardTests();loadStakeholder();}
+  if(v==='dashboard'){loadProjectSummary();if(!comparison){loadDashboardTests();loadStakeholder();}}
   if(v==='history'){ loadPlans(); loadRuns(); }
   if(v==='activity'){ loadAudit(); loadTraces(); }
   if(v==='monitoring') monRender();
   closeMobNav();
   if(document.documentElement.dataset.tour!=='true')window.scrollTo({top:0,behavior:'smooth'});
 
-publishView(v);
+if(!comparison)publishView(v);
 }
 
-let workspaceRefreshTimer=null;
-function refreshVisibleWorkspace(){
-  if(document.hidden)return;
-  const view=document.querySelector('.view.show');
-  const focused=document.activeElement;
-  if(!view||view.contains(focused)&&focused.matches('input,select,textarea,button,a,summary,[tabindex]'))return;
-  if(view.id==='view-dashboard'&&currentProject){
-    loadStakeholder(dashboardOffset,true);
-  }else if(view.id==='view-history'&&currentProject){
-    loadPlans(true);
-    if(document.querySelector('.project-reports')?.open)loadRuns(true);
-  }else if(view.id==='view-activity'){
-    loadAudit(true);
-    loadTraces(true);
-  }
-}
 function toggleSidebar(){
   const sidebar=document.getElementById('sidebar');
   const collapsed=sidebar.classList.toggle('collapsed');
@@ -3781,8 +4107,8 @@ function monRender(){
       <div class="monitor-head">
         <div><h4>${esc(tool)}</h4><p class="url">${esc(new URL(url).host)}</p></div>
         <div class="btnrow">
-          <button type="button" class="btn ghost sm" data-monitor-preview="${index}">Preview</button>
-          <a class="btn ghost sm" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open in new tab</a>
+          <a class="btn sm" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open in new tab</a>
+          <button type="button" class="btn ghost sm" data-monitor-preview="${index}">Try embedded preview</button>
           <button type="button" class="btn ghost sm" data-monitor-remove="${index}">Remove</button>
         </div>
       </div>
@@ -3797,7 +4123,7 @@ function monRender(){
     button.onclick=()=>{
       const open=preview.hidden;
       preview.hidden=!open;
-      button.textContent=open?'Close preview':'Preview';
+      button.textContent=open?'Close preview':'Try embedded preview';
       button.setAttribute('aria-expanded',String(open));
       preview.replaceChildren();
       if(!open)return;
@@ -3903,7 +4229,86 @@ export async function loadProjects(){
     if(retry) retry.disabled=false;
   }
 }
+const projectRunnerChoices=new Map();
+let connectedRunnerPlan;
+let connectionProject;
+let connectionRequest;
+let connectedRepository = '';
+let azureAvailable = false;
+export function azureRunnerAvailable(){return azureAvailable;}
+export function runnerProject(){ return currentProject; }
+export function githubRepository(){ return connectedRepository; }
+
+function loadProjectConnection(force=false){
+  const id=currentProject?.project_id;
+  if(!document.getElementById('workspaceRunner') || (!force && id===connectionProject))return;
+  connectionProject=id;
+  connectionRequest?.abort();
+  connectedRepository='';
+  azureAvailable=false;
+  const notify=()=>{
+    syncRunnerPicker();
+    window.dispatchEvent(new Event('perfagent:runner-connections'));
+  };
+  notify();
+  if(!id)return;
+  const request=new AbortController();
+  connectionRequest=request;
+  fetch('/api/projects/'+encodeURIComponent(id)+'/azure-pipelines',{signal:request.signal}).then(r=>r.ok?r.json():null).then(link=>{if(!request.signal.aborted){azureAvailable=Boolean(link?.organization);notify();}}).catch(()=>{});
+  fetch('/api/projects/'+encodeURIComponent(id)+'/github-connection',{signal:request.signal})
+    .then(response=>response.ok?response.json():null)
+    .then(link=>{
+      if(request.signal.aborted)return;
+      connectedRepository=link?.repository||'';
+      notify();
+    }).catch(()=>{});
+}
+window.addEventListener('perfagent:connection-updated',()=>loadProjectConnection(true));
+
+function githubRunnerAvailable(){
+  return Boolean(connectedRepository || (connectedRunnerPlan && connectedRunnerPlan===verifyExecutionPlanId()));
+}
+
+function syncRunnerPicker(){
+  const picker=document.getElementById('workspaceRunner');
+  if(!picker)return;
+  const available=githubRunnerAvailable();
+  const external=picker.querySelector('option[value="github"]');
+  external.hidden=external.disabled=!available;
+  picker.title=connectedRepository ? 'Connected to '+connectedRepository : 'Run destination';
+  picker.options[0].textContent='Local · this PerfAgent machine';
+  external.textContent=connectedRepository ? 'GitHub Actions · '+connectedRepository : 'GitHub Actions';
+  picker.hidden=!currentProject;
+  const azure=picker.querySelector('option[value="azure"]');
+  azure.hidden=azure.disabled=!azureAvailable;
+  picker.disabled=!available&&!azureAvailable;
+  picker.value=preferredProjectRunner();
+}
+
+export function setGithubRunnerAvailability(planId, available){
+  if(available&&planId===verifyExecutionPlanId())connectedRunnerPlan=planId;
+  else if(connectedRunnerPlan===planId)connectedRunnerPlan=undefined;
+  syncRunnerPicker();
+}
+
+export function preferredProjectRunner(){
+  if(azureAvailable && projectRunnerChoices.get(currentProject?.project_id)==='azure')return 'azure';
+  if(!githubRunnerAvailable())return 'local';
+  const id=currentProject?.project_id;
+  const choice=(id&&projectRunnerChoices.get(id))||currentProject?.default_runner;
+  return choice==='github'?'github':'local';
+}
+
+export function chooseProjectRunner(value){
+  if(!currentProject||!['local','github','azure'].includes(value)||(value==='azure'&&!azureAvailable)||(value==='github'&&!githubRunnerAvailable()))return;
+  projectRunnerChoices.set(currentProject.project_id,value);
+  const picker=document.getElementById('workspaceRunner');
+  if(picker)picker.value=value;
+}
+
 function renderProjectContext(){
+  loadProjectConnection();
+  syncRunnerPicker();
   document.getElementById('activeProject').style.display=currentProject?'block':'none';
   document.getElementById('activeProjectName').textContent=currentProject?.name||'';
   document.getElementById('activeProjectDescription').textContent=currentProject?.description||'';
@@ -3919,12 +4324,20 @@ function selectProject(id){
   if(search) search.value='';
   renderProjectContext();showView(currentProject&&search?'history':'projects');
 }
+export function openProjectSettings(){
+  if(currentProject)editProject(currentProject);
+  else {showView('projects');document.getElementById('projectSearch')?.focus();}
+}
 function editProject(project=null){
   editingProjectId=project?.project_id||null;showView('projects');
+  if(project)markNavigation('settings');
+  document.getElementById('view-projects').classList.toggle('project-settings-view',Boolean(project));
   document.getElementById('projectForm').style.display='block';
-  document.getElementById('projectFormTitle').textContent=project?'Project settings':'Create project';
-  const fields={projectName:'name',projectDescription:'description',projectTarget:'target_url',projectEnvironment:'environment',projectRepo:'repo_url',projectBranch:'branch',projectFramework:'framework_name'};
-  Object.entries(fields).forEach(([id,key])=>document.getElementById(id).value=project?.[key]??({environment:'staging',branch:'main'}[key]||''));
+  const title=document.getElementById('projectFormTitle');
+  title.textContent=project?'Project settings':'Create project';
+  title.focus();
+  const fields={projectName:'name',projectDescription:'description',projectTarget:'target_url',projectEnvironment:'environment',projectRepo:'repo_url',projectBranch:'branch',projectFramework:'framework_name',projectDefaultRunner:'default_runner'};
+  Object.entries(fields).forEach(([id,key])=>document.getElementById(id).value=project?.[key]??({environment:'staging',branch:'main',default_runner:'local'}[key]||''));
   document.querySelectorAll('.projectCi').forEach(c=>c.checked=(project?.ci||['jenkins']).includes(c.value));
   document.getElementById('projectSaveStatus').textContent='';
 
@@ -3935,10 +4348,21 @@ async function saveProject(){
   const status=document.getElementById('projectSaveStatus');status.textContent='Saving project…';
   try{
     const body={name:document.getElementById('projectName').value.trim(),description:document.getElementById('projectDescription').value.trim(),target_url:document.getElementById('projectTarget').value.trim(),environment:document.getElementById('projectEnvironment').value.trim(),repo_url:document.getElementById('projectRepo').value.trim(),branch:document.getElementById('projectBranch').value.trim()||'main',framework_name:document.getElementById('projectFramework').value.trim(),ci:[...document.querySelectorAll('.projectCi:checked')].map(c=>c.value)};
+    const runnerChoice=document.getElementById('projectDefaultRunner').value;
+    body.default_runner=runnerChoice==='github'?'github':'local';
+    const configureRunner=runnerChoice!=='local'&&(!editingProjectId||runnerChoice!=='github');
     if(!body.name)throw Error('Enter a project name.');
     currentProject=await projectApi('/api/projects'+(editingProjectId?'/'+editingProjectId:''),{method:editingProjectId?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    projectRunnerChoices.delete(currentProject.project_id);
     document.getElementById('projectForm').style.display='none';await loadProjects();
+    renderProjectContext();
+    if(configureRunner&&!importAfterProject){
+      showView('integrations');
+      publishRoute(projectPath()+'/integrations?setup='+encodeURIComponent(runnerChoice));
+      return;
+    }
     if(importAfterProject){importAfterProject=false;startProjectImport('git');}
+    else if(editingProjectId){showView('history');}
   }catch(e){status.textContent=e.message;}
 
 if(currentProject && document.getElementById('view-projects').classList.contains('show') && document.getElementById('projectForm').style.display==='none') publishRoute('/projects/' + encodeURIComponent(currentProject.project_id));
@@ -3951,6 +4375,7 @@ function showNewTestForm(){
 if(currentProject) publishRoute('/projects/' + encodeURIComponent(currentProject.project_id) + '/tests/new');
 }
 function startNamedTest(){
+  document.getElementById('describeDraftStatus').textContent='';
   document.getElementById('verifyRerunNotice').hidden=true;
   if(!currentProject)return;
   const name=document.getElementById('newTestName').value.trim();if(!name){showError('Give this test a name first.');return;}
@@ -3960,9 +4385,16 @@ function startNamedTest(){
   document.getElementById('draftP95').value='';
   document.getElementById('draftErrorRate').value='';
   window.dispatchEvent(new Event('perfagent:reset-traffic'));
+  document.getElementById('draftCheckGoal').value='';
+  delete document.getElementById('draftCheckGoal').dataset.intentTemplate;
+  document.getElementById('draftTestIntent').value='';
+  syncTestIntentChoice();
+  document.getElementById('draftTestIntentStatus').textContent='';
+  document.getElementById('draftRampRate').checked=true;
   delete document.getElementById('draftRequestRate').dataset.trafficRate;
   document.getElementById('draftSchedule').value='users';
   for(const id of ['draftRequestRate','draftJourneyRate','draftRampUp','draftHold','draftRampDown']) document.getElementById(id).value='';
+  updateDescribeWorkload();
   document.getElementById('endpoints').replaceChildren();
   addEndpoint();
   document.getElementById('goal').value=document.getElementById('newTestPurpose').value.trim();
@@ -4040,11 +4472,11 @@ function showError(message){
 function getSelectedBaseline(){try{return localStorage.getItem('perfagent.baseline')||null;}catch(e){return null;}}
 function selectReportBaseline(){
   if(!reportContext?.savedId)return;
-  try{localStorage.setItem('perfagent.baseline',reportContext.savedId);document.getElementById('baselineSelection').textContent='Selected baseline: '+reportContext.savedId.slice(0,8);}
+  try{localStorage.setItem('perfagent.baseline',reportContext.savedId);document.getElementById('baselineSelection').textContent='Next run will be compared with '+reportContext.savedId.slice(0,8)+'.';}
   catch(e){showError('Baseline preference could not be saved.');}
 }
 function clearSelectedBaseline(){
-  try{localStorage.removeItem('perfagent.baseline');document.getElementById('baselineSelection').textContent='Automatic baseline: previous matching workload.';}
+  try{localStorage.removeItem('perfagent.baseline');document.getElementById('baselineSelection').textContent='Comparing with the previous matching run.';}
   catch(e){showError('Could not clear the selected baseline.');}
 }
 function setTrafficRate(){
@@ -4055,7 +4487,17 @@ function setTrafficRate(){
   planModel.load_profile.arrival_rate=raw?rate:null;
   planModel.load_profile.pre_allocated_vus=vus;renderRawFromModel();renderSummary();
 }
-function environmentPresets(){try{return JSON.parse(localStorage.getItem('perfagent.environments')||'{}');}catch(e){return {};}}
+const environmentPresetKey='perfagent.environments';
+export function environmentPresets(){
+  try{
+    const saved=JSON.parse(localStorage.getItem(environmentPresetKey)||'{}');
+    return Object.fromEntries(Object.entries(saved||{}).filter(([,entry])=>typeof entry?.target==='string'));
+  }catch{return {};}
+}
+export function storeEnvironmentPresets(presets){
+  localStorage.setItem(environmentPresetKey,JSON.stringify(presets));
+  renderEnvironmentPresets();
+}
 function renderEnvironmentPresets(){
   document.getElementById('environmentPreset').innerHTML='<option value="">Saved environments</option>'+Object.keys(environmentPresets()).map(name=>'<option value="'+esc(name)+'">'+esc(name)+'</option>').join('');
 }
@@ -4063,8 +4505,8 @@ function saveEnvironmentPreset(){
   if(!planModel)return;
   const name=document.getElementById('environment').value.trim(),target=document.getElementById('pfTarget').value.trim();
   if(!name||!/^https?:\/\//.test(target)){showError('Enter an environment name and full target URL first.');return;}
-  const presets=environmentPresets();presets[name]={target};
-  try{localStorage.setItem('perfagent.environments',JSON.stringify(presets));renderEnvironmentPresets();}
+  const presets={...environmentPresets(),[name]:{target}};
+  try{storeEnvironmentPresets(presets);}
   catch(e){showError('Could not save the environment.');}
 }
 function useEnvironmentPreset(){
@@ -4078,13 +4520,14 @@ async function checkReadiness(){
     await ensureScriptId();if(!currentScriptId)throw Error('Generate or import a script first.');
     const r=await fetch('/api/scripts/'+encodeURIComponent(currentScriptId)+'/readiness'),j=await r.json();if(!r.ok)throw Error(j.detail||'Readiness check failed.');
     const x=j.execution;
+    el.className=j.checks.every(c=>c.ok)?'note ok':'note warn';
     el.innerHTML='<b>Before you run</b><ul>'+j.checks.map(c=>'<li>'+esc(c.name)+': '+(c.ok?'Ready':'Review')+' — '+esc(c.detail)+'</li>').join('')+'</ul><p>'+
       (x.generated&&!x.script_edited&&x.executor?esc(x.executor)+' · ':'')+esc(x.duration_seconds)+' seconds'+
       (x.planned_iterations!=null&&!x.script_edited?' max · '+esc(x.planned_iterations)+' planned iterations':'')+
       ' · '+esc(x.peak_users)+(x.executor==='ramping-arrival-rate'?' preallocated VUs':' peak users')+
       (x.arrival_rate?' · '+esc(formatJourneyRate(x.arrival_rate))+' journey starts/s':'')+
       (x.target_request_rate?' · '+esc(x.target_request_rate)+' target HTTP requests/s':'')+
-      '</p><p>Verify test exercises the configured k6 journeys and checks with one virtual user. Validate checks script syntax without sending traffic.</p>';
+      '</p>';
   }catch(e){el.className='note err';el.textContent=e.message;}
 }
 const releaseStates={ready:'Ready',blocked:'Blocked',needs_evidence:'Needs evidence'};
@@ -4101,6 +4544,7 @@ function releaseDecisionMarkup(decision,titleId){
   const metadata=decision.baseline_id?[
     ['Environment',decision.environment||'Unlabeled'],
     ['Baseline',decision.baseline_release||decision.baseline_id.slice(0,8)],
+    ['Baseline run', decision.baseline_id],
     ['Candidate',decision.candidate_id===decision.baseline_id?null:decision.candidate_release||decision.candidate_id.slice(0,8)],
     ['Average load',decision.candidate_rps==null?null:releaseNumber(decision.candidate_rps,'req/s')],
     ['Planned load',decision.target_rps==null?null:releaseNumber(decision.target_rps,'req/s')],
@@ -4108,7 +4552,7 @@ function releaseDecisionMarkup(decision,titleId){
   const p95=decision.p95_comparison;
   const endpoint=decision.largest_endpoint_increase;
   return `<div class="release-hero">
-    <div class="release-heading"><h2 id="${titleId}">Release readiness</h2><span class="pill ${resultClass}">${state}</span></div>
+    <div class="release-heading"><h2 id="${titleId}">Release decision</h2><span class="pill ${resultClass}">${state}</span></div>
     <p class="release-headline">${esc(decision.reason)}</p>
     </div>
     ${p95||endpoint?`<dl class="release-evidence">
@@ -4133,14 +4577,36 @@ function renderReleaseReport(report){
   const details=panel.querySelector('#reportReleasePolicy'), form=panel.querySelector('form');
   const status=panel.querySelector('#releasePolicyStatus'), button=form.querySelector('button');
   const id=reportContext.savedId;
-  details.open=false;
-  details.hidden=!(id&&report.plan_id&&report.status==='finished'&&report.verdict?.overall_passed===true&&
-    report.execution?.workload_version&&(report.execution?.mode||'full')==='full'&&report.snapshot?.requests>0&&
-    !report.snapshot?.dropped_iterations);
+  const imported=report.execution?.source==='ci_summary'&&report.execution.mode==='external';
+  const hasWorkload=Boolean(report.execution?.workload_version);
+  // Say why a run cannot be the baseline instead of hiding the option.
+  const mode=report.execution?.mode||'full';
+  const blockers=[
+    !id||!report.plan_id?'it is not saved to a test':null,
+    report.status!=='finished'?'it did not finish ('+(report.status||'unknown')+')':null,
+    mode==='smoke'?'it is a smoke test, not the full workload':null,
+    !imported&&mode!=='smoke'&&!hasWorkload?'it has no recorded workload version':null,
+    report.verdict?.overall_passed!==true?'it did not pass its k6 thresholds':null,
+    !(report.snapshot?.requests>0)?'it sent no requests':null,
+    report.snapshot?.dropped_iterations?report.snapshot.dropped_iterations+' iterations were dropped':null,
+  ].filter(Boolean);
+  const hasPolicy=Boolean(decision.baseline_id), isBaseline=hasPolicy&&decision.baseline_id===id;
+  details.hidden=blockers.length>0;
+  details.open=!hasPolicy&&!blockers.length;
+  panel.querySelector('#releaseHowTo').open=!hasPolicy;
+  panel.querySelector('#releasePolicySummary').textContent=isBaseline?'Edit the release budgets for this baseline':
+    hasPolicy?'Make this run the new baseline':'Make this run the baseline and set release budgets';
+  const blocked=panel.querySelector('#releasePolicyBlocked');
+  blocked.hidden=!blockers.length||isBaseline;
+  blocked.textContent=blockers.length?'This run cannot become the baseline because '+blockers.join(', ')+'. '+
+    (hasPolicy?'The current baseline stays in place.':'Run the full workload until it passes its k6 thresholds, then approve that run here.'):'';
   status.textContent='';
   button.disabled=false;
+  button.textContent=isBaseline?'Save budgets':'Approve as baseline and save budgets';
   panel.querySelector('#releasePolicyScope').textContent='Environment '+(decision.environment||'Unlabeled')+
-    '. Set at least one limit. Saving replaces the current baseline and budgets for this test environment.';
+    '. Set at least one limit. Saving replaces the current baseline and budgets for this test environment.'+
+    (imported&&!hasWorkload?' This summary can use absolute limits. For a regression budget, re-export the workflow and run it again to record its workload identity.':'');
+  form.elements.max_p95_regression_percent.disabled=imported&&!hasWorkload;
   for(const field of form.querySelectorAll('input')) field.value=decision.budgets?.[field.name]??'';
   form.onsubmit=async event=>{
     event.preventDefault();
@@ -4181,6 +4647,17 @@ function renderReleaseComparison(panel,decision){
   panel.replaceChildren();
   if(!comparison)return;
   const metrics=[['Throughput','rps','rps','req/s'],['p95 latency','p95','p95_ms','ms'],['Request errors','err','error_percent','%']];
+  if(!comparison.baseline.length&&!comparison.candidate.length){
+    const rows=metrics.map(([label,,key,unit])=>{
+      const before=comparison.baseline_metrics?.[key], after=comparison.candidate_metrics?.[key];
+      return '<tr><th scope="row">'+esc(label)+'</th><td>'+esc(releaseNumber(before,unit))+
+        '</td><td>'+esc(releaseNumber(after,unit))+'</td></tr>';
+    }).join('');
+    panel.innerHTML='<h3>Baseline versus candidate</h3><p class="hint">Aggregate measurements from matching workloads.</p>'+
+      '<div class="table-scroll"><table><thead><tr><th scope="col">Metric</th><th scope="col">Baseline</th>'+
+      '<th scope="col">Candidate</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+    return;
+  }
   const sampleRows=[['Baseline',comparison.baseline],['Candidate',comparison.candidate]].flatMap(([label,points])=>
     points.map(point=>`<tr><th scope="row">${label}</th><td>${esc(releaseNumber(point.t,'s'))}</td>
       <td>${esc(releaseNumber(point.rps,'req/s'))}</td><td>${esc(releaseNumber(point.p95,'ms'))}</td>
@@ -4234,12 +4711,44 @@ function renderReleaseComparison(panel,decision){
 
 function renderReportDetails(j){
   const x=j.execution||{},snap=j.snapshot||{},lat=snap.latency||{};
-  document.getElementById('reportContext').textContent=(x.test_name||'Unnamed test')+' | '+(x.script_name||'Script not recorded')+' | '+(x.endpoint_summary||'Endpoints not recorded')+' | '+(j.status||'Recorded')+' · '+(x.mode||'full')+' · environment: '+(x.environment||'unlabeled')+' · release: '+(x.release_label||'unlabeled')+' · workload: '+(x.workload_version?.slice(0,12)||'not recorded')+' · run comparison reference: '+(j.baseline_id?.slice(0,8)||'none')+(j.message?' · '+j.message:'');
-  document.getElementById('baselineSelection').textContent=getSelectedBaseline()?'Selected baseline: '+getSelectedBaseline().slice(0,8):'Automatic baseline: previous matching workload.';
+  const external=x.source==='ci_summary';
+  let runner='External CI';
+  try {
+    if(new URL(x.pipeline_url).hostname==='github.com' && /\/actions\/runs\/\d+/.test(new URL(x.pipeline_url).pathname))runner='GitHub Actions';
+  }catch{}
+  const source=document.getElementById('reportExecutionSource');
+  source.hidden=!external;
+  source.textContent=x.artifact_only?'Imported k6 result · no PerfAgent plan, workload or approved requirements recorded':
+    external?'Run on '+runner+' · k6 summary imported':'';
+  const diagnosticDetails=document.getElementById('reportDiagnosisDetails');
+  const hasDiagnosis=Boolean(j.baseline||j.diagnostics?.findings?.length||j.diagnostics?.server_metrics?.metrics?.length);
+  diagnosticDetails.hidden=external&&!hasDiagnosis;
+  document.querySelector('a[href="#reportDiagnosisDetails"]').hidden=diagnosticDetails.hidden;
+  document.querySelector('a[href="#reportTimeline"]').hidden=external&&!j.samples?.length;
+  const identity=[
+    ['Test',x.test_name||'Unnamed test'],['Script',x.script_name],['Endpoints',x.endpoint_summary],
+    ['Run',[j.status||'Recorded',x.mode||'full'].join(' · ')],['Environment',x.environment||'Unlabeled'],
+    ['Release',x.release_label||'Unlabeled'],['Commit',x.commit?.slice(0,12)],['Workload',x.workload_version?.replace(/^github:/,'').slice(0,12)],['Comparison reference',j.baseline_id?.slice(0,8)],
+  ];
+  document.getElementById('reportContext').innerHTML='<dl>'+identity.filter(([,value])=>value).map(([label,value])=>
+    '<div><dt>'+label+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl>'+(j.message?'<p>'+esc(j.message)+'</p>':'');
+  const pipelineLink=document.getElementById('reportPipelineLink');
+  pipelineLink.hidden=true;
+  pipelineLink.removeAttribute('href');
+  if(x.source==='ci_summary'&&x.pipeline_url){
+    try{
+      const url=new URL(x.pipeline_url);
+      if(['http:','https:'].includes(url.protocol)&&!url.username&&!url.password){
+        pipelineLink.href=url.href;
+        pipelineLink.hidden=false;
+      }
+    }catch{}
+  }
+  document.getElementById('baselineSelection').textContent=getSelectedBaseline()?'Next run will be compared with '+getSelectedBaseline().slice(0,8)+'.':'Comparing with the previous matching run.';
   const endpoints=[...(snap.per_endpoint||[])].sort((a,b)=>(b.p95_ms||0)-(a.p95_ms||0));
   const formatThreshold=(metric,value)=>{
     if(value==null) return 'Unavailable';
-    if(metric==='error_rate') return Number((value*100).toPrecision(15))+'%';
+    if(metric==='error_rate'||metric==='checks_rate') return Number((value*100).toPrecision(15))+'%';
     if(metric.endsWith('_ms')) return Number(value.toPrecision(8))+' ms';
     return value;
   };
@@ -4277,7 +4786,7 @@ function renderReportDetails(j){
       <tbody>${phaseRows}</tbody>
     </table></div></details>`:'';
   document.getElementById('reportHighlights').innerHTML=`
-    <h2>${thresholdList.some(check=>check.passed===false)?'Thresholds that need attention':'Threshold results'}</h2>
+    <h2>Threshold results</h2>
     <div class="table-scroll"><table>
       <thead><tr><th scope="col">Metric</th><th scope="col">Rule</th><th scope="col">Measured</th><th scope="col">Result</th></tr></thead>
       <tbody>${rules||'<tr><td colspan="4">No evaluated thresholds were recorded for this run.</td></tr>'}</tbody>
@@ -4286,13 +4795,12 @@ function renderReportDetails(j){
     <h3>Measured workload</h3>
     ${executor}${throughputBasis}
     <p>${measurements||'No workload measurements are available for this run.'}</p>
-    <h3>Endpoint ranking</h3>
-    ${endpoints.length?'<label for="reportEndpointMetric">Rank by</label> <select id="reportEndpointMetric"><option value="p95_ms">p95 latency</option><option value="failed">HTTP failures</option><option value="checks_failed">Failed response checks</option></select><ol id="reportEndpointRanking" class="report-endpoint-ranking"></ol>':''}
-    <h3>Endpoint measurements</h3>
+    ${endpoints.length?'<h3>Endpoint ranking</h3><label for="reportEndpointMetric">Rank by</label> <select id="reportEndpointMetric"><option value="p95_ms">p95 latency</option><option value="failed">HTTP failures</option><option value="checks_failed">Failed response checks</option></select><ol id="reportEndpointRanking" class="report-endpoint-ranking"></ol>':''}
+    ${endpointRows?`<h3>Endpoint measurements</h3>
     <div class="table-scroll"><table>
       <thead><tr><th scope="col">Endpoint</th><th scope="col">Requests</th><th scope="col">HTTP failures</th><th scope="col">Failed response checks</th><th scope="col">HTTP status counts</th><th scope="col">p95</th></tr></thead>
-      <tbody>${endpointRows||'<tr><td colspan="6">No endpoint measurements were recorded.</td></tr>'}</tbody>
-    </table></div>${journeyTable}${timing}`;
+      <tbody>${endpointRows}</tbody>
+    </table></div>`:''}${journeyTable}${timing}`;
   const selector=document.getElementById('reportEndpointMetric');
   if(selector){
     const ranking=document.getElementById('reportEndpointRanking');
@@ -4363,7 +4871,8 @@ h1(event){const result=(function(event){beginFrameworkImport()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
 h2(event){const result=(function(event){saveProject()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
-h3(event){const result=(function(event){document.getElementById('projectForm').style.display='none';importAfterProject=false
+h3(event){const result=(function(event){document.getElementById('projectForm').style.display='none';importAfterProject=false;
+  showView(editingProjectId?'history':'projects')
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
 h4(event){const result=(function(event){showNewTestForm()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
@@ -4593,7 +5102,7 @@ h116(event){const result=(function(event){this.parentElement.style.display='none
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
 h117(event){const result=(function(event){closeMobNav()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;}};
-export const actions={goStep,setMode,convApi,convRemember,convRecall,initConversation,convLoadHistory,convPick,convOpen,convNew,convDelete,convShowError,convSetBusy,convBubble,convScroll,convRender,convRenderDraft,convSend,convBuild,convOpenPlan,addEndpoint,openBodyEditor,closeBodyEditor,saveBodyEditor,dynamizeBody,toggleGenMenu,closeGenMenus,insertGen,readEndpoints,loadTools,doPlan,showGuardrail,showPlanEval,refreshUsage,showUsage,openSuggestChecks,closeSuggestChecks,runSuggestChecks,checkLabel,applySuggestedChecks,loadSlaProfiles,applySla,saveSla,renderSummary,stepKey,resetReviewState,renderPlanForm,loadOfProfile,renderLoad,updateLoad,renderConnCount,renderDataCard,uploadData,removeDataFile,scenarioCard,setThink,toggleStep,stepRow,flattenBody,pathLabel,getAt,setAt,delAt,capturedVars,classifyValue,requestDataHtml,fieldRowHtml,genArgsHtml,rdTarget,rdSet,setFieldSource,setFieldFixed,setFieldType,setFieldToken,setFieldGen,setFieldGenArgs,setFieldRaw,delBodyField,addBodyField,setBodyJson,suggestSources,undoSuggest,fetchPreview,previewRequests,setGql,addGql,removeGql,assertRowHtml,setAssert,addAssertion,removeAssertion,setExtract,addExtract,removeExtract,thresholdRow,setRuleMetric,setRuleValue,setWeight,updateWeightBadges,addScenario,forgetOpenSteps,delScenario,addStep,delStep,addThreshold,delThreshold,renderRawFromModel,toggleRaw,esc,doGenerate,attachStoredDataFile,download,setFields,applyIntegrations,showSaved,forgetIntegrations,jkVal,fillIfEmpty,syncJenkinsDefaults,jkAuth,jkCheck,toggleJenkinsSetup,jkSetPill,jenkinsSetup,jenkinsRun,jenkinsPoll,jenkinsDone,renderJenkinsResults,jenkinsStop,setGitExport,loadExportSettings,exportBody,exportReady,secretsNote,exportGit,exportZip,gitSource,gitPost,gitBrowse,renderGitScan,gitImportStart,gitImport,importWholeFramework,gitViewScript,gitUseScript,toggleEditScript,regenScript,currentScriptText,ensureScriptId,runScript,pollRun,stopRun,loadReport,_lineChart,drawTsChart,loadTrend,renderReport,downloadRunLogs,downloadReport,loadTraces,loadAudit,sdFmt,sdVerdict,loadStakeholder,sdDrawTrend,resetDashboardFilters,populateRunComparison,renderRunComparison,rerunReport,loadRuns,openSavedReport,loadPlans,openPlan,importEndpoints,addHeader,readHeaders,loadExistingFile,uploadExisting,doValidate,doPreflight,resetChart,pushChart,drawChart,showView,toggleSidebar,openMobNav,closeMobNav,monLoad,monSave,monAdd,monRemove,monRender,_donut,_bars,projectQuery,projectGitDefaults,projectApi,loadProjects,renderProjectContext,selectProject,editProject,beginFrameworkImport,saveProject,showNewTestForm,startNamedTest,startProjectImport,attachCurrentTest,loadProjectSummary,loadAdminOverview,loadWorkloadProfiles,saveWorkloadProfile,applySavedWorkload,suggestScriptFilename,loadDashboardTests,showError,getSelectedBaseline,selectReportBaseline,clearSelectedBaseline,setTrafficRate,environmentPresets,renderEnvironmentPresets,saveEnvironmentPreset,useEnvironmentPreset,checkReadiness,renderReportDetails};
+export const actions={goStep,renderReleaseReport,setMode,convApi,convRemember,convRecall,initConversation,convLoadHistory,convPick,convOpen,convNew,convDelete,convShowError,convSetBusy,convBubble,convScroll,convRender,convRenderDraft,convSend,convBuild,convOpenPlan,addEndpoint,openBodyEditor,closeBodyEditor,saveBodyEditor,dynamizeBody,toggleGenMenu,closeGenMenus,insertGen,readEndpoints,loadTools,doPlan,showGuardrail,showPlanEval,refreshUsage,showUsage,openSuggestChecks,closeSuggestChecks,runSuggestChecks,checkLabel,applySuggestedChecks,loadSlaProfiles,applySla,saveSla,renderSummary,resetReviewState,renderPlanForm,loadOfProfile,renderLoad,updateLoad,renderConnCount,renderDataCard,uploadData,removeDataFile,fetchPreview,previewRequests,thresholdRow,setRuleMetric,setRuleValue,addScenario,delScenario,addStep,delStep,addThreshold,delThreshold,renderRawFromModel,toggleRaw,esc,doGenerate,attachStoredDataFile,download,setFields,applyIntegrations,showSaved,forgetIntegrations,jkVal,fillIfEmpty,syncJenkinsDefaults,jkAuth,jkCheck,toggleJenkinsSetup,jkSetPill,jenkinsSetup,jenkinsRun,jenkinsPoll,jenkinsDone,renderJenkinsResults,jenkinsStop,setGitExport,loadExportSettings,exportBody,exportReady,secretsNote,exportGit,exportZip,gitSource,gitPost,gitBrowse,renderGitScan,gitImportStart,gitImport,importWholeFramework,gitViewScript,gitUseScript,toggleEditScript,regenScript,currentScriptText,ensureScriptId,runScript,pollRun,stopRun,loadReport,_lineChart,drawTsChart,loadTrend,renderReport,downloadRunLogs,downloadReport,loadTraces,loadAudit,sdFmt,sdVerdict,loadStakeholder,sdDrawTrend,resetDashboardFilters,populateRunComparison,renderRunComparison,rerunReport,loadRuns,openSavedReport,loadPlans,openPlan,importEndpoints,addHeader,readHeaders,loadExistingFile,uploadExisting,doValidate,doPreflight,resetChart,pushChart,drawChart,showView,toggleSidebar,openMobNav,closeMobNav,monLoad,monSave,monAdd,monRemove,monRender,_donut,_bars,projectQuery,projectGitDefaults,projectApi,loadProjects,renderProjectContext,selectProject,editProject,beginFrameworkImport,saveProject,showNewTestForm,startNamedTest,startProjectImport,attachCurrentTest,loadProjectSummary,loadAdminOverview,loadWorkloadProfiles,saveWorkloadProfile,applySavedWorkload,suggestScriptFilename,loadDashboardTests,showError,getSelectedBaseline,selectReportBaseline,clearSelectedBaseline,setTrafficRate,environmentPresets,renderEnvironmentPresets,saveEnvironmentPreset,useEnvironmentPreset,checkReadiness,renderReportDetails};
 let initialized=false,workspaceEvents=null;
 const originalBindings=new Map();
 export async function initialize(){
@@ -4601,8 +5110,6 @@ export async function initialize(){
  initialized=true;
  routeMuted=true;
  workspaceEvents=new AbortController();
- workspaceRefreshTimer=setInterval(refreshVisibleWorkspace,30000);
- document.addEventListener('visibilitychange',refreshVisibleWorkspace,{signal:workspaceEvents.signal});
  const properties={"projects":{configurable:true,get:()=>projects,set:value=>{projects=value;}},
 "currentProject":{configurable:true,get:()=>currentProject,set:value=>{currentProject=value;}},
 "editingProjectId":{configurable:true,get:()=>editingProjectId,set:value=>{editingProjectId=value;}},
@@ -4627,21 +5134,11 @@ export async function initialize(){
 "_suggestTarget":{configurable:true,get:()=>_suggestTarget,set:value=>{_suggestTarget=value;}},
 "_suggested":{configurable:true,get:()=>_suggested,set:value=>{_suggested=value;}},
 "planRationale":{configurable:true,get:()=>planRationale,set:value=>{planRationale=value;}},
-"METHODS":{configurable:true,get:()=>METHODS},
 "_reviewPlanId":{configurable:true,get:()=>_reviewPlanId,set:value=>{_reviewPlanId=value;}},
-"openSteps":{configurable:true,get:()=>openSteps,set:value=>{openSteps=value;}},
-"jsonSteps":{configurable:true,get:()=>jsonSteps,set:value=>{jsonSteps=value;}},
-"advSteps":{configurable:true,get:()=>advSteps,set:value=>{advSteps=value;}},
-"dynUndo":{configurable:true,get:()=>dynUndo,set:value=>{dynUndo=value;}},
 "dataFileInfo":{configurable:true,get:()=>dataFileInfo,set:value=>{dataFileInfo=value;}},
 "dataRowMode":{configurable:true,get:()=>dataRowMode,set:value=>{dataRowMode=value;}},
 "_loadAsked":{configurable:true,get:()=>_loadAsked,set:value=>{_loadAsked=value;}},
 "ROW_MODES":{configurable:true,get:()=>ROW_MODES},
-"GEN_KINDS":{configurable:true,get:()=>GEN_KINDS},
-"GEN_NAMES":{configurable:true,get:()=>GEN_NAMES},
-"GEN_DEFAULT_ARGS":{configurable:true,get:()=>GEN_DEFAULT_ARGS},
-"_rdPaths":{configurable:true,get:()=>_rdPaths,set:value=>{_rdPaths=value;}},
-"CHECK_TYPES":{configurable:true,get:()=>CHECK_TYPES},
 "RULES":{configurable:true,get:()=>RULES},
 "GIT_FIELDS":{configurable:true,get:()=>GIT_FIELDS},
 "JK_FIELDS":{configurable:true,get:()=>JK_FIELDS},
@@ -4709,7 +5206,6 @@ export function dispose(){
   releaseChartRedraw=null;
  if(pollTimer)clearInterval(pollTimer);if(jk.timer)clearInterval(jk.timer);
  if(dashboardFilterTimer)clearTimeout(dashboardFilterTimer);
- if(workspaceRefreshTimer)clearInterval(workspaceRefreshTimer);
  workspaceEvents?.abort();routeMuted=true;queuedRoute='';
  for(const [name,descriptor] of originalBindings){if(descriptor)Object.defineProperty(window,name,descriptor);else delete window[name];}
  originalBindings.clear();initialized=false;
@@ -4729,7 +5225,7 @@ function publishRoute(path){
 }
 function projectPath(){return currentProject?'/projects/'+encodeURIComponent(currentProject.project_id):'/projects';}
 function publishView(view){
-  const path={home:'/workspace',projects:'/projects',admin:'/admin/overview',monitoring:'/monitoring',activity:'/activity',dashboard:projectPath()+'/dashboard',history:projectPath()+'/tests'}[view];
+  const path={home:'/workspace',projects:'/projects',admin:'/admin/overview',monitoring:'/monitoring',activity:'/activity',integrations:currentProject?projectPath()+'/integrations':'/integrations',dashboard:projectPath()+'/dashboard',runs:projectPath()+'/runs',history:projectPath()+'/tests'}[view];
   if(path)publishRoute(path);
 }
 function publishStep(step){
@@ -4802,10 +5298,14 @@ export async function applyRoute(path){
       case 'import-script':startProjectImport('script');break;
       case 'import-git':startProjectImport('git');break;
       case 'dashboard':showView('dashboard');break;
+      case 'compare':await showRunComparison(route.baselineId,route.candidateId);break;
       case 'library':showView('history');break;
       case 'admin':showView('admin');break;
       case 'monitoring':showView('monitoring');break;
+      case 'external-run':showView('external-run');break;
+      case 'runs':showView('runs');break;
       case 'activity':showView('activity');break;
+      case 'integrations':showView('integrations');break;
     }
   }finally{routeMuted=false;}
 }

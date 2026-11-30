@@ -6,6 +6,8 @@ ${VAR}, so Jinja or str.format would fight with it.
 
 from __future__ import annotations
 
+from . import framework_files
+
 
 def _sub(text: str, **values: str) -> str:
     for key, value in values.items():
@@ -50,111 +52,10 @@ results/*
 """
 
 
-RUN_SH = r"""#!/bin/sh
-# Managed by PerfAgent - regenerated on every export, edit environments/ instead.
-#
-# Usage:  sh scripts/run-tests.sh [test-name|all] [environment]
-#   sh scripts/run-tests.sh all dev
-#   sh scripts/run-tests.sh checkout-peak uat
-#
-# Exit code: 0 = every test passed its thresholds, 1 = a test failed or errored,
-# 2 = bad arguments. CI uses this exit code to pass or fail the build.
-set -u
-cd "$(dirname "$0")/.." || exit 2
-
-TEST="${1:-all}"
-ENVIRONMENT="${2:-dev}"
-case "$TEST$ENVIRONMENT" in */*|*..*|*\\*) echo "Invalid test or environment name" >&2; exit 2 ;; esac
-
-ENV_FILE="environments/${ENVIRONMENT}.env"
-if [ ! -f "$ENV_FILE" ]; then
-  echo "Environment file not found: $ENV_FILE" >&2
-  exit 2
-fi
-
-# Load KEY=VALUE lines. Values already set (e.g. CI secrets) are not overridden.
-while IFS= read -r line || [ -n "$line" ]; do
-  line=$(printf '%s' "$line" | tr -d '\r')
-  case "$line" in ''|'#'*) continue ;; esac
-  key=${line%%=*}
-  value=${line#*=}
-  case "$key" in ''|[0-9]*|*[!A-Za-z0-9_]*) echo "Skipping invalid line in $ENV_FILE" >&2; continue ;; esac
-  eval "current=\${$key:-}"
-  if [ -z "$current" ]; then export "$key=$value"; fi
-done < "$ENV_FILE"
-
-command -v k6 >/dev/null 2>&1 || { echo "k6 is not on PATH" >&2; exit 2; }
-mkdir -p results
-
-if [ "$TEST" = "all" ]; then
-  TESTS=$(ls tests)
-else
-  TESTS=$TEST
-fi
-
-status=0
-for t in $TESTS; do
-  if [ ! -f "tests/$t/loadtest.js" ]; then
-    echo "No such test: $t" >&2
-    status=1
-    continue
-  fi
-  echo "=== $t (environment: $ENVIRONMENT) ==="
-  k6 run --summary-export "results/$t-summary.json" "tests/$t/loadtest.js"
-  rc=$?
-  case $rc in
-    0)  echo "PASS   $t" ;;
-    99) echo "FAIL   $t - thresholds breached"; status=1 ;;
-    *)  echo "ERROR  $t - k6 exited with code $rc"; status=1 ;;
-  esac
-done
-exit $status
-"""
-
-
-RUN_PS1 = r"""# Managed by PerfAgent - regenerated on every export, edit environments/ instead.
-# Usage:  pwsh scripts/run-tests.ps1 [-Test all|<name>] [-Environment dev]
-param(
-  [string]$Test = "all",
-  [string]$Environment = "dev"
-)
-# "Continue", not "Stop": Windows PowerShell 5.1 can turn a native program's stderr
-# (k6 logs warnings there) into a terminating error under "Stop", e.g. inside Jenkins.
-# Every failure below is checked explicitly and ends with an exit code instead.
-$ErrorActionPreference = "Continue"
-Set-Location (Join-Path $PSScriptRoot "..")
-
-if ("$Test$Environment" -match '[\\/]|\.\.') { Write-Error "Invalid test or environment name"; exit 2 }
-$envFile = "environments/$Environment.env"
-if (-not (Test-Path $envFile)) { Write-Error "Environment file not found: $envFile"; exit 2 }
-
-foreach ($line in Get-Content $envFile) {
-  $line = $line.Trim()
-  if ($line -eq "" -or $line.StartsWith("#")) { continue }
-  $key, $value = $line -split "=", 2
-  if ($key -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') { continue }
-  if (-not [Environment]::GetEnvironmentVariable($key)) {
-    [Environment]::SetEnvironmentVariable($key, $value, "Process")
-  }
-}
-
-if (-not (Get-Command k6 -ErrorAction SilentlyContinue)) { Write-Error "k6 is not on PATH"; exit 2 }
-New-Item -ItemType Directory -Force -Path results | Out-Null
-
-$tests = if ($Test -eq "all") { Get-ChildItem tests -Directory | ForEach-Object Name } else { @($Test) }
-$status = 0
-foreach ($t in $tests) {
-  if (-not (Test-Path "tests/$t/loadtest.js")) { Write-Host "No such test: $t"; $status = 1; continue }
-  Write-Host "=== $t (environment: $Environment) ==="
-  & k6 run --summary-export "results/$t-summary.json" "tests/$t/loadtest.js"
-  switch ($LASTEXITCODE) {
-    0  { Write-Host "PASS   $t" }
-    99 { Write-Host "FAIL   $t - thresholds breached"; $status = 1 }
-    default { Write-Host "ERROR  $t - k6 exited with code $LASTEXITCODE"; $status = 1 }
-  }
-}
-exit $status
-"""
+# The run/validate scripts and lib/ helpers live in framework_files.py.
+RUN_SH = framework_files.RUN_SH
+RUN_PS1 = framework_files.RUN_PS1
+VALIDATE_SH = framework_files.VALIDATE_SH
 
 
 # --------------------------------------------------------------------------- CI
@@ -191,6 +92,19 @@ on:
         description: "Environment file under @@FW@@/environments (without .env)"
         default: dev
         required: true
+      release:
+        description: "Optional release or commit label"
+        required: false
+        type: string
+      commit:
+        description: "Optional commit SHA to test instead of the branch head (PerfAgent sends the reviewed commit)"
+        required: false
+        type: string
+      tier:
+        description: "Load tier: load (the approved plan) or smoke (1 user per journey, 30 seconds)"
+        required: false
+        default: load
+        type: string
   # Uncomment to run on every pull request that touches the framework:
   # pull_request:
   #   paths: ["@@FW@@/**"]
@@ -208,15 +122,59 @@ jobs:
     env:
       TEST: ${{ inputs.test || 'all' }}
       PERF_ENV: ${{ inputs.environment || 'dev' }}
+      CI_RELEASE: ${{ inputs.release || inputs.commit || github.sha }}
+      PERF_TIER: ${{ inputs.tier || 'load' }}
 @@SECRETS@@    steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit || github.ref }}
 
       - name: Install k6 @@K6_VERSION@@ (pinned, checksum-verified)
         run: |
 @@INSTALL@@
 
+      - name: Validate scripts (k6 inspect, no traffic)
+        run: sh scripts/validate-tests.sh "$TEST" "$PERF_ENV" "$PERF_TIER"
+
       - name: Run performance tests
-        run: sh scripts/run-tests.sh "$TEST" "$PERF_ENV"
+        env:
+          PERFAGENT_COLLECT_EVIDENCE: "1"
+          PERFAGENT_TELEMETRY_URL: ${{ vars.PERFAGENT_TELEMETRY_URL }}
+          PERFAGENT_TELEMETRY_TOKEN: ${{ secrets.PERFAGENT_TELEMETRY_TOKEN }}
+          CI_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: sh scripts/run-tests.sh "$TEST" "$PERF_ENV" "$PERF_TIER"
+
+      - name: Record workload identity
+        if: always()
+        run: |
+          python3 - <<'PYCODE'
+          import hashlib, json, os, re, subprocess
+          from pathlib import Path
+
+          test, environment = os.environ["TEST"], os.environ["PERF_ENV"]
+          if not all(re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", value)
+                     for value in (test, environment)):
+              raise SystemExit(0)
+          summary = Path("results") / f"{test}-summary.json"
+          if not summary.is_file():
+              raise SystemExit(0)
+          root = Path("tests") / test
+          inputs = [p for p in root.rglob("*") if p.is_file()
+                    and p.name not in {"test.json", "plan.json"}]
+          inputs += [Path("environments") / f"{environment}.env", Path("scripts/run-tests.sh"), Path("scripts/collect_k6.py")]
+          inputs += [p for p in Path("lib").rglob("*") if p.is_file()]
+          inputs += [p for p in (Path("config") / f"{environment}.json",) if p.is_file()]
+          digest = hashlib.sha256()
+          for path in sorted(inputs):
+              digest.update(str(path).encode() + bytes(1))
+              digest.update(hashlib.sha256(path.read_bytes()).digest())
+          digest.update(subprocess.check_output(["k6", "version"]))
+          summary.with_name(f"{test}-workload.json").write_text(json.dumps({
+              "version": digest.hexdigest(), "test": test, "environment": environment,
+              "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+              "tier": os.environ.get("PERF_TIER", "load"),
+          }))
+          PYCODE
 
       - name: Upload k6 results
         if: always()
@@ -271,11 +229,16 @@ Remove-Item -Recurse -Force $tmp
     unix_run = f"""sh 'PATH="$WORKSPACE/{k6_dir}:$PATH" sh scripts/run-tests.sh "$TEST" "$PERF_ENV"'"""
     win_run = (f"""powershell '$env:PATH = (Join-Path $env:WORKSPACE "{k6_dir}") + ";" + $env:PATH; """
                """& ./scripts/run-tests.ps1 -Test $env:TEST -Environment $env:PERF_ENV; exit $LASTEXITCODE'""")
+    unix_validate = f"""sh 'PATH="$WORKSPACE/{k6_dir}:$PATH" sh scripts/validate-tests.sh "$TEST" "$PERF_ENV"'"""
+    win_validate = (f"""powershell '$env:PATH = (Join-Path $env:WORKSPACE "{k6_dir}") + ";" + $env:PATH; """
+                    """& ./scripts/run-tests.ps1 -Test $env:TEST -Environment $env:PERF_ENV -Validate; exit $LASTEXITCODE'""")
     run_steps = (
         "script {\n"
         "  if (isUnix()) {\n"
+        f"    {unix_validate}\n"
         f"    {unix_run}\n"
         "  } else {\n"
+        f"    {win_validate}\n"
         f"    {win_run}\n"
         "  }\n"
         "}"
@@ -295,6 +258,7 @@ pipeline {
   parameters {
     string(name: 'TEST', defaultValue: 'all', description: "Test folder under @@FW@@/tests, or 'all'")
     string(name: 'PERF_ENV', defaultValue: 'dev', description: 'Environment file under @@FW@@/environments')
+    string(name: 'PERF_TIER', defaultValue: 'load', description: 'Load tier: load (the approved plan) or smoke (1 user per journey, 30 seconds)')
   }
   options { timeout(time: 2, unit: 'HOURS') }
   stages {
@@ -352,9 +316,23 @@ parameters:
     displayName: "Environment file under @@FW@@/environments"
     type: string
     default: dev
+  - name: agentPool
+    displayName: "Self-hosted Linux agent pool, or Microsoft-hosted"
+    type: string
+    default: Microsoft-hosted
+  - name: tier
+    displayName: "Load tier: load (the approved plan) or smoke (1 user per journey, 30 seconds)"
+    type: string
+    default: load
+    values:
+      - load
+      - smoke
 
 pool:
-  vmImage: ubuntu-latest
+  ${{ if eq(parameters.agentPool, 'Microsoft-hosted') }}:
+    vmImage: ubuntu-latest
+  ${{ else }}:
+    name: ${{ parameters.agentPool }}
 
 steps:
   - checkout: self
@@ -363,13 +341,45 @@ steps:
 @@INSTALL@@
     displayName: Install k6 @@K6_VERSION@@ (pinned, checksum-verified)
 
-  - bash: sh scripts/run-tests.sh "$TEST" "$PERF_ENV"
+  - bash: sh scripts/validate-tests.sh "$TEST" "$PERF_ENV" "$PERF_TIER"
+    displayName: Validate scripts (k6 inspect, no traffic)
+    workingDirectory: @@FW@@
+    env:
+      TEST: ${{ parameters.test }}
+      PERF_ENV: ${{ parameters.environment }}
+      PERF_TIER: ${{ parameters.tier }}
+@@SECRETS@@
+
+  - bash: |
+      export CI_RUN_URL=$(python3 -c 'import os,urllib.parse as u; print(os.environ["SYSTEM_COLLECTIONURI"].rstrip("/")+"/"+u.quote(os.environ["SYSTEM_TEAMPROJECT"],safe="")+"/_build/results?buildId="+os.environ["BUILD_BUILDID"])')
+      sh scripts/run-tests.sh "$TEST" "$PERF_ENV" "$PERF_TIER"
     displayName: Run performance tests
     workingDirectory: @@FW@@
     env:
       TEST: ${{ parameters.test }}
       PERF_ENV: ${{ parameters.environment }}
+      PERF_TIER: ${{ parameters.tier }}
+      PERFAGENT_COLLECT_EVIDENCE: "1"
+      PERFAGENT_TELEMETRY_URL: $(PERFAGENT_TELEMETRY_URL)
+      PERFAGENT_TELEMETRY_TOKEN: $(PERFAGENT_PUBLISH_TOKEN)
 @@SECRETS@@
+
+  - bash: |
+      set -eu
+      case "$PUBLISH_URL" in https://*) ;; *) echo "Result publishing is not configured."; exit 0 ;; esac
+      test -s "results/$TEST-summary.json"
+      RUN_URL=$(python3 -c 'import os,urllib.parse as u; print(os.environ["SYSTEM_COLLECTIONURI"].rstrip("/")+"/"+u.quote(os.environ["SYSTEM_TEAMPROJECT"],safe="")+"/_build/results?buildId="+os.environ["BUILD_BUILDID"])')
+      curl --fail --silent --show-error --max-time 30 -o /dev/null \\
+        -H "Authorization: Bearer $PUBLISH_TOKEN" \\
+        -F "file=@results/$TEST-summary.json" -F "release=$BUILD_SOURCEVERSION" \\
+        -F "pipeline_url=$RUN_URL" "$PUBLISH_URL"
+    displayName: Publish result to PerfAgent
+    condition: succeededOrFailed()
+    workingDirectory: @@FW@@
+    env:
+      TEST: ${{ parameters.test }}
+      PUBLISH_URL: $(PERFAGENT_PUBLISH_URL)
+      PUBLISH_TOKEN: $(PERFAGENT_PUBLISH_TOKEN)
 
   - task: PublishPipelineArtifact@1
     displayName: Publish k6 results
@@ -399,11 +409,13 @@ perf-@@FW@@:
   variables:
     TEST: "all"
     PERF_ENV: "dev"
+    PERF_TIER: "load"
   rules:
     - when: manual
   script:
     - cd @@FW@@
-    - sh scripts/run-tests.sh "$TEST" "$PERF_ENV"
+    - sh scripts/validate-tests.sh "$TEST" "$PERF_ENV" "$PERF_TIER"
+    - sh scripts/run-tests.sh "$TEST" "$PERF_ENV" "$PERF_TIER"
   artifacts:
     when: always
     paths:
@@ -412,48 +424,94 @@ perf-@@FW@@:
     return _sub(body, fw=ctx["fw"], note=note, k6_num=ctx["k6_version"].lstrip("v"))
 
 
+README_MARKER = "<!-- Managed by PerfAgent: regenerated on every export. Delete this line to keep your own README. -->"
+
+
 def readme(fw: str, tests: list[str], secrets: list[str], ci: list[str]) -> str:
     test_lines = "\n".join(f"- `{t}`" for t in tests)
     secret_lines = "\n".join(f"- `{s}`" for s in secrets) or "- none for the current tests"
     ci_files = {
-        "github": f"- **GitHub Actions:** `.github/workflows/perf-{fw}.yml` (Actions tab > Run workflow)",
-        "jenkins": f"- **Jenkins:** set the job's Script Path to `{fw}/ci/Jenkinsfile`",
-        "azure": f"- **Azure DevOps:** new pipeline from `{fw}/ci/azure-pipelines.yml`",
-        "gitlab": f"- **GitLab:** `include: local: '{fw}/ci/gitlab-ci.yml'` in your root `.gitlab-ci.yml`",
+        "github": f"- **GitHub Actions:** `.github/workflows/perf-{fw}.yml` (Actions tab > Run workflow; "
+                  "choose the test, environment and tier)",
+        "jenkins": f"- **Jenkins:** set the job's Script Path to `{fw}/ci/Jenkinsfile` "
+                   "(parameters `TEST`, `PERF_ENV`, `PERF_TIER`)",
+        "azure": f"- **Azure DevOps:** new pipeline from `{fw}/ci/azure-pipelines.yml` "
+                 "(parameters test, environment, tier, agent pool)",
+        "gitlab": f"- **GitLab:** `include: local: '{fw}/ci/gitlab-ci.yml'` in your root `.gitlab-ci.yml` "
+                  "(variables `TEST`, `PERF_ENV`, `PERF_TIER`)",
     }
-    ci_lines = "\n".join(ci_files[c] for c in ci if c in ci_files)
-    return f"""# {fw} - performance test framework
+    ci_lines = "\n".join(ci_files[c] for c in ci if c in ci_files) or "- none selected at the last export"
+    return f"""{README_MARKER}
+# {fw} - performance test framework
 
 Generated by PerfAgent. Each folder under `tests/` is one approved load test,
-written as a k6 script. Thresholds from the approved plan are built into each
-script, so a run that breaches them exits with code 99 and fails the build.
+written as a k6 script. Budgets (thresholds) from the approved plan are built
+into each script, so a run that breaks one exits with code 99 and fails the build.
+
+## Layout
+
+```
+{fw}/
+  tests/<test>/loadtest.js   the k6 script (regenerated from the approved plan)
+  tests/<test>/plan.json     the approved plan, secrets removed
+  tests/<test>/test.json     lineage, budgets, required secrets, data file
+  lib/config.js              applies config/<env>.json and the tier (used by every test)
+  lib/http.js, lib/data.js   helpers for tests you write by hand
+  config/<env>.json          budgets and load tiers per environment   (yours to edit)
+  environments/<env>.env     target address (BASE_URL) per environment (yours to edit)
+  scripts/run-tests.sh/.ps1  run one test or all
+  scripts/validate-tests.sh  k6 inspect every test, no traffic
+  ci/                        Jenkins, Azure Pipelines and GitLab pipelines
+  results/                   k6 summaries (not committed)
+  perfagent.json             every test and where it came from
+```
 
 ## Tests
 
 {test_lines}
 
-(This list was written when the framework was created; `perfagent.json` always
-holds the current list.)
-
 ## Run locally
 
 Install k6 (https://grafana.com/docs/k6/latest/set-up/install-k6/), set any
-secrets, then:
+secrets, then pick a test (or `all`), an environment and a tier:
 
 ```sh
-export PERF_HEADER_AUTHORIZATION="Bearer ..."   # example
-sh scripts/run-tests.sh all dev                  # every test against dev
-sh scripts/run-tests.sh <test-name> uat          # one test against uat
+export PERF_HEADER_AUTHORIZATION="Bearer ..."     # example secret
+sh scripts/validate-tests.sh all dev               # check every script, no traffic
+sh scripts/run-tests.sh all dev smoke              # smoke: 1 user per journey, 30 seconds
+sh scripts/run-tests.sh <test-name> uat load       # load: the approved plan's load
 ```
 
-On Windows: `pwsh scripts/run-tests.ps1 -Test all -Environment dev`
+On Windows: `pwsh scripts/run-tests.ps1 -Test all -Environment dev -Tier smoke`
+(add `-Validate` to only check the scripts).
 
 Results are written to `results/<test>-summary.json`.
 
-## Environments
+## Tiers
 
-`environments/<name>.env` holds non-secret settings such as `BASE_URL`. Copy
-`dev.env` to create `staging.env`, `uat.env` and so on.
+| Tier | What runs | Budgets checked |
+| --- | --- | --- |
+| `smoke` | 1 virtual user per journey for 30 seconds | error budgets only (`errors`, `http_req_failed`, `checks`) |
+| `load` | the approved plan's load (`scale` 1) | every budget |
+
+Run a smoke test first: it proves the scripts, secrets, data and target work
+before a full load run. The tier comes from the third argument, else `PERF_TIER`,
+else `load`. Change a tier or add your own (for example `soak`) under `tiers` in
+`config/<env>.json`: `vus` + `duration` give a fixed number of users per journey;
+`scale` multiplies the plan's users and rates (`0.5` = half).
+
+## Environments and budgets
+
+- `environments/<env>.env` holds non-secret variables such as `BASE_URL` (the
+  target). Copy `dev.env` to create `staging.env`, `uat.env` and so on.
+- `config/<env>.json` holds budgets and tiers for that environment. Budgets use
+  k6 threshold syntax and replace the plan's budget for the same metric, for
+  example `"budgets": {{"http_req_duration": ["p(95)<800"]}}`. Use `"tests":
+  {{"<test>": {{...}}}}` to override budgets or tiers for one test. Without a
+  config file the approved plan applies unchanged.
+
+Variables already set in the environment (for example CI secrets) take priority
+over the env file. PerfAgent creates these files once and never overwrites them.
 
 ## Secrets
 
@@ -462,14 +520,17 @@ locally, or as secrets in your CI system:
 
 {secret_lines}
 
-A test refuses to start if a secret it needs is missing.
+A test refuses to start (and validation fails) if a secret it needs is missing.
 
 ## CI/CD
 
 {ci_lines}
 
+Every pipeline validates the scripts with `k6 inspect` before running them.
+Test data that was not committed must be placed next to its test before the run.
+
 Files marked "Managed by PerfAgent" are regenerated whenever a test is exported
-again; put your own changes in `environments/` or in separate pipeline files.
+again; put your own changes in `environments/`, `config/` or separate files.
 
 ## Updating a test
 

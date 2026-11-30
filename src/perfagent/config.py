@@ -19,6 +19,15 @@ class Settings(BaseSettings):
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
 
+    perfagent_github_app_id: int = 0
+    perfagent_github_app_slug: str = ""
+    perfagent_github_app_client_id: str = ""
+    perfagent_github_app_client_secret: SecretStr = Field(default=SecretStr(""))
+    perfagent_github_app_private_key: SecretStr = Field(default=SecretStr(""))
+    perfagent_github_app_callback: str = ""
+    perfagent_github_token: SecretStr = Field(default=SecretStr(""))
+    perfagent_github_workflows: dict[str, dict[str, str]] = Field(default_factory=dict)
+
     # Which provider to use for planning: "openai" or "anthropic".
     llm_provider: str = Field(default="openai")
 

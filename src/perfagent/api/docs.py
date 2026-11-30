@@ -106,12 +106,76 @@ def _e(tag, summary, description, access="read", uses_ai=False, returns="Success
 
 
 ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
+    ("GET", "/api/projects/{project_id}/schedules/{plan_id}"): _e("Integrations", "Read a saved regression schedule", "Read the opt-in schedule and most recent dispatch status for a saved test.", "read"),
+    ("PUT", "/api/projects/{project_id}/schedules/{plan_id}"): _e("Integrations", "Schedule a saved regression test", "Schedule a reviewed GitHub workload and pin the committed script and workflow configuration.", "write"),
+    ("DELETE", "/api/projects/{project_id}/schedules/{plan_id}"): _e("Integrations", "Disable a regression schedule", "Disable future scheduled dispatches for this project test.", "write"),
+    ("GET", "/api/projects/{project_id}/azure-pipelines"): _e("Integrations", "Inspect Azure Pipelines connection", "Read the connected organization, project and selectable pipelines.", "read"),
+    ("PUT", "/api/projects/{project_id}/azure-pipelines"): _e("Integrations", "Connect Azure Pipelines", "Verify the project credential and save encrypted access for pipeline dispatch.", "integrate"),
+    ("DELETE", "/api/projects/{project_id}/azure-pipelines"): _e("Integrations", "Disconnect Azure Pipelines", "Remove the project credential while retaining saved reports.", "write"),
+    ("GET", "/api/projects/{project_id}/azure-pipelines/branches"): _e("Integrations", "List Azure pipeline branches", "List up to 200 branches of the Azure Repos repository the selected pipeline builds.", "read"),
+    ("GET", "/api/projects/{project_id}/azure-pipelines/pools"): _e("Integrations", "List Azure agent pools", "List agent pools available to the Azure project, or a hint when the credential cannot read them.", "read"),
+    ("POST", "/api/projects/{project_id}/azure-pipelines/{plan_id}/dispatch"): _e("Integrations", "Queue an Azure performance test", "Run the selected branch, agent pool and committed test on Azure Pipelines.", "run"),
+    ("POST", "/api/runs/{run_id}/ci-analysis"): _e("Reports & history", "Explain an imported CI run",
+        "Generate and save an explanation from the run’s recorded aggregate k6 measurements.", "write", True),
+    ("GET", "/api/projects/{project_id}/github-connection"): _e("Integrations",
+        "Read GitHub App connection", "Show the GitHub App availability and repository linked to this project."),
+    ("POST", "/api/projects/{project_id}/github-connection"): _e("Integrations",
+        "Start GitHub App authorization", "Start browser authorization for a selected GitHub repository.", "integrate"),
+    ("POST", "/api/projects/{project_id}/github-connection/token"): _e("Integrations",
+        "Verify or save a GitHub token connection", "Check repository and workflow access and optionally save the encrypted credential.", "integrate"),
+    ("GET", "/api/projects/{project_id}/github-connection/workflows"): _e("Integrations",
+        "List connected GitHub workflows", "List active workflows from the GitHub repository linked to this project.", "integrate"),
+    ("GET", "/api/github-app/callback"): _e("Integrations",
+        "Complete GitHub App authorization", "Validate the browser authorization and redirect to project Integrations.", "integrate"),
+    ("DELETE", "/api/projects/{project_id}/github-connection"): _e("Integrations",
+        "Disconnect GitHub App repository", "Remove the project repository connection and its saved workflow mappings.", "write"),
+    ("PUT", "/api/projects/{project_id}/github-workflows/{plan_id}"): _e("Integrations", "Save GitHub execution mapping",
+        "Verify workflow access and save a mapping to a project test.", "write"),
+    ("GET", "/api/plans/{plan_id}/github-actions"): _e("Integrations", "Read GitHub execution option",
+        "Show the approved GitHub repository, workflow and execution inputs for this test."),
+    ("GET", "/api/plans/{plan_id}/github-actions/prelaunch"): _e("Integrations", "Check committed workload",
+        "Resolve the Git ref and check committed workflow, script, environment and saved script identity. "
+        "`pins_commit` reports whether the workflow accepts a `commit` input, so dispatch can pin the reviewed commit."),
+    ("POST", "/api/plans/{plan_id}/github-actions"): _e("Integrations", "Dispatch GitHub workflow",
+        "Explicitly start the configured workflow without running local k6.", "write"),
+    ("GET", "/api/plans/{plan_id}/github-actions/{run_id}"): _e("Integrations", "Read GitHub run status",
+        "Read the status of a dispatched workflow."),
+    ("POST", "/api/plans/{plan_id}/github-actions/{run_id}/import"): _e("Integrations", "Import dispatched GitHub result",
+        "Download the linked run's k6 artifact and save its report.", "write"),
+    ("GET", "/api/external-runs"): _e("Integrations", "List tracked pipeline runs",
+        "List recent durable external job records in the local workspace. Pass `project_id` to keep one project's runs."),
+    ("GET", "/api/projects/{project_id}/external-runs"): _e("Integrations", "List a project's pipeline runs",
+        "List the project's tracked external jobs, newest first, with a provider-neutral `stage`."),
+    ("GET", "/api/projects/{project_id}/external-runs/{job_id}"): _e("Integrations", "Inspect a tracked pipeline run",
+        "Read the saved runner state, release, result import and source pipeline."),
+    ("POST", "/api/projects/{project_id}/external-runs/{job_id}/retry"): _e("Integrations", "Retry pipeline reconciliation",
+        "Retry tracking or result import for the existing job without starting new load.", "write"),
     ("GET", "/api/projects"): _e("Planning", "List performance projects",
         "List project names, non-secret repository settings and test counts."),
     ("POST", "/api/projects"): _e("Planning", "Create a performance project",
         "Create a named project with target, environment and optional Git framework settings.", "write"),
     ("PUT", "/api/projects/{project_id}"): _e("Planning", "Update project settings",
         "Update project identity, default target and non-secret Git configuration.", "write"),
+    ("GET", "/api/projects/{project_id}/drafts/{stage}"): _e("Planning", "Read workspace draft",
+        "Restore a saved local Describe or Review draft without changing its approved plan."),
+    ("PUT", "/api/projects/{project_id}/drafts/{stage}"): _e("Planning", "Save workspace draft",
+        "Save local editor inputs without generating a script or starting a run.", "write"),
+    ("POST", "/api/projects/{project_id}/ci-results"): _e("Reports & history", "Import a k6 CI summary",
+        "Attach aggregate k6 measurements and threshold results to a local project test.", "write"),
+    ("POST", "/api/projects/{project_id}/imported-results"): _e("Reports & history", "Import a k6 result without a test",
+        "Create a report-only test from a k6 JSON summary alone. No plan is reconstructed, no load is sent, "
+        "and no planned targets or approved requirements are claimed. The same result imports once.", "write"),
+    ("GET", "/api/projects/{project_id}/ci-publishers"): _e("Integrations", "List result publishers",
+        "List project result publishers and last imported results."),
+    ("POST", "/api/projects/{project_id}/ci-publishers"): _e("Integrations", "Create result publisher",
+        "Issue a write-only credential for a mapped test and environment.", "write"),
+    ("DELETE", "/api/projects/{project_id}/ci-publishers/{publisher_id}"): _e("Integrations", "Revoke result publisher",
+        "Revoke the publisher credential and preserve its imported reports.", "write"),
+    ("POST", "/api/ci-publishers/{publisher_id}/telemetry"): _e("Integrations", "Publish live CI measurements",
+        "Updates the tracked GitHub run with one bounded k6 sample using its scoped publisher credential.",
+        returns="Whether the sample was accepted."),
+    ("POST", "/api/ci-publishers/{publisher_id}/results"): _e("Integrations", "Publish external CI result",
+        "Receive a k6 summary using the scoped publisher credential.", "write"),
     ("GET", "/api/projects/{project_id}/dashboard"): _e("Reports & history", "Project dashboard summary",
         "Aggregate test counts, runs, requests and pass rate within one project."),
     ("GET", "/api/admin/dashboard"): _e("Reports & history", "Administrator overview of all projects",
@@ -170,13 +234,16 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "load shape and sane thresholds. The plan is saved and returned for review.",
         "write", True,
         "`plan_id`, `load_model`, `evaluation` (grounding checks), `guardrail` (what was "
-        "redacted), `rationale`, `usage`."),
+        "redacted), `rationale` (how the plan applies load, from the plan itself), "
+        "`assumptions` (list of `text`, `source` you/inferred/default, optional `field`), "
+        "`findings`, `usage`."),
     ("POST", "/api/import-endpoints"): _e(
         "Planning", "Import endpoints from a spec",
         "Reads an uploaded OpenAPI/Swagger file, Postman collection or HAR capture and "
         "returns the endpoints found, so they need not be typed. Nothing is stored and "
         "no AI is involved.",
-        returns="`endpoints` (method, path, example body), `source`, `base_url`, `warnings`."),
+        returns="`endpoints` (method, path, example body, and evidence: `expected_statuses`, "
+                "`response_fields`, `call_count`, `correlations`), `source`, `base_url`, `warnings`."),
     ("GET", "/api/plans"): _e(
         "Planning", "List saved plans",
         "Saved plans, newest first, with target, goal, script count, and the latest stored report when available.",
@@ -185,6 +252,34 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Planning", "Open a saved plan",
         "One saved plan with its full contents and the scripts generated from it.",
         returns="`plan_id`, `target`, `goal`, `load_model`, `scripts`."),
+    ("POST", "/api/plan-review"): _e(
+        "Planning", "Check a plan before approval",
+        "Return review findings (errors block approval) for an edited plan. Stores nothing."),
+    ("POST", "/api/plan-criteria/suggest"): _e(
+        "Planning", "Suggest evidence for a requirement",
+        "Match one business requirement to response checks, pass rules or the traffic target already in "
+        "the plan. Deterministic; adds nothing and stores nothing."),
+    ("POST", "/api/plan-diff"): _e(
+        "Planning", "Compare two plans",
+        "Lists every change between two plans in plain language (for example “Journey "
+        "'Checkout' step 3 'Create order': check added”). Used for “Changes from the AI "
+        "draft” and to show an AI proposal before it is accepted. No AI; stores nothing.",
+        returns="`changes` (each `path`, `kind` added/removed/changed, `before`, `after`, `label`), `counts`."),
+    ("POST", "/api/plan/{plan_id}/refine"): _e(
+        "Planning", "Ask AI to change a plan",
+        "The AI proposes a changed plan from a plain instruction. Code then restores the "
+        "target, data file and hidden values, and reviews the result. Nothing is saved: the "
+        "user accepts by approving the proposed plan. Instructions that point the test at a "
+        "different host are refused. Returns 503 when no AI provider is configured.",
+        uses_ai=True,
+        returns="`proposed` (plan), `changes`, `counts`, `findings`, `errors`, `explanation`, `notes`, "
+                "`guardrail`, `usage`."),
+    ("POST", "/api/validation/explain"): _e(
+        "Planning", "Explain validation errors",
+        "Explains each validation error in plain language with a suggested fix. Known "
+        "messages are explained by rules; when an AI provider is configured it explains the "
+        "rest. Stores nothing.",
+        uses_ai=True, returns="`items` (each `error`, `location`, `explanation`, `suggested_fix`, `source`), `ai_used`."),
     ("POST", "/api/load-profile"): _e(
         "Planning", "Build the load shape",
         "Turns a test type (ramp, spike, soak, stress), a peak number of users and a "
@@ -237,12 +332,38 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Gatling, attaching the data file and custom headers. Generation is "
         "deterministic — no AI. This is the human approval step: the edited plan is "
         "saved as the approved one.",
-        "write", returns="`script_id`, `plan_id`, `tool`, `filename`, `content`."),
+        "write", returns="`script_id`, `plan_id`, `tool`, `filename`, `content`, `reused`, "
+                         "`review_sources`, `experimental` and `known_gaps` (for Locust, JMeter "
+                         "and Gatling, which are experimental)."),
     ("POST", "/api/scripts/upload"): _e(
         "Scripts", "Use your own script",
         "Stores a hand-written or existing k6 script so it can be validated and run, "
         "skipping planning.",
         "write", returns="`script_id`, `plan_id`, `tool`, `filename`, `content`."),
+    ("POST", "/api/scripts/explain"): _e(
+        "Scripts", "Explain a k6 script",
+        "Reads a k6 script without running it: the requests it sends, its load and its pass "
+        "rules, in plain language. When an AI provider is configured an AI summary is added; "
+        "the script is redacted first.",
+        uses_ai=True,
+        returns="`summary`, `target`, `requests`, `load`, `thresholds`, `notes`, `ai_summary`, `ai_notes`."),
+    ("POST", "/api/scripts/extract-plan"): _e(
+        "Scripts", "Draft a plan from a k6 script",
+        "Builds an editable plan from a pasted k6 script — requests, bodies, checks, captures, "
+        "pauses, load and pass rules — so it can be reviewed, verified, smoke-tested and exported. "
+        "A migration fidelity report lists, side by side, which checks, pacing, data, correlation, "
+        "load and pass rules were preserved, changed or are unsupported. No AI; stores nothing.",
+        returns="`load_model`, `findings`, `errors`, `warnings`, `fidelity` (rows of `area`, `item`, "
+                "`status` preserved/changed/unsupported, `source`, `result`, `note`), `fidelity_summary` "
+                "(counts per status, `total`, and per-area counts in `areas`)."),
+    ("POST", "/api/scripts/{script_id}/extract-plan"): _e(
+        "Scripts", "Turn an uploaded script into a plan",
+        "Drafts an editable plan from an uploaded k6 script. Nothing is saved: approving the "
+        "proposed plan generates a PerfAgent script for the same test, and the uploaded script "
+        "is kept as an earlier version. Includes the same migration fidelity report as the pasted-script "
+        "endpoint.",
+        returns="`plan_id`, `script_id`, `load_model`, `findings`, `errors`, `warnings`, `fidelity`, "
+                "`fidelity_summary`, `changes`, `accept`."),
     ("GET", "/api/scripts/{script_id}/download"): _e(
         "Scripts", "Download a script",
         "The script as a file.", returns="The script text, as an attachment."),
@@ -326,6 +447,9 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
     ("PUT", "/api/runs/{run_id}/release-policy"): _e(
         "Reports & history", "Approve a release baseline",
         "Set the reference run and release budgets for its test environment.", access="write"),
+    ("GET", "/api/plans/{plan_id}/release-policies"): _e(
+        "Reports & history", "List release baselines for a test",
+        "Show the approved baseline run and release budgets for each environment of one test."),
     ("GET", "/api/reporting/runs"): _e(
         "Reports & history", "Run history for a stakeholder role",
         "Past runs, newest first, with each run's fields limited to what the given role "
@@ -460,7 +584,11 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         returns="`managed`."),
     ("GET", "/api/tools"): _e(
         "System", "Supported load tools",
-        "The load tools a script can be generated for.", returns="`tools`."),
+        "The load tools a script can be generated for, k6 first. `details` says, per tool, "
+        "whether it is the primary tool, whether PerfAgent can run it, and whether its output "
+        "is experimental, with a plain-language list of known gaps.",
+        returns="`tools` (names), `details` (list of `tool`, `label`, `filename`, `primary`, "
+                "`experimental`, `runs_in_perfagent`, `summary`, `known_gaps`)."),
 }
 
 

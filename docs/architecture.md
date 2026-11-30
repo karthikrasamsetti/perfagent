@@ -61,7 +61,7 @@ the fixed system prompt is left intact.
 
 The same guardrail protects **✨ Suggest checks from a response**: the pasted response is
 redacted before the AI sees it. Only redaction **counts** are surfaced — never raw values. A
-standalone `verify_guardrails.py` script and a `GUARDRAIL_DEBUG=1` mode (logs the *redacted*
+standalone `scripts/verify_guardrails.py` script (`uv run python scripts/verify_guardrails.py`) and a `GUARDRAIL_DEBUG=1` mode (logs the *redacted*
 prompt) let you confirm nothing sensitive reaches the AI before testing real endpoints.
 
 ---
@@ -72,6 +72,18 @@ prompt) let you confirm nothing sensitive reaches the AI before testing real end
   guard rails → *"✅ Plan grounded — 6/6 checks passed."*
 - **Report citation** — every number in the narrative must trace to a real computed metric;
   fabricated figures are flagged (URLs and timestamps ignored) → *"✅ Report verified."*
+
+### Scoring the planner
+
+A plan-quality evaluation set scores prompt and planner changes: 10 domain-diverse requests in `src/perfagent/evaluation/cases/`, each with expectations (captures resolved, checks on writes, think time, load matches the request, no blocking review findings, weights add up). The scorer is `evaluation/plan_set.py`, and `tests/test_plan_eval_set.py` holds the rules planner to a minimum score.
+
+```bash
+.venv/bin/python -m perfagent.evaluation.run                  # rules-only drafting, no AI
+.venv/bin/python -m perfagent.evaluation.run --planner ai     # the AI provider configured in .env
+.venv/bin/python -m perfagent.evaluation.run --json result.json --min-score 0.7
+```
+
+The command prints a score per case, which expectations were not met, a pass count per expectation and an overall score (the mean of the case scores). Run it before and after a prompt or planner change and compare. `--planner ai` goes through the guarded, redacting provider and exits with a clear message when no provider is configured; a case the planner fails on scores 0. To add a case, drop a JSON file with `id`, `domain`, `description`, `request` (a `PlanRequest`) and `expect` into `src/perfagent/evaluation/cases/`; the expectation names are listed at the top of `plan_set.py`.
 
 ## Architecture
 

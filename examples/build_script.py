@@ -1,6 +1,6 @@
-"""End-to-end Phase-1 demo: hand-written endpoint specs -> LoadModel -> Locust script.
+"""End-to-end demo: a hand-written LoadModel -> k6 script.
 
-No AI, no database. This is the whole Phase-1 core proving itself.
+No AI, no database: the deterministic core on its own.
 Run:  python examples/build_script.py
 """
 
@@ -74,7 +74,7 @@ def main() -> None:
     print(f"Wrote:      {out}")
     print()
     print("Run it with:")
-    print(f"  locust -f {out} --host http://127.0.0.1:8000")
+    print(f"  k6 run {out}")
 
 
 if __name__ == "__main__":

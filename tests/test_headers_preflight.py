@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -160,6 +162,7 @@ def test_k6_verification_runs_every_journey_and_reports_failed_checks():
         _stop(server)
 
 
+@pytest.mark.k6
 def test_k6_schedules_15_http_requests_per_second_when_capacity_is_available():
     import pytest
 

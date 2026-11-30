@@ -1,6 +1,74 @@
-# Git and Jenkins integrations
+# Git, CI, and runner integrations
 
 [Back to PerfAgent](../README.md)
+
+## Try a pipeline connection locally
+
+Open **More → Integrations → select a project → Try the pipeline connection demo**. Select Azure DevOps, GitHub Actions, GitLab CI, Jenkins, or Custom CI. Enter sample pipeline, runner, and environment values, then choose **Test demo connection → Simulate pipeline run → View sample k6 result**. The demo runs in the browser with sample results.
+
+## Publish a k6 result automatically
+
+1. Open **More → Integrations** or use **Integrations** from Project settings. Select your test project, then choose **Run externally and receive results → Set up result publishing**. For a standalone VM, choose **Use a VM or self-hosted runner** and keep **Custom CI** as the provider.
+2. Map the provider, saved test, actual target, and environment. Create the publisher and copy its one-time token into your CI secret store as `PERFAGENT_PUBLISH_TOKEN`.
+3. Add the displayed shell step after k6. Configure your CI to execute the step after threshold failures too, while preserving k6's exit status. Supply the generated `PERFAGENT_PUBLISH_URL` at an address the runner can reach, `K6_SUMMARY` pointing at the summary file, and `CI_RELEASE` with the release or commit. Set `CI_RUN_URL` to a stable pipeline run link when available.
+4. Refresh publisher status in Integrations. **Open latest report** links to the imported result. Revoke a publisher to stop future uploads while preserving previously imported reports.
+
+The publisher uses the same summary format as manual import. Its token only submits results for the selected test, target, and environment. This setup is available in local mode. For remote CI, keep the local workspace private and expose only the publishing endpoint through an HTTPS route reachable by the runner. Provider account login, pipeline discovery, and direct triggering require a separate connection.
+
+## Run a saved test on GitHub Actions
+
+When creating a project, choose an external runner or select **Set up later · run locally**. Local remains available regardless of the connection. **Runs on** in Verify’s launch card sets where this project’s runs go by default in the current browser session. **Start load test** opens a confirmation dialog preselected with that choice; changing it there applies to that run only. Verify offers GitHub Actions for every test in a project with a saved GitHub connection. A results publisher receives reports from externally started jobs and does not add a launch option.
+
+### Connect with a repository URL and token
+
+In **Integrations → GitHub Actions**, enter your `https://github.com/owner/repo` URL and a token scoped to that repository. Select **Test connection**, then **Save connection**. The check reads repository and workflow metadata without starting a job. Use **Actions: Read and write** for launching. GitHub checks write permission when you start a workflow.
+
+The local backend saves the credential encrypted, with a private key in `~/.perfagent/github-credential.key` on the machine running PerfAgent. The credential never appears in the saved project response. Replace or disconnect it from the same screen. In **Verify → Start load test → GitHub Actions**, choose the workflow and committed folder for this test, then select **Check access and save**.
+
+### Sign in with GitHub instead
+
+1. In **Integrations → GitHub Actions**, select **Install GitHub App**. On GitHub, grant the app access to the repository that contains the workflow.
+2. Back in PerfAgent, enter the repository and choose **Connect GitHub**. A repository administrator authorizes the connection on GitHub. PerfAgent uses a short-lived installation credential for the selected repository.
+3. In the saved test, open **Verify → Start load test → GitHub Actions** and choose an active workflow. Enter the Git ref and test folder expected by the exported workflow. Confirm the environment and target. Under **Advanced workflow details**, verify the expected runner and describe the committed workload. Select **Check access and save**.
+4. Review the saved settings and select **Start on GitHub Actions**.
+
+### One-time GitHub App registration
+
+The PerfAgent deployment administrator registers a GitHub App with repository **Actions: Read and write** and sets the callback to the PerfAgent origin followed by `/api/github-app/callback`. For local Vite development, use `http://localhost:5173/api/github-app/callback` and open PerfAgent at the same origin. Register the callback in GitHub as well. The flow starts authorization separately from app installation.
+
+Set these values on the backend, then restart once. Individual users authorize from Integrations.
+
+```dotenv
+PERFAGENT_GITHUB_APP_ID=12345
+PERFAGENT_GITHUB_APP_SLUG=your-perfagent-app
+PERFAGENT_GITHUB_APP_CLIENT_ID=your-client-id
+PERFAGENT_GITHUB_APP_CLIENT_SECRET=your-client-secret
+PERFAGENT_GITHUB_APP_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----"
+PERFAGENT_GITHUB_APP_CALLBACK=http://localhost:5173/api/github-app/callback
+```
+
+Keep the client secret and private key in deployment secrets. For deployed HTTPS origins, configure access logs to omit callback query parameters. This connection flow is currently available in the local workspace. Disconnecting unlinks the repository and its test mappings in PerfAgent. Remove the installation in GitHub to revoke the app there.
+
+For server-managed local configuration, the backend also accepts a JSON map keyed by test ID.
+
+```dotenv
+PERFAGENT_GITHUB_WORKFLOWS='{"YOUR_TEST_ID":{"repository":"example/performance","workflow":"perf-checkout.yml","ref":"main","test":"checkout","environment":"qa","target":"http://127.0.0.1:8000","runner":"GitHub-hosted Ubuntu","workload":"One iteration against a fixture started by the workflow"}}'
+```
+
+The workflow runs its committed workload and picks its own runner. PerfAgent displays the configured target and workload description for review. PerfAgent tracks identified jobs and imports the artifact in the background while its backend runs. The exported workflow uses the artifact name `perf-results-<framework>` and a root-level `<test>-summary.json` file. Re-export and push the latest workflow to also record the Git commit and workload fingerprint. Approve a passing run from that workflow as the baseline for a percentage regression budget. Older summaries can use absolute latency, error-rate, and throughput limits. For a custom workflow, set the `artifact` field in the test configuration to match its artifact name. If the run ID or artifact is unavailable, use manual summary import. [GitHub workflow dispatch API](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)
+
+## Azure DevOps with an existing runner
+
+Export the framework with the Azure template enabled. In Azure DevOps, create a pipeline pointing to the exported `ci/azure-pipelines.yml`. During a manual run, choose the test and environment, then enter your approved self-hosted Linux pool in **Self-hosted Linux agent pool, or Microsoft-hosted**. The default uses Microsoft's hosted Ubuntu runner. Keep test secrets in Azure DevOps secret variables and use a runner with network access to the approved target. The pipeline publishes k6 results as artifacts. [Azure Pipelines parameters](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/runtime-parameters?view=azure-devops) · [Self-hosted Linux agents](https://learn.microsoft.com/en-us/azure/devops/pipelines/agents/linux-agent?view=azure-devops)
+
+## Bring back an external k6 result
+
+1. Download the exported pipeline artifact's `<test>-summary.json` file. For a test you run yourself, use `k6 run --summary-export ci-summary.json loadtest.js`.
+2. Open **Project workspace → Import k6 CI result** and choose an existing test.
+3. Upload the JSON and enter the actual target, environment, and release. Add a pipeline run URL if available, such as an Azure DevOps results link with a `buildId` query parameter.
+4. Choose **Import and open report**. The result appears in Dashboard and saved run history with the **external** run mode.
+
+The importer accepts aggregate HTTP summaries up to 2 MB. It preserves the available measurements and threshold outcomes. Use the pipeline run link to reach the original artifacts. PerfAgent uses the pipeline URL to deduplicate inside the selected test, or the summary metrics if the link is blank. Summary imports don't supply a verified workload fingerprint for release decisions.
 
 ## Save tests to Git and import them back
 
@@ -17,12 +85,34 @@ environment variables.
 ```
 <framework>/
   tests/<test>/loadtest.js · plan.json · test.json
+  lib/config.js                 applies config/<env>.json and the tier to every test
+  lib/http.js · data.js         helpers for tests written by hand
+  config/dev.json               budgets and smoke/load tiers per environment (yours to edit)
   environments/dev.env          BASE_URL (copy for uat.env, staging.env, …)
-  scripts/run-tests.sh · .ps1   run one test or all
+  scripts/run-tests.sh · .ps1   run one test or all, in a tier
+  scripts/validate-tests.sh     k6 inspect every test, no traffic
   ci/Jenkinsfile · azure-pipelines.yml · gitlab-ci.yml
   README.md · perfagent.json
 .github/workflows/perf-<framework>.yml
 ```
+
+* **Tiers:** `sh scripts/run-tests.sh <test|all> <env> smoke` runs 1 virtual user per
+  journey for 30 seconds and checks only error budgets; `load` (the default) runs the
+  approved plan. The tier comes from the third argument, else `PERF_TIER`. Every CI
+  file has a tier input (GitHub `tier`, Azure `tier`, Jenkins and GitLab `PERF_TIER`);
+  PerfAgent's own dispatches leave it at `load`.
+* **Per-environment config:** `config/<env>.json` (selected by `PERF_ENV`, which the run
+  script sets from the environment argument) can replace budgets by metric, change or add
+  tiers (`vus` + `duration`, or `scale`), and override either for one test. It is created
+  once and never overwritten. The target stays in `environments/<env>.env`.
+* **Validation:** GitHub Actions, Azure Pipelines, Jenkins and GitLab run
+  `scripts/validate-tests.sh` (`k6 inspect`) before the run, so a broken script, missing
+  secret, bad config or unknown tier fails fast without sending traffic.
+* The generated `loadtest.js` imports only `lib/config.js`; the single-file script used for
+  downloads and local runs is unchanged. Repositories exported before this layout still
+  match their saved script in the GitHub pre-launch check; export again to get `lib/`,
+  `config/` and the tiers. `README.md` is regenerated while it keeps its
+  "Managed by PerfAgent" first line.
 
 * Pushing into an existing repository only **adds** files; nothing else is touched.
   PerfAgent refuses to write into a folder it didn't create, so pick a new framework name.
@@ -44,6 +134,9 @@ environment variables.
   edited by hand are flagged, because PerfAgent rebuilds scripts from the plan.
 * **Other load-test scripts** (k6, Locust, JMeter) — *View* shows them; a k6 script can be
   loaded with *Use this script*, exactly like the "My k6 script" tab.
+
+Locust, JMeter and Gatling scripts generated by PerfAgent are experimental and are not
+exported to Git; see [generators.md](generators.md) for what each one supports.
 
 Every push and import is recorded in the activity log. The server needs `git` 2.31+.
 Admins can set `GIT_ALLOWED_HOSTS`, `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL` in `.env`.
@@ -94,3 +187,28 @@ URLs that contain credentials are refused. *Forget saved details* on each card r
 table, which is added automatically to existing databases.
 
 API: `GET /api/integrations?plan_id=…`, `DELETE /api/integrations?plan_id=…&section=git|jenkins|all`.
+
+## Follow a run after closing Verify
+
+Starting a connected pipeline opens its Run page. Bookmark the page or reopen it from **Runs** under Results. The local backend persists the dispatch and polls independently of browser tabs. It resumes eligible jobs after restart. A retry imports the same pipeline URL into the same report. If GitHub accepts a dispatch without returning a run ID, use the pipeline link to identify it before starting another workload.
+
+Each run reports a provider-neutral stage: dispatching, queued, running, collecting, ready or attention. When GitHub or Azure is unreachable, rate limited or returns a server error, tracking retries with growing waits of up to one minute for about ten minutes. Rejected credentials and missing runs or artifacts stop after three attempts. The run detail names the cause; fix it and choose **Retry** to resume tracking without starting new load.
+
+Before GitHub dispatch, Verify resolves the ref to a commit and checks the workflow, script and configured environment file. Custom workflows can specify repository-relative paths. Commit the approved script and review any differences before launch. Workflows exported by current PerfAgent versions accept a `commit` input and check out that exact commit. When Verify finds this input, dispatch sends the reviewed commit, so a later push to the branch does not change the tested workload. Re-export older frameworks to get pinning. Without it, a provider can advance a branch between checking and dispatch; the run is flagged for attention if the tested commit differs.
+
+## Azure Pipelines walkthrough
+
+1. In **More → Integrations → Azure Pipelines**, enter the Azure DevOps project URL. Enter a project-scoped PAT with Build read and execute access, then choose **Verify and save**. PerfAgent stores the credential encrypted and lists visible pipelines.
+2. Export the framework with Azure DevOps selected. In Azure, create a YAML pipeline using the committed `<framework>/ci/azure-pipelines.yml`. The template accepts `test`, `environment` and `agentPool` parameters. Refresh the connection after creating the pipeline.
+3. In Integrations, create an Azure result publisher for the saved test, actual environment and target. Set `PERFAGENT_PUBLISH_URL` and the secret `PERFAGENT_PUBLISH_TOKEN` in Azure pipeline variables. The URL must be HTTPS and reachable by the selected runner. A Microsoft-hosted runner cannot reach a developer laptop’s localhost. A self-hosted runner with a private route is an alternative.
+4. In **Verify → Start load test → Azure Pipelines**, select the pipeline, branch, committed test folder, agent pool and publisher. PerfAgent lists branches of the pipeline's Azure Repos repository and the agent pools available to the project. Listing pools needs the Agent Pools (Read) PAT scope; without it, type the pool name. Pipelines that build a GitHub repository also need the branch typed. Confirm that the committed environment file points to the intended target. Run follows the Azure job, then links the published report, including on a threshold failure.
+
+## Runner evidence and optional live metrics
+
+Re-export your framework to include the standard-library Python collector. The GitHub and Azure templates run it alongside k6, preserve k6 failure status, and include bounded timeline, endpoint timing and response-check evidence in the summary. Older artifacts remain aggregate-only. The collector retains a bounded latency sample for percentile estimates; full-summary threshold outcomes come from k6.
+
+For live metrics, create a result publisher scoped to this provider, test, target and environment. Use the publisher URL with its final `/results` replaced by `/telemetry`. For GitHub set the Actions variable `PERFAGENT_TELEMETRY_URL` and secret `PERFAGENT_TELEMETRY_TOKEN`. Azure uses the pipeline variable `PERFAGENT_TELEMETRY_URL` and its publisher token. Keep the URL HTTPS and reachable from the runner. The Run page shows the latest measurement and its age. Without delivery, the page shows CI status only.
+
+## Recurring GitHub regression tests
+
+In the GitHub launch dialog, open **Scheduled regression tests** after Verify matches the committed script. Choose the interval in hours and save. The first execution is due after one interval. Scheduling uses the local backend clock; keep the backend running. After downtime, one due occurrence can run. The scheduler pins the commit and mapping, pauses on a failed check, and avoids replaying ambiguous dispatches. Review and save again after changing the committed workload. Approve release budgets for the environment to get a deduplicated **release.budget_breached** notification in Activity for a blocked scheduled report.

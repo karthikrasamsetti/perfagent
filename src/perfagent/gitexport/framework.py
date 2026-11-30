@@ -6,14 +6,19 @@ The framework is a plain folder of files, so the same builder feeds both the
 Layout written inside the repository (``<framework>`` is the user's name, slugged):
 
     <framework>/
-      README.md                     how to run locally and in CI      (created once)
+      README.md                     layout, tiers, how to run          (managed while it
+                                    keeps its "Managed by PerfAgent" line)
       perfagent.json                manifest: every test + lineage    (always updated)
       environments/dev.env          BASE_URL and other non-secret settings (created once)
+      config/dev.json               budgets and smoke/load tiers per environment (created once)
+      lib/config.js                 applies config + PERF_TIER to each test (managed)
+      lib/http.js, lib/data.js      helpers for hand-written tests     (managed)
       tests/<test>/loadtest.js      the k6 script; secrets come from env vars
       tests/<test>/plan.json        the approved LoadModel, secrets removed
       tests/<test>/test.json        lineage, thresholds, required secrets, data file
       scripts/run-tests.sh          run one test or all (POSIX sh)    (managed)
       scripts/run-tests.ps1         same, for Windows                 (managed)
+      scripts/validate-tests.sh     k6 inspect each test, no traffic  (managed)
       ci/Jenkinsfile                                                  (managed)
       ci/azure-pipelines.yml                                          (managed)
       ci/gitlab-ci.yml                                                (managed)
@@ -43,7 +48,7 @@ from perfagent.contracts.load_model import LoadModel
 from perfagent.generator import render
 from perfagent.runner.k6_binary import _ARCHIVES, K6_VERSION
 
-from . import templates
+from . import framework_files, templates
 
 ALL_CI = ("github", "jenkins", "azure", "gitlab")
 
@@ -117,7 +122,16 @@ def render_export_script(model: LoadModel) -> tuple[str, dict[str, str], LoadMod
             export_headers[name] = value
             plan_headers[name] = value
 
-    render_model = model.model_copy(update={"headers": export_headers})
+    render_model = model.model_copy(deep=True, update={"headers": export_headers})
+    portable_model = model.model_copy(deep=True)
+    for si, scenario in enumerate(model.scenarios):
+        for index, step in enumerate(scenario.steps):
+            for name, value in step.headers.items():
+                if is_secret_header(name, value):
+                    env = f"{secret_env_name(name)}_S{si + 1}_{index + 1}"
+                    secrets[env] = name
+                    render_model.scenarios[si].steps[index].headers[name] = _SENTINEL.format(env)
+                    portable_model.scenarios[si].steps[index].headers[name] = f"<from environment variable {env}>"
     _filename, script = render(render_model, "k6")
 
     for env in secrets:
@@ -141,8 +155,42 @@ def render_export_script(model: LoadModel) -> tuple[str, dict[str, str], LoadMod
     portable_data = model.data_file
     if portable_data is not None:
         portable_data = portable_data.model_copy(update={"data_file_id": None})
-    sanitized = model.model_copy(update={"headers": plan_headers, "data_file": portable_data})
+    sanitized = portable_model.model_copy(update={"headers": plan_headers, "data_file": portable_data})
     return script, secrets, sanitized
+
+
+_BASE_URL_ANCHOR = "const BASE_URL = __ENV.BASE_URL || "
+_OPTIONS_ANCHOR = "export const options = {"
+
+
+def frameworkize(script: str) -> str | None:
+    """Wire an exported script to lib/config.js (config/<env>.json and PERF_TIER).
+
+    Returns None when the script does not have the expected layout, so the caller
+    can fall back to the self-contained script instead of shipping a broken one.
+    """
+    if script.count(_BASE_URL_ANCHOR) != 1 or _OPTIONS_ANCHOR not in script:
+        return None
+    script = script.replace(_BASE_URL_ANCHOR, framework_files.SCRIPT_PRELUDE + _BASE_URL_ANCHOR, 1)
+    return script.rstrip("\n") + "\n" + framework_files.SCRIPT_EPILOGUE
+
+
+def render_framework_script(model: LoadModel) -> tuple[str, dict[str, str], LoadModel, bool]:
+    """The script written into a framework: the export script plus framework settings.
+
+    Returns (script, secrets, sanitized_model, uses_framework_config).
+    """
+    script, secrets, sanitized = render_export_script(model)
+    wired = frameworkize(script)
+    return (wired, secrets, sanitized, True) if wired is not None else (script, secrets, sanitized, False)
+
+
+def export_script_variants(model: LoadModel) -> list[str]:
+    """Every loadtest.js PerfAgent may have committed for this plan: the current
+    framework script and the self-contained one written by earlier exports."""
+    script, _secrets, _sanitized = render_export_script(model)
+    wired = frameworkize(script)
+    return [script] if wired is None else [wired, script]
 
 
 # ------------------------------------------------------------------------- building
@@ -209,7 +257,12 @@ def build_framework(
     fw_rel = fw + "/"
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
-    script, secrets, sanitized = render_export_script(model)
+    script, secrets, sanitized, framework_config = render_framework_script(model)
+    if not framework_config:
+        result.warnings.append(
+            "This script could not be connected to config/ and tiers, so it always runs the "
+            "approved plan's load. Regenerate it in PerfAgent and export again."
+        )
     if not sanitized.test_name.strip():
         sanitized.test_name = test
     result.required_secrets = sorted(secrets)
@@ -264,21 +317,27 @@ def build_framework(
     tests[test] = test_meta
     all_secrets = sorted({s for t in tests.values() for s in t.get("required_secrets", [])})
 
-    env_file = fw_dir / "environments" / "dev.env"
-    existing = _read_env_base_url(env_file)
-    if existing and existing.rstrip("/") != model.target_base_url.rstrip("/"):
-        result.warnings.append(
-            f"environments/dev.env sets BASE_URL={existing}, but this test targets "
-            f"{model.target_base_url}. The env file wins when the tests run."
-        )
-    _write(repo_root, f"{fw_rel}environments/dev.env",
-           templates.env_file("dev", model.target_base_url), result, overwrite=False)
+    environment = slugify(model.environment or "dev", "environment")
+    for name in dict.fromkeys(("dev", environment)):
+        relative_path = f"environments/{name}.env"
+        existing = _read_env_base_url(fw_dir / relative_path)
+        if existing and existing.rstrip("/") != model.target_base_url.rstrip("/"):
+            result.warnings.append(
+                f"{relative_path} sets BASE_URL={existing}, but this test targets "
+                f"{model.target_base_url}. The env file wins when the tests run."
+            )
+        _write(repo_root, fw_rel + relative_path,
+               templates.env_file(name, model.target_base_url), result, overwrite=False)
+        _write(repo_root, f"{fw_rel}config/{name}.json", framework_files.config_file(name), result,
+               overwrite=False)
 
     manifest = {
         "framework": fw,
         "generator": "PerfAgent",
         "tool": "k6",
         "k6_version": K6_VERSION,
+        "layout": 2,
+        "tiers": ["smoke", "load"],
         "updated_at": now,
         "tests": {name: {k: meta.get(k) for k in ("plan_id", "script_id", "exported_at", "target_base_url")}
                   for name, meta in sorted(tests.items())},
@@ -289,12 +348,27 @@ def build_framework(
         manifest["updated_at"] = prior_manifest.get("updated_at") or now
     _write(repo_root, f"{fw_rel}perfagent.json", json.dumps(manifest, indent=2) + "\n", result)
 
-    _write(repo_root, f"{fw_rel}README.md",
-           templates.readme(fw, sorted(tests), all_secrets, sorted(ci_set)), result, overwrite=False)
+    readme_path = fw_dir / "README.md"
+    readme_ours = not readme_path.exists() or (
+        readme_path.is_file() and not readme_path.is_symlink()
+        and templates.README_MARKER in readme_path.read_text(encoding="utf-8", errors="ignore")[:500])
+    if readme_ours:
+        _write(repo_root, f"{fw_rel}README.md",
+               templates.readme(fw, sorted(tests), all_secrets, sorted(ci_set)), result)
+    else:
+        result.warnings.append(
+            "README.md was left as it is because it has no \"Managed by PerfAgent\" line. "
+            "Delete it and export again to get the guide to config/, lib/ and the smoke and load tiers."
+        )
+    for rel, content in framework_files.LIB_FILES.items():
+        _write(repo_root, fw_rel + rel, content, result)
     _write(repo_root, f"{fw_rel}.gitignore", templates.GITIGNORE, result, overwrite=False)
     _write(repo_root, f"{fw_rel}results/.gitkeep", "", result, overwrite=False)
+    collector = Path(__file__).with_name("collect_k6.py").read_text(encoding="utf-8")
+    _write(repo_root, f"{fw_rel}scripts/collect_k6.py", collector, result)
     _write(repo_root, f"{fw_rel}scripts/run-tests.sh", templates.RUN_SH, result, executable=True)
     _write(repo_root, f"{fw_rel}scripts/run-tests.ps1", templates.RUN_PS1, result)
+    _write(repo_root, f"{fw_rel}scripts/validate-tests.sh", templates.VALIDATE_SH, result, executable=True)
 
     k6_tar, k6_sha = _ARCHIVES[("linux", "amd64")]
     k6_win_zip, k6_win_sha = _ARCHIVES[("windows", "amd64")]

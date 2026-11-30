@@ -19,6 +19,18 @@ import json
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from perfagent.importers.evidence import (
+    MAX_HEADER_VALUE,
+    HarCorrelator,
+    keep_correlations,
+    har_response_json,
+    json_fields,
+    openapi_response_evidence,
+    postman_captures,
+    postman_saved_responses,
+    resolve_ref,
+)
+
 
 @dataclass
 class ImportedEndpoint:
@@ -26,6 +38,11 @@ class ImportedEndpoint:
     path: str
     example_body: dict | None = None
     description: str = ""
+    # Evidence for the planner (all optional; empty when the source has none).
+    expected_statuses: list[int] = field(default_factory=list)
+    response_fields: list[str] = field(default_factory=list)
+    call_count: int | None = None
+    correlations: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -46,6 +63,11 @@ class ImportResult:
                     "path": e.path,
                     "example_body": e.example_body,
                     "description": e.description,
+                    "evidence_source": self.source if self.source in {"openapi", "postman", "har"} else None,
+                    "expected_statuses": e.expected_statuses,
+                    "response_fields": e.response_fields,
+                    "call_count": e.call_count,
+                    "correlations": e.correlations,
                 }
                 for e in self.endpoints
             ],
@@ -86,8 +108,10 @@ def detect_format(filename: str, content: str) -> str:
 
 # ---------- OpenAPI / Swagger ----------
 
-def _sample_from_schema(schema: dict, depth: int = 0) -> object:
-    """Produce a tiny example value from a JSON schema (best effort)."""
+def _sample_from_schema(schema: dict, depth: int = 0, spec: dict | None = None) -> object:
+    """Produce a tiny example value from a JSON schema (best effort, local $refs followed)."""
+    if spec is not None:
+        schema = resolve_ref(spec, schema)
     if not isinstance(schema, dict) or depth > 4:
         return None
     if "example" in schema:
@@ -96,10 +120,10 @@ def _sample_from_schema(schema: dict, depth: int = 0) -> object:
     if t == "object" or "properties" in schema:
         out = {}
         for k, v in (schema.get("properties") or {}).items():
-            out[k] = _sample_from_schema(v, depth + 1)
+            out[k] = _sample_from_schema(v, depth + 1, spec)
         return out
     if t == "array":
-        item = _sample_from_schema(schema.get("items", {}), depth + 1)
+        item = _sample_from_schema(schema.get("items", {}), depth + 1, spec)
         return [item] if item is not None else []
     if t == "integer" or t == "number":
         return 0
@@ -164,20 +188,22 @@ def parse_openapi(content: str) -> ImportResult:
                 appjson = content_obj.get("application/json", {})
                 schema = appjson.get("schema")
                 if schema:
-                    sample = _sample_from_schema(schema)
+                    sample = _sample_from_schema(schema, spec=spec)
                     if isinstance(sample, dict):
                         body = sample
             # Swagger2 body parameter
             if body is None:
                 for p in op.get("parameters", []) or []:
                     if isinstance(p, dict) and p.get("in") == "body" and p.get("schema"):
-                        sample = _sample_from_schema(p["schema"])
+                        sample = _sample_from_schema(p["schema"], spec=spec)
                         if isinstance(sample, dict):
                             body = sample
+            statuses, fields = openapi_response_evidence(spec, op)
             res.endpoints.append(ImportedEndpoint(
                 method=method.upper(), path=path,
                 example_body=body,
                 description=str(op.get("summary") or op.get("operationId") or "")[:120],
+                expected_statuses=statuses, response_fields=fields,
             ))
     if not res.endpoints:
         raise ImportError_("no operations found in the OpenAPI spec")
@@ -238,20 +264,117 @@ def parse_postman(content: str) -> ImportResult:
                         body = parsed
                 except json.JSONDecodeError:
                     pass
+            statuses, fields = postman_saved_responses(it)
             res.endpoints.append(ImportedEndpoint(
                 method=method, path=path, example_body=body,
                 description=str(it.get("name", ""))[:120],
+                expected_statuses=statuses, response_fields=fields,
             ))
+            captures.append(postman_captures(it))
+            headers.append([h for h in req.get("header") or [] if isinstance(h, dict) and not h.get("disabled")])
 
+    captures: list[list[dict]] = []
+    headers: list[list[dict]] = []
     walk(col.get("item", []))
+    dropped = _postman_evidence(res.endpoints, captures, headers)
     if not res.endpoints:
         raise ImportError_("no requests found in the Postman collection")
+    if dropped:
+        res.warnings.append(
+            f"{dropped} saved variable use(s) were left as they are because a request can carry at most "
+            "20 captured values. Check those requests in Review.")
     return res
+
+
+_POSTMAN_VAR = r"\{\{\s*%s\s*\}\}"
+
+
+def _replace_in_body(value, old: str, new):
+    """Replace ``old`` inside the string leaves of a JSON body (a whole leaf equal to ``old`` becomes ``new``)."""
+    if isinstance(value, dict):
+        return {key: _replace_in_body(item, old, new) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_replace_in_body(item, old, new) for item in value]
+    if isinstance(value, str):
+        if value == old:
+            return new
+        if isinstance(new, str) and old in value:
+            return value.replace(old, new)
+    return value
+
+
+def _postman_evidence(endpoints: list[ImportedEndpoint], captures: list[list[dict]],
+                      headers: list[list[dict]]) -> int:
+    """Call counts, and variables a test script saves that later requests use.
+
+    A ``{{var}}`` that a captured variable fills becomes ``${var}`` in the path and body,
+    the same placeholder a HAR import produces. Returns how many uses were dropped
+    because an endpoint already had the most captured values a plan accepts.
+    """
+    import re
+
+    counts: dict[tuple[str, str], int] = {}
+    for endpoint in endpoints:
+        counts[(endpoint.method, endpoint.path)] = counts.get((endpoint.method, endpoint.path), 0) + 1
+    for endpoint in endpoints:
+        endpoint.call_count = counts[(endpoint.method, endpoint.path)]
+
+    saved: dict[str, tuple[ImportedEndpoint, dict]] = {}
+    dropped = 0
+    for index, endpoint in enumerate(endpoints):
+        body_text = json.dumps(endpoint.example_body) if endpoint.example_body is not None else ""
+        for var, (producer, capture) in saved.items():
+            pattern = re.compile(_POSTMAN_VAR % re.escape(var))
+            link = {"var": var, "from_method": producer.method, "from_path": producer.path,
+                    "source": capture["source"], "source_path": capture["source_path"]}
+            if pattern.search(endpoint.path):
+                endpoint.correlations.append({**link, "used_in": "path", "field": ""})
+            if pattern.search(body_text):
+                endpoint.correlations.append({**link, "used_in": "body", "field": ""})
+            for header in headers[index]:
+                value = str(header.get("value", ""))
+                if pattern.search(value):
+                    key = str(header.get("key", ""))
+                    header_value = pattern.sub("${" + var + "}", value)
+                    if key and len(key) <= 200 and len(header_value) <= MAX_HEADER_VALUE:
+                        endpoint.correlations.append({**link, "used_in": "header", "field": key,
+                                                      "header_value": header_value})
+        endpoint.correlations, extra = keep_correlations(endpoint.correlations)
+        dropped += len(extra)
+        for link in endpoint.correlations:
+            pattern = re.compile(_POSTMAN_VAR % re.escape(link["var"]))
+            placeholder = "${" + link["var"] + "}"
+            if link["used_in"] == "path":
+                endpoint.path = pattern.sub(lambda _m, p=placeholder: p, endpoint.path)
+            elif link["used_in"] == "body" and endpoint.example_body is not None:
+                endpoint.example_body = _postman_body_sub(endpoint.example_body, pattern, placeholder)
+        for capture in captures[index]:
+            saved[capture["var"]] = (endpoint, capture)
+    return dropped
+
+
+def _postman_body_sub(value, pattern, placeholder: str):
+    if isinstance(value, dict):
+        return {key: _postman_body_sub(item, pattern, placeholder) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_postman_body_sub(item, pattern, placeholder) for item in value]
+    if isinstance(value, str):
+        return pattern.sub(lambda _m: placeholder, value)
+    return value
 
 
 # ---------- HAR ----------
 
+_STATIC = (".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".woff", ".woff2", ".ico", ".map")
+
+
 def parse_har(content: str) -> ImportResult:
+    """Recorded requests, deduplicated, with what the recording shows about each one.
+
+    Values that a response returned and a later request sent (an order id in a path, a
+    token in a header) become ``${var}`` placeholders with the capture recorded, so the
+    planner can wire the capture instead of replaying a stale recorded value.
+    """
     try:
         har = json.loads(content)
     except json.JSONDecodeError as e:
@@ -261,21 +384,19 @@ def parse_har(content: str) -> ImportResult:
     if not entries:
         raise ImportError_("HAR has no entries")
 
-    seen = set()
+    correlator = HarCorrelator()
+    by_key: dict[tuple[str, str], ImportedEndpoint] = {}
     for en in entries:
-        req = en.get("request", {})
+        if not isinstance(en, dict):
+            continue
+        req = en.get("request", {}) or {}
         method = str(req.get("method", "GET")).upper()
         url = req.get("url", "")
         sp = urlsplit(url)
         path = sp.path or "/"
         # only keep API-ish calls (skip static assets)
-        if any(path.endswith(ext) for ext in
-               (".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".woff", ".woff2", ".ico", ".map")):
+        if any(path.endswith(ext) for ext in _STATIC):
             continue
-        key = (method, path)
-        if key in seen:
-            continue
-        seen.add(key)
         if not res.base_url and sp.scheme and sp.netloc:
             res.base_url = f"{sp.scheme}://{sp.netloc}"
         body = None
@@ -287,9 +408,56 @@ def parse_har(content: str) -> ImportResult:
                     body = parsed
             except json.JSONDecodeError:
                 pass
-        res.endpoints.append(ImportedEndpoint(method=method, path=path, example_body=body))
+        path, body, links = correlator.template_request(method, path, body, req.get("headers") or [])
+        key = (method, path)
+        endpoint = by_key.get(key)
+        payload = har_response_json(en)
+        if endpoint is None:
+            endpoint = by_key[key] = ImportedEndpoint(method=method, path=path, example_body=body, call_count=0)
+            res.endpoints.append(endpoint)
+        endpoint.call_count = (endpoint.call_count or 0) + 1
+        status = (en.get("response") or {}).get("status")
+        if isinstance(status, int) and 100 <= status <= 599 and status not in endpoint.expected_statuses:
+            endpoint.expected_statuses = sorted([*endpoint.expected_statuses, status])
+        if not endpoint.response_fields:
+            endpoint.response_fields = json_fields(payload)
+        for link in links:
+            if link["from_method"] == method and link["from_path"] == path:
+                continue                      # a request cannot capture its own input
+            if not any(existing["var"] == link["var"] and existing["used_in"] == link["used_in"]
+                       and existing["field"] == link["field"] for existing in endpoint.correlations):
+                endpoint.correlations.append(link)
+            elif link["used_in"] == "body" and endpoint.example_body is not body:
+                pass  # this call's body is not the example; nothing to restore later
+        correlator.record_response(method, path, en, payload)
     if not res.endpoints:
         raise ImportError_("no API requests found in the HAR (only static assets?)")
+    dropped = 0
+    for endpoint in res.endpoints:
+        endpoint.correlations, extra = keep_correlations(endpoint.correlations)
+        kept = {(link["var"], link["used_in"]) for link in endpoint.correlations}
+        for link in extra:
+            # Over the limit a plan accepts: send the recorded value as it was.
+            if (link["var"], link["used_in"]) in kept:
+                continue
+            dropped += 1
+            placeholder = "${" + link["var"] + "}"
+            if link["used_in"] == "path":
+                endpoint.path = "/".join(str(link["_value"]) if seg == placeholder else seg
+                                         for seg in endpoint.path.split("/"))
+            elif link["used_in"] == "body" and endpoint.example_body is not None:
+                endpoint.example_body = _replace_in_body(endpoint.example_body, placeholder, link["_value"])
+        for link in endpoint.correlations:
+            link.pop("_value", None)
+    if dropped:
+        res.warnings.append(
+            f"{dropped} reused value(s) were kept as recorded because a request can carry at most "
+            "20 captured values. Check those requests in Review.")
+    linked = sum(len(e.correlations) for e in res.endpoints)
+    if linked:
+        res.warnings.append(
+            f"Found {linked} value(s) that a response returned and a later request sent; they are "
+            "now placeholders that the plan captures from the earlier response. Check them in Review.")
     return res
 
 

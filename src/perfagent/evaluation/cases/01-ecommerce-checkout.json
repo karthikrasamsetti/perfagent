@@ -1,0 +1,61 @@
+{
+  "id": "ecommerce-checkout",
+  "domain": "Retail",
+  "description": "Browse products, add one to the cart and check out.",
+  "request": {
+    "target_base_url": "https://shop.example.test",
+    "goal": "Check that checkout holds up during a sale",
+    "max_users": 50,
+    "duration_seconds": 300,
+    "endpoints": [
+      {
+        "method": "GET",
+        "path": "/products",
+        "description": "List products"
+      },
+      {
+        "method": "GET",
+        "path": "/products/${product_id}",
+        "description": "View a product"
+      },
+      {
+        "method": "POST",
+        "path": "/cart",
+        "description": "Add to cart",
+        "example_body": {
+          "sku": "${product_id}",
+          "quantity": 1
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/checkout",
+        "description": "Check out",
+        "example_body": {
+          "cart_id": "${cart_id}",
+          "payment": "card"
+        }
+      }
+    ]
+  },
+  "expect": {
+    "grounding": true,
+    "profile": true,
+    "think_time": true,
+    "weights_sum": true,
+    "pass_rules": true,
+    "unique_step_names": true,
+    "checks_on_writes": true,
+    "no_blocking_findings": true,
+    "step_order": [
+      "GET /products",
+      "GET /products/${product_id}",
+      "POST /cart",
+      "POST /checkout"
+    ],
+    "captures": [
+      "product_id",
+      "cart_id"
+    ]
+  }
+}

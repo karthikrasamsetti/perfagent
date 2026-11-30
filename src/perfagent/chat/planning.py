@@ -19,6 +19,7 @@ from perfagent.db import PlanRow, get_session
 from perfagent.evaluation import evaluate_plan
 from perfagent.plan_summary import plan_rationale, usage_summary
 from perfagent.planner import PlanRequest, draft_plan
+from perfagent.planner.assumptions import plan_assumptions
 from perfagent.planner.review_sources import draft_review_sources
 from perfagent.planner.spec import EndpointSpec
 from perfagent.providers.base import LLMProvider
@@ -61,6 +62,7 @@ def build_plan_from_intent(
             goal=request.goal,
             load_model_json=plan.load_model.model_dump_json(),
             review_sources_json=json.dumps(review_sources),
+            ai_draft_json=plan.load_model.model_dump_json(),
         ))
         s.commit()
 
@@ -77,9 +79,11 @@ def build_plan_from_intent(
         "plan_id": plan.id,
         "provider": getattr(provider, "name", ""),
         "load_model": plan.load_model.model_dump(mode="json"),
+        "ai_draft": plan.load_model.model_dump(mode="json"),
         "review_sources": review_sources,
         "evaluation": evaluate_plan(plan.load_model, request).summary(),
         "rationale": plan_rationale(plan.load_model),
+        "assumptions": plan_assumptions(request, plan.load_model, "ai"),
         "usage": usage,
         "notes": intent.notes,
         "session_id": session_id,

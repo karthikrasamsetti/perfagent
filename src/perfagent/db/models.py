@@ -46,6 +46,48 @@ class ProjectRow(Base):
     settings_json: Mapped[str] = mapped_column(Text, default="{}")
 
 
+class ExternalRunRow(Base):
+    __tablename__ = "external_runs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    plan_id: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+    configuration: Mapped[dict] = mapped_column(JSON)
+    release: Mapped[str] = mapped_column(String(100))
+    latest_telemetry: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    provider_run: Mapped[str | None] = mapped_column(String(32))
+    phase: Mapped[str] = mapped_column(String(32), default="dispatching")
+    conclusion: Mapped[str | None] = mapped_column(String(32))
+    report_id: Mapped[str | None] = mapped_column(String(32))
+    detail: Mapped[str] = mapped_column(Text, default="")
+    failures: Mapped[int] = mapped_column(Integer, default=0)
+    next_check: Mapped[float | None] = mapped_column(Float, index=True)
+    # First observed provider execution and last recorded state change (not every poll).
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Commit the provider actually tested, when known; compared with the reviewed commit.
+    run_commit: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+
+class CiPublisherRow(Base):
+    __tablename__ = "ci_publishers"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64))
+    configuration_json: Mapped[str] = mapped_column(Text)
+    last_run_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class WorkspaceDraftRow(Base):
+    __tablename__ = "workspace_drafts"
+
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    draft_key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    payload_json: Mapped[str] = mapped_column(Text)
+
+
 class WorkloadRow(Base):
     __tablename__ = "test_workloads"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
@@ -67,6 +109,9 @@ class PlanRow(Base):
     # The full LoadModel stored as JSON text (model_dump_json).
     load_model_json: Mapped[str] = mapped_column(Text)
     review_sources_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The plan exactly as the AI drafted it (after deterministic controls), so Review can
+    # show "Changes from the AI draft". Empty for plans drafted without AI.
+    ai_draft_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     scripts: Mapped[list[ScriptRow]] = relationship(
         back_populates="plan", cascade="all, delete-orphan"

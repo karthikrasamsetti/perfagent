@@ -21,8 +21,10 @@ from perfagent.contracts.load_model import LoadModel
 # The metrics the verdict knows how to read from a snapshot.
 _KNOWN_METRICS = {
     "p50_ms", "p90_ms", "p95_ms", "p99_ms", "avg_ms", "median_ms", "max_ms",
-    "error_rate",
+    "error_rate", "checks_rate",
 }
+_LATENCY_LABELS = {"med": "p50_ms", "p(50)": "p50_ms", "p(90)": "p90_ms",
+                   "p(95)": "p95_ms", "p(99)": "p99_ms", "avg": "avg_ms", "max": "max_ms"}
 
 
 def _metric_value(snapshot: dict, metric: str) -> float | None:
@@ -36,8 +38,33 @@ def _metric_value(snapshot: dict, metric: str) -> float | None:
         "median_ms": lat.get("p50_ms"),
         "max_ms": lat.get("max_ms"),
         "error_rate": snapshot.get("error_rate"),
+        "checks_rate": (snapshot["checks_passed"] / snapshot["checks_total"]
+                        if snapshot.get("checks_total") and snapshot.get("checks_passed") is not None
+                        else None),
     }
     return mapping.get(metric)
+
+
+def _step_value(snapshot: dict, step: str, metric: str) -> float | None:
+    """A request-level value from the live per-endpoint breakdown, when it has one."""
+    entry = next((item for item in snapshot.get("per_endpoint") or [] if item.get("name") == step), None)
+    if not entry:
+        return None
+    if metric in ("p95_ms", "avg_ms"):
+        return entry.get(metric)
+    if metric == "error_rate" and entry.get("requests"):
+        failed = max(entry.get("failed") or 0, entry.get("checks_failed") or 0)
+        return min(1.0, failed / entry["requests"])
+    return None
+
+
+def _scope(th) -> dict:
+    scope = {}
+    if getattr(th, "step", ""):
+        scope["step"] = th.step
+    if getattr(th, "journey", ""):
+        scope["journey"] = th.journey
+    return scope
 
 
 def _compare(actual: float, op: str, target: float) -> bool:
@@ -66,7 +93,15 @@ def evaluate(model: LoadModel, snapshot: dict) -> dict:
 
     for th in model.thresholds:
         known = th.metric in _KNOWN_METRICS
-        actual = _metric_value(snapshot, th.metric) if known else None
+        scope = _scope(th)
+        if not known:
+            actual = None
+        elif th.step:
+            actual = _step_value(snapshot, th.step, th.metric)
+        elif th.journey:
+            actual = None  # journey timings are only in k6's own summary
+        else:
+            actual = _metric_value(snapshot, th.metric)
 
         if not known:
             # unknown metric name — we cannot check this criterion
@@ -74,7 +109,7 @@ def evaluate(model: LoadModel, snapshot: dict) -> dict:
             checks.append({
                 "metric": th.metric, "op": th.op, "target": th.value,
                 "actual": None, "passed": None,
-                "reason": "unknown metric — cannot evaluate",
+                "reason": "unknown metric — cannot evaluate", **scope,
             })
             continue
 
@@ -84,14 +119,14 @@ def evaluate(model: LoadModel, snapshot: dict) -> dict:
             checks.append({
                 "metric": th.metric, "op": th.op, "target": th.value,
                 "actual": None, "passed": None,
-                "reason": "metric missing from run — cannot evaluate",
+                "reason": "metric missing from run — cannot evaluate", **scope,
             })
             continue
 
         passed = _compare(actual, th.op, th.value)
         checks.append({
             "metric": th.metric, "op": th.op, "target": th.value,
-            "actual": round(actual, 4), "passed": passed, "reason": "",
+            "actual": round(actual, 4), "passed": passed, "reason": "", **scope,
         })
 
     passed_checks = [c for c in checks if c["passed"] is not None]
@@ -117,6 +152,7 @@ def evaluate_k6_summary(metrics: dict) -> dict:
     checks = []
     for metric, summary in metrics.items():
         values = metric_values(summary)
+        base, scope = _split_submetric(metric)
         for expression, outcome in (summary.get("thresholds") or {}).items():
             passed = threshold_result(outcome)
             reason = "k6 did not provide the threshold outcome" if passed is None else ""
@@ -127,20 +163,24 @@ def evaluate_k6_summary(metrics: dict) -> dict:
                 continue
             aggregation, op, value = match.groups()
             aggregation = aggregation.strip()
-            label = f"{metric} {aggregation}"
-            if metric == "http_req_duration":
-                label = {"med": "p50_ms", "p(50)": "p50_ms", "p(90)": "p90_ms",
-                         "p(95)": "p95_ms", "p(99)": "p99_ms", "avg": "avg_ms",
-                         "max": "max_ms"}.get(aggregation, label)
-            elif metric in {"errors", "http_req_failed"} and aggregation == "rate":
+            raw = f"{metric} {aggregation}"
+            label = raw
+            if scope is None:
+                pass  # a tag filter PerfAgent did not write: keep k6's own wording
+            elif base == "http_req_duration" or (base == "journey_duration" and scope):
+                label = _LATENCY_LABELS.get(aggregation, raw)
+            elif base in {"errors", "http_req_failed"} and aggregation == "rate":
                 label = "error_rate"
-            elif aggregation == "count" and metric in {"http_reqs", "dropped_iterations"}:
-                label = {"http_reqs": "HTTP requests", "dropped_iterations": "Dropped iterations"}[metric]
+            elif base == "checks" and aggregation == "rate":
+                label = "checks_rate"
+            elif aggregation == "count" and base in {"http_reqs", "dropped_iterations", "steady_http_requests"}:
+                label = {"steady_http_requests": "Steady-state requests", "http_reqs": "HTTP requests", "dropped_iterations": "Dropped iterations"}[base]
             actual = values.get(aggregation)
             if actual is None and aggregation == "rate" and "passes" in values:
                 actual = values.get("value")
             checks.append({"metric": label, "op": op, "target": float(value), "actual": actual,
-                           "passed": passed, "reason": reason})
+                           "passed": passed, "reason": reason,
+                           **(scope if scope and label != raw else {})})
     unevaluable = any(check["passed"] is None for check in checks)
     overall = False if any(check["passed"] is False for check in checks) else (
         True if checks and not unevaluable else None
@@ -149,10 +189,43 @@ def evaluate_k6_summary(metrics: dict) -> dict:
 
 
 
+_SCOPE_TAGS = {"name": "step", "perfagent_endpoint": "step", "journey": "journey", "scenario": "journey"}
+
+
+def _split_submetric(metric: str) -> tuple[str, dict | None]:
+    """'http_req_duration{name:login}' -> ('http_req_duration', {'step': 'login'}).
+
+    Returns (metric, {}) for a plain metric and (metric, None) for a tag filter
+    PerfAgent did not write, so its raw expression is kept as the label."""
+    match = re.fullmatch(r"([A-Za-z0-9_]+)\{([A-Za-z0-9_]+):([^,{}]+)\}", metric)
+    if not match:
+        return metric, ({} if "{" not in metric else None)
+    base, tag, value = match.groups()
+    if tag not in _SCOPE_TAGS:
+        return base, None
+    if base == "http_req_duration" and tag in ("scenario", "journey"):
+        return base, None  # HTTP timings in a scenario measure requests, not journey durations.
+    if base == "journey_duration" and tag != "journey":
+        return base, None
+    return base, {_SCOPE_TAGS[tag]: value}
+
+
+def threshold_label(check: dict) -> str:
+    """Plain-language name of a pass rule, including the request or journey it covers."""
+    metric = check.get("metric", "")
+    label = "Error rate" if metric == "error_rate" else (
+        "Check pass rate" if metric == "checks_rate" else metric.removesuffix("_ms"))
+    if check.get("step"):
+        return f"{label} for request {check['step']!r}"
+    if check.get("journey"):
+        return f"{label} for journey {check['journey']!r}"
+    return label
+
+
 def format_threshold_value(metric: str, value: float | None) -> str:
     if value is None:
         return "Unavailable"
-    if metric == "error_rate":
+    if metric in ("error_rate", "checks_rate"):
         return f"{(Decimal(str(value)) * 100).normalize():f}%"
     number = f"{value:.8g}"
     return f"{number} ms" if metric.endswith("_ms") else number

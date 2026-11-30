@@ -1,0 +1,37 @@
+{
+  "id": "public-api-smoke",
+  "domain": "Platform",
+  "description": "A tiny smoke check of health endpoints with a constant number of users.",
+  "request": {
+    "target_base_url": "https://api.example.test",
+    "goal": "Smoke test before release",
+    "max_users": 2,
+    "duration_seconds": 30,
+    "executor_options": {
+      "executor": "constant-vus"
+    },
+    "endpoints": [
+      {
+        "method": "GET",
+        "path": "/health",
+        "description": "Health"
+      },
+      {
+        "method": "GET",
+        "path": "/status",
+        "description": "Status"
+      }
+    ]
+  },
+  "expect": {
+    "grounding": true,
+    "profile": true,
+    "think_time": true,
+    "weights_sum": true,
+    "pass_rules": true,
+    "unique_step_names": true,
+    "checks_on_writes": true,
+    "no_blocking_findings": true,
+    "max_scenarios": 1
+  }
+}
