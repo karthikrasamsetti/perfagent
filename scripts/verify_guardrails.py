@@ -4,7 +4,7 @@ It feeds realistic sensitive data through the redaction + output-scrub layers an
 asserts that nothing sensitive survives into what the LLM would receive. No API key
 needed (it uses a fake capturing provider), no network calls.
 
-    uv run python verify_guardrails.py
+    uv run python scripts/verify_guardrails.py
 """
 
 from __future__ import annotations

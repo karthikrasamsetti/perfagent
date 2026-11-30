@@ -61,7 +61,7 @@ the fixed system prompt is left intact.
 
 The same guardrail protects **✨ Suggest checks from a response**: the pasted response is
 redacted before the AI sees it. Only redaction **counts** are surfaced — never raw values. A
-standalone `verify_guardrails.py` script and a `GUARDRAIL_DEBUG=1` mode (logs the *redacted*
+standalone `scripts/verify_guardrails.py` script (`uv run python scripts/verify_guardrails.py`) and a `GUARDRAIL_DEBUG=1` mode (logs the *redacted*
 prompt) let you confirm nothing sensitive reaches the AI before testing real endpoints.
 
 ---
