@@ -82,8 +82,8 @@ def test_real_app_applies_managed_access_before_routes(monkeypatch):
                       if access_path.startswith("/assets/") and access_path.endswith(".js")), None)
         assert asset is not None
         assert client.head(asset).status_code == 200
-        artwork = next((_SPA_DIR / "assets").glob("release-prism-*.jpg"))
-        assert client.head("/assets/" + artwork.name).headers["content-type"] == "image/jpeg"
+        artwork = next((_SPA_DIR / "assets").glob("release-comparison-*.png"))
+        assert client.head("/assets/" + artwork.name).headers["content-type"] == "image/png"
         icon = next((_SPA_DIR / "assets").glob("perfagent-mark-*.svg"))
         assert client.head("/assets/" + icon.name).headers["content-type"] == "image/svg+xml"
         for path in ["/workspace", "/projects", "/projects/example/runs/private", "/legacy", "/metrics", "/docs"]:
