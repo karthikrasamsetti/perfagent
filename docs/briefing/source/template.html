@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PerfAgent Team Briefing</title>
+<style>
+:root {
+  --brand:#5b3df5; --brand-d:#4327d4; --brand-l:#f2efff;
+  --ok:#12a26a; --ok-d:#0b6b47; --ok-l:#e4f7ee;
+  --danger:#d6323f; --danger-d:#a71d2a; --danger-l:#fdebed;
+  --warn:#c27400; --warn-d:#8a4d00; --warn-l:#fff4de;
+  --info:#1f6feb; --info-d:#1849a9; --info-l:#e9f1ff;
+  --ink:#141a2e; --muted:#5a6478; --line:#e3e6ef; --bg:#f5f6fb; --card:#fff;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --ink:#eef0f7; --muted:#a4abbd; --line:#2c3247; --bg:#0f1220; --card:#171b2c;
+  --brand-l:#231d4a; --ok-l:#10291f; --danger-l:#331418; --warn-l:#33240a; --info-l:#0f2140;
+  --brand-d:#b3a6ff; --ok-d:#6fd8a8; --danger-d:#ff9aa3; --warn-d:#ffc76b; --info-d:#9cc0ff;
+}}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+main { max-width:1080px; margin:0 auto; padding:32px 24px 80px; }
+.cover { background:linear-gradient(135deg,#1a1440 0%,#2f1aa6 55%,#5b3df5 100%); color:#fff; border-radius:24px; padding:44px 40px; }
+.cover .eyebrow { text-transform:uppercase; letter-spacing:.14em; font-size:12px; font-weight:700; opacity:.85; }
+.cover h1 { font-size:clamp(32px,5vw,52px); line-height:1.05; letter-spacing:-.03em; margin:10px 0 14px; }
+.cover p { font-size:18px; max-width:62ch; opacity:.93; margin:0; }
+.cover .meta { margin-top:18px; font-size:13px; opacity:.75; }
+.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin:22px 0 0; }
+.stat { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 18px; display:grid; gap:2px; }
+.stat b { font-size:34px; letter-spacing:-.03em; color:var(--brand-d); line-height:1.1; }
+.stat span { font-weight:650; }
+.stat small { color:var(--muted); }
+nav.toc { margin:28px 0; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 22px; }
+nav.toc ol { columns:2; margin:6px 0 0; padding-left:20px; }
+nav.toc a { color:var(--brand-d); text-decoration:none; font-weight:600; }
+section { margin-top:44px; }
+h2 { font-size:28px; letter-spacing:-.02em; margin:0 0 6px; padding-top:8px; }
+h2 small { display:block; font-size:13px; color:var(--brand-d); text-transform:uppercase; letter-spacing:.12em; }
+h3 { font-size:18px; margin:26px 0 8px; }
+h4 { font-size:15px; margin:18px 0 6px; }
+p.lead { font-size:17px; color:var(--muted); max-width:75ch; margin-top:0; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px 22px; }
+.grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:14px; }
+.table-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:14px; background:var(--card); margin:8px 0 14px; }
+table { width:100%; border-collapse:collapse; font-size:13.5px; }
+th { text-align:left; background:color-mix(in srgb,var(--brand) 9%,var(--card)); color:var(--ink); font-weight:650; padding:9px 12px; }
+td { padding:9px 12px; border-top:1px solid var(--line); vertical-align:top; }
+td.num { color:var(--muted); font-variant-numeric:tabular-nums; width:36px; }
+table.features td.use { color:var(--muted); width:26%; }
+code { font:12.5px/1.4 ui-monospace,Menlo,monospace; background:color-mix(in srgb,var(--brand) 8%,transparent); padding:1px 5px; border-radius:5px; overflow-wrap:anywhere; }
+.pill { display:inline-block; margin-top:4px; padding:2px 10px; border-radius:999px; font-size:11.5px; font-weight:700; white-space:nowrap; }
+.pill.ok { background:var(--ok-l); color:var(--ok-d); } .pill.brand { background:var(--brand-l); color:var(--brand-d); }
+.pill.warn { background:var(--warn-l); color:var(--warn-d); } .pill.info { background:var(--info-l); color:var(--info-d); }
+.pill.danger { background:var(--danger-l); color:var(--danger-d); } .pill.muted { background:color-mix(in srgb,var(--muted) 15%,transparent); color:var(--muted); }
+.legend { display:flex; flex-wrap:wrap; gap:10px 22px; margin:12px 0; }
+.legend-item { display:flex; align-items:center; gap:8px; } .legend-item b { font-size:20px; }
+.hero-shot img, .screen img { width:100%; display:block; border-radius:12px; border:1px solid var(--line); }
+.hero-shot { margin-top:22px; }
+.screens { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr)); gap:18px; }
+.screen { margin:0; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:12px; break-inside:avoid; }
+.screen figcaption h3 { margin:12px 4px 4px; font-size:16px; }
+.screen figcaption p { margin:0 4px 6px; color:var(--muted); font-size:13.5px; }
+.screen .actions span { font-weight:700; color:var(--brand-d); margin-right:4px; }
+svg.flow { width:100%; height:auto; margin:10px 0; }
+svg.flow .step-title { font:700 17px system-ui,sans-serif; fill:var(--ink); }
+svg.flow .step-sub { font:13px system-ui,sans-serif; fill:var(--muted); }
+.colours { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; }
+.swatch { border-radius:12px; padding:12px 14px; font-size:13px; }
+.swatch b { display:block; font-size:14px; }
+pre { background:#141a2e; color:#e8eaf6; padding:14px 16px; border-radius:12px; overflow-x:auto; font-size:12.5px; }
+.callout { border-left:4px solid var(--brand); background:var(--brand-l); padding:12px 16px; border-radius:10px; margin:12px 0; }
+.missing { padding:40px; text-align:center; color:var(--muted); border:1px dashed var(--line); border-radius:12px; }
+footer { margin-top:56px; color:var(--muted); font-size:12.5px; text-align:center; }
+@media (max-width:640px) { main { padding:16px; } .cover { padding:28px 22px; } nav.toc ol { columns:1; } }
+@media print {
+  :root, :root:not([data-theme="light"]) {
+    --ink:#141a2e; --muted:#5a6478; --line:#e3e6ef; --bg:#ffffff; --card:#ffffff;
+    --brand-l:#f2efff; --ok-l:#e4f7ee; --danger-l:#fdebed; --warn-l:#fff4de; --info-l:#e9f1ff;
+    --brand-d:#4327d4; --ok-d:#0b6b47; --danger-d:#a71d2a; --warn-d:#8a4d00; --info-d:#1849a9;
+  }
+  @page { size:A4; margin:14mm 12mm; }
+  body { background:#fff; font-size:11.5px; }
+  main { max-width:none; padding:0; }
+  section { break-before:page; margin-top:0; }
+  section.keep { break-before:auto; margin-top:28px; }
+  .cover, .pill, th, .callout, .swatch, .stat, pre { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .screen, tr, .stat, .card { break-inside:avoid; }
+  .screens { grid-template-columns:1fr 1fr; gap:10px; }
+  .stats { grid-template-columns:repeat(4,1fr); gap:8px; margin-top:12px; }
+  .stat { padding:10px 12px; } .stat b { font-size:26px; }
+  .cover { padding:28px 30px; }
+  .hero-shot { margin-top:12px; } .hero-shot img { max-height:118mm; object-fit:cover; object-position:top; }
+  nav.toc a { color:var(--ink); }
+  nav.toc { break-inside:avoid; }
+  .table-wrap { overflow:visible; }
+}
+</style>
+</head>
+<body>
+<main>
+<header class="cover">
+  <div class="eyebrow">Team briefing · {{AS_OF}}</div>
+  <h1>PerfAgent: from “what must be true” to a release decision.</h1>
+  <p>PerfAgent lets anyone describe what a release must prove, builds and verifies the k6 load test, runs it locally or on the client's CI, and returns a report that answers the question, requirement by requirement, with the evidence behind every number.</p>
+  <div class="meta">Branch feat/observability · commit {{COMMIT}} · all automated checks passing</div>
+</header>
+
+<div class="stats">{{NUMBERS}}</div>
+
+<div class="hero-shot">{{HERO_SHOT}}</div>
+
+<nav class="toc" aria-label="Contents"><strong>Contents</strong><ol>
+<li><a href="#pitch">The pitch</a></li><li><a href="#how">How it works</a></li><li><a href="#status">Where we are</a></li>
+<li><a href="#features">Every feature and how to use it</a></li><li><a href="#screens">Every screen</a></li>
+<li><a href="#use">How to use it: quick start</a></li><li><a href="#code">What is in the repository</a></li>
+<li><a href="#cleanup">Repository cleanup</a></li><li><a href="#next">What next</a></li><li><a href="#appendix">Commands and glossary</a></li>
+</ol></nav>
+
+<section id="pitch" class="keep">
+<h2><small>1</small>The pitch</h2>
+<p class="lead">Performance testing usually stops at “p95 was 420 ms”. Stakeholders want to know: <em>can we ship, will we survive the peak, where do we break?</em> PerfAgent starts from that question and ends with its answer.</p>
+<div class="grid2">
+  <div class="card"><h3>The problem</h3><ul>
+    <li>Writing and maintaining k6 scripts needs specialist skills.</li>
+    <li>Business expectations (“checkout returns an order ID at 125 req/s”) get lost between the ticket and the script.</li>
+    <li>Reports are numbers without a verdict, so every result needs an expert to interpret it.</li>
+    <li>Each client runs tests differently: locally, GitHub, Azure, Jenkins.</li></ul></div>
+  <div class="card"><h3>What PerfAgent does</h3><ul>
+    <li><strong>Starts from the question:</strong> seven test purposes, from smoke to breaking point.</li>
+    <li><strong>Traces requirements:</strong> every plain-language line links to a check, rule or rate, and gets its own outcome.</li>
+    <li><strong>Shows before it sends:</strong> Review and Verify send no load until you approve.</li>
+    <li><strong>Answers in the report:</strong> “Highest tested load meeting your requirements: 8/s; first breach at stage 3.”</li>
+    <li><strong>Runs anywhere:</strong> local k6, GitHub Actions, Azure Pipelines, Jenkins, or an imported result.</li></ul></div>
+</div>
+<div class="callout"><strong>Design principle:</strong> AI proposes, code decides, the user approves. Verdicts, requirement outcomes and capacity findings are computed by deterministic code from recorded measurements; AI only drafts plans and writes narratives, and every AI change is a reviewable proposal.</div>
+</section>
+
+<section id="how">
+<h2><small>2</small>How it works</h2>
+<p class="lead">Five steps in one workspace. Nothing sends real load until step 4, and only after you approve the plan and pass Verify.</p>
+{{FLOW}}
+<div class="grid2">
+  <div class="card"><h4>1 · Describe</h4><p>Pick what to prove, enter the target and requests (or import OpenAPI, Postman, HAR, a k6 script or Git), write requirements one per line, and set traffic, for example with the seasonal calculator.</p></div>
+  <div class="card"><h4>2 · Review plan</h4><p>Edit journeys, data, captured values, checks, load and pass rules. See which requirements are measured. Ask AI for changes as reviewable proposals. Errors block approval.</p></div>
+  <div class="card"><h4>3 · Verify</h4><p>Syntax and readiness checks, then each request once with one user. Optional 10-second smoke test. Choose where k6 runs.</p></div>
+  <div class="card"><h4>4 · Run</h4><p>Live throughput against target, latency, errors, VUs and logs. Stop at any time. Runs recover after interruptions.</p></div>
+  <div class="card"><h4>5 · Report</h4><p>The question, the answer, a card per requirement, the release decision against a baseline, capacity by stage, traffic delivery, failure evidence and downloads.</p></div>
+  <div class="card"><h4>Colours carry meaning</h4><div class="colours">
+    <div class="swatch" style="background:var(--brand-l);color:var(--brand-d)"><b>Violet</b>next action</div>
+    <div class="swatch" style="background:var(--ok-l);color:var(--ok-d)"><b>Green</b>passed · ready · done</div>
+    <div class="swatch" style="background:var(--danger-l);color:var(--danger-d)"><b>Red</b>failed · blocked · stop</div>
+    <div class="swatch" style="background:var(--warn-l);color:var(--warn-d)"><b>Amber</b>needs attention</div>
+    <div class="swatch" style="background:var(--info-l);color:var(--info-d)"><b>Blue</b>information</div></div></div>
+</div>
+</section>
+
+<section id="status">
+<h2><small>3</small>Where we are</h2>
+<p class="lead">The full local workflow is built and verified. What remains is acceptance on hosted infrastructure, and a short list of product extensions.</p>
+<div class="legend">{{STATUS_LEGEND}}</div>
+<div class="grid2">
+  <div class="card"><h3>Verified</h3><ul>
+    <li>782 backend tests, 41 frontend tests and type checks pass.</li>
+    <li>304 browser checks pass in Chrome at desktop and phone width.</li>
+    <li>Real k6 runs: webpage, authenticated API, multi-step journey, failed auth, threshold breach, stop and restart.</li>
+    <li>Real k6 acceptance for the new features: a peak run judged per requirement, a breaking point found at the right stage, and HTTP 429 throttling counted apart from failures.</li>
+    <li>The same evidence on screen, in the HTML download and in JSON.</li></ul></div>
+  <div class="card"><h3>Not yet verified</h3><ul>
+    <li>Live GitHub Actions and Azure Pipelines runs on a client's account (pass, fail, cancel).</li>
+    <li>Hosted sign-in, invitations, MFA and session expiry on the organization gateway.</li>
+    <li>Managed k6 workers and PostgreSQL project isolation in a Linux staging environment.</li>
+    <li>Manual screen-reader walkthrough (Safari VoiceOver).</li></ul>
+    <p>These need infrastructure and accounts, not more code.</p></div>
+</div>
+</section>
+
+<section id="features">
+<h2><small>4</small>Every feature and how to use it</h2>
+<p class="lead">All 47 tracked features, grouped by what you are trying to do. Numbers match <code>docs/feature-tracker.md</code>.</p>
+{{FEATURES}}
+</section>
+
+<section id="screens">
+<h2><small>5</small>Every screen</h2>
+<p class="lead">Screenshots from the automated browser run of this build. The test workspace covers the five steps; everything else is navigation, results and setup.</p>
+<div class="screens">{{SCREENS}}</div>
+</section>
+
+<section id="use">
+<h2><small>6</small>How to use it: quick start</h2>
+<p class="lead">Everything runs on a laptop. The built-in sample site behaves predictably under load, so every scenario gives a clear result.</p>
+<pre>uv sync                                                     # first time only
+uv run uvicorn perfagent.api.app:app --reload --port 8080   # PerfAgent → http://127.0.0.1:8080/workspace
+uv run python -m perfagent.sample_target.app                # safe local test site → http://127.0.0.1:8000
+k6 version                                                  # PerfAgent can also download k6 itself</pre>
+<div class="table-wrap"><table><thead><tr><th>I want to know…</th><th>Choose</th><th>Try it on the sample site</th><th>The report answers</th></tr></thead><tbody>
+<tr><td>Does the journey work at all?</td><td>Smoke</td><td><code>GET /health</code></td><td>Every request succeeded with one user</td></tr>
+<tr><td>Is this release ready at normal traffic?</td><td>Release check</td><td><code>POST /orders</code> + “Orders return an order ID”</td><td>Each requirement Met / Not met with evidence</td></tr>
+<tr><td>Will we handle the planned peak?</td><td>Planned peak</td><td><code>GET /products</code>, peak 4 req/s × 2.5</td><td>Whether the target rate was reached and held within limits</td></tr>
+<tr><td>How much load can we take?</td><td>Breaking point</td><td><code>GET /search</code>, steps 8 → 30 per second</td><td>Highest tested load that held and the first breach</td></tr>
+<tr><td>Do we survive a burst?</td><td>Sudden spike</td><td><code>GET /flash-sale</code></td><td>Whether latency and errors recovered after the burst</td></tr>
+<tr><td>Does it hold for hours?</td><td>Endurance</td><td><code>GET /products</code></td><td>Stable or drift between the start and end of the hold</td></tr>
+<tr><td>Does throttling start where expected?</td><td>Rate limit</td><td><code>GET /limited</code></td><td>Where HTTP 429 began, and any other failures</td></tr>
+</tbody></table></div>
+<p>The full step-by-step walkthrough, with what to expect at each step, is <code>docs/testing-guide.md</code>. Existing k6 users can start from <strong>Import k6 result</strong> or <strong>Import k6 script</strong> instead.</p>
+</section>
+
+<section id="code">
+<h2><small>7</small>What is in the repository</h2>
+<p class="lead">About 27,000 lines of Python in 125 modules, a React and TypeScript frontend, 78 test files and one CI workflow. The plan (<code>LoadModel</code>) is the contract every stage shares.</p>
+{{CODEMAP}}
+</section>
+
+<section id="cleanup">
+<h2><small>8</small>Repository cleanup</h2>
+<p class="lead">Findings from a read-only audit of the whole repository. Nothing has been deleted yet; each item needs a quick confirmation.</p>
+{{CLEANUP}}
+</section>
+
+<section id="next">
+<h2><small>9</small>What next</h2>
+<p class="lead">Priorities in order. P0 builds confidence to deploy; P1 improves the experience clients see first.</p>
+<div class="table-wrap"><table><thead><tr><th>Priority</th><th>Work</th><th>Done when</th></tr></thead><tbody>{{NEXT}}</tbody></table></div>
+<div class="callout"><strong>Recommendation:</strong> run the team hands-on session and the repository cleanup this week, then start hosted acceptance (P0) as soon as a CI account and a staging environment are available, in parallel with “What to test next”.</div>
+</section>
+
+<section id="appendix">
+<h2><small>10</small>Commands and glossary</h2>
+<div class="grid2">
+<div class="card"><h3>Commands</h3><pre>.venv/bin/python -m pytest -q
+.venv/bin/python -m pytest -q tests/test_real_k6_acceptance.py
+cd frontend &amp;&amp; npm test &amp;&amp; npx tsc --noEmit
+cd frontend &amp;&amp; npm run build      # commit src/perfagent/web/spa
+node tests/ui_smoke.cjs            # needs PERFAGENT_EDGE_PATH
+python -m perfagent.ci.release_gate report.json
+python -m perfagent.evaluation.run</pre></div>
+<div class="card"><h3>Glossary</h3><ul>
+<li><strong>p95</strong>: 95% of requests were faster than this.</li>
+<li><strong>Requirement</strong>: a plain-language line that must be true; linked to evidence.</li>
+<li><strong>Pass rule (threshold)</strong>: a numeric limit k6 checks, e.g. p95 &lt; 800 ms.</li>
+<li><strong>Response check</strong>: a check on each response, e.g. orderId exists.</li>
+<li><strong>Baseline / budget</strong>: an approved earlier run, and the allowed change from it.</li>
+<li><strong>VU</strong>: a virtual user running the journey.</li>
+<li><strong>Arrival rate</strong>: journeys started per second, regardless of response time.</li>
+<li><strong>Throttling</strong>: the service answering HTTP 429 “too many requests”.</li></ul></div>
+</div>
+</section>
+
+<footer>PerfAgent team briefing · generated {{AS_OF}} from commit {{COMMIT}} · source: docs/feature-tracker.md, docs/testing-guide.md and the repository</footer>
+</main>
+</body>
+</html>

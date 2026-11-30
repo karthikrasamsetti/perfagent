@@ -22,6 +22,11 @@ Main path: **Describe → Review plan → Verify → Run → Report**.
 
 ## Where we are
 
+### Team briefing and cleanup audit (2026-11-29)
+
+- `docs/briefing/PerfAgent-Briefing.html` and `.pdf` are the team pitch: features, screens, code map, status and next steps. Rebuild them with `docs/briefing/source/build.py`.
+- `docs/cleanup-audit.md` lists the 26 cleanup items. Items 1–7 were applied on 2026-11-30: `requirements.txt` regenerated from `uv.lock` (verified with a clean pip install), the two pasted patch files and 15 unreferenced screenshots removed, 11 merged or duplicate local branches deleted, local caches cleared, and `.gitignore` extended. Items 8–26 need confirmation first (legacy `/legacy` page, archives, stale root docs, doc consolidation, CSS merge, test renames).
+
 ### Design system and hands-on testing (2026-11-28)
 
 - `frontend/src/styles/theme.css` is loaded last. It defines semantic tokens (brand violet = next action, ok green, danger red, warn amber, info blue) and remaps legacy `--teal` names; status classes use the semantic tokens.

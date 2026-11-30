@@ -1,5 +1,5 @@
-# Generated from pyproject.toml. All runtime dependencies, fully pinned.
-# Install with:  pip install -r requirements.txt  (Python 3.12 recommended)
+# Generated from uv.lock with: uv export --no-dev --no-hashes --no-emit-project -o requirements.txt
+# Install with:  pip install -r requirements.txt  (Python 3.11+; 3.12 recommended)
 # Works on Windows, macOS and Linux (no OS-specific build dependencies).
 aiohappyeyeballs==2.7.1
     # via aiohttp
@@ -10,7 +10,7 @@ aiosignal==1.4.0
 aiosqlite==0.22.1
     # via langgraph-checkpoint-sqlite
 alembic==1.20.1
-    # via perfagent (pyproject.toml)
+    # via perfagent
 annotated-doc==0.0.5
     # via
     #   fastapi
@@ -18,7 +18,7 @@ annotated-doc==0.0.5
 annotated-types==0.8.0
     # via pydantic
 anthropic==1.6.0
-    # via perfagent (pyproject.toml)
+    # via perfagent
 anyio==4.15.1
     # via
     #   anthropic
@@ -27,7 +27,6 @@ anyio==4.15.1
     #   langsmith
     #   openai
     #   starlette
-    #   watchfiles
 attrs==26.1.0
     # via aiohttp
 certifi==2026.10.23
@@ -36,12 +35,18 @@ certifi==2026.10.23
     #   httpx
     #   langchain-core
     #   requests
+cffi==2.1.1 ; platform_python_implementation != 'PyPy'
+    # via cryptography
 charset-normalizer==3.5.1
     # via requests
 click==8.5.0
     # via
     #   instructor
     #   uvicorn
+colorama==0.4.6 ; sys_platform == 'win32'
+    # via typer
+cryptography==50.0.2
+    # via perfagent
 distro==1.9.0
     # via
     #   langsmith
@@ -51,12 +56,12 @@ docstring-parser==0.18.0
     #   anthropic
     #   instructor
 fastapi==0.141.1
-    # via perfagent (pyproject.toml)
+    # via perfagent
 frozenlist==1.8.0
     # via
     #   aiohttp
     #   aiosignal
-greenlet==3.5.6
+greenlet==3.5.6 ; platform_machine == 'AMD64' or platform_machine == 'WIN32' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'ppc64le' or platform_machine == 'win32' or platform_machine == 'x86_64'
     # via sqlalchemy
 h11==0.16.0
     # via
@@ -65,7 +70,7 @@ h11==0.16.0
     #   uvicorn
 httpcore==1.0.9
     # via httpx
-httpcore2==2.13.0
+httpcore2==2.13.0 ; sys_platform != 'emscripten'
     # via httpx2
 httpx==0.28.1
     # via
@@ -76,6 +81,8 @@ httpx2==2.13.0
     #   anthropic
     #   langsmith
     #   openai
+httpx2-jsfetch==1.0 ; python_full_version >= '3.12' and sys_platform == 'emscripten'
+    # via httpx2
 idna==3.20
     # via
     #   anyio
@@ -85,11 +92,11 @@ idna==3.20
     #   requests
     #   yarl
 instructor==1.17.0
-    # via perfagent (pyproject.toml)
+    # via perfagent
 jinja2==3.1.6
     # via
-    #   perfagent (pyproject.toml)
     #   instructor
+    #   perfagent
 jiter==0.14.0
     # via
     #   anthropic
@@ -110,7 +117,7 @@ langchain-protocol==0.0.21
     #   langchain-core
     #   langgraph-sdk
 langgraph==1.2.20
-    # via perfagent (pyproject.toml)
+    # via perfagent
 langgraph-checkpoint==4.3.1
     # via
     #   langgraph
@@ -118,9 +125,9 @@ langgraph-checkpoint==4.3.1
     #   langgraph-checkpoint-sqlite
     #   langgraph-prebuilt
 langgraph-checkpoint-postgres==3.2.0
-    # via perfagent (pyproject.toml)
+    # via perfagent
 langgraph-checkpoint-sqlite==3.1.3
-    # via perfagent (pyproject.toml)
+    # via perfagent
 langgraph-prebuilt==1.1.1
     # via langgraph
 langgraph-sdk==0.4.14
@@ -141,12 +148,14 @@ multidict==6.8.0
     # via
     #   aiohttp
     #   yarl
-numpy==2.5.3
-    # via perfagent (pyproject.toml)
+numpy==2.4.6 ; python_full_version < '3.12'
+    # via perfagent
+numpy==2.5.3 ; python_full_version >= '3.12'
+    # via perfagent
 openai==3.3.0
     # via
-    #   perfagent (pyproject.toml)
     #   instructor
+    #   perfagent
 orjson==3.13.0
     # via
     #   langgraph-checkpoint-postgres
@@ -158,23 +167,26 @@ packaging==26.3
     # via
     #   langchain-core
     #   langsmith
+prometheus-client==0.26.0
+    # via perfagent
 propcache==0.5.4
     # via
     #   aiohttp
     #   yarl
 psycopg==3.3.9
     # via
-    #   perfagent (pyproject.toml)
     #   langgraph-checkpoint-postgres
-psycopg-binary==3.3.9
+    #   perfagent
+psycopg-binary==3.3.9 ; implementation_name != 'pypy'
     # via psycopg
 psycopg-pool==3.3.3
     # via
     #   langgraph-checkpoint-postgres
     #   psycopg
+pycparser==3.0 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
+    # via cffi
 pydantic==2.13.5
     # via
-    #   perfagent (pyproject.toml)
     #   anthropic
     #   fastapi
     #   instructor
@@ -182,25 +194,24 @@ pydantic==2.13.5
     #   langgraph
     #   langsmith
     #   openai
+    #   perfagent
     #   pydantic-settings
 pydantic-core==2.46.5
     # via
     #   instructor
     #   pydantic
 pydantic-settings==2.15.0
-    # via perfagent (pyproject.toml)
+    # via perfagent
 pygments==2.21.0
     # via rich
 python-dotenv==1.2.3
-    # via
-    #   pydantic-settings
-    #   uvicorn
-python-multipart==0.0.33
-    # via perfagent (pyproject.toml)
+    # via pydantic-settings
+python-multipart==0.0.32
+    # via perfagent
 pyyaml==6.0.3
     # via
     #   langchain-core
-    #   uvicorn
+    #   perfagent
 regex==2026.9.10
     # via instructor
 requests==2.34.2
@@ -223,19 +234,19 @@ sniffio==1.3.1
     #   openai
 sqlalchemy==2.0.54
     # via
-    #   perfagent (pyproject.toml)
     #   alembic
+    #   perfagent
 sqlite-vec==0.1.9
     # via langgraph-checkpoint-sqlite
 starlette==1.6.0
     # via fastapi
 structlog==26.1.0
-    # via perfagent (pyproject.toml)
+    # via perfagent
 tenacity==9.1.4
     # via
     #   instructor
     #   langchain-core
-truststore==0.10.4
+truststore==0.10.4 ; sys_platform != 'emscripten'
     # via
     #   httpcore2
     #   httpx2
@@ -266,6 +277,8 @@ typing-inspection==0.4.4
     #   fastapi
     #   pydantic
     #   pydantic-settings
+tzdata==2026.6 ; sys_platform == 'win32'
+    # via psycopg
 urllib3==2.8.0
     # via
     #   instructor
@@ -275,7 +288,7 @@ uuid-utils==0.19.0
     #   langchain-core
     #   langsmith
 uvicorn==0.53.0
-    # via perfagent (pyproject.toml)
+    # via perfagent
 websockets==17.1
     # via
     #   langgraph-sdk

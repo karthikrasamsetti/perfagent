@@ -38,3 +38,15 @@ sample_*.har
 
 # Static demo build
 /frontend/dist-demo/
+
+# local env variants, logs, coverage and tool state
+.env.*
+!.env.example
+*.log
+frontend/dist/
+.mypy_cache/
+.coverage
+htmlcov/
+.claude/
+*.sqlite
+*.sqlite3
