@@ -304,3 +304,96 @@ def remove_member(user_id: str, request: Request) -> dict:
         session.delete(row)
         session.commit()
         return {"removed": user_id}
+
+
+# ---- Export and deletion (phase O5) ---------------------------------------------------
+
+_SECRET_KEY = re.compile(r"token|secret|password|credential|private_key", re.IGNORECASE)
+_DROPPED_COLUMNS = {"token_hash"}
+
+
+def _redact(value):
+    """Remove anything that looks like a secret from exported JSON values."""
+    if isinstance(value, dict):
+        return {k: ("[removed]" if _SECRET_KEY.search(k) and not k.endswith(("_count", "tokens")) else _redact(v))
+                for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact(item) for item in value]
+    return value
+
+
+def _export_value(column: str, value):
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, str) and column.endswith("_json") and value[:1] in "[{":
+        try:
+            import json
+
+            return _redact(json.loads(value))
+        except ValueError:
+            return value
+    return _redact(value) if isinstance(value, (dict, list)) else value
+
+
+def _tenant_tables():
+    from perfagent.db.models import Base, TenantMixin
+
+    by_table = {mapper.class_.__tablename__: mapper.class_ for mapper in Base.registry.mappers
+                if issubclass(mapper.class_, TenantMixin)}
+    # Parents before children; deletion walks this in reverse.
+    return [by_table[table.name] for table in Base.metadata.sorted_tables if table.name in by_table]
+
+
+class DeleteIn(BaseModel):
+    confirm: str = Field(min_length=1, max_length=64)
+
+
+@router.get("/api/organization/export", **doc("GET", "/api/organization/export"))
+def export_organization(request: Request):
+    """Download everything the current organization owns as JSON. Secrets are left out."""
+    from fastapi.responses import JSONResponse
+
+    current = require_role(request, "owner")
+    tables: dict[str, list] = {}
+    with get_session() as session:  # organization-scoped: only this organization's rows
+        for cls in _tenant_tables():
+            columns = [c for c in cls.__mapper__.columns if c.name not in _DROPPED_COLUMNS]
+            tables[cls.__tablename__] = [{c.name: _export_value(c.name, getattr(row, c.key)) for c in columns}
+                                         for row in session.scalars(select(cls))]
+    with unscoped(), get_session() as session:
+        org = session.get(OrganizationRow, current["org_id"])
+        members = [{"email": u.email, "name": u.name, "role": mem.role} for mem, u in session.execute(
+            select(MembershipRow, UserRow).join(UserRow, UserRow.id == MembershipRow.user_id)
+            .where(MembershipRow.org_id == current["org_id"]))]
+    body = {"organization": {"id": org.id, "slug": org.slug, "name": org.name},
+            "exported_at": _naive_utc().isoformat() + "Z", "members": members, "tables": tables,
+            "note": "Tokens, secrets, passwords and credentials are removed from this export."}
+    return JSONResponse(body, headers={"Content-Disposition": f'attachment; filename="perfagent-{org.slug}-export.json"'})
+
+
+@router.delete("/api/organization", **doc("DELETE", "/api/organization"))
+def delete_organization(body: DeleteIn, request: Request) -> dict:
+    """Permanently delete the current organization and all of its data. Owners only; type its address name."""
+    _hosted(request)
+    current = require_role(request, "owner")
+    if current["org_id"] == LOCAL_ORG_ID:
+        raise HTTPException(409, "The built-in local organization cannot be deleted.")
+    from sqlalchemy import delete
+
+    with unscoped(), get_session() as session:
+        org = session.get(OrganizationRow, current["org_id"])
+        if org is None:
+            raise HTTPException(404, "Organization not found.")
+        if body.confirm.strip().lower() != org.slug:
+            raise HTTPException(422, f"Type the organization's address name ({org.slug}) to confirm.")
+        slug = org.slug
+    with get_session() as session:  # organization-scoped deletes, children first
+        for cls in reversed(_tenant_tables()):
+            session.execute(delete(cls))
+        session.commit()
+    with unscoped(), get_session() as session:
+        session.execute(delete(InvitationRow).where(InvitationRow.org_id == current["org_id"]))
+        session.execute(delete(MembershipRow).where(MembershipRow.org_id == current["org_id"]))
+        session.execute(delete(OrganizationRow).where(OrganizationRow.id == current["org_id"]))
+        session.commit()
+    return {"deleted": slug}

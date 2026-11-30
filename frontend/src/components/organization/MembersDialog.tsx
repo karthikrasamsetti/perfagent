@@ -23,6 +23,23 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
   const [message, setMessage] = useState('')
   const [link, setLink] = useState('')
   const manager = canManage(me?.organization?.role)
+  const owner = me?.organization?.role === 'owner'
+  const [confirm, setConfirm] = useState('')
+
+  const downloadExport = () => act(async () => {
+    const response = await fetch('/api/organization/export', { credentials: 'same-origin' })
+    if (!response.ok) throw new ApiError(response.status, 'The export could not be created.')
+    const url = URL.createObjectURL(await response.blob())
+    const link = Object.assign(document.createElement('a'), { href: url, download: `perfagent-${me?.organization?.slug}-export.json` })
+    link.click()
+    URL.revokeObjectURL(url)
+  }, 'Export downloaded. Tokens and secrets are left out.')
+
+  const deleteOrganization = () => act(async () => {
+    await requestJson('/api/organization', json('DELETE', { confirm }))
+    window.localStorage.removeItem('perfagent.organization')
+    window.location.assign('/workspace')
+  }, 'Organization deleted.')
 
   const load = () => requestJson<{ members: Member[]; invitations: Invitation[] }>('/api/organization/members')
     .then(data => { setMembers(data.members); setInvitations(data.invitations) })
@@ -97,6 +114,19 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
           </ul>
         </>}
       </>}
+      {owner && me?.organization?.slug !== 'local' && <section className="members-data" aria-labelledby="orgDataTitle">
+        <h3 id="orgDataTitle">Your organization’s data</h3>
+        <p>Download everything this organization owns as JSON. Tokens and secrets are left out.</p>
+        <button type="button" className="btn ghost" onClick={() => void downloadExport()}>Download all data</button>
+        <details className="members-danger">
+          <summary>Delete this organization</summary>
+          <p>This permanently deletes every project, test, run, report and setting in {me?.organization?.name}, and removes all members. It cannot be undone.</p>
+          <label><span>Type <strong>{me?.organization?.slug}</strong> to confirm</span>
+            <input value={confirm} onChange={event => setConfirm(event.currentTarget.value)} autoComplete="off" /></label>
+          <button type="button" className="btn danger" disabled={confirm.trim().toLowerCase() !== me?.organization?.slug}
+            onClick={() => void deleteOrganization()}>Delete organization permanently</button>
+        </details>
+      </section>}
     </dialog>
   )
 }

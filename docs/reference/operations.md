@@ -93,6 +93,10 @@ In managed mode the sign-in gateway says who the person is; PerfAgent decides wh
 - Invitations are one-time tokens that expire after seven days; only a SHA-256 hash is stored.
 - `PERFAGENT_PROJECT_GRANTS` still applies to the people it names; everyone else gets project access from their role (viewer reads, member and above edit).
 
+### Export and deletion
+
+Owners can download everything their organization owns as JSON (`GET /api/organization/export`, or **Members and invitations → Download all data**). Token hashes are dropped and any JSON key that looks like a token, secret, password or credential is replaced with `[removed]`. Owners can also permanently delete a hosted organization (`DELETE /api/organization`) by typing its address name; this removes every project, test, run, report, setting, member and invitation in it, and nothing in other organizations. The built-in local organization cannot be deleted.
+
 ### Defence in depth
 
 - **PostgreSQL row-level security** (migration `0017_row_level_security`): every customer table has a policy that only returns or accepts rows whose `org_id` matches the organization the transaction declares. The app declares it at the start of each transaction, so even raw SQL cannot cross organizations. Run PerfAgent as an **ordinary database role**: superusers and roles with `BYPASSRLS` skip every policy. SQLite has no row-level security; the ORM filter protects it.
