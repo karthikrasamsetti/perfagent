@@ -1,10 +1,12 @@
 # PerfAgent product and engineering handoff
 
-> **Internal.** A running handoff note between the people and AI agents working on PerfAgent. For product documentation, start at the [README](../README.md) and the [feature tracker](feature-tracker.md).
+> **Internal.** A running handoff note between the people and AI agents working on PerfAgent. For product documentation, start at the [README](../README.md) and the [feature tracker](status/feature-tracker.md).
 
 ## Current checkout
 
-From 2026-11-30, work happens on `develop` (or short feature branches off it) and is merged into `master` for releases; see [Branches and releases](branching.md). `master` and `develop` both start at `f77d5f5`, which includes all of `feat/observability`. Older remote branches are kept for now.
+From 2026-11-30, work happens on `develop` (or short feature branches off it) and is merged into `master` for releases; see [Branches and releases](development/branching.md). `master` and `develop` both start at `f77d5f5`, which includes all of `feat/observability`. Older remote branches are kept for now.
+
+Docs were reorganized on 2026-11-30: `docs/getting-started/`, `docs/guides/`, `docs/reference/`, `docs/development/` and `docs/status/`, with an index at `docs/README.md`. This handoff note stays at `docs/model-handoff.md`. The README was rewritten as the front door (why, how it works, purposes, quick start on `develop`, database, demo, docs map, contributing), and `docs/getting-started/database.md` covers where data lives, SQLite vs PostgreSQL, backup and reset, and test isolation.
 
 All five Claude feature branches are integrated into `feat/observability`. The original React Review work is checkpointed at `3b5badf`. The temporary worktrees have been removed and their branch history is preserved.
 
@@ -14,7 +16,7 @@ All five Claude feature branches are integrated into `feat/observability`. The o
 
 **Verify** can explain k6 scripts and validation errors, and extract a draft to review. Static extraction covers recognizable k6 constructs and reports limitations. Generated k6 and CI frameworks support setup, timeouts, scoped pass rules, early abort and per-journey timings. k6 is the primary supported engine.
 
-**External acceptance** still needs an approved target and connected test pipelines. Hosted identity, MFA and PostgreSQL tenant isolation require deployment verification. See [the planning roadmap](archive/planning-roadmap.md) and [integration walkthrough](integrations.md).
+**External acceptance** still needs an approved target and connected test pipelines. Hosted identity, MFA and PostgreSQL tenant isolation require deployment verification. See [the planning roadmap](archive/planning-roadmap.md) and [integration walkthrough](guides/integrations.md).
 
 ## Product intent and users
 
@@ -29,12 +31,12 @@ Main path: **Describe → Review plan → Verify → Run → Report**.
 ### Team briefing and cleanup audit (2026-11-29)
 
 - `docs/briefing/PerfAgent-Briefing.html` and `.pdf` are the team pitch: features, screens, code map, status and next steps. Rebuild them with `docs/briefing/source/build.py`.
-- `docs/cleanup-audit.md` lists the 26 cleanup items. Items 1–7 were applied on 2026-11-30: `requirements.txt` regenerated from `uv.lock` (verified with a clean pip install), the two pasted patch files and 15 unreferenced screenshots removed, 11 merged or duplicate local branches deleted, local caches cleared, and `.gitignore` extended. A second pass the same day did items 9–13, 15–19, 21, 22, 25 and 26, one commit per group: stale briefs and root notes moved to `docs/archive/`, historical patches removed (still in git history), the feature tracker made the single status source with a short `roadmap.md`, `PROJECT_WORKFLOW.md` and `README-observability.md` moved into `docs/`, example scripts fixed, the unused Locust extra removed, `verify_guardrails.py` moved to `scripts/`, batch-named tests renamed, and a `k6` pytest marker added (`pytest -m "not k6"` for a 45-second local run). Kept on purpose: the `/legacy` workspace (item 8). Still open: remote branch deletion (14, needs approval), the CSS merge (20, needs screenshot comparison), Postgres and `ruff` in CI (23, 24).
+- `docs/status/cleanup-audit.md` lists the 26 cleanup items. Items 1–7 were applied on 2026-11-30: `requirements.txt` regenerated from `uv.lock` (verified with a clean pip install), the two pasted patch files and 15 unreferenced screenshots removed, 11 merged or duplicate local branches deleted, local caches cleared, and `.gitignore` extended. A second pass the same day did items 9–13, 15–19, 21, 22, 25 and 26, one commit per group: stale briefs and root notes moved to `docs/archive/`, historical patches removed (still in git history), the feature tracker made the single status source with a short `roadmap.md`, `PROJECT_WORKFLOW.md` and `README-observability.md` moved into `docs/`, example scripts fixed, the unused Locust extra removed, `verify_guardrails.py` moved to `scripts/`, batch-named tests renamed, and a `k6` pytest marker added (`pytest -m "not k6"` for a 45-second local run). Kept on purpose: the `/legacy` workspace (item 8). Still open: remote branch deletion (14, needs approval), the CSS merge (20, needs screenshot comparison), Postgres and `ruff` in CI (23, 24).
 
 ### Design system and hands-on testing (2026-11-28)
 
 - `frontend/src/styles/theme.css` is loaded last. It defines semantic tokens (brand violet = next action, ok green, danger red, warn amber, info blue) and remaps legacy `--teal` names; status classes use the semantic tokens.
-- `docs/testing-guide.md` walks through every scenario against the extended sample target. That target now has `/search` (slow above 15/s), `/limited` (429 above 8/s), `/orders` (missing ID every 10th), `/flash-sale`, `/health`, and login with `/account`. DummyJSON is used for one-user checks only.
+- `docs/getting-started/testing-guide.md` walks through every scenario against the extended sample target. That target now has `/search` (slow above 15/s), `/limited` (429 above 8/s), `/orders` (missing ID every 10th), `/flash-sale`, `/health`, and login with `/account`. DummyJSON is used for one-user checks only.
 - `tests/test_real_k6_acceptance.py` runs peak, breaking point and rate limit on real k6 when it is installed.
 - A real run found that capacity skipped step-scoped p95 rules. It now judges rules scoped to the only request, and lists the other scoped rules as not judged per stage.
 
@@ -88,4 +90,4 @@ React, TypeScript, React Router and Vite implement the UI; FastAPI serves the bu
 
 ## Useful entry points
 
-[Planning roadmap](archive/planning-roadmap.md) · [UI field guide](ui-field-guide.md) · [Integrations](integrations.md) · [Architecture](architecture.md) · [Feature tracker](feature-tracker.md) · [Screenshots](screenshots.md) · [Plan review checks](../src/perfagent/planner/review.py) · [Planner](../src/perfagent/planner/planner.py) · [Review UI controller](../frontend/src/workspace/controller.js) · [External runs](../src/perfagent/api/external_runs.py) · [Release policies](../src/perfagent/api/release_policies.py)
+[Planning roadmap](archive/planning-roadmap.md) · [UI field guide](guides/ui-field-guide.md) · [Integrations](guides/integrations.md) · [Architecture](reference/architecture.md) · [Feature tracker](status/feature-tracker.md) · [Screenshots](guides/screenshots.md) · [Plan review checks](../src/perfagent/planner/review.py) · [Planner](../src/perfagent/planner/planner.py) · [Review UI controller](../frontend/src/workspace/controller.js) · [External runs](../src/perfagent/api/external_runs.py) · [Release policies](../src/perfagent/api/release_policies.py)

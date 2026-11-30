@@ -1,6 +1,6 @@
 # Frontend development reference
 
-[Back to PerfAgent](../README.md)
+[Back to PerfAgent](../../README.md)
 
 ## Technology stack
 
@@ -18,17 +18,17 @@
 - **Script history** shows the latest and previous versions with preview and download actions. Repeated approval reuses an identical latest version.
 - **Dashboard** shows workload trends, run outcomes, and compatible baseline regressions. Use the history filters and the chart run selector to open a saved report.
 - **Release readiness** appears in saved reports and for the latest matching dashboard run with a configured policy. Open a passing full run to approve the baseline and set budgets for its test environment. Use the comparison charts and endpoint table to review a candidate.
-- **Traffic planning** in Describe reads aggregate CSVs locally. Apply the busiest observed window or average rate and check the resulting journey rate in Review. [Traffic planning screen](screenshots/traffic-planning.png)
-- **Release screens** with sample data. [Dashboard](screenshots/release-dashboard.png), [Run report](screenshots/release-report.png), [Comparison](screenshots/release-comparison.png), [Mobile dashboard](screenshots/release-dashboard-mobile.png), [Mobile report](screenshots/release-report-mobile.png).
-- **Describe and Review** show the request order before load settings, then show where each dynamic value comes from and which request field uses it. [Describe](screenshots/describe-redesign.png), [Review](screenshots/review-plan-redesign.png), [Mobile Review](screenshots/review-plan-redesign-mobile.png).
-- **Verify** separates readiness and syntax checks from target verification, smoke, and full load. **Live Run** shows workload context, throughput, latency, errors, and endpoint results. [Verify](screenshots/verify-redesign.png), [Live Run](screenshots/live-run-redesign.png).
-- **Workspace screens**. [Projects](screenshots/projects-redesign.png), [Test Library](screenshots/test-library-redesign.png), [Activity](screenshots/activity-redesign.png), [Monitoring](screenshots/monitoring-redesign.png). Monitoring saves links in this browser and loads a sandboxed embed when you select **Preview**. Use **Open in new tab** for dashboards that require direct sign-in.
+- **Traffic planning** in Describe reads aggregate CSVs locally. Apply the busiest observed window or average rate and check the resulting journey rate in Review. [Traffic planning screen](../screenshots/traffic-planning.png)
+- **Release screens** with sample data. [Dashboard](../screenshots/release-dashboard.png), [Run report](../screenshots/release-report.png), [Comparison](../screenshots/release-comparison.png), [Mobile dashboard](../screenshots/release-dashboard-mobile.png), [Mobile report](../screenshots/release-report-mobile.png).
+- **Describe and Review** show the request order before load settings, then show where each dynamic value comes from and which request field uses it. [Describe](../screenshots/describe-redesign.png), [Review](../screenshots/review-plan-redesign.png), [Mobile Review](../screenshots/review-plan-redesign-mobile.png).
+- **Verify** separates readiness and syntax checks from target verification, smoke, and full load. **Live Run** shows workload context, throughput, latency, errors, and endpoint results. [Verify](../screenshots/verify-redesign.png), [Live Run](../screenshots/live-run-redesign.png).
+- **Workspace screens**. [Projects](../screenshots/projects-redesign.png), [Test Library](../screenshots/test-library-redesign.png), [Activity](../screenshots/activity-redesign.png), [Monitoring](../screenshots/monitoring-redesign.png). Monitoring saves links in this browser and loads a sandboxed embed when you select **Preview**. Use **Open in new tab** for dashboards that require direct sign-in.
 - **Typography** uses self-hosted Geist and IBM Plex Mono. Font licenses ship with the frontend build.
 - **Run Report** shows the backend verdict and narrative, linked evidence, the synchronized timeline, endpoint rankings, and export actions.
 
 The workspace account menu shows Local, Demo, or Managed access and groups AI usage with the session context.
 
-The browser sends planning and reporting requests to FastAPI. The backend owns the guarded AI provider, execution credentials, script generation, verification, and metrics. See the [system architecture](architecture.md) and [AI roles](architecture.md#ai-roles).
+The browser sends planning and reporting requests to FastAPI. The backend owns the guarded AI provider, execution credentials, script generation, verification, and metrics. See the [system architecture](../reference/architecture.md) and [AI roles](../reference/architecture.md#ai-roles).
 
 ## Development
 
@@ -47,7 +47,7 @@ uv run uvicorn perfagent.api.app:app --reload --port 8080
 
 Open the local URL printed by Vite, normally `http://127.0.0.1:5173`. The workspace is at `/workspace`. `/api` and `/legacy` are proxied to PerfAgent on port **8080**. Port **8000** belongs to the optional sample target, not the PerfAgent API. A sample-target response cannot handle `/api/projects`.
 
-From the repository root, the equivalent frontend command is `npm --prefix frontend run dev`. Follow the [first UI test](local-setup.md#first-ui-test) to verify the workflow locally.
+From the repository root, the equivalent frontend command is `npm --prefix frontend run dev`. Follow the [first UI test](../getting-started/local-setup.md#first-ui-test) to verify the workflow locally.
 
 Set `PERFAGENT_API_URL` in the repository-root `.env` or shell before starting Vite if the backend uses a different port. For example, in PowerShell: `$env:PERFAGENT_API_URL='http://127.0.0.1:9000'`. Restart Vite after changing the proxy target. Application secrets remain in the backend `.env`; never copy them to `VITE_` variables. Vite reads only the backend-address setting from that file.
 

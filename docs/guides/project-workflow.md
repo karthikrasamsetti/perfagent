@@ -1,6 +1,6 @@
 # Project-based performance testing
 
-[Back to PerfAgent](../README.md) · [Feature tracker](feature-tracker.md)
+[Back to PerfAgent](../../README.md) · [Feature tracker](../status/feature-tracker.md)
 
 The landing page is at `/` and the workspace is at `/workspace`. In the workspace, open **Projects** to create a project or import a Git framework, then keep its tests and execution history together.
 
@@ -35,7 +35,7 @@ Git import can import/synchronize every valid test in a discovered framework. Re
 - The admin overview aggregates every project. Set `ADMIN_API_TOKEN` to a long random value in the server environment and restart. Enter that value in **Admin overview**. The browser keeps it in the current page only and sends it as `X-Perfagent-Admin`.
 - Empty `ADMIN_API_TOKEN` disables the admin endpoint. The presentation-role dropdown does not grant administrator access.
 
-In local mode (`PERFAGENT_ACCESS_MODE=local`, the default) there is no user login, and projects organize data rather than enforce access. Managed mode relies on an access gateway and `PERFAGENT_PROJECT_GRANTS` to give invited members `viewer` or `editor` roles per project; see [Architecture](architecture.md). Hosted sign-in still needs verification against the organization's gateway.
+In local mode (`PERFAGENT_ACCESS_MODE=local`, the default) there is no user login, and projects organize data rather than enforce access. Managed mode relies on an access gateway and `PERFAGENT_PROJECT_GRANTS` to give invited members `viewer` or `editor` roles per project; see [Architecture](../reference/architecture.md). Hosted sign-in still needs verification against the organization's gateway.
 
 ## Git publication
 
@@ -45,4 +45,4 @@ Generated framework files continue to use the existing secret extraction and exp
 
 ## Legacy workspace
 
-The React workspace serves this whole workflow against the FastAPI JSON APIs; see [frontend/README.md](../frontend/README.md) for development and build commands. The previous single-file workspace is still available at `/legacy` as a fallback. The [SPA migration notes](archive/SPA_MIGRATION.md) are archived.
+The React workspace serves this whole workflow against the FastAPI JSON APIs; see [frontend/README.md](../../frontend/README.md) for development and build commands. The previous single-file workspace is still available at `/legacy` as a fallback. The [SPA migration notes](../archive/SPA_MIGRATION.md) are archived.

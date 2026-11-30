@@ -1,6 +1,6 @@
 # PerfAgent roadmap
 
-> **Archived on 30 November 2026.** Kept for history; see the current [roadmap](../roadmap.md) and [feature tracker](../feature-tracker.md).
+> **Archived on 30 November 2026.** Kept for history; see the current [roadmap](../status/roadmap.md) and [feature tracker](../status/feature-tracker.md).
 
 [Back to PerfAgent](../../README.md)
 
@@ -46,7 +46,7 @@ Use [Aceternity UI](https://ui.aceternity.com/) and [Magic UI](https://magicui.d
 | SNO | Priority | Feature | Remarks |
 | --- | --- | --- | --- |
 | 1 | Deferred | Manual VoiceOver walkthrough | Check the full workflow and tour on macOS, including keyboard navigation, focus restoration, step and status announcements, chart alternatives, and tables. |
-| 2 | Verified locally | k6 workflow regression pass | Real k6 covers a webpage, an authenticated API, a multi-step journey, failed auth, malformed JSON, a threshold breach, stop/restart, and saved reports. The [release checklist](../release-verification.md) records the reproducible checks. |
+| 2 | Verified locally | k6 workflow regression pass | Real k6 covers a webpage, an authenticated API, a multi-step journey, failed auth, malformed JSON, a threshold breach, stop/restart, and saved reports. The [release checklist](../development/release-verification.md) records the reproducible checks. |
 | 3 | Infrastructure dependency | Managed k6 release verification | Use the requested Linux environment to verify the isolated worker and enforced egress end to end. Validate PostgreSQL row-level isolation before enabling managed runs. |
 | 4 | After managed k6 | Run reliability and release automation | Finish durable and concurrent run handling, scheduled and CI-triggered runs, and regression alerts. |
 | 5 | After managed k6 | Approval-based orchestration | Extend the guided flow from generation through diagnosis and reporting, with a user approval before execution. |

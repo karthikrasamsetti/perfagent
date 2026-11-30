@@ -1,6 +1,6 @@
 # Branches and releases
 
-[Back to PerfAgent](../README.md) · [Local setup](local-setup.md)
+[Back to PerfAgent](../../README.md) · [Local setup](../getting-started/local-setup.md)
 
 PerfAgent uses two long-lived branches.
 
@@ -35,7 +35,7 @@ Short-lived feature branches come off `develop` and go back into it. Name them b
 
 ## Releasing to master
 
-1. Confirm `develop` is green in GitHub Actions and that [docs/model-handoff.md](model-handoff.md) and the [feature tracker](feature-tracker.md) are current.
+1. Confirm `develop` is green in GitHub Actions and that [docs/model-handoff.md](../model-handoff.md) and the [feature tracker](../status/feature-tracker.md) are current.
 2. Open a pull request from `develop` into `master`, or merge locally with a merge commit that summarizes the release.
 
    ```bash

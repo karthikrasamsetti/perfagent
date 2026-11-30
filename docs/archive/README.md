@@ -1,8 +1,8 @@
 # Archive
 
-[Back to PerfAgent](../../README.md) · [Feature tracker](../feature-tracker.md)
+[Back to PerfAgent](../../README.md) · [Feature tracker](../status/feature-tracker.md)
 
-Finished design briefs and migration notes, kept for background. They describe work that is already implemented, so their numbers and status lines are out of date. For current status, see the [feature tracker](../feature-tracker.md).
+Finished design briefs and migration notes, kept for background. They describe work that is already implemented, so their numbers and status lines are out of date. For current status, see the [feature tracker](../status/feature-tracker.md).
 
 | Document | What it was |
 | --- | --- |
