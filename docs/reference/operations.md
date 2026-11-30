@@ -93,7 +93,11 @@ In managed mode the sign-in gateway says who the person is; PerfAgent decides wh
 - Invitations are one-time tokens that expire after seven days; only a SHA-256 hash is stored.
 - `PERFAGENT_PROJECT_GRANTS` still applies to the people it names; everyone else gets project access from their role (viewer reads, member and above edit).
 
-PostgreSQL row-level security and a generated cross-organization test for every route follow in phase O3 of the [redesign and organizations plan](../status/plan-redesign-and-organizations.md).
+### Defence in depth
+
+- **PostgreSQL row-level security** (migration `0017_row_level_security`): every customer table has a policy that only returns or accepts rows whose `org_id` matches the organization the transaction declares. The app declares it at the start of each transaction, so even raw SQL cannot cross organizations. Run PerfAgent as an **ordinary database role**: superusers and roles with `BYPASSRLS` skip every policy. SQLite has no row-level security; the ORM filter protects it.
+- **Every route is tested against another organization**: `tests/test_cross_organization_routes.py` seeds one organization with marked records and calls all documented routes as another with those IDs. No response may contain the marker and no record may change. A companion test switches the filter off to prove the check catches leaks. New routes are covered automatically.
+- CI runs the whole suite on PostgreSQL with row-level security as an ordinary role.
 
 ## API reference
 

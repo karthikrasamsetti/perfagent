@@ -11,20 +11,39 @@ by filename in the plan's LoadModel) so lineage is queryable.
 
 from __future__ import annotations
 
+import enum
 import threading
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import ForeignKey, String, Text, UniqueConstraint, event
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, with_loader_criteria
+from sqlalchemy import (
+    JSON,
+    Column,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    event,
+    text,
+)
+from sqlalchemy import (
+    Enum as SAEnum,
+)
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    Session,
+    mapped_column,
+    relationship,
+    with_loader_criteria,
+)
 
 from perfagent.db.connection import build_engine, install_sanitiser, safe_url
-from perfagent.tenancy import LOCAL_ORG_ID, current_org_id, scoping_disabled
-import enum
-from datetime import datetime
-from sqlalchemy import (
-    Column, String, Integer, Float, DateTime, Enum as SAEnum, JSON, Text,
-)
+from perfagent.tenancy import LOCAL_ORG_ID, OrganizationRequired, current_org_id, scoping_disabled
+
 
 def _new_id() -> str:
     return uuid.uuid4().hex
@@ -391,6 +410,25 @@ def _scope_to_organization(state) -> None:
     org = current_org_id()
     state.statement = state.statement.options(
         with_loader_criteria(TenantMixin, lambda cls: cls.org_id == org, include_aliases=True))
+
+
+@event.listens_for(Session, "after_begin")
+def _tell_postgres_the_organization(session, _transaction, connection) -> None:
+    """PostgreSQL row-level security (migration 0017) reads the organization per transaction.
+
+    With no organization (hosted request before one is chosen) nothing matches, so the
+    database returns no customer rows instead of everyone's.
+    """
+    if connection.dialect.name != "postgresql":
+        return
+    bypass = scoping_disabled()
+    try:
+        org = "" if bypass else current_org_id()
+    except OrganizationRequired:
+        org = ""
+    connection.execute(text("SELECT set_config('perfagent.org_id', :org, true), "
+                            "set_config('perfagent.org_bypass', :bypass, true)"),
+                       {"org": org, "bypass": "on" if bypass else "off"})
 
 
 @event.listens_for(Session, "before_flush")

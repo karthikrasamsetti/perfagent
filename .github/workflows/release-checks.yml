@@ -36,6 +36,41 @@ jobs:
       - name: Test backend and localhost k6 workflows
         run: uv run --no-sync pytest -q
 
+  backend-postgres:
+    name: Backend on PostgreSQL with row-level security
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PERFAGENT_ACCESS_MODE: local
+      # An ordinary role: superusers and BYPASSRLS roles skip row-level security.
+      PERFAGENT_TEST_DATABASE_URL: postgresql://perfagent_app:app@127.0.0.1:5432/perfagent_test
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.11.29"
+      - name: Install locked Python dependencies
+        run: uv sync --locked --python 3.12
+      - name: Create the application role and database
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -c "CREATE ROLE perfagent_app LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'app';"
+          psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE perfagent_test OWNER perfagent_app;"
+      - name: Test backend on PostgreSQL (real k6 runs in the SQLite job)
+        run: uv run --no-sync pytest -q -m "not k6" -n auto
+
   frontend:
     name: Frontend and Chrome smoke
     runs-on: ubuntu-24.04

@@ -183,3 +183,22 @@ def test_upgrading_keeps_existing_data_in_the_local_organization(tmp_path):
         session.add(IntegrationSettingsRow(plan_id="__last__"))
         session.commit()
     engine.dispose()
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("PERFAGENT_TEST_DATABASE_URL"), reason="needs PostgreSQL")
+def test_postgres_refuses_other_organizations_rows_even_without_the_orm_filter(engine):
+    """Row-level security (migration 0017): the database itself keeps organizations apart."""
+    from sqlalchemy import text
+
+    _seed(engine, "acme", "Shop")
+    _seed(engine, "globex", "Bank")
+    # Raw SQL is not touched by the ORM filter, so only the database's policy applies here.
+    with organization("globex"), Session(engine) as session:
+        names = session.execute(text("SELECT name FROM projects")).scalars().all()
+        assert names == ["Bank"]
+        assert session.execute(text("UPDATE projects SET name = 'Hijacked' WHERE name = 'Shop'")).rowcount == 0
+        with pytest.raises(Exception, match="row-level security"):
+            session.execute(text("INSERT INTO projects (id, created_at, name, description, settings_json, org_id) "
+                                 "VALUES ('x', now(), 'Forged', '', '{}', 'acme')"))
+    with unscoped(), Session(engine) as session:
+        assert sorted(session.execute(text("SELECT name FROM projects")).scalars()) == ["Bank", "Shop"]
