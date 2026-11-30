@@ -2805,7 +2805,7 @@ async function loadAudit(background=false){
         ? ' <a href="/projects/'+encodeURIComponent(e.report_project_id)+'/runs/'+encodeURIComponent(e.entity_id)+'">Open report</a>' : '';
       const tok = e.tokens ? (e.tokens.toLocaleString()+' tok'+(e.cost_usd?(' · $'+e.cost_usd.toFixed(4)):'')) : '';
       return `<tr><td>${new Date(e.created_at).toLocaleString()}</td>`+
-             `<td><b style="color:${c}">${esc(e.action)}</b></td>`+
+             `<td><b style="color:${c}" title="${esc(e.action)}">${esc(auditLabel(e.action))}</b></td>`+
              `<td>${esc(e.target||'')}</td><td>${esc(e.summary||'')}${alertLink}</td>`+
              `<td style="color:var(--muted);white-space:nowrap">${tok}</td></tr>`;
     }).join('')||'<tr><td colspan="5" class="muted">No activity yet.</td></tr>';
@@ -3989,6 +3989,21 @@ export function openHomeAction(action){
   if(action==='create')showNewTestForm();
   else if(action==='import')startProjectImport('script');
   else if(action==='dashboard')showView('dashboard');
+}
+/* Activity shows actions in plain words; the raw action name stays in the tooltip. */
+const AUDIT_LABELS={
+  'plan.created':'Plan drafted','plan.approved':'Plan approved','plan.refine_proposed':'AI suggested plan changes',
+  'script.generated':'Script generated','script.downloaded':'Script downloaded','run.started':'Load test started',
+  'run.finished':'Load test finished','release.baseline_approved':'Baseline approved','release.budget_breached':'Release budget breached',
+  'chat.started':'Conversation started','chat.deleted':'Conversation deleted','git.imported':'Imported from Git',
+  'git.exported_zip':'Framework downloaded','integrations.forgotten':'Saved connection details removed',
+  'jenkins.triggered':'Jenkins build started','jenkins.finished':'Jenkins build finished','jenkins.stopped':'Jenkins build stopped',
+  'jenkins.job_configured':'Jenkins job set up',
+};
+function auditLabel(action){
+  if(AUDIT_LABELS[action])return AUDIT_LABELS[action];
+  const words=String(action||'').replace(/[._]+/g,' ').trim();
+  return words?words[0].toUpperCase()+words.slice(1):'Activity';
 }
 function markNavigation(view){
   if(view==='external-run')view='runs';

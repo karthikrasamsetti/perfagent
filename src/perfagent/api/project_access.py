@@ -11,6 +11,10 @@ _WORKSPACE_ROUTES = {
     ("GET", "/api/tools"),
     ("GET", "/api/workspace/session"),
     ("GET", "/api/health"),
+    # Activity, AI traces and usage read organization-scoped tables only.
+    ("GET", "/api/audit"),
+    ("GET", "/api/traces"),
+    ("GET", "/api/usage/total"),
     ("GET", "/api/run/available"),
     ("GET", "/api/projects"),
     ("POST", "/api/preflight"),

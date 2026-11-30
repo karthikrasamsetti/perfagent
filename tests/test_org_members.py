@@ -167,3 +167,20 @@ def test_local_mode_has_one_organization_and_no_invitations(monkeypatch):
 def test_signed_in_members_can_check_workspace_health(hosted):
     response = hosted("GET", "/api/health", "founder")
     assert response.status_code == 200 and response.json()["status"] == "ok"
+
+
+def test_activity_and_ai_traces_show_only_your_organization(hosted):
+    from perfagent.db.models import AuditRow, TraceRow
+
+    acme = _new_org(hosted)
+    _join(hosted, acme, "dana@example.com", "member", "dana")
+    for org, label in (("local", "founder-only"), (acme, "acme-visible")):
+        with organization(org), get_session() as session:
+            session.add_all([AuditRow(action="plan.created", summary=label), TraceRow(step="plan", error=label)])
+            session.commit()
+    audit = hosted("GET", "/api/audit", "dana")
+    traces = hosted("GET", "/api/traces", "dana")
+    assert audit.status_code == 200 and traces.status_code == 200
+    assert "acme-visible" in audit.text and "founder-only" not in audit.text
+    assert "acme-visible" in traces.text and "founder-only" not in traces.text
+    assert hosted("GET", "/api/usage/total", "dana").status_code == 200

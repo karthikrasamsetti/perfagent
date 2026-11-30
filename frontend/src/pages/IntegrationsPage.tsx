@@ -26,6 +26,12 @@ const runPaths: { value: RunPath; title: string; description: string; capability
   { value: 'local', title: 'Local k6', description: 'Run on the machine hosting PerfAgent.', capability: 'Ready to use' },
 ]
 
+/* The catalog as a grouped list: where k6 runs first, then how results arrive. */
+const INTEGRATION_GROUPS: [string, string][] = [
+  ['Ready to use', 'On this machine'], ['Launch and import', 'Run in your CI'], ['Result publishing', 'Send results here'],
+  ['Source control', 'Source control'], ['Monitoring', 'Monitoring'], ['Planned', 'Coming later'],
+]
+
 export function IntegrationsPage() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -105,18 +111,21 @@ function ExecutionSetup({ project, setup }: { project: Project; setup: string | 
   return <div className="connection-studio">
     <fieldset className="integration-catalog">
       <legend>Choose a connection</legend>
-      {runPaths.map(option => (
+      {INTEGRATION_GROUPS.map(([capability, heading]) => <div className="integration-group" key={capability}>
+      <h3>{heading}</h3>
+      {runPaths.filter(option => option.capability === capability).map(option => (
         <label key={option.title} className="integration-choice">
           <input type="radio" name="integrationRunPath" value={option.value}
             checked={path === option.value && (option.value !== 'results' || (selectedProvider || 'azure') === option.provider)}
             onChange={() => { setPath(option.value); setSelectedProvider(option.value === 'vm' ? 'custom' : option.provider) }} />
           <span className="integration-choice-content">
             <span className="connection-icon"><Icon name={option.value === 'repository' ? 'git' : option.value === 'monitoring' ? 'dashboard' : option.value === 'results' ? 'download' : option.value === 'boards' ? 'projects' : 'pulse'} /></span>
-            <span className="integration-capability">{option.value === 'github' && connectedRepo ? '● Connected' : option.capability}</span>
+            {option.value === 'github' && connectedRepo && <span className="integration-capability">● Connected</span>}
             <strong>{option.title}</strong><span className="hint">{option.description}</span>
           </span>
         </label>
       ))}
+      </div>)}
     </fieldset>
     <div className="connection-inspector">
     {path === 'repository' && (

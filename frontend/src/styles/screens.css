@@ -84,3 +84,35 @@
 .members-dialog > :last-child { margin-bottom: 24px; }
 @media (max-width: 640px) { .members-invite { grid-template-columns: 1fr; } }
 .members-role-help { grid-column: 1 / -1; margin: -4px 0 0; color: var(--pa-muted); font-size: 13px; }
+
+/* ---------- D5: Integrations as a grouped list ---------- */
+.app .connection-studio .integration-catalog { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; overflow: visible;
+  padding: 16px; background: #fff; border: 1px solid #e1e6ee; border-radius: 12px; box-shadow: var(--pa-elev-1); position: sticky; top: 16px; }
+.app .integration-catalog > legend { float: left; width: 100%; padding: 0 0 6px; font: 600 18px var(--pa-font-sans); color: var(--pa-ink); }
+.app .integration-group { display: grid; gap: 2px; clear: both; }
+.app .integration-group + .integration-group { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--pa-rule); }
+.app .integration-group h3 { margin: 0 0 4px; font: 500 13px var(--pa-font-sans); color: var(--pa-muted); }
+.app .connection-studio .integration-choice { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 8px;
+  border: 1px solid transparent; border-radius: 10px; box-shadow: none; background: transparent; cursor: pointer; }
+.app .connection-studio .integration-choice:hover { background: var(--pa-paper); border-color: transparent; box-shadow: none; }
+.app .connection-studio .integration-choice:has(input:checked) { background: var(--pa-trace-tint); border-color: #cfc7fb; }
+.app .integration-choice input { position: static; flex: none; accent-color: var(--pa-trace); margin: 0; }
+.app .integration-choice-content { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; }
+.app .integration-choice-content .connection-icon { grid-row: span 2; margin: 0; background: var(--pa-trace-tint); color: var(--pa-trace); border-radius: 8px; }
+.app .integration-choice-content strong { font: 500 15px var(--pa-font-sans); color: var(--pa-ink); }
+.app .integration-choice-content .hint { grid-column: 2; font-size: 13px; line-height: 1.35; color: var(--pa-muted); margin: 0; }
+.app .integration-choice-content .integration-capability { grid-column: 2; order: 3; color: var(--pa-pass-text); font-size: 12.5px; }
+@media (max-width: 960px) {
+  .app .connection-studio .integration-catalog { display: grid; position: static; overflow: visible; }
+  .app .connection-studio .integration-choice { flex: none; }
+}
+
+/* ---------- D5: Monitoring, Activity and Admin ---------- */
+.app :is(#view-monitoring, #view-activity, #view-admin) .card { border-radius: 12px; }
+.app :is(#view-monitoring, #view-activity, #view-admin) :is(h2, .workspace-page-heading h2) { font-family: var(--pa-font-condensed); font-weight: 600; letter-spacing: -.01em; }
+.app :is(#view-monitoring, #view-activity) .workspace-page-heading { border-bottom: 1px solid var(--pa-rule); padding-bottom: 12px; }
+.app #view-activity table, .app #view-admin table { border-radius: 10px; overflow: hidden; }
+.app #view-activity .workspace-page-heading h2, .app #view-monitoring .workspace-page-heading h2 { font: 600 20px/1.2 var(--pa-font-sans); letter-spacing: 0; }
+.app a.btn, .app a.btn:hover { text-decoration: none; }
+.app :is(.project-framework-tree, .monitor-setup, .dashboard-audience) { background: #fff; }
+.app #view-monitoring code { background: var(--pa-paper); border: 1px solid var(--pa-rule); border-radius: 6px; padding: 2px 8px; font-size: 13px; }
