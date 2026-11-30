@@ -43,4 +43,4 @@ Generated framework files continue to use the existing secret extraction and exp
 
 ## Next UI milestone
 
-The React SPA now serves the same workflow against FastAPI JSON APIs. See [frontend/README.md](frontend/README.md) for development/build commands and [SPA_MIGRATION.md](SPA_MIGRATION.md) for remaining state refactors. The previous single-file workspace remains at `/legacy` during the transition.
+The React SPA now serves the same workflow against FastAPI JSON APIs. See [frontend/README.md](frontend/README.md) for development/build commands and [the archived SPA migration notes](docs/archive/SPA_MIGRATION.md) for remaining state refactors. The previous single-file workspace remains at `/legacy` during the transition.

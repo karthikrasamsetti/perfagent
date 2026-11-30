@@ -14,7 +14,7 @@ A hands-on guide for QA engineers, developers, and release reviewers. Follow the
 | Local workspace | Open the [workspace](http://127.0.0.1:8080/workspace). | Create projects, generate scripts, and execute k6 against a target you’re authorized to test. |
 | Organization workspace | Follow the configured organization's sign-in or invitation flow. | The gateway handles identity and MFA. Hosted sign-in and managed execution require staging verification. |
 
-Use **Performance testing** to create a test or reopen the project workspace. **Results** groups the dashboard, monitoring and activity. Open **More → Project settings** to edit the selected project. [Screen map](workspace-screen-design.md)
+Use **Performance testing** to create a test or reopen the project workspace. **Results** groups the dashboard, monitoring and activity. Open **More → Project settings** to edit the selected project. [Screen map](archive/workspace-screen-design.md)
 
 The screenshots use sample data. Open the [screenshot gallery](screenshots.md) for mobile views and additional screens.
 

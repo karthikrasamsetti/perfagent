@@ -1,6 +1,6 @@
 # Frontend migration decision
 
-Implemented first migration: **React + TypeScript + Vite**, retaining FastAPI as the backend. See [frontend/README.md](frontend/README.md) for development, builds and the compatibility boundary.
+Implemented first migration: **React + TypeScript + Vite**, retaining FastAPI as the backend. See [frontend/README.md](../../frontend/README.md) for development, builds and the compatibility boundary.
 
 The production entry point now renders seven React page components and shared navigation/dialogs, uses React Router for navigation and deep-link refreshes, and has TypeScript request declarations generated from OpenAPI. FastAPI serves the built assets and retains `/legacy` as a fallback. The advanced editor and existing workflow state remain in an extracted compatibility controller; converting that state to React hooks is the next incremental refactor.
 

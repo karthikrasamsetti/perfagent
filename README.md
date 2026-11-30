@@ -52,5 +52,5 @@ React, TypeScript, and Vite on the frontend. Python, FastAPI, Pydantic, SQLAlche
 | [Operations](docs/operations.md) | Database, API, observability, and safety |
 | [Git and Jenkins](docs/integrations.md) | Saving, importing, and running tests through integrations |
 | [Feature tracker](docs/feature-tracker.md) | Feature status, verification, and guides |
-| [Repository map](docs/repository-map.md) | Source layout, deployment, and historical patches |
+| [Repository map](docs/repository-map.md) | Source layout, deployment, and the archive |
 | [Roadmap](docs/roadmap.md) | Remaining implementation and release verification |

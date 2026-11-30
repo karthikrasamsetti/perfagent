@@ -24,7 +24,7 @@ Use [Aceternity UI](https://ui.aceternity.com/) and [Magic UI](https://magicui.d
 
 ## Next sequence
 
-1. **Landing page art direction.** Follow the [landing and access design plan](landing-design.md) for an original request-journey illustration and two release traces. Pair it with the real product preview, keep **Try the demo** prominent, and adapt the artwork for mobile and reduced motion.
+1. **Landing page art direction.** Follow the [landing and access design plan](archive/landing-design.md) for an original request-journey illustration and two release traces. Pair it with the real product preview, keep **Try the demo** prominent, and adapt the artwork for mobile and reduced motion.
 2. **Release checkpoint and hosted CI.** Commit the current changes and verify the first GitHub Actions run after authorized publication.
 3. **Scheduled runs and regression delivery.** Configure an approved runner, target scope, workload limits, schedule, and notification destination.
 4. **Hosted sign-in and managed k6.** Verify these after the organization gateway, Linux runner, and PostgreSQL staging environment are available.

@@ -1,6 +1,6 @@
 # Landing and access design plan
 
-[Back to the roadmap](roadmap.md)
+[Back to the roadmap](../roadmap.md)
 
 ## Landing page
 
