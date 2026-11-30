@@ -8,6 +8,8 @@ From 2026-11-30, work happens on `develop` (or short feature branches off it) an
 
 Docs were reorganized on 2026-11-30: `docs/getting-started/`, `docs/guides/`, `docs/reference/`, `docs/development/` and `docs/status/`, with an index at `docs/README.md`. This handoff note stays at `docs/model-handoff.md`. The README was rewritten as the front door (why, how it works, purposes, quick start on `develop`, database, demo, docs map, contributing), and `docs/getting-started/database.md` covers where data lives, SQLite vs PostgreSQL, backup and reset, and test isolation.
 
+Next work follows `docs/status/plan-redesign-and-organizations.md` (agreed 2026-11-30): IBM Plex, light sidebar, the measurement trace as the signature element, and organizations with `org_id` on every tenant row, automatic query filtering, PostgreSQL row-level security and a generated cross-organization test suite. Start with phases D0, D1 and O1. Keep element IDs used by `controller.js` and `tests/ui_smoke.cjs`.
+
 All five Claude feature branches are integrated into `feat/observability`. The original React Review work is checkpointed at `3b5badf`. The temporary worktrees have been removed and their branch history is preserved.
 
 **Describe** accepts a target and goal, request imports, request headers and query parameters, response expectations and workload presets. The collection importer carries observed evidence through to drafting. The ten-case offline rules evaluation scores 78%. The rules planner still struggles with dependent requests when the inputs omit evidence of their relationship.
