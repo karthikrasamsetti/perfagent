@@ -15,10 +15,11 @@ import threading
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import ForeignKey, String, Text
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship
+from sqlalchemy import ForeignKey, String, Text, UniqueConstraint, event
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, with_loader_criteria
 
 from perfagent.db.connection import build_engine, install_sanitiser, safe_url
+from perfagent.tenancy import LOCAL_ORG_ID, current_org_id, scoping_disabled
 import enum
 from datetime import datetime
 from sqlalchemy import (
@@ -37,7 +38,27 @@ class Base(DeclarativeBase):
     pass
 
 
-class ProjectRow(Base):
+class OrganizationRow(Base):
+    """A customer organization. Every tenant row below belongs to exactly one."""
+
+    __tablename__ = "organizations"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+
+
+class TenantMixin:
+    """Customer data: filtered to the current organization and stamped with it on insert.
+
+    See perfagent/tenancy.py. ``org_id`` is set from the current organization when a row
+    is created; reads, updates and deletes only ever see the current organization's rows.
+    """
+
+    org_id: Mapped[str] = mapped_column(String(32), index=True, server_default=LOCAL_ORG_ID)
+
+
+class ProjectRow(TenantMixin, Base):
     __tablename__ = "projects"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
     created_at: Mapped[datetime] = mapped_column(default=_now)
@@ -46,7 +67,7 @@ class ProjectRow(Base):
     settings_json: Mapped[str] = mapped_column(Text, default="{}")
 
 
-class ExternalRunRow(Base):
+class ExternalRunRow(TenantMixin, Base):
     __tablename__ = "external_runs"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
@@ -70,7 +91,7 @@ class ExternalRunRow(Base):
     run_commit: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 
-class CiPublisherRow(Base):
+class CiPublisherRow(TenantMixin, Base):
     __tablename__ = "ci_publishers"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
@@ -80,7 +101,7 @@ class CiPublisherRow(Base):
     last_run_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
-class WorkspaceDraftRow(Base):
+class WorkspaceDraftRow(TenantMixin, Base):
     __tablename__ = "workspace_drafts"
 
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
@@ -88,7 +109,7 @@ class WorkspaceDraftRow(Base):
     payload_json: Mapped[str] = mapped_column(Text)
 
 
-class WorkloadRow(Base):
+class WorkloadRow(TenantMixin, Base):
     __tablename__ = "test_workloads"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
     plan_id: Mapped[str] = mapped_column(String(32), index=True)
@@ -97,7 +118,7 @@ class WorkloadRow(Base):
     thresholds_json: Mapped[str] = mapped_column(Text, default="[]")
 
 
-class PlanRow(Base):
+class PlanRow(TenantMixin, Base):
     __tablename__ = "plans"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
@@ -118,7 +139,7 @@ class PlanRow(Base):
     )
 
 
-class ScriptRow(Base):
+class ScriptRow(TenantMixin, Base):
     __tablename__ = "scripts"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
@@ -131,7 +152,7 @@ class ScriptRow(Base):
     plan: Mapped[PlanRow] = relationship(back_populates="scripts")
 
 
-class DataFileRow(Base):
+class DataFileRow(TenantMixin, Base):
     """An uploaded test-data file. Content is stored so the runner can write it
     next to the generated script at run time. Values never go to the LLM."""
 
@@ -150,7 +171,7 @@ class DataFileRow(Base):
         return [c for c in self.columns_csv.split(",") if c]
 
 
-class ScriptSnapshotRow(Base):
+class ScriptSnapshotRow(TenantMixin, Base):
     """Immutable execution inputs for a script version (never sent in reports)."""
 
     __tablename__ = "script_snapshots"
@@ -161,7 +182,7 @@ class ScriptSnapshotRow(Base):
     metadata_json: Mapped[str] = mapped_column(Text, default="{}")
 
 
-class ScriptVerificationRow(Base):
+class ScriptVerificationRow(TenantMixin, Base):
     """Outcome of a bounded check against a frozen k6 script version."""
 
     __tablename__ = "script_verifications"
@@ -175,7 +196,7 @@ class ScriptVerificationRow(Base):
     journeys_checked: Mapped[int]
 
 
-class RunCheckpointRow(Base):
+class RunCheckpointRow(TenantMixin, Base):
     """Short-lived execution evidence until a terminal report is saved."""
 
     __tablename__ = "run_checkpoints"
@@ -186,7 +207,7 @@ class RunCheckpointRow(Base):
     payload_json: Mapped[str] = mapped_column(Text)
 
 
-class RunResultRow(Base):
+class RunResultRow(TenantMixin, Base):
     """A finished run's key metrics — stored so later runs can compare against it
     (baseline / regression). One row per completed run of a plan."""
 
@@ -207,7 +228,7 @@ class RunResultRow(Base):
     report_json: Mapped[str] = mapped_column(Text, default="")  # full saved report (verdict, diagnosis, narrative...)
 
 
-class ReleasePolicyRow(Base):
+class ReleasePolicyRow(TenantMixin, Base):
     """An approved reference and its budgets for one test environment."""
 
     __tablename__ = "release_policies"
@@ -219,7 +240,7 @@ class ReleasePolicyRow(Base):
     approved_at: Mapped[datetime]
 
 
-class AuditRow(Base):
+class AuditRow(TenantMixin, Base):
     """A durable record of a consequential action — who/what/when, for the activity log.
 
     This is the audit trail: plan created/approved, script generated, run started (with
@@ -241,7 +262,7 @@ class AuditRow(Base):
     cost_usd: Mapped[float] = mapped_column(default=0.0)  # rough cost estimate
 
 
-class SlaProfileRow(Base):
+class SlaProfileRow(TenantMixin, Base):
     """A reusable named set of thresholds (an SLA), applicable to any plan."""
 
     __tablename__ = "sla_profiles"
@@ -252,7 +273,7 @@ class SlaProfileRow(Base):
     thresholds_json: Mapped[str] = mapped_column(Text, default="[]")
 
 
-class TraceRow(Base):
+class TraceRow(TenantMixin, Base):
     """A trace of a single LLM call — for debugging the AI steps.
 
     Records which step called the model, the model, token usage, latency, and whether
@@ -273,7 +294,7 @@ class TraceRow(Base):
     error: Mapped[str] = mapped_column(Text, default="")
 
 
-class IntegrationSettingsRow(Base):
+class IntegrationSettingsRow(TenantMixin, Base):
     """Saved, NON-secret Git and Jenkins details, so users don't retype them.
 
     One row per plan (plan_id = the plan's id) plus one row with plan_id "__last__"
@@ -283,15 +304,16 @@ class IntegrationSettingsRow(Base):
     """
 
     __tablename__ = "integration_settings"
+    __table_args__ = (UniqueConstraint("org_id", "plan_id", name="uq_integration_settings_org_plan"),)
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
-    plan_id: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    plan_id: Mapped[str] = mapped_column(String(32), index=True)
     updated_at: Mapped[datetime] = mapped_column(default=_now, onupdate=_now)
     git_json: Mapped[str] = mapped_column(Text, default="{}")       # repo, branch, framework, ...
     jenkins_json: Mapped[str] = mapped_column(Text, default="{}")   # url, user name, job, ...
 
 
-class ChatSessionRow(Base):
+class ChatSessionRow(TenantMixin, Base):
     """One planning conversation — the index row for the Conversation mode.
 
     The conversation itself (messages, the structured draft, the last plan) lives in
@@ -316,6 +338,37 @@ class ChatSessionRow(Base):
 
 
 install_sanitiser(Base)
+
+
+# ---- Organization scoping (perfagent/tenancy.py) --------------------------------------
+# Registered on the Session class, so every session (the app's and tests') is scoped.
+
+@event.listens_for(Session, "do_orm_execute")
+def _scope_to_organization(state) -> None:
+    """Add "org_id = current organization" to every ORM select, update and delete."""
+    if scoping_disabled() or not (state.is_select or state.is_update or state.is_delete):
+        return
+    if state.is_column_load or state.is_relationship_load:
+        return  # the parent query was already scoped
+    org = current_org_id()
+    state.statement = state.statement.options(
+        with_loader_criteria(TenantMixin, lambda cls: cls.org_id == org, include_aliases=True))
+
+
+@event.listens_for(Session, "before_flush")
+def _stamp_organization(session, _context, _instances) -> None:
+    """New rows belong to the current organization; rows of another one are never written."""
+    if scoping_disabled():
+        return
+    org = None
+    for obj in list(session.new) + list(session.dirty) + list(session.deleted):
+        if not isinstance(obj, TenantMixin):
+            continue
+        org = org or current_org_id()
+        if obj in session.new and not obj.org_id:
+            obj.org_id = org
+        elif obj.org_id != org:
+            raise PermissionError("This record belongs to another organization.")
 
 _engine = None
 _engine_lock = threading.Lock()
@@ -367,7 +420,7 @@ class RunStatus(str, enum.Enum):
     INCONCLUSIVE = "inconclusive"
 
 
-class RunRecord(Base):
+class RunRecord(TenantMixin, Base):
     __tablename__ = "run_records"
 
     run_id = Column(String, primary_key=True)

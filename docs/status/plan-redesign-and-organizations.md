@@ -2,7 +2,7 @@
 
 [Back to PerfAgent](../../README.md) · [Roadmap](roadmap.md) · [Feature tracker](feature-tracker.md)
 
-Status: in progress. D0 (design system), D1 (shell), D2 (Report and Live run) and D3 (landing and sign-in) are done, with a visual polish pass after owner review (navy frame, elevation). Organization URLs moved to O1. Still open in D2: the live trace during a run. Next: O1 (organization data model). Written 30 November 2026 from a review of every screen and the access, data and execution code at `develop`.
+Status: in progress. D0 (design system), D1 (shell), D2 (Report and Live run) and D3 (landing and sign-in) are done, with a visual polish pass after owner review (navy frame, elevation). O1 (organization data model) is done: `org_id` on 19 tables, automatic filtering and stamping, local organization by default. Organization URLs move to O2 with sign-in. Still open in D2: the live trace during a run. Next: D4 (remaining workflow screens) and O2 (users, sign-in, invitations, roles). Written 30 November 2026 from a review of every screen and the access, data and execution code at `develop`.
 
 This plan covers two pieces of work that must be designed together:
 

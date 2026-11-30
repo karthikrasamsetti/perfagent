@@ -19,7 +19,7 @@ With the app running, open <http://127.0.0.1:8080/api/health>:
 
 ```json
 {"status": "ok", "database": {"backend": "sqlite", "host": "", "name": "perfagent.db",
-  "schema_revision": "0014_plan_ai_draft", "schema_up_to_date": true}}
+  "schema_revision": "0015_organizations", "schema_up_to_date": true}}
 ```
 
 `backend` is `sqlite` or `postgresql`. `schema_up_to_date` should be `true`.
