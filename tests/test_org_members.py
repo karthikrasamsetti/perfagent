@@ -184,3 +184,44 @@ def test_activity_and_ai_traces_show_only_your_organization(hosted):
     assert "acme-visible" in audit.text and "founder-only" not in audit.text
     assert "acme-visible" in traces.text and "founder-only" not in traces.text
     assert hosted("GET", "/api/usage/total", "dana").status_code == 200
+
+
+def _project(org, name, settings="{}"):
+    with organization(org), get_session() as session:
+        row = ProjectRow(name=name, settings_json=settings)
+        session.add(row)
+        session.commit()
+        return row.id
+
+
+def test_owners_export_their_organization_without_secrets(hosted):
+    acme = _new_org(hosted)
+    _join(hosted, acme, "ada@example.com", "admin", "ada")
+    _project(acme, "Acme checkout", '{"github": {"repo": "acme/shop", "sealed_token": "gAAAA-secret"}}')
+    _project("local", "Founder's private project")
+    assert hosted("GET", "/api/organization/export", "ada").status_code == 403
+    response = hosted("GET", "/api/organization/export", "founder", acme)
+    assert response.status_code == 200
+    assert "attachment" in response.headers["content-disposition"]
+    data = response.json()
+    assert data["organization"]["slug"] == "acme"
+    assert [p["name"] for p in data["tables"]["projects"]] == ["Acme checkout"]
+    assert data["tables"]["projects"][0]["settings_json"]["github"] == {"repo": "acme/shop", "sealed_token": "[removed]"}
+    assert "gAAAA-secret" not in response.text and "Founder's private project" not in response.text
+    assert {m["role"] for m in data["members"]} == {"owner", "admin"}
+
+
+def test_owners_delete_their_organization_and_only_its_data(hosted):
+    acme = _new_org(hosted)
+    _join(hosted, acme, "mo@example.com", "member", "mo")
+    _project(acme, "Acme checkout")
+    _project("local", "Founder's private project")
+    assert hosted("DELETE", "/api/organization", "mo", json={"confirm": "acme"}).status_code == 403
+    assert hosted("DELETE", "/api/organization", "founder", acme, json={"confirm": "wrong"}).status_code == 422
+    assert hosted("DELETE", "/api/organization", "founder", "local", json={"confirm": "local"}).status_code == 409
+    deleted = hosted("DELETE", "/api/organization", "founder", acme, json={"confirm": "acme"})
+    assert deleted.json() == {"deleted": "acme"}
+    with unscoped(), get_session() as session:
+        assert [p.name for p in session.scalars(select(ProjectRow))] == ["Founder's private project"]
+    assert hosted("GET", "/api/me", "founder", acme).status_code == 404
+    assert hosted("GET", "/api/projects", "mo").status_code == 403  # mo no longer belongs anywhere

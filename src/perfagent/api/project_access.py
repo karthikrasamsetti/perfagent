@@ -34,6 +34,8 @@ _WORKSPACE_ROUTES = {
     ("POST", "/api/invitations/accept"),
     ("PATCH", "/api/organization/members/{user_id}"),
     ("DELETE", "/api/organization/members/{user_id}"),
+    ("GET", "/api/organization/export"),
+    ("DELETE", "/api/organization"),
 }
 _QUERY_SCOPED = {
     ("GET", "/api/plans"),

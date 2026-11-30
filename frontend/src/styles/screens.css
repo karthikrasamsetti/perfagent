@@ -116,3 +116,10 @@
 .app a.btn, .app a.btn:hover { text-decoration: none; }
 .app :is(.project-framework-tree, .monitor-setup, .dashboard-audience) { background: #fff; }
 .app #view-monitoring code { background: var(--pa-paper); border: 1px solid var(--pa-rule); border-radius: 6px; padding: 2px 8px; font-size: 13px; }
+.members-data { margin: 20px 24px 24px; padding-top: 16px; border-top: 1px solid var(--pa-rule); display: grid; gap: 10px; justify-items: start; }
+.members-data h3 { margin: 0; }
+.members-data p { margin: 0; color: var(--pa-muted); font-size: 14px; }
+.members-danger { width: 100%; border: 1px solid #efb5b3; border-radius: 10px; padding: 10px 14px; background: #fff; }
+.members-danger summary { color: var(--pa-breach-text); font-weight: 500; cursor: pointer; }
+.members-danger[open] { display: grid; gap: 10px; }
+.members-danger label { display: grid; gap: 4px; font-size: 14px; }
