@@ -240,7 +240,9 @@ async function main(){
    await evaluate("document.querySelector('.public-preview-switch button:last-child').click()");
    await check('Landing lets users switch the product preview with a button', "document.querySelector('.public-preview-switch button:last-child').getAttribute('aria-pressed')==='true' && document.querySelector('#public-preview').alt.includes('dashboard')");
    await evaluate("document.querySelector('.public-preview-switch button:first-child').click()");
-   await check('Original landing artwork loads beside a visible demo action', "document.querySelector('.public-hero-art img').naturalWidth===1536 && document.querySelector('.public-hero .public-primary').getBoundingClientRect().width>0");
+   await check('Landing hero is a measurement trace that shows where the sample run broke', "document.querySelector('.public-hero-art .pa-trace-marker')?.textContent==='Broke at 20 req/s' && document.querySelector('.public-hero-art figcaption').textContent==='p95 stayed under 200 ms up to 15 req/s and reached 255 ms at 20 req/s.' && document.querySelector('.public-hero .public-primary').getBoundingClientRect().width>0 && !document.querySelector('.public-site img[src*=prism]')");
+   await check('Landing headline is one plain sentence and the seven purposes come from the app', "document.getElementById('public-title').textContent==='Know where it breaks before your users do.' && !document.querySelector('#public-title em') && document.querySelectorAll('.public-purposes li').length===7 && document.querySelector('.public-purposes li strong').textContent==='Release check'");
+   await check('Landing footer links to the demo, sign-in, access and the API reference', "['/demo','/sign-in','/sign-up','/docs'].every(href=>document.querySelector('.public-footer-links a[href=\"'+href+'\"]'))");
    await check('Landing logo and favicon use the same prism mark', `(async()=>{
      const logo=document.querySelector('.public-nav .perfagent-mark');
      const favicon=document.querySelector('link[rel=icon][type*=svg]');
@@ -249,13 +251,13 @@ async function main(){
        (await fetch(favicon.href)).headers.get('content-type')==='image/svg+xml' &&
        (await fetch(fallback.href)).headers.get('content-type')==='image/png';
    })()`);
+   await pause(1600);
    await capture('landing');
-   const prismStart=await evaluate("getComputedStyle(document.querySelector('.public-hero-art img')).transform");
    await evaluate("window.scrollTo({top:360,behavior:'instant'})");await pause(120);
-   await check('Desktop scroll changes the hero artwork depth', `getComputedStyle(document.querySelector('.public-hero-art img')).transform !== ${JSON.stringify(prismStart)}`);
+   await check('Desktop scroll moves the product preview', "document.querySelector('.public-story').style.getPropertyValue('--preview-offset')!==''");
    await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
    await pause(90);
-   await check('Reduced motion keeps artwork and product preview static and visible', "getComputedStyle(document.querySelector('.public-hero-art img')).transform==='none' && getComputedStyle(document.querySelector('.public-report')).transform==='none' && getComputedStyle(document.querySelector('.public-report')).opacity==='1'");
+   await check('Reduced motion keeps artwork and product preview static and visible', "getComputedStyle(document.querySelector('.public-hero-art .pa-trace-line')).animationName==='none' && getComputedStyle(document.querySelector('.public-report')).transform==='none' && getComputedStyle(document.querySelector('.public-report')).opacity==='1'");
    await send('Emulation.setEmulatedMedia',{features:[]});
    await evaluate("window.scrollTo({top:0,behavior:'instant'})");
 
@@ -299,9 +301,8 @@ async function main(){
    await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
    await pause(160);
    await check('Landing fits mobile and shows the demo action', "document.documentElement.scrollWidth<=390 && document.querySelector('.public-primary').getBoundingClientRect().width>0");
-   const mobilePrismStart=await evaluate("getComputedStyle(document.querySelector('.public-hero-art img')).transform");
    await evaluate("window.scrollTo({top:320,behavior:'instant'})");await pause(100);
-   await check('Mobile scroll moves the artwork with a smaller offset', `getComputedStyle(document.querySelector('.public-hero-art img')).transform !== ${JSON.stringify(mobilePrismStart)} && parseFloat(document.querySelector('.public-story').style.getPropertyValue('--prism-offset')) < 28`);
+   await check('Mobile hero trace fits the phone and redraws to its width', "(()=>{window.dispatchEvent(new Event('resize'));const s=document.querySelector('.public-hero-art svg');return s.getBoundingClientRect().right<=390&&document.documentElement.scrollWidth<=390})()");
    await evaluate("window.scrollTo({top:0,behavior:'instant'})");
    await capture('landing-mobile');
    await evaluate("document.querySelector('.public-hero .public-secondary').click()");
@@ -322,7 +323,7 @@ async function main(){
    await evaluate("document.querySelector('.public-nav-signup').click()");
    await pause(500);
    await check('Get access opens the invite page with clear next actions', "location.pathname==='/sign-up' && document.getElementById('access-title').textContent==='Get access to PerfAgent' && document.querySelector('.public-access .public-primary').getAttribute('href')==='/sign-in'");
-   await check('Get access loads the artwork while keeping its invite action visible', "document.querySelector('.public-access-art img').naturalWidth===1536 && document.querySelector('.public-access .public-primary').getBoundingClientRect().width>0");
+   await check('Get access shows the sample trace while keeping its invite action visible', "document.querySelector('.public-access-art .pa-trace svg')!==null && !document.querySelector('.public-access-art button') && document.querySelector('.public-access .public-primary').getBoundingClientRect().width>0");
    await check('Get access stays in the SPA and exposes the sample comparison link', "window.perfagentPageMarker==='same-document' && document.querySelector('.public-access-art').getAttribute('href')==='/demo?view=report'");
    await capture('sign-up');
    await evaluate("document.querySelector('.public-access .public-primary').click()");

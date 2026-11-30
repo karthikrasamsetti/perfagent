@@ -1,3 +1,4 @@
+import { Icon } from './Icon'
 import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { demoProjectPath, demoReportPath, demoTestPath } from '../demo/fixtures'
@@ -47,8 +48,8 @@ export function GuidedTour() {
   }, [])
 
   return <>
-    <button id="guided-tour-help" className="btn ghost sm" type="button" ref={trigger} onClick={open}
-      aria-haspopup="dialog">Help<span className="tour-help-label"> · Guided tour</span></button>
+    <button id="guided-tour-help" className="btn ghost sm header-help" type="button" ref={trigger} onClick={open}
+      aria-haspopup="dialog" title="Help: take the guided tour"><Icon name="help" /><span>Help</span><span className="tour-help-label sr-only"> and guided tour</span></button>
     <dialog ref={dialog} className="guided-tour" aria-labelledby="tour-title" onClose={() => {
       markSeen()
       trigger.current?.focus()

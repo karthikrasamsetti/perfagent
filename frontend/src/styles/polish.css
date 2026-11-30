@@ -107,3 +107,40 @@ body { background: #f3f5f9; }
   .report-result .rpt-hero-title { font-size: 28px; }
   .app .live-run-card .live-primary .tile .v { font-size: 28px; }
 }
+
+/* ---------- Header actions: a help button and an account chip ---------- */
+.app .maintop-actions .header-help { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px 0 10px;
+  border-radius: 999px; border: 1px solid #dde3ec; background: #fff; color: var(--pa-ink); font: 500 14px var(--pa-font-sans);
+  box-shadow: var(--pa-elev-1); }
+.app .maintop-actions .header-help svg { color: var(--pa-trace); }
+.app .maintop-actions .header-help:hover:not(:disabled) { background: var(--pa-trace-tint); border-color: #cfc7fb; transform: none; }
+.app .workspace-account .account-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 10px 0 4px;
+  border-radius: 999px; border: 1px solid #dde3ec; background: #fff; color: var(--pa-ink); font: 500 14px var(--pa-font-sans);
+  box-shadow: var(--pa-elev-1); list-style: none; }
+.app .workspace-account .account-chip::-webkit-details-marker { display: none; }
+.app .workspace-account .account-chip::before { content: attr(data-initial); display: grid; place-items: center; width: 30px; height: 30px;
+  border-radius: 50%; background: linear-gradient(135deg, #7c6aff, #4130b8); color: #fff; font: 600 14px var(--pa-font-sans); }
+.app .workspace-account .account-chip svg { color: var(--pa-muted); }
+.app .workspace-account[open] .account-chip { border-color: #cfc7fb; background: var(--pa-trace-tint); }
+.app .workspace-account-panel { border-radius: 12px; box-shadow: var(--pa-elev-2); border: 1px solid #e1e6ee; }
+
+/* ---------- Home lead: a light welcome, not a dark marketing slab ---------- */
+.app .home-lead { background: radial-gradient(ellipse at 100% 0%, #e9f1ff 0%, transparent 55%),
+  linear-gradient(135deg, #f5f2ff 0%, #ffffff 60%); color: var(--pa-ink); border: 1px solid #e3def9; border-radius: 16px; box-shadow: var(--pa-elev-2); }
+.app .home-lead h2 { color: var(--pa-ink); font-family: var(--pa-font-condensed); font-weight: 600; letter-spacing: -.01em; max-width: 18ch; }
+.app .home-lead p { color: var(--pa-muted); }
+.app .home-lead .btn:not(.ghost) { background: var(--pa-trace); color: #fff; border-color: var(--pa-trace); }
+.app .home-lead .btn:not(.ghost):hover { background: #6a55ee; }
+.app .home-lead .btn.ghost { background: #fff; color: var(--pa-trace-text); border: 1px solid #dde3ec; }
+.app .home-lead .btn.ghost:hover { background: var(--pa-trace-tint); }
+.app .home-lead :is(.btn, .btn.ghost):focus-visible { outline-color: var(--pa-trace); }
+.app .home-comparison { background: #fff; border: 1px solid #e1e6ee; box-shadow: var(--pa-elev-2); color: var(--pa-ink); }
+.app .home-comparison header svg { color: var(--pa-trace); }
+.app .home-comparison header > span { color: var(--pa-muted); background: var(--pa-paper); border-radius: 999px; padding: 2px 10px; }
+.app .home-comparison dt { color: var(--pa-muted); }
+.app .home-comparison dl > div::after { background: linear-gradient(to right, #b8c3d6 67%, #edf0f5 67%); }
+.app .home-comparison dl > div:last-child::after { background: linear-gradient(to right, var(--pa-breach) 80%, #edf0f5 80%); }
+.app .home-comparison footer { border-top-color: var(--pa-rule); }
+.app .home-comparison footer strong { color: var(--pa-breach-text); }
+.app .home-comparison footer span { color: var(--pa-muted); }
+.app .home-lead a.btn, .app .home-lead a.btn:hover { text-decoration: none; }

@@ -13,7 +13,7 @@ export function HomePage() {
       <div className="viewwrap home-workspace">
         <header className="home-lead">
           <div className="home-intro">
-            <h2>From first request<br />to <em>release decision.</em></h2>
+            <h2>From first request to a release decision</h2>
             <p>{demo
               ? 'Verify the sample checkout, run a simulated workload, and see how its release compares against the approved baseline.'
               : 'Build a k6 workload, verify the requests it sends, and compare the results against your performance budgets.'}</p>

@@ -2,10 +2,34 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { BrandMark } from '../components/BrandMark'
 import { Icon } from '../components/Icon'
-import prism from '../assets/release-prism.jpg'
+import { Trace } from '../design/Trace'
+import { TEST_INTENTS, TEST_INTENT_ORDER } from '../workspace/testIntents'
 import report from '../../../docs/screenshots/release-comparison.png'
 import dashboard from '../../../docs/screenshots/release-dashboard.png'
 import './landing.css'
+
+const SAMPLE_RUN = [
+  { load: 5, value: 82 }, { load: 10, value: 96 }, { load: 15, value: 141 }, { load: 20, value: 255 }, { load: 25, value: 410 },
+]
+
+/** The hero: a real measurement trace from a sample breaking-point run, read like an instrument. */
+function Instrument({ compact = false }: { compact?: boolean }) {
+  return (
+    <div className={'public-instrument' + (compact ? ' public-instrument-compact' : '')} data-pa-theme="dark">
+      <div className="public-instrument-head">
+        <span className="public-instrument-live" aria-hidden="true" />
+        <strong>Product search, breaking point</strong>
+        <span className="public-instrument-chip">Sample run</span>
+      </div>
+      <Trace title="p95 latency by load" stages={SAMPLE_RUN} limit={200} animate tableToggle={!compact} />
+      {!compact && <dl className="public-instrument-readouts">
+        <div><dt>Held within the requirement</dt><dd>15 <span>req/s</span></dd></div>
+        <div><dt>First stage over it</dt><dd className="breach">20 <span>req/s</span></dd></div>
+        <div><dt>p95 at that stage</dt><dd>255 <span>ms</span></dd></div>
+      </dl>}
+    </div>
+  )
+}
 
 export function LandingPage({ page, loginHandoff }: {
   page: 'landing' | 'sign-in' | 'sign-up'
@@ -30,16 +54,11 @@ export function LandingPage({ page, loginHandoff }: {
       frame = 0
       if (!element || !heroSection || !proofSection || reduceMotion.matches) return
       const clamp = (value: number) => Math.max(0, Math.min(1, value))
-      const heroBox = heroSection.getBoundingClientRect()
       const proofBox = proofSection.getBoundingClientRect()
       const compact = window.innerWidth <= 820
-      const drift = clamp(-heroBox.top / heroBox.height)
       const entry = 1 - clamp((window.innerHeight - proofBox.top) / (window.innerHeight * .58))
-      element.style.setProperty('--prism-offset', (drift * (compact ? 27 : 70)).toFixed(2) + 'px')
-      element.style.setProperty('--prism-zoom', (1 + drift * .21).toFixed(3))
       element.style.setProperty('--preview-offset', (entry * (compact ? 26 : 64)).toFixed(2) + 'px')
       element.style.setProperty('--preview-scale', (1 - entry * .08).toFixed(3))
-      element.style.setProperty('--atmosphere-offset', (entry * -42).toFixed(2) + 'px')
     }
 
     function update() {
@@ -108,26 +127,25 @@ export function LandingPage({ page, loginHandoff }: {
             {!signup && <Link to="/sign-up">View invitation steps <span aria-hidden="true">↗</span></Link>}
           </details>
         </section>
-        <a className="public-access-art" href="/demo?view=report">
-          <img src={prism} alt="" width="1536" height="1024" />
+        <a className="public-access-art" href="/demo?view=report" aria-label="Explore a sample release report">
+          <Instrument compact />
           <span className="public-access-art-action">Explore a sample release <span aria-hidden="true">↗</span></span>
         </a>
       </main> : <main id="product" tabIndex={-1} className="public-story" ref={story}>
         <section className="public-hero public-width" ref={hero} aria-labelledby="public-title">
           <div className="public-intro">
-            <h1 id="public-title">Catch regressions <em>before release.</em></h1>
-            <p>Turn an endpoint or API spec into a k6 test. Verify what it sends, watch it run, and see what changed between releases.</p>
+            <h1 id="public-title">Know where it breaks before your users do.</h1>
+            <p>Write what must be true for a release. PerfAgent builds the k6 test, verifies it, runs it, and answers requirement by requirement whether you can ship.</p>
             <div className="public-actions">
               <a className="public-primary" href="/demo">Try the demo <span aria-hidden="true">↗</span></a>
               <Link className="public-secondary" to="#workflow">Explore the workflow <span aria-hidden="true">↓</span></Link>
             </div>
           </div>
-          <div className="public-hero-art" aria-hidden="true">
-            <img src={prism} alt="" width="1536" height="1024" fetchPriority="high" />
+          <div className="public-hero-art">
+            <Instrument />
           </div>
         </section>
         <section className="public-product-proof public-width" ref={proof} aria-labelledby="public-proof-title">
-          <div className="public-proof-atmosphere" aria-hidden="true"><img src={prism} alt="" loading="lazy" /></div>
           <div>
             <h2 id="public-proof-title">A passing test can still block a release.</h2>
             <p>A candidate can meet its k6 thresholds while running slower than the approved baseline. Compare both results before deciding whether to ship.</p>
@@ -157,6 +175,24 @@ export function LandingPage({ page, loginHandoff }: {
             <article><Icon name="dashboard" /><h3>Compare releases</h3><p>See which thresholds passed, compare against an approved baseline, and share the report with your team.</p><a href="/demo?view=report">See a sample report <span aria-hidden="true">↗</span></a></article>
           </div>
         </section>
+        <section className="public-purposes public-width" aria-labelledby="public-purposes-title">
+          <h2 id="public-purposes-title">Start from the question you need answered</h2>
+          <p>Pick a purpose and PerfAgent sets the workload, the requirement lines and the question the report will answer.</p>
+          <ul>
+            {TEST_INTENT_ORDER.map(id => <li key={id}>
+              <strong>{TEST_INTENTS[id].label}</strong>
+              <span>{TEST_INTENTS[id].question}</span>
+            </li>)}
+          </ul>
+        </section>
+        <section className="public-principle public-width" aria-labelledby="public-principle-title">
+          <h2 id="public-principle-title">AI helps. It never decides.</h2>
+          <ol>
+            <li><strong>AI proposes</strong><span>Drafts the plan from your requests and explains results in plain language. Secrets are redacted before any AI call.</span></li>
+            <li><strong>Code decides</strong><span>Pass or fail comes from fixed rules on measured numbers, the same on screen, in HTML and in CI.</span></li>
+            <li><strong>You approve</strong><span>No load is sent until you approve the plan, and only to targets you choose.</span></li>
+          </ol>
+        </section>
         <section className="public-budget public-width" aria-labelledby="public-budget-title">
           <div className="public-budget-intro">
             <Icon name="dashboard" />
@@ -181,8 +217,16 @@ export function LandingPage({ page, loginHandoff }: {
         </section>
       </main>}
       <footer className="public-footer public-width">
-        <Link to="/" className="public-brand"><BrandMark />PerfAgent</Link>
-        <a href="/demo">Try with sample data <span aria-hidden="true">↗</span></a>
+        <div className="public-footer-brand">
+          <Link to="/" className="public-brand"><BrandMark />PerfAgent</Link>
+          <p>Requirement-led performance testing with k6.</p>
+        </div>
+        <nav className="public-footer-links" aria-label="Footer">
+          <div><strong>Product</strong><Link to="/#workflow">How it works</Link><a href="/demo">Try the demo</a><a href="/demo?view=report">Sample report</a></div>
+          <div><strong>Access</strong><Link to="/sign-in">Sign in</Link><Link to="/sign-up">Get access</Link></div>
+          <div><strong>Developers</strong><a href="/docs">API reference</a></div>
+        </nav>
+        <a className="public-footer-cta" href="/demo">Try with sample data <span aria-hidden="true">↗</span></a>
       </footer>
     </div>
   )

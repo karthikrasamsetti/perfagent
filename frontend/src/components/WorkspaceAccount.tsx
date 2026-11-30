@@ -35,8 +35,9 @@ export function WorkspaceAccount() {
       event.currentTarget.open = false
       summary.current?.focus()
     }}>
-      <summary className="btn ghost sm" ref={summary} aria-label={`Workspace account, ${session.label}`}>
-        <Icon name="shield" /><span>{mode === 'local' ? 'Workspace' : session.label}</span>
+      <summary className="btn ghost sm account-chip" ref={summary} aria-label={`Workspace account, ${session.label}`}
+        data-initial={(mode === 'local' ? 'Local' : session.label).charAt(0)}>
+        <span>{mode === 'local' ? 'Local' : session.label}</span><Icon name="chevronDown" />
       </summary>
       <div className="workspace-account-panel">
         <strong>{session.title}</strong>
