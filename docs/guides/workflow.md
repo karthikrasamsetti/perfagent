@@ -1,6 +1,6 @@
 # PerfAgent workflow
 
-[Back to PerfAgent](../README.md)
+[Back to PerfAgent](../../README.md)
 
 For project setup, Git frameworks, saved workloads, and administration, see the [project workspace guide](project-workflow.md).
 
@@ -124,11 +124,11 @@ API: `POST /api/chat/sessions`, `POST /api/chat/sessions/{id}/messages`,
 3. Import the CSV. Review the route shares, the busiest window and the time-weighted average. Choose a rate and select **Use … requests/s**. The file stays in your browser.
 4. Set the target, endpoints, duration, and virtual-user allocation. Draft the plan, then confirm the requested HTTP rate, the estimated journey starts per second, the executor, and the order of the steps in **Review plan**. Route counts show traffic mix. Journey order and relationships need to come from the test you define.
 
-[Traffic planning screen](screenshots/traffic-planning.png)
+[Traffic planning screen](../screenshots/traffic-planning.png)
 
 For multiple journeys, open **Review plan → Suggest journey weights from traffic** and choose the aggregate CSV again. Select one observed route unique to each journey. PerfAgent divides the sampled route count by its occurrences in that journey, then turns those estimated starts into relative weights. It previews the shares and the ideal HTTP request rate for a constant journey-start workload before you apply them. Shared routes and journeys without a sampled route need manual weights. For example, 800 browse starts and 200 checkout starts suggest an 80/20 allocation. If browse sends one request and checkout sends two, 10 journey starts/s imply about 12 HTTP requests/s before k6 allocation rounding.
 
-[Journey weighting screen](screenshots/journey-weighting.png)
+[Journey weighting screen](../screenshots/journey-weighting.png)
 
 ### 🔎 Run & diagnose
 - **Pre-flight check**, **script validation** (`k6 inspect`), **live monitoring + chart**,

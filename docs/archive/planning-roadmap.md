@@ -1,6 +1,6 @@
 # Plan, review, scripts and AI roadmap
 
-> **Archived on 30 November 2026.** Kept for history; see the current [roadmap](../roadmap.md) and [feature tracker](../feature-tracker.md).
+> **Archived on 30 November 2026.** Kept for history; see the current [roadmap](../status/roadmap.md) and [feature tracker](../status/feature-tracker.md).
 
 [Back to the handoff](../model-handoff.md)
 

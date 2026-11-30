@@ -1,6 +1,6 @@
 # Operations and API reference
 
-[Back to PerfAgent](../README.md)
+[Back to PerfAgent](../../README.md)
 
 ## Database — SQLite or Postgres
 

@@ -1,14 +1,14 @@
 # PerfAgent roadmap
 
-[Back to PerfAgent](../README.md) · [Feature tracker](feature-tracker.md) · [Cleanup audit](cleanup-audit.md)
+[Back to PerfAgent](../../README.md) · [Feature tracker](feature-tracker.md) · [Cleanup audit](cleanup-audit.md)
 
-What comes next, in order. The [feature tracker](feature-tracker.md) is the single source for what exists today and how it was verified. Earlier roadmaps are in the [archive](archive/README.md).
+What comes next, in order. The [feature tracker](feature-tracker.md) is the single source for what exists today and how it was verified. Earlier roadmaps are in the [archive](../archive/README.md).
 
 ## Next
 
 | Priority | Work | Done when |
 | --- | --- | --- |
-| Now | Team hands-on testing | The team has worked through the [hands-on testing guide](testing-guide.md) and recorded feedback per section. |
+| Now | Team hands-on testing | The team has worked through the [hands-on testing guide](../getting-started/testing-guide.md) and recorded feedback per section. |
 | Now | Finish the repository cleanup | The open items in the [cleanup audit](cleanup-audit.md) are resolved. Retiring the `/legacy` workspace is deliberately deferred. |
 | P0 | Hosted acceptance | Live GitHub Actions and Azure Pipelines runs (pass, fail, cancel) import correctly, and staging verifies sign-in, MFA, session expiry, the managed k6 worker, enforced egress and PostgreSQL isolation. |
 | P1 | What to test next | A report proposes one follow-up experiment as a reviewable plan change, for example finer load steps around a breaking point. |

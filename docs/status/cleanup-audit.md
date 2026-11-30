@@ -1,6 +1,6 @@
 # Repository cleanup audit
 
-[Back to PerfAgent](../README.md) · [Feature tracker](feature-tracker.md)
+[Back to PerfAgent](../../README.md) · [Feature tracker](feature-tracker.md)
 
 Audit of `feat/observability` at `f9a3060` on 29 November 2026. Each item lists the evidence and the recommended action.
 
@@ -30,7 +30,7 @@ Audit of `feat/observability` at `f9a3060` on 29 November 2026. Each item lists 
 
 | # | Item | Result |
 | --- | --- | --- |
-| 9 | `docs/archive/patches/` (5 patches, about 717 KB) | Removed; still in git history at `5522ab8` (see [archive](archive/README.md)) |
+| 9 | `docs/archive/patches/` (5 patches, about 717 KB) | Removed; still in git history at `5522ab8` (see [archive](../archive/README.md)) |
 | 10 | `design-plans/` (3 shipped plans) | Moved to `docs/archive/design-plans/` |
 | 11 | Stale root notes `UI_REVIEW.md`, `SPA_MIGRATION.md` | Moved to `docs/archive/` |
 | 12 | `examples/` scripts told users to run k6 files with `locust -f` | Now print `k6 run`; the output passes `k6 inspect` |

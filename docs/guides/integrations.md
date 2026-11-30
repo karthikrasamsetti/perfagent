@@ -1,6 +1,6 @@
 # Git, CI, and runner integrations
 
-[Back to PerfAgent](../README.md)
+[Back to PerfAgent](../../README.md)
 
 ## Try a pipeline connection locally
 

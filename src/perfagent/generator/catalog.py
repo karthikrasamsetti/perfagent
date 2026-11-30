@@ -4,7 +4,7 @@ k6 is PerfAgent's primary tool: it is the only one with a built-in runner, Verif
 smoke tests, Git export and release decisions. Locust, JMeter and Gatling output is
 experimental: the scripts are a reviewed starting point to run in that tool, and
 the gaps below say what to check by hand. Keep this list in step with
-docs/generators.md and the renderers.
+docs/guides/generators.md and the renderers.
 """
 
 from __future__ import annotations

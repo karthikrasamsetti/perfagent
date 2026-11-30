@@ -108,7 +108,7 @@ SCREENS = [
 
 NEXT = [
     ("Now", "Clean up the repository", "21 of 26 items done: dependencies fixed, dead files removed, docs consolidated, tests renamed. Open: merge the CSS layers (with screenshot comparison), Postgres and ruff in CI, remote branches. /legacy is kept for now (see section 8)."),
-    ("Now", "Team hands-on testing", "Walk through docs/testing-guide.md and collect feedback per section."),
+    ("Now", "Team hands-on testing", "Walk through docs/getting-started/testing-guide.md and collect feedback per section."),
     ("P0", "Hosted acceptance", "Live GitHub and Azure runs (pass, fail, cancel) and staging checks of sign-in, MFA, worker and database isolation."),
     ("P1", "What to test next", "Report proposes one follow-up experiment as a reviewable change, e.g. finer steps around a breaking point."),
     ("P1", "Demo refresh", "Show the purpose picker, requirement scorecard and capacity answer in /demo for prospects."),

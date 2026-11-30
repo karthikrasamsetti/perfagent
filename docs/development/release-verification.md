@@ -1,10 +1,10 @@
 # Local release verification
 
-[Back to the roadmap](roadmap.md)
+[Back to the roadmap](../status/roadmap.md)
 
 ## Continuous integration
 
-The [standalone release workflow](../.github/workflows/release-checks.yml) runs on pull requests, pushes to the default branches or `feat/observability`, and manual dispatch. The backend job provisions the checksum-verified k6 binary before pytest so the localhost walkthrough can execute. The frontend job runs Vitest, builds the workspace, and exercises it in Chrome with fixture APIs.
+The [standalone release workflow](../../.github/workflows/release-checks.yml) runs on every pull request, on pushes to `master` and `develop`, and on manual dispatch. The backend job provisions the checksum-verified k6 binary before pytest so the localhost walkthrough can execute. The frontend job runs Vitest, builds the workspace, and exercises it in Chrome with fixture APIs.
 
 The jobs use temporary test data. Hosted sign-in, managed workers, and Safari VoiceOver have separate verification.
 
