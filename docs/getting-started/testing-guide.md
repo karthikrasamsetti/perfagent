@@ -1,12 +1,12 @@
 # Hands-on testing guide
 
-[Back to PerfAgent](../README.md) · [Local setup](local-setup.md) · [Feature tracker](feature-tracker.md)
+[Back to PerfAgent](../../README.md) · [Local setup](local-setup.md) · [Feature tracker](../status/feature-tracker.md)
 
 Use this guide to try every PerfAgent feature yourself in about 45 minutes. Load is sent only to the **built-in sample target** on your machine. DummyJSON is used for one-user checks only (section 9). Never load-test a public site you do not own.
 
 ## 0. Start everything (5 minutes)
 
-You need three terminals, all in the project folder with the virtual environment active (`source .venv/bin/activate`). k6 must be installed (`k6 version`).
+You need three terminals, all in the project folder with the virtual environment active (`source .venv/bin/activate`). You do not need to install k6: PerfAgent downloads a checksum-verified copy on the first run (see [Local setup](local-setup.md#k6-is-installed-automatically)).
 
 | Terminal | Command | Expect |
 | --- | --- | --- |

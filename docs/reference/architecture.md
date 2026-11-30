@@ -1,6 +1,6 @@
 # Architecture and AI roles
 
-[Back to PerfAgent](../README.md)
+[Back to PerfAgent](../../README.md)
 
 ## Technology stack
 
@@ -17,10 +17,10 @@
 
 | Role | What it helps with | Implementation |
 |---|---|---|
-| Conversation assistant | Collects missing details and prepares a draft from a conversation. | [LangGraph conversation workflow](../src/perfagent/chat/graph.py) |
-| Test planner | Suggests journeys, traffic weights, and checks. Application code restores explicit inputs and applies the selected workload rules. | [Planner](../src/perfagent/planner/planner.py) |
-| Request data and check suggestions | Suggests value sources for a body or response assertions from a supplied sample, for the user to review. | [Dynamic data suggestions](../src/perfagent/dynamize.py), [check suggestions](../src/perfagent/check_suggest.py) |
-| Report narrator | Explains computed results and can fall back to a rule-based summary when a provider is unavailable. | [Report narrator](../src/perfagent/analyzer/narrator.py) |
+| Conversation assistant | Collects missing details and prepares a draft from a conversation. | [LangGraph conversation workflow](../../src/perfagent/chat/graph.py) |
+| Test planner | Suggests journeys, traffic weights, and checks. Application code restores explicit inputs and applies the selected workload rules. | [Planner](../../src/perfagent/planner/planner.py) |
+| Request data and check suggestions | Suggests value sources for a body or response assertions from a supplied sample, for the user to review. | [Dynamic data suggestions](../../src/perfagent/dynamize.py), [check suggestions](../../src/perfagent/check_suggest.py) |
+| Report narrator | Explains computed results and can fall back to a rule-based summary when a provider is unavailable. | [Report narrator](../../src/perfagent/analyzer/narrator.py) |
 
 These roles share the application's guarded provider interface. Application code controls validation, script generation, run execution, metrics, and the verdict. The user selects when to verify or run.
 

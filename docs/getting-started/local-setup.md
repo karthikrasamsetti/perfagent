@@ -1,6 +1,6 @@
 # Local setup and verification
 
-[Back to PerfAgent](../README.md)
+[Back to PerfAgent](../../README.md) · [Your database](database.md) · [Hands-on testing guide](testing-guide.md)
 
 ## Prerequisites
 
@@ -10,7 +10,7 @@
 | **uv** *(or pip)* | Dependency manager | `uv --version` | <https://docs.astral.sh/uv/getting-started/installation/> |
 | **k6** *(optional)* | Runs & validates the load tests — **downloaded automatically** on first run if missing | `k6 version` | Not needed; see *k6 is installed automatically* below |
 | **Git 2.31+** | Clone / push, and Save to Git / Import from Git | `git --version` | <https://git-scm.com/downloads> |
-| **LLM API key** | AI planning + narration | — | [OpenAI](https://platform.openai.com/) · [Anthropic](https://console.anthropic.com/) |
+| **LLM API key** *(optional)* | AI planning + narration. Without one, plans are drafted by rules and reports use a template summary | — | [OpenAI](https://platform.openai.com/) · [Anthropic](https://console.anthropic.com/) |
 
 > [!NOTE]
 > - You **don't** need to install k6. On the first run or validation PerfAgent downloads the pinned, checksum-verified k6 into `~/.perfagent/bin/` (see below).
@@ -27,6 +27,7 @@
 ```bash
 git clone https://github.com/karthikrasamsetti/perfagent.git
 cd perfagent
+git switch develop              # all work happens on develop
 uv sync
 ```
 </details>
@@ -37,6 +38,7 @@ uv sync
 ```bash
 git clone https://github.com/karthikrasamsetti/perfagent.git
 cd perfagent
+git switch develop              # all work happens on develop
 python -m venv .venv
 .venv\Scripts\activate          # Windows  (source .venv/bin/activate on mac/linux)
 pip install -r requirements.txt
@@ -55,6 +57,8 @@ GUARDRAIL_DEBUG=0               # set 1 temporarily to log the (redacted) prompt
 
 > Keep provider keys and target credentials in local server-side configuration. Commit only placeholders in `.env.example`.
 
+Your data is stored in `perfagent.db` in the folder you start the app from, so start it from the repository root. To use PostgreSQL, back up, or reset, see [Your database](database.md).
+
 ---
 
 ## Running the app
@@ -70,7 +74,7 @@ Open **<http://127.0.0.1:8080/workspace>** to start a test. The landing page is 
 uv run python -m perfagent.sample_target.app      # http://127.0.0.1:8000
 ```
 
-Then follow **Describe → Review Plan → Verify → Run → Report**. For frontend development, run `npm ci` and `npm run dev` from `frontend/` while the API is running. See the [frontend guide](../frontend/README.md).
+Then follow **Describe → Review Plan → Verify → Run → Report**. For frontend development, run `npm ci` and `npm run dev` from `frontend/` while the API is running. See the [frontend guide](../../frontend/README.md).
 
 ## First UI test
 
@@ -147,5 +151,5 @@ Lint: `uv run ruff check src/ tests/`
 | Conversation tab is missing | `CHAT_CONVERSATION_ENABLED` is `false`, or dependencies are stale — run `uv sync`. |
 | Imported a spec but no endpoints | Confirm it's valid OpenAPI (JSON/YAML), a Postman collection, or a `.har`. |
 | `/me` (or a protected call) is 401 in pre-flight | Expected — pre-flight hits endpoints alone; correlation flows the token only in a full run. |
-| `table ... already exists` on startup | Delete the SQLite DB once (new tables/columns were added) and restart. |
+| `table ... already exists` on startup | Back up and delete the SQLite database once, then restart; see [Your database](database.md#back-up-and-reset). |
 | Tests fail on import | Run `uv sync` again; make sure you're in the project `.venv`. |

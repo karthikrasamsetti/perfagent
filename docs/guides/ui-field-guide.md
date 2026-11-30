@@ -14,15 +14,15 @@ A hands-on guide for QA engineers, developers, and release reviewers. Follow the
 | Local workspace | Open the [workspace](http://127.0.0.1:8080/workspace). | Create projects, generate scripts, and execute k6 against a target you’re authorized to test. |
 | Organization workspace | Follow the configured organization's sign-in or invitation flow. | The gateway handles identity and MFA. Hosted sign-in and managed execution require staging verification. |
 
-Use **Performance testing** to create a test or reopen the project workspace. **Results** groups the dashboard, monitoring and activity. Open **More → Project settings** to edit the selected project. [Screen map](archive/workspace-screen-design.md)
+Use **Performance testing** to create a test or reopen the project workspace. **Results** groups the dashboard, monitoring and activity. Open **More → Project settings** to edit the selected project. [Screen map](../archive/workspace-screen-design.md)
 
 The screenshots use sample data. Open the [screenshot gallery](screenshots.md) for mobile views and additional screens.
 
-[![PerfAgent demo home with sample workflow entry points](screenshots/demo-home.png)](screenshots/demo-home.png)
+[![PerfAgent demo home with sample workflow entry points](../screenshots/demo-home.png)](../screenshots/demo-home.png)
 
 ## First test: local checkout
 
-Start the agent and the bundled checkout target from the repository root in separate terminals. Follow the setup guide first if you need to install dependencies or configure the planning provider. [Local setup](local-setup.md)
+Start the agent and the bundled checkout target from the repository root in separate terminals. Follow the setup guide first if you need to install dependencies or configure the planning provider. [Local setup](../getting-started/local-setup.md)
 
 ```bash
 uv run uvicorn perfagent.api.app:app --reload --host 127.0.0.1 --port 8080
@@ -70,7 +70,7 @@ Duplicate the exercise as a separate test, change the response check from `order
 | **Activity / Administration** | Inspect audit and AI traces for plans, scripts and runs. Use Administration only with configured administrative access. | Helps trace changes and review AI usage or all-project totals. |
 | **Git / CI** | Use **Save to Git**, import a script or framework, or use **Run in Jenkins** when configured. A saved JSON report can feed the CI release gate. | Makes workloads versionable and lets a delivery pipeline consume measured evidence. |
 
-[![Describe screen with target and traffic settings](screenshots/describe-redesign.png)](screenshots/describe-redesign.png)
+[![Describe screen with target and traffic settings](../screenshots/describe-redesign.png)](../screenshots/describe-redesign.png)
 
 ## Design the workload
 
@@ -111,7 +111,7 @@ Pick random, ordered, or once-only dataset consumption. Once-only mode needs eno
 
 Enter authorized authentication headers in the connection settings. Keep actual credentials out of screenshots, example datasets, and exported artifacts. Review approved hosts and request side effects before Verify, smoke, or load, especially for POST, PUT, and DELETE. [Dynamic data](workflow.md#dynamic-test-data--the-three-sources) · [Response assertions](workflow.md#validating-the-response--assertions--suggested-checks)
 
-[![Review plan showing request editing and pass rules](screenshots/review-plan-redesign.png)](screenshots/review-plan-redesign.png)
+[![Review plan showing request editing and pass rules](../screenshots/review-plan-redesign.png)](../screenshots/review-plan-redesign.png)
 
 ## Read the report and make a release decision
 
@@ -141,11 +141,11 @@ Baselines and budgets are kept per test and **environment** (the environment lab
 
 Checks describe individual responses. Thresholds judge aggregate run metrics. Release budgets judge a candidate against release criteria and, when applicable, a comparable baseline. [k6 thresholds](https://grafana.com/docs/k6/latest/using-k6/thresholds/)
 
-[![Run report with release verdict and supporting metrics](screenshots/release-report.png)](screenshots/release-report.png)
+[![Run report with release verdict and supporting metrics](../screenshots/release-report.png)](../screenshots/release-report.png)
 
-[![Dashboard with project release readiness and historical metrics](screenshots/release-dashboard.png)](screenshots/release-dashboard.png)
+[![Dashboard with project release readiness and historical metrics](../screenshots/release-dashboard.png)](../screenshots/release-dashboard.png)
 
-[Compare runs screenshot](screenshots/compare-runs.png) · [Reusable settings screenshot](screenshots/project-settings-presets.png)
+[Compare runs screenshot](../screenshots/compare-runs.png) · [Reusable settings screenshot](../screenshots/project-settings-presets.png)
 
 ## Monitor the run and the service
 
@@ -166,10 +166,10 @@ Open [Prometheus targets](http://127.0.0.1:9090/targets) and confirm `perfagent`
 
 ## Share and repeat tests
 
-- **Script history.** Approve a plan twice unchanged and confirm version reuse. Change a threshold, approve again, and inspect or download the previous version. This helps trace which workload a report came from. [Script history screenshot](screenshots/script-history.png)
+- **Script history.** Approve a plan twice unchanged and confirm version reuse. Change a threshold, approve again, and inspect or download the previous version. This helps trace which workload a report came from. [Script history screenshot](../screenshots/script-history.png)
 - **Git framework.** From Verify use **Save to Git** for a repeatable package. Review the target repository, branch, framework path, and data before exporting. Use the Git import flow to bring it back into a project. [Git and Jenkins guide](integrations.md)
 - **Jenkins.** With an approved Jenkins connection, trigger a configured test and follow the build status, logs, and archived results. A live Jenkins check needs a real configured instance. [Jenkins setup](integrations.md#run-in-jenkins-step-3)
-- **CI release gate.** Feed the saved JSON report to the gate with the intended release and environment. This consumes run evidence without generating load. PerfAgent generates scripts for other supported engines, while integrated live execution centers on k6. [Saved-report release gate](release-verification.md#gate-an-existing-release-report)
+- **CI release gate.** Feed the saved JSON report to the gate with the intended release and environment. This consumes run evidence without generating load. PerfAgent generates scripts for other supported engines, while integrated live execution centers on k6. [Saved-report release gate](../development/release-verification.md#gate-an-existing-release-report)
 
 ## UI verification checklist
 
@@ -187,4 +187,4 @@ Open [Prometheus targets](http://127.0.0.1:9090/targets) and confirm `perfagent`
 | History | Generate a changed version, preview the older script, and reload the library. | Script text is legible, versions persist, and opening an old preview leaves the latest execution selection intact. |
 | Integrations | Export the same framework twice and then export after a real change. | An unchanged export adds no commit. A real change produces a new commit. |
 
-Hosted sign-in and managed k6 still need staging verification. Scheduled runs, notifications, distributed runners, and additional protocols are tracked separately. [Feature tracker](feature-tracker.md) · [Release verification](release-verification.md) · [Roadmap](roadmap.md)
+Hosted sign-in and managed k6 still need staging verification. Scheduled runs, notifications, distributed runners, and additional protocols are tracked separately. [Feature tracker](../status/feature-tracker.md) · [Release verification](../development/release-verification.md) · [Roadmap](../status/roadmap.md)

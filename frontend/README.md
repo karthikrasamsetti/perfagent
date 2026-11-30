@@ -29,10 +29,10 @@ Open <http://127.0.0.1:5173> for the landing page, `/demo` for the sample worksp
 | `npm test` | Runs the Vitest suite. |
 | `npm run api:types` | Regenerates TypeScript API types from the local FastAPI app. |
 
-From the repo root, run `node tests/ui_smoke.cjs` for the browser regression suite. It uses fixture APIs and simulated metrics. See the [frontend development reference](../docs/frontend-development.md#production-and-checks) for Chromium configuration and screenshot capture.
+From the repo root, run `node tests/ui_smoke.cjs` for the browser regression suite. It uses fixture APIs and simulated metrics. See the [frontend development reference](../docs/development/frontend-development.md#production-and-checks) for Chromium configuration and screenshot capture.
 
 ## Explore the workspace
 
-- [Screenshot gallery](../docs/screenshots.md) for the guided tour, workflow, dashboard, and reports.
-- [Frontend development reference](../docs/frontend-development.md) for source layout, routing, API types, and the compatibility controller.
+- [Screenshot gallery](../docs/guides/screenshots.md) for the guided tour, workflow, dashboard, and reports.
+- [Frontend development reference](../docs/development/frontend-development.md) for source layout, routing, API types, and the compatibility controller.
 - [PerfAgent documentation](../README.md) for local setup, architecture, and the roadmap.
