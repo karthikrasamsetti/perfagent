@@ -48,6 +48,17 @@ def _token_hash(token: str) -> str:
 
 # ---- Resolving a request to an organization ------------------------------------------
 
+def ensure_local_organization(session) -> OrganizationRow:
+    """The built-in local organization. Migrations create it; databases built straight from
+    the models (tests, tools) may not have it, so it is created when first needed."""
+    local = session.get(OrganizationRow, LOCAL_ORG_ID)
+    if local is None:
+        local = OrganizationRow(id=LOCAL_ORG_ID, slug=LOCAL_ORG_ID, name="Local workspace")
+        session.add(local)
+        session.flush()
+    return local
+
+
 def resolve_membership(subject: str, requested_org: str | None, bootstrap_members: set[str]) -> dict:
     """Which organization and role a signed-in person acts as.
 
@@ -65,6 +76,7 @@ def resolve_membership(subject: str, requested_org: str | None, bootstrap_member
         memberships = session.scalars(select(MembershipRow).where(MembershipRow.user_id == user.id)
                                       .order_by(MembershipRow.created_at)).all()
         if not memberships and subject in bootstrap_members:
+            ensure_local_organization(session)
             memberships = [MembershipRow(org_id=LOCAL_ORG_ID, user_id=user.id, role="owner")]
             session.add(memberships[0])
         session.commit()
@@ -134,7 +146,8 @@ def me(request: Request) -> dict:
     current = getattr(request.state, "organization", None)
     with unscoped(), get_session() as session:
         if principal is None:
-            local = session.get(OrganizationRow, LOCAL_ORG_ID)
+            local = ensure_local_organization(session)
+            session.commit()
             view = _org_view(local, "owner")
             return {"mode": "local", "user": None, "organization": view, "organizations": [view]}
         user = session.scalar(select(UserRow).where(UserRow.subject == principal.subject))

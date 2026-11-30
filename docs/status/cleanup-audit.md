@@ -4,7 +4,7 @@
 
 Audit of `feat/observability` at `f9a3060` on 29 November 2026. Each item lists the evidence and the recommended action.
 
-**Status (30 November 2026):** 21 of the 26 items are done, plus the `.gitignore` additions, and all tests pass. Item 8 (the `/legacy` workspace) is deliberately kept for now. Items 14, 20, 23 and 24 are open; see [Still open](#still-open).
+**Status (30 November 2026):** 22 of the 26 items are done, plus the `.gitignore` additions, and all tests pass. Item 8 (the `/legacy` workspace) is deliberately kept for now. Items 14, 20 and 24 are open; see [Still open](#still-open).
 
 **Already clean:**
 - **Tracked files:** no databases, logs, `.env` files or caches are tracked.
@@ -43,6 +43,7 @@ Audit of `feat/observability` at `f9a3060` on 29 November 2026. Each item lists 
 | 21 | Tests named after old batches | Renamed by area: `test_trends_and_sla_profiles.py`, `test_tracing_and_graphql.py`, `test_token_fields_and_yaml_import.py`, `test_locust_generator.py`, `test_data_generators.py` |
 | 22 | Real-k6 tests dominate the suite time | `k6` marker added to the 8 real-k6 tests; `pytest -m "not k6"` runs the rest in about 45 s; CI runs everything |
 | 25 | `verify_guardrails.py` at the root | Moved to `scripts/verify_guardrails.py`; still passes |
+| 23 | Postgres tests never ran automatically | CI job `backend-postgres` runs the whole suite on PostgreSQL 16 as an ordinary role (row-level security on) |
 | 26 | Experimental generators not labelled | No change needed: the UI already shows "Locust (experimental)" and the like from `generator/catalog.py` |
 
 ## Kept on purpose
@@ -57,7 +58,6 @@ Audit of `feat/observability` at `f9a3060` on 29 November 2026. Each item lists 
 | --- | --- | --- | --- |
 | 14 | Remote branches `origin/feat/{conversational-chat, merge-git-integration, modernize-ui-and-readme, postgres, simpler-ui}`, `origin/git_integration` | Deleting them changes GitHub, so it needs explicit approval | Delete on approval; fast-forward local `master` |
 | 20 | Five stylesheets with 125 selectors defined more than once and about 150 that look unused | Merging them can change how screens look, and the smoke test checks layout but not every pixel | Do it as its own change with before-and-after screenshot comparison of every screen |
-| 23 | 3 Postgres tests never run automatically | Needs a CI change that can only be checked by a hosted run | Add a Postgres service to CI with the first hosted run |
 | 24 | CI has no `ruff` step | `ruff` currently reports about 1,700 existing findings, so adding the step now would fail every build | Fix or baseline the findings first, then add the step |
 
 ## `.gitignore` additions (done)

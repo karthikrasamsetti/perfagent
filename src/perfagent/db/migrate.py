@@ -55,6 +55,8 @@ def prepare_database(engine: Engine) -> None:
     with engine.connect() as conn:
         if postgres:
             conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": _ADVISORY_LOCK_KEY})
+            # Migrations transform every organization's rows (row-level security, 0017).
+            conn.execute(text("SELECT set_config('perfagent.org_bypass', 'on', false)"))
         try:
             if MigrationContext.configure(conn).get_current_revision() != head_revision():
                 command.upgrade(alembic_config(conn), "head")
@@ -62,6 +64,7 @@ def prepare_database(engine: Engine) -> None:
         finally:
             if postgres:
                 conn.rollback()                      # leave no failed transaction behind
+                conn.execute(text("SELECT set_config('perfagent.org_bypass', 'off', false)"))
                 conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": _ADVISORY_LOCK_KEY})
                 conn.commit()
 
