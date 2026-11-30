@@ -3,6 +3,8 @@ import { WorkspaceAccount } from './WorkspaceAccount'
 import { GuidedTour } from './GuidedTour'
 import { handlers } from '../workspace/controller'
 
+/* Header (D1): where you are on the left; help and your account on the right.
+   The project switcher lives in the sidebar. #viewTitle and #viewSub are set by the controller. */
 export function Topbar() {
   return (
     <header className="maintop">
@@ -14,9 +16,6 @@ export function Topbar() {
       </div>
       <div className="maintop-actions">
         {document.documentElement.dataset.tour !== 'true' && <GuidedTour />}
-        <select id="projectPicker" aria-label="Switch project" onChange={handlers.h107}>
-          <option value="">Select project</option>
-        </select>
         <WorkspaceAccount />
       </div>
     </header>

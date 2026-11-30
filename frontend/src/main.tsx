@@ -15,6 +15,7 @@ import './styles/workbench.css'
 import './styles/redesign.css'
 import './styles/theme.css'
 import './design/design.css'
+import './styles/shell.css'
 
 const PublicPage = lazy(async () => {
   const { LandingPage } = await import('./pages/LandingPage')

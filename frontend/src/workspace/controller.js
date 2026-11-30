@@ -3971,7 +3971,7 @@ const VIEW_META={
   admin:['Administrator overview','Run and workload summaries across every project'],
   create:['Test workspace','Describe, review, verify, and run your workload.'],
   dashboard:['Performance dashboard','Review workload trends, verdicts, and run comparisons.'],
-  history:['Project workspace','Manage this project’s tests, Git framework, and reports.'],
+  history:['Tests','Every test in this project, its latest result, and its Git framework.'],
   monitoring:['Monitoring','Your Grafana, Datadog and other dashboards in one place'],
   activity:['Activity','Audit log and AI call traces'],
   'external-run':['Pipeline run','Where it ran, its progress and its report'],

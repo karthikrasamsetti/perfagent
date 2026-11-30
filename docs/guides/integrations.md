@@ -4,11 +4,11 @@
 
 ## Try a pipeline connection locally
 
-Open **More → Integrations → select a project → Try the pipeline connection demo**. Select Azure DevOps, GitHub Actions, GitLab CI, Jenkins, or Custom CI. Enter sample pipeline, runner, and environment values, then choose **Test demo connection → Simulate pipeline run → View sample k6 result**. The demo runs in the browser with sample results.
+Open **Tools → Integrations → select a project → Try the pipeline connection demo**. Select Azure DevOps, GitHub Actions, GitLab CI, Jenkins, or Custom CI. Enter sample pipeline, runner, and environment values, then choose **Test demo connection → Simulate pipeline run → View sample k6 result**. The demo runs in the browser with sample results.
 
 ## Publish a k6 result automatically
 
-1. Open **More → Integrations** or use **Integrations** from Project settings. Select your test project, then choose **Run externally and receive results → Set up result publishing**. For a standalone VM, choose **Use a VM or self-hosted runner** and keep **Custom CI** as the provider.
+1. Open **Tools → Integrations** or use **Integrations** from Project settings. Select your test project, then choose **Run externally and receive results → Set up result publishing**. For a standalone VM, choose **Use a VM or self-hosted runner** and keep **Custom CI** as the provider.
 2. Map the provider, saved test, actual target, and environment. Create the publisher and copy its one-time token into your CI secret store as `PERFAGENT_PUBLISH_TOKEN`.
 3. Add the displayed shell step after k6. Configure your CI to execute the step after threshold failures too, while preserving k6's exit status. Supply the generated `PERFAGENT_PUBLISH_URL` at an address the runner can reach, `K6_SUMMARY` pointing at the summary file, and `CI_RELEASE` with the release or commit. Set `CI_RUN_URL` to a stable pipeline run link when available.
 4. Refresh publisher status in Integrations. **Open latest report** links to the imported result. Revoke a publisher to stop future uploads while preserving previously imported reports.
@@ -64,7 +64,7 @@ Export the framework with the Azure template enabled. In Azure DevOps, create a 
 ## Bring back an external k6 result
 
 1. Download the exported pipeline artifact's `<test>-summary.json` file. For a test you run yourself, use `k6 run --summary-export ci-summary.json loadtest.js`.
-2. Open **Project workspace → Import k6 CI result** and choose an existing test.
+2. Open **Tests → Import k6 CI result** and choose an existing test.
 3. Upload the JSON and enter the actual target, environment, and release. Add a pipeline run URL if available, such as an Azure DevOps results link with a `buildId` query parameter.
 4. Choose **Import and open report**. The result appears in Dashboard and saved run history with the **external** run mode.
 
@@ -198,7 +198,7 @@ Before GitHub dispatch, Verify resolves the ref to a commit and checks the workf
 
 ## Azure Pipelines walkthrough
 
-1. In **More → Integrations → Azure Pipelines**, enter the Azure DevOps project URL. Enter a project-scoped PAT with Build read and execute access, then choose **Verify and save**. PerfAgent stores the credential encrypted and lists visible pipelines.
+1. In **Tools → Integrations → Azure Pipelines**, enter the Azure DevOps project URL. Enter a project-scoped PAT with Build read and execute access, then choose **Verify and save**. PerfAgent stores the credential encrypted and lists visible pipelines.
 2. Export the framework with Azure DevOps selected. In Azure, create a YAML pipeline using the committed `<framework>/ci/azure-pipelines.yml`. The template accepts `test`, `environment` and `agentPool` parameters. Refresh the connection after creating the pipeline.
 3. In Integrations, create an Azure result publisher for the saved test, actual environment and target. Set `PERFAGENT_PUBLISH_URL` and the secret `PERFAGENT_PUBLISH_TOKEN` in Azure pipeline variables. The URL must be HTTPS and reachable by the selected runner. A Microsoft-hosted runner cannot reach a developer laptop’s localhost. A self-hosted runner with a private route is an alternative.
 4. In **Verify → Start load test → Azure Pipelines**, select the pipeline, branch, committed test folder, agent pool and publisher. PerfAgent lists branches of the pipeline's Azure Repos repository and the agent pools available to the project. Listing pools needs the Agent Pools (Read) PAT scope; without it, type the pool name. Pipelines that build a GitHub repository also need the branch typed. Confirm that the committed environment file points to the intended target. Run follows the Azure job, then links the published report, including on a threshold failure.

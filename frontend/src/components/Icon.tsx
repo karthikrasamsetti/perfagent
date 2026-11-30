@@ -13,6 +13,8 @@ const paths = {
   git: 'M6 7v10m12-9a7 7 0 0 1-7 7H6 M6 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4 M6 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4 M18 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4',
   shield: 'M12 22s7-3 7-9V6l-7-3-7 3v7c0 6 7 9 7 9z M9 12l2 2 4-4',
   collapse: 'M14 6l-6 6 6 6',
+  chevronDown: 'M6 9l6 6 6-6',
+  chevronUp: 'M6 15l6-6 6 6',
   close: 'M6 6l12 12M18 6 6 18',
   refresh: 'M20 7v5h-5m5-1a8 8 0 1 0-2 7',
   download: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',

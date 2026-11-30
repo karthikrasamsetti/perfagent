@@ -84,7 +84,7 @@ Start PerfAgent and the sample target using the commands above. Open `/workspace
 2. Choose **Create test**, give it a unique name, and enter `http://127.0.0.1:8000` and `POST /checkout` in Describe. Set the optional response check to `order_id`. The sample response contains that field. AI drafting uses the provider configured in `.env`.
 3. Use a small workload such as **2 peak VUs for 15 seconds**. In Review, confirm the path, response check, load chart, and thresholds. **Preview sample requests** displays sample input. **Approve & continue to Verify** saves the script version.
 4. Select **Verify test** and confirm the response check passes. Start the load test and compare the dashboard measurements with the saved report. Open the report and download the standalone HTML.
-5. Return to the plan and approve it again without edits. Verify should show **Latest version reused — no changes**. Then change a threshold and approve again. From **Project workspace → View history**, confirm you can inspect or download the older script while Verify stays on the latest version. Smoke run artifacts have a separate group.
+5. Return to the plan and approve it again without edits. Verify should show **Latest version reused — no changes**. Then change a threshold and approve again. From **Tests → View history**, confirm you can inspect or download the older script while Verify stays on the latest version. Smoke run artifacts have a separate group.
 
 ---
 
