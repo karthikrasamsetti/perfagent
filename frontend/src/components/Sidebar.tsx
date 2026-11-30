@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useLocation } from 'react-router'
 import { BrandMark } from './BrandMark'
 import { Icon } from './Icon'
+import { OrganizationSwitcher } from './organization/OrganizationSwitcher'
 import { handlers, openProjectSettings, showView } from '../workspace/controller'
 
 /* Shell navigation (D1): project first, one primary action, the places people go every day,
@@ -66,6 +67,7 @@ export function Sidebar() {
           aria-label="Collapse sidebar" aria-expanded="true" aria-controls="sidebar"><Icon name="collapse" /></button>
         <button className="sb-mobile-close" onClick={handlers.h117} aria-label="Close navigation"><Icon name="close" /></button>
       </div>
+      <OrganizationSwitcher />
       <div className="sb-context">
         <label className="sb-context-label" htmlFor="projectPicker">Project</label>
         <select id="projectPicker" onChange={handlers.h107}>

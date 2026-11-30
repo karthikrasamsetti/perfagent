@@ -55,3 +55,32 @@
 @media (prefers-reduced-motion: reduce) { .app .project-card, .app .project-card:hover { transition: none; transform: none; } }
 .app .dashboard-results { padding: 20px 24px 24px; }
 .app .dashboard-results > .dashboard-heading { margin: 0 0 14px; }
+
+/* ---------- Organizations (O2): switcher and members dialog ---------- */
+.app .sb-organization { padding-bottom: 6px; }
+.workspace-account-org { margin: 8px 0; font-size: 13px; color: var(--pa-muted); }
+.members-dialog { width: min(720px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0; border: 1px solid #e1e6ee;
+  border-radius: 16px; box-shadow: var(--pa-shadow-float); color: var(--pa-ink); font-family: var(--pa-font-sans); }
+.members-dialog::backdrop { background: rgb(17 25 43 / .45); }
+.members-dialog > * { margin-inline: 24px; }
+.members-dialog > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin: 0; padding: 22px 24px 14px;
+  border-bottom: 1px solid var(--pa-rule); border-top: 4px solid var(--pa-trace); border-radius: 16px 16px 0 0; }
+.members-dialog h2 { margin: 0; font: 600 22px/1.2 var(--pa-font-condensed); }
+.members-dialog header p { margin: 4px 0 0; color: var(--pa-muted); font-size: 14px; }
+.members-dialog h3 { font: 600 16px var(--pa-font-sans); margin: 20px 24px 8px; }
+.members-status:empty { display: none; }
+.members-status { margin-top: 12px; padding: 8px 12px; border-radius: 8px; background: var(--pa-info-tint); color: var(--pa-info-text); font-size: 14px; }
+.members-dialog .pa-table { width: calc(100% - 48px); margin-top: 12px; }
+.members-dialog td small { display: block; color: var(--pa-muted); }
+.members-you { color: var(--pa-muted); font-weight: 400; }
+.members-invite { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 12px; align-items: end;
+  padding: 16px; margin-top: 18px; border: 1px solid var(--pa-rule); border-radius: 12px; background: #fafbfd; }
+.members-invite h3 { grid-column: 1 / -1; margin: 0; }
+.members-invite label, .members-link label { display: grid; gap: 4px; font-size: 13px; color: var(--pa-muted); }
+.members-link input { font-family: var(--pa-font-mono); font-size: 13px; }
+.members-invitations { list-style: none; padding: 0; margin-bottom: 24px; display: grid; gap: 8px; }
+.members-invitations li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px;
+  border: 1px solid var(--pa-rule); border-radius: 8px; }
+.members-dialog > :last-child { margin-bottom: 24px; }
+@media (max-width: 640px) { .members-invite { grid-template-columns: 1fr; } }
+.members-role-help { grid-column: 1 / -1; margin: -4px 0 0; color: var(--pa-muted); font-size: 13px; }

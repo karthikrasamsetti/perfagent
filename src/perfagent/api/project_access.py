@@ -10,6 +10,7 @@ from perfagent.db.models import ProjectRow
 _WORKSPACE_ROUTES = {
     ("GET", "/api/tools"),
     ("GET", "/api/workspace/session"),
+    ("GET", "/api/health"),
     ("GET", "/api/run/available"),
     ("GET", "/api/projects"),
     ("POST", "/api/preflight"),

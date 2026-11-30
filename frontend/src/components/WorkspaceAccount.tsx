@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { requestJson } from '../api/client'
 import type { components } from '../api/schema'
 import { Icon } from './Icon'
+import { MembersDialog } from './organization/MembersDialog'
+import { useMe } from './organization/useMe'
+import { chooseOrganization, takeInvitation } from '../workspace/organizationScope'
 
 const context = {
   demo: { label: 'Demo', title: 'Sample workspace', detail: 'Requests and reports use sample data.' },
@@ -16,6 +19,20 @@ export function WorkspaceAccount() {
   const [mode, setMode] = useState<keyof typeof context>(demo ? 'demo' : 'pending')
   const summary = useRef<HTMLElement>(null)
   const session = context[mode]
+  const me = useMe()
+  const [membersOpen, setMembersOpen] = useState(false)
+  const [joinMessage, setJoinMessage] = useState('')
+  const orgName = mode === 'managed' ? me?.organization?.name : undefined
+
+  useEffect(() => {
+    if (mode !== 'managed') return
+    const token = takeInvitation()
+    if (!token) return
+    void requestJson<{ id: string; name: string }>('/api/invitations/accept', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }),
+    }).then(org => { chooseOrganization(org.id); window.location.assign('/workspace') })
+      .catch(error => setJoinMessage(error instanceof Error ? error.message : 'The invitation could not be accepted.'))
+  }, [mode])
 
   useEffect(() => {
     if (demo) return
@@ -36,8 +53,8 @@ export function WorkspaceAccount() {
       summary.current?.focus()
     }}>
       <summary className="btn ghost sm account-chip" ref={summary} aria-label={`Workspace account, ${session.label}`}
-        data-initial={(mode === 'local' ? 'Local' : session.label).charAt(0)}>
-        <span>{mode === 'local' ? 'Local' : session.label}</span><Icon name="chevronDown" />
+        data-initial={(orgName || (mode === 'local' ? 'Local' : session.label)).charAt(0)}>
+        <span>{orgName || (mode === 'local' ? 'Local' : session.label)}</span><Icon name="chevronDown" />
       </summary>
       <div className="workspace-account-panel">
         <strong>{session.title}</strong>
@@ -45,8 +62,12 @@ export function WorkspaceAccount() {
         <div className="usage-chip" id="sessionUsage" hidden={mode !== 'local' && mode !== 'demo'}>
           <span>AI usage</span><strong id="sessionTokens">0</strong><span>tokens</span><span id="sessionCost" />
         </div>
+        {orgName && <p className="workspace-account-org">Organization: <strong>{orgName}</strong> ({me?.organization?.role})</p>}
+        {joinMessage && <p className="note warn" role="alert">{joinMessage}</p>}
+        {mode === 'managed' && me?.organization && <button type="button" className="btn ghost sm" onClick={() => setMembersOpen(true)}>Members and invitations</button>}
         <a href={demo ? '/demo' : '/'}>{demo ? 'Restart demo' : 'PerfAgent home'}</a>
       </div>
+      {mode === 'managed' && <MembersDialog open={membersOpen} onClose={() => setMembersOpen(false)} />}
     </details>
   )
 }

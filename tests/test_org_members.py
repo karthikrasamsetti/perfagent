@@ -162,3 +162,8 @@ def test_local_mode_has_one_organization_and_no_invitations(monkeypatch):
     assert client.post("/api/organizations", json={"name": "X", "slug": "xyz"}).status_code == 403
     assert client.post("/api/invitations/accept", json={"token": "x" * 40}).status_code == 403
     assert client.get("/api/organization/members").status_code == 200
+
+
+def test_signed_in_members_can_check_workspace_health(hosted):
+    response = hosted("GET", "/api/health", "founder")
+    assert response.status_code == 200 and response.json()["status"] == "ok"

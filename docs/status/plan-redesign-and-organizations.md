@@ -2,7 +2,7 @@
 
 [Back to PerfAgent](../../README.md) · [Roadmap](roadmap.md) · [Feature tracker](feature-tracker.md)
 
-Status: in progress. D0 (design system), D1 (shell), D2 (Report and Live run) and D3 (landing and sign-in) are done, with a visual polish pass after owner review (navy frame, elevation). O1 (organization data model) is done: `org_id` on 19 tables, automatic filtering and stamping, local organization by default. Organization URLs move to O2 with sign-in. Still open in D2: the live trace during a run. D4 (remaining workflow screens) is done as a styling pass. Next: O2 (users, sign-in, invitations, roles), then D5 (tools and settings screens). Written 30 November 2026 from a review of every screen and the access, data and execution code at `develop`.
+Status: in progress. D0 (design system), D1 (shell), D2 (Report and Live run) and D3 (landing and sign-in) are done, with a visual polish pass after owner review (navy frame, elevation). O1 (organization data model) is done: `org_id` on 19 tables, automatic filtering and stamping, local organization by default. Organization URLs move to O2 with sign-in. Still open in D2: the live trace during a run. D4 (remaining workflow screens) is done as a styling pass. O2 (members, roles, invitations, organization switcher, built on the existing sign-in gateway) is done; built-in OIDC sign-in without a gateway is still to come. Next: O3 (PostgreSQL row-level security and a generated cross-organization test for every route), then D5 (tools and settings screens). Written 30 November 2026 from a review of every screen and the access, data and execution code at `develop`.
 
 This plan covers two pieces of work that must be designed together:
 

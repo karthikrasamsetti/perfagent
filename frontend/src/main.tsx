@@ -4,6 +4,7 @@ import { BrowserRouter, MemoryRouter, useLocation } from 'react-router'
 import { App } from './App'
 import { demoReportPath, demoTestPath } from './demo/fixtures'
 import { tourStep } from './components/GuidedTour'
+import { installOrganizationScope, rememberInvitation } from './workspace/organizationScope'
 import '@fontsource/ibm-plex-sans/latin-400.css'
 import '@fontsource/ibm-plex-sans/latin-500.css'
 import '@fontsource/ibm-plex-sans/latin-600.css'
@@ -46,6 +47,7 @@ function BrowserShell() {
 
 async function mount() {
   const root = createRoot(document.getElementById('root')!)
+  rememberInvitation(window.location.search)
   const pathname = window.location.pathname.replace(/\/$/, '')
   const sample = pathname === '/demo'
   const tour = sample && tourStep(window.location.search) >= 0
@@ -55,6 +57,7 @@ async function mount() {
     document.documentElement.dataset.demo = 'true'
     if (tour) document.documentElement.dataset.tour = 'true'
   }
+  else installOrganizationScope()
   if (sample) {
     const view = new URLSearchParams(window.location.search).get('view')
     const entry = tour ? '/workspace' + window.location.search
