@@ -16,6 +16,7 @@ from math import isfinite
 from perfagent.analyzer.narrator import Narrative
 from perfagent.analyzer.report_evidence import report_evidence
 from perfagent.analyzer.capacity import capacity_html
+from perfagent.analyzer.trace import trace_html
 from perfagent.analyzer.verdict import format_threshold_value, threshold_label
 
 
@@ -384,6 +385,8 @@ def render_report_html(
   .table-scroll {{ overflow-x:auto; }}
   .release-readiness {{ padding:16px; margin-block:16px; border:1px solid #dce2eb; border-radius:14px; background:#f4f6fc; }}
   .release-readiness h2 {{ margin-top:0; }}
+  .trace {{ margin:20px 0; }} .trace svg {{ width:100%; max-width:720px; height:auto; display:block; }}
+  .trace-title {{ font-weight:600; margin-bottom:6px; }} .trace-summary {{ color:#54606e; margin:6px 0 0; }}
   .release-headline {{ font-size:1.55rem; line-height:1.22; letter-spacing:-.03em; font-weight:680; }}
   .grid {{ display:flex; gap:28px; flex-wrap:wrap; margin:12px 0; }}
   .kpi .v {{ font-size:22px; font-weight:700; color:#0a4f3e; }}
@@ -419,6 +422,7 @@ def render_report_html(
 <h2>{esc(evidence["stakeholder_summary"]["headline"])}</h2>
 {f'<p class="headline">{esc(evidence["capacity"]["answer"])}</p>' if (evidence.get("capacity") or {}).get("answer") else ""}
 {''.join(f"<p>{esc(reason)}</p>" for reason in evidence["stakeholder_summary"]["reasons"])}
+{trace_html(evidence.get('capacity'))}
 {f'<section><h3>Investigate first</h3><p>{esc(follow["endpoint"])} · {esc(follow["signal"])} × {esc(str(follow["count"]))}</p><p>{esc(follow["action"])}</p></section>' if (follow := evidence.get("failure_follow_up")) else ""}
 {criteria_section}
 {_release_section(release_readiness)}

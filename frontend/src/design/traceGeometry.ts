@@ -7,6 +7,8 @@ export interface TraceStage {
   load: number
   /** Measured latency at this stage; null when the stage has not run yet. */
   value: number | null
+  /** Axis label when the stage is better named than numbered, for example "0 → 20 req/s". */
+  label?: string
 }
 
 export interface TraceInput {
@@ -97,7 +99,7 @@ export function traceGeometry(input: TraceInput, size = TRACE_SIZE): TraceGeomet
   }
 
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map(f => ({ y: yAt(yMax * f), label: format(yMax * f) }))
-  const xTicks = stages.map((s, i) => ({ x: xAt(i), label: format(s.load) }))
+  const xTicks = stages.map((s, i) => ({ x: xAt(i), label: s.label ?? format(s.load) }))
   return { width, height, plot, points, heldPath, breachPath, loadPath, limitY: limit != null ? yAt(limit) : null,
     yTicks, xTicks, breachIndex }
 }

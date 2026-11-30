@@ -39,6 +39,8 @@ export function Trace({ title, animate = false, className = '', ...input }: Trac
   const unit = input.unit ?? 'ms'
   const loadUnit = input.loadUnit ?? 'req/s'
   const { plot } = geometry
+  /* Named stages ("0 → 20 req/s") carry their own unit, so the axis unit is left out. */
+  const named = input.stages.some(stage => stage.label)
   const breach = geometry.breachIndex >= 0 ? geometry.points.find(p => p.breached) : undefined
 
   return (
@@ -55,7 +57,7 @@ export function Trace({ title, animate = false, className = '', ...input }: Trac
             {input.limit != null && <th scope="col">Requirement</th>}</tr></thead>
           <tbody>{input.stages.map((s, i) => (
             <tr key={i}>
-              <td className="num">{s.load}</td>
+              <td className="num">{s.label ?? s.load}</td>
               <td className="num">{s.value == null ? 'Not run yet' : s.value}</td>
               {input.limit != null && <td>{s.value == null ? '' : s.value > input.limit ? `Over ${input.limit} ${unit}` : 'Within'}</td>}
             </tr>))}
@@ -70,8 +72,9 @@ export function Trace({ title, animate = false, className = '', ...input }: Trac
               <line x1={plot.left} x2={plot.right} y1={t.y} y2={t.y} />
               <text x={plot.left - 10} y={t.y + 4} textAnchor="end">{t.label}</text>
             </g>)}
-            {geometry.xTicks.map((t, i) => <text key={i} x={t.x} y={plot.bottom + 22} textAnchor="middle">{t.label}</text>)}
-            <text className="pa-trace-axis" x={plot.right} y={plot.bottom + 38} textAnchor="end">{loadUnit}</text>
+            {geometry.xTicks.map((t, i, all) => <text key={i} x={t.x} y={plot.bottom + 22}
+              textAnchor={!named || all.length < 2 ? 'middle' : i === 0 ? 'start' : i === all.length - 1 ? 'end' : 'middle'}>{t.label}</text>)}
+            {!named && <text className="pa-trace-axis" x={plot.right} y={plot.bottom + 38} textAnchor="end">{loadUnit}</text>}
             <text className="pa-trace-axis" x={plot.left - 10} y={plot.top - 16} textAnchor="end">{unit}</text>
           </g>
           <path className="pa-trace-load" d={geometry.loadPath} aria-hidden="true" />
