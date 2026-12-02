@@ -4029,7 +4029,7 @@ const AUDIT_LABELS={
   'chat.started':'Conversation started','chat.deleted':'Conversation deleted','git.imported':'Imported from Git',
   'git.exported_zip':'Framework downloaded','integrations.forgotten':'Saved connection details removed',
   'jenkins.triggered':'Jenkins build started','jenkins.finished':'Jenkins build finished','jenkins.stopped':'Jenkins build stopped',
-  'jenkins.job_configured':'Jenkins job set up',
+  'jenkins.job_configured':'Jenkins job set up','api.explored':'API explored',
 };
 function auditLabel(action){
   if(AUDIT_LABELS[action])return AUDIT_LABELS[action];

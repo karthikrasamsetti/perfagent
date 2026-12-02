@@ -55,6 +55,13 @@ G1 practice shop API (2026-12-02): `perfagent/practice_api/` is a FastAPI shop o
 
 Guide: `docs/guides/practice-api.md`; plan: `docs/status/g1-practice-api.md`.
 
+G2a agent exploration (2026-12-02): `perfagent/explorer.py` with `POST /api/explore`.
+- **How it works:** sends imported endpoints one at a time in a sensible order (sign-in, lists, creates, sub-resources, the rest). It fixes what fixed rules can: sign-in first, a missing header named in a `400`, duplicates, a missing query parameter, a request that must wait. It keeps tokens and IDs.
+- **What it returns:** masked records, a plan journey (sign-in once per user, captures, status checks), and lists of what failed and what was not tried.
+- **Safety:** reads always; sign-in with an account; other writes only on test or staging sites with permission; deletes and resets never; 60 requests at most. It is local-only, like Verify.
+- **Proof:** from the practice spec and one account, the built journey runs on real k6 and creates real orders.
+- **Next:** G2b (screens: Describe "Let PerfAgent try these endpoints", request inspector, Verify inspector) and G2c (AI help).
+
 All five Claude feature branches are integrated into `feat/observability`. The original React Review work is checkpointed at `3b5badf`. The temporary worktrees have been removed and their branch history is preserved.
 
 **Describe** accepts a target and goal, request imports, request headers and query parameters, response expectations and workload presets. The collection importer carries observed evidence through to drafting. The ten-case offline rules evaluation scores 78%. The rules planner still struggles with dependent requests when the inputs omit evidence of their relationship.

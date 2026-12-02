@@ -103,6 +103,7 @@ from perfagent.planner.planner import DraftEndpointMismatch, draft_plan_without_
 from perfagent.planner.profile import build_profile
 from perfagent.planner.review_sources import draft_review_sources, update_review_sources
 from perfagent.preflight import preflight
+from perfagent.explorer import ExploreRequest, explore
 from perfagent.providers import build_provider
 from perfagent.request_data import preview_requests
 from perfagent.api.run_checkpoints import checkpoint_run, discard_launch, expired_project_runs, record_launch, saved_checkpoint
@@ -1007,6 +1008,17 @@ class PreflightBody(BaseModel):
     script_id: str | None = None
     data_file_id: str | None = None
     headers: dict[str, str] | None = None
+
+
+@app.post("/api/explore", **doc("POST", "/api/explore"))
+def api_explore(body: ExploreRequest) -> dict:
+    """Try the endpoints one request at a time and build a working journey (G2)."""
+    require_local_execution()
+    result = explore(body)
+    audit.record("api.explored", target=body.target_base_url,
+                 summary=f"{result['requests_sent']} requests, {result['worked']} worked; "
+                         f"{body.site_kind} site, writes {'allowed' if result['writes_allowed'] else 'not sent'}")
+    return result
 
 
 @app.post("/api/preflight", **doc("POST", "/api/preflight"))
