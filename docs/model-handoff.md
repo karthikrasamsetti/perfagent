@@ -42,6 +42,15 @@ Verified sites (O4, 2026-12-02): migration `0019_approved_targets` adds `approve
 
 Next plan (2026-12-02): `docs/status/plan-real-world-testing.md`. The owner doubts PerfAgent handles real complex endpoints (POST with dynamic bodies, checks, chaining); the engine supports them, but real-k6 acceptance only uses a trivial fixture that ignores bodies. R1 is a practice API plus an end-to-end acceptance test and a request inspector in Verify; then complex-request gaps, browser tests, richer charts, the hosted runner, built-in sign-in. The runner machine sizing is in section 4.
 
+G1 practice shop API (2026-12-02): `perfagent/practice_api/` is a FastAPI shop on port 8010.
+- **Behaviour:** expiring tokens and refresh; sign-up validation with duplicate `409`; paged catalogue; search rate-limited per user (`429`); cart IDs carried between requests; a nested validated order with an `Idempotency-Key`; order status changing in the background; multipart receipt upload; latency that grows past a configurable capacity. Helpers: `/practice/users.csv`, `/practice/stats`, `/practice/reset`.
+- **Importer:** the OpenAPI sampler now uses examples, enums, formats, digit patterns, lengths, minimums, `anyOf` and `allOf`, so imported bodies are accepted.
+- **`${uuid}`:** renders as `crypto.randomUUID()` (no jslib download).
+- **Real-k6 acceptance** (`tests/test_practice_api_acceptance.py`): a full journey through PerfAgent's API creates real orders, and the shop's own counts match the report. A wrong quantity is caught and named.
+- **Findings for R2:** run-once sign-in is shared by every virtual user; CSV data still downloads papaparse.
+
+Guide: `docs/guides/practice-api.md`; plan: `docs/status/g1-practice-api.md`.
+
 All five Claude feature branches are integrated into `feat/observability`. The original React Review work is checkpointed at `3b5badf`. The temporary worktrees have been removed and their branch history is preserved.
 
 **Describe** accepts a target and goal, request imports, request headers and query parameters, response expectations and workload presets. The collection importer carries observed evidence through to drafting. The ten-case offline rules evaluation scores 78%. The rules planner still struggles with dependent requests when the inputs omit evidence of their relationship.

@@ -91,6 +91,10 @@ Each run also needs unique data, correct chaining, think time, a warm-up, a chec
 - **Pilot on one of your real staging APIs** (your choice of target), one user first, then a small load.
 
 ### R2. Complex request coverage
+**Found by G1 (do first):**
+- **Sign in once per virtual user.** Run-once steps are shared by every virtual user today, so all of them act as one account. That hides per-user costs: sessions, per-user rate limits, carts.
+- **Bundle the CSV parser.** Generated scripts download `papaparse` from `jslib.k6.io` when a CSV data file is used. `${uuid}` already uses k6's built-in `crypto.randomUUID()` since G1.
+
 In order of how often clients need them:
 1. Wait-until steps and loops.
 2. Token refresh and an OAuth2 client-credentials helper.

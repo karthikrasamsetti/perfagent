@@ -74,3 +74,23 @@ def test_unknown_format_rejected():
 def test_empty_rejected():
     with pytest.raises(ImportError_):
         import_endpoints("x.json", "   ")
+
+
+def test_schema_samples_respect_enums_formats_patterns_and_minimums():
+    from perfagent.importers.endpoints import _sample_from_schema
+
+    spec = {"components": {"schemas": {"Base": {"type": "object", "properties": {"id": {"type": "string", "format": "uuid"}}}}}}
+    schema = {"allOf": [{"$ref": "#/components/schemas/Base"}, {"type": "object", "properties": {
+        "email": {"type": "string", "format": "email"},
+        "postcode": {"type": "string", "pattern": "^[0-9]{6}$"},
+        "code": {"type": "string", "minLength": 10},
+        "method": {"type": "string", "enum": ["card", "upi"]},
+        "quantity": {"type": "integer", "minimum": 1, "maximum": 10},
+        "price": {"type": "number", "exclusiveMinimum": 0},
+        "note": {"anyOf": [{"type": "null"}, {"type": "string", "format": "date"}]},
+        "tags": {"type": "array", "minItems": 2, "items": {"type": "string"}},
+        "plain": {"type": "string"}}}]}
+    assert _sample_from_schema(schema, spec=spec) == {
+        "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6", "email": "user@example.com", "postcode": "123456",
+        "code": "stringstri", "method": "card", "quantity": 1, "price": 1, "note": "2026-01-15",
+        "tags": ["string", "string"], "plain": "string"}

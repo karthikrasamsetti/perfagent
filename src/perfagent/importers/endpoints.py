@@ -16,6 +16,7 @@ Deterministic, no LLM. The target base URL is also inferred where possible.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -108,15 +109,83 @@ def detect_format(filename: str, content: str) -> str:
 
 # ---------- OpenAPI / Swagger ----------
 
+_FORMAT_SAMPLES = {
+    "email": "user@example.com", "date-time": "2026-01-15T10:00:00Z", "date": "2026-01-15",
+    "time": "10:00:00", "uuid": "3fa85f64-5717-4562-b3fc-2c963f66afa6", "uri": "https://example.com",
+    "url": "https://example.com", "hostname": "example.com", "ipv4": "192.0.2.1",
+    "phone": "+15550100",
+}
+_DIGITS = re.compile(r"^\^?(?:\[0-9\]|\\d)\{(\d+)(?:,\d*)?\}\$?$")
+
+
+def _string_sample(schema: dict) -> str:
+    """A string the schema accepts: its format, a digits-only pattern, or a long enough word."""
+    if schema.get("format") in _FORMAT_SAMPLES:
+        return _FORMAT_SAMPLES[schema["format"]]
+    digits = _DIGITS.match(schema.get("pattern") or "")
+    if digits:
+        return ("1234567890" * 4)[: int(digits.group(1))]
+    value = "string"
+    low, high = schema.get("minLength"), schema.get("maxLength")
+    if isinstance(low, int) and low > len(value):
+        value = (value * (low // len(value) + 1))[:low]
+    if isinstance(high, int) and 0 < high < len(value):
+        value = value[:high]
+    return value
+
+
+def _number_sample(schema: dict) -> int | float:
+    """The schema's minimum (or just above an exclusive one), else 0."""
+    if isinstance(schema.get("minimum"), (int, float)):
+        return schema["minimum"]
+    exclusive = schema.get("exclusiveMinimum")
+    if isinstance(exclusive, (int, float)) and not isinstance(exclusive, bool):
+        return exclusive + 1
+    return 0
+
+
 def _sample_from_schema(schema: dict, depth: int = 0, spec: dict | None = None) -> object:
-    """Produce a tiny example value from a JSON schema (best effort, local $refs followed)."""
+    """Produce an example value the schema accepts (best effort, local $refs followed).
+
+    Uses what the spec offers, in order: example, examples, default, const, enum, then
+    choices (anyOf/oneOf: the first non-null one), allOf (merged), and finally the type
+    with its format, pattern, length and minimum. Without any hints, strings stay
+    "string" and numbers 0, as before.
+    """
     if spec is not None:
         schema = resolve_ref(spec, schema)
-    if not isinstance(schema, dict) or depth > 4:
+    if not isinstance(schema, dict) or depth > 6:
         return None
     if "example" in schema:
         return schema["example"]
+    if isinstance(schema.get("examples"), list) and schema["examples"]:
+        return schema["examples"][0]
+    if "default" in schema and schema["default"] is not None:
+        return schema["default"]
+    if "const" in schema:
+        return schema["const"]
+    if isinstance(schema.get("enum"), list) and schema["enum"]:
+        return next((v for v in schema["enum"] if v is not None), schema["enum"][0])
+    for key in ("anyOf", "oneOf"):
+        choices = [resolve_ref(spec, c) if spec is not None else c for c in schema.get(key) or []]
+        usable = [c for c in choices if isinstance(c, dict) and c.get("type") != "null"]
+        if usable:
+            return _sample_from_schema(usable[0], depth + 1, spec)
+        if choices:
+            return None
+    if schema.get("allOf"):
+        merged: dict = {"type": "object", "properties": {}}
+        for part in schema["allOf"]:
+            part = resolve_ref(spec, part) if spec is not None else part
+            if isinstance(part, dict):
+                merged["properties"].update(part.get("properties") or {})
+                for key in ("example", "examples", "enum", "format", "type"):
+                    if key in part and key != "type":
+                        merged[key] = part[key]
+        return _sample_from_schema(merged, depth + 1, spec)
     t = schema.get("type")
+    if isinstance(t, list):
+        t = next((x for x in t if x != "null"), None)
     if t == "object" or "properties" in schema:
         out = {}
         for k, v in (schema.get("properties") or {}).items():
@@ -124,15 +193,15 @@ def _sample_from_schema(schema: dict, depth: int = 0, spec: dict | None = None) 
         return out
     if t == "array":
         item = _sample_from_schema(schema.get("items", {}), depth + 1, spec)
-        return [item] if item is not None else []
+        count = max(1, schema.get("minItems") or 1)
+        return [item] * count if item is not None else []
     if t == "integer" or t == "number":
-        return 0
+        return _number_sample(schema)
     if t == "boolean":
         return True
     if t == "string":
-        return schema.get("default", "string")
+        return _string_sample(schema)
     return None
-
 
 def _load_spec(content: str) -> dict:
     """Parse an OpenAPI spec that may be JSON or YAML."""

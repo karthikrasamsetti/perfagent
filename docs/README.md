@@ -22,6 +22,7 @@ Pick the section that matches what you are doing. New to PerfAgent? Read [Local 
 | [Peak-season example](guides/peak-season-example.md) | Go from a business question ("can checkout take 2.5× last year's peak?") to a release decision |
 | [Git, CI and runners](guides/integrations.md) | Export to Git, run in GitHub Actions, Azure Pipelines or Jenkins, and bring results back |
 | [Monitoring](guides/observability.md) | Use Prometheus and Grafana, and compare service metrics in reports |
+| [Practice shop API](guides/practice-api.md) | Try a realistic test (sign-in, nested orders, IDs carried between requests) on a safe local shop |
 | [Script generators](guides/generators.md) | Understand k6 output and the experimental Locust, JMeter and Gatling exports |
 | [Screenshots](guides/screenshots.md) | See every screen on desktop and mobile |
 
@@ -47,8 +48,9 @@ Pick the section that matches what you are doing. New to PerfAgent? Read [Local 
 | --- | --- |
 | [Feature tracker](status/feature-tracker.md) | Every feature, its status, and how it was verified (the single status source) |
 | [Roadmap](status/roadmap.md) | What comes next and what is waiting on others |
-| [Redesign and organizations plan](status/plan-redesign-and-organizations.md)
-- [Plan: real-world testing, browsers, dashboards, runner machine](status/plan-real-world-testing.md) | The agreed redesign of every screen and how organizations are kept apart |
+| [Redesign and organizations plan](status/plan-redesign-and-organizations.md) | The agreed redesign of every screen and how organizations are kept apart |
+| [Real-world testing plan](status/plan-real-world-testing.md) | The guided flow for clients, complex endpoints, browser tests, charts, and the runner machine |
+| [G1: practice shop API](status/g1-practice-api.md) | Why the practice API exists and what "done" means |
 | [Cleanup audit](status/cleanup-audit.md) | Repository cleanup: done, kept on purpose, and still open |
 | [Team briefing](briefing/PerfAgent-Briefing.html) ([PDF](briefing/PerfAgent-Briefing.pdf)) | One document with every feature, screen and code area, for presenting PerfAgent |
 

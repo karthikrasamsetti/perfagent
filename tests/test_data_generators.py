@@ -18,7 +18,7 @@ def test_is_generator():
 
 
 def test_generator_js_simple():
-    assert generator_js("uuid") == "uuidv4()"
+    assert generator_js("uuid") == "crypto.randomUUID()"
     assert generator_js("timestamp") == "Date.now()"
     assert generator_js("vu") == "__VU"
 
@@ -44,10 +44,10 @@ def test_generators_render_in_body():
     assert "Math.floor(Math.random()" in s
 
 
-def test_uuid_adds_import_and_renders_in_path():
+def test_uuid_renders_in_path_without_an_import():
     s = render_k6(_model(path="/orders/${uuid}", body={"x": 1}))
-    assert "k6-utils" in s                    # import added
-    assert "uuidv4()" in s
+    assert "k6-utils" not in s  # built-in crypto.randomUUID, no download
+    assert "crypto.randomUUID()" in s and "jslib.k6.io/k6-utils" not in s
 
 
 def test_no_generators_no_uuid_import():
@@ -57,7 +57,7 @@ def test_no_generators_no_uuid_import():
 
 # ---- regression tests for the two bugs ----
 
-def test_uuid_import_present_with_headers():
+def test_uuid_in_headers_needs_no_import():
     """Bug 1: uuid import must survive when headers are also declared."""
     m = LoadModel(
         target_base_url="http://x:8000",
@@ -68,8 +68,8 @@ def test_uuid_import_present_with_headers():
         headers={"Authorization": "Bearer ${token}"},
     )
     s = render_k6(m)
-    assert "k6-utils" in s           # import not overwritten by header decl
-    assert "uuidv4()" in s
+    assert "k6-utils" not in s  # built-in crypto.randomUUID, no download
+    assert "crypto.randomUUID()" in s and "jslib.k6.io/k6-utils" not in s
 
 
 def test_orphan_field_no_data_file_is_safe():

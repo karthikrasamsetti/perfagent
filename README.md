@@ -61,6 +61,8 @@ uv run uvicorn perfagent.api.app:app --reload --host 127.0.0.1 --port 8080   # P
 uv run python -m perfagent.sample_target.app                                 # safe local target on port 8000
 ```
 
+For a realistic target with sign-in, validated nested orders and IDs that carry between requests, run the [practice shop API](docs/guides/practice-api.md) instead: `uv run python -m perfagent.practice_api` (port 8010).
+
 **4. Open <http://127.0.0.1:8080/workspace>**, create a project, and follow the [hands-on testing guide](docs/getting-started/testing-guide.md) for your first test.
 
 Prefer pip? See [Local setup](docs/getting-started/local-setup.md#setup).
