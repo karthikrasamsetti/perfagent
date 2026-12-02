@@ -122,8 +122,9 @@ from perfagent.api.assist_routes import router as assist_router
 from perfagent.api.azure_pipelines import router as azure_router
 from perfagent.api.schedules import router as schedule_router
 from perfagent.api.external_runs import router as external_runs_router, tracker_lifespan
-from perfagent.tenancy import OrganizationContext
+from perfagent.tenancy import OrganizationContext, current_org_id
 from perfagent.api.organizations import router as organizations_router
+from perfagent.api.org_limits import check_run_limits, router as org_limits_router
 
 app = FastAPI(
     lifespan=tracker_lifespan,
@@ -147,6 +148,7 @@ app.include_router(projects_router)
 app.include_router(github_actions_router)
 app.include_router(external_runs_router)
 app.include_router(organizations_router)
+app.include_router(org_limits_router)
 app.include_router(schedule_router)
 app.include_router(azure_router)
 app.include_router(assist_router)
@@ -1307,6 +1309,8 @@ def run_script(script_id: str, body: RunOptions | None = None) -> dict:
                 raise HTTPException(400, "The script's plan is missing.")
             saved = freeze_script(s, row, LoadModel.model_validate_json(plan.load_model_json))
         metadata = json.loads(saved.metadata_json)
+        if not body.smoke:
+            check_run_limits(LoadModel.model_validate_json(saved.load_model_json), current_org_id())
         if body.smoke:
             if not metadata.get("generated") or metadata.get("script_edited"):
                 raise HTTPException(400, "Smoke mode requires an unedited generated k6 script. Use Validate for imported scripts.")

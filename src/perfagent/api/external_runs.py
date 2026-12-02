@@ -302,10 +302,24 @@ async def tracker_lifespan(app):
                 except Exception:
                     logger.exception("schedules.reconcile_failed")
 
+    async def purge_loop():
+        """Delete organizations whose deletion waiting period has ended (all access modes)."""
+        from perfagent.api.org_limits import purge_due_organizations
+
+        while not stop.is_set():
+            try:
+                removed = await run_in_threadpool(purge_due_organizations)
+                if removed:
+                    logger.info("organizations.purged", organizations=removed)
+            except Exception:
+                logger.exception("organizations.purge_failed")
+            await _wait_for_stop(stop, 900)
+
+    purger = asyncio.create_task(purge_loop())
     scheduler = asyncio.create_task(schedule_loop())
     task = asyncio.create_task(_watch(stop))
     try:
         yield
     finally:
         stop.set()
-        await asyncio.gather(task, scheduler)
+        await asyncio.gather(task, scheduler, purger)

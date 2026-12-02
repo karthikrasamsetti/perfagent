@@ -211,7 +211,11 @@ def test_owners_export_their_organization_without_secrets(hosted):
     assert {m["role"] for m in data["members"]} == {"owner", "admin"}
 
 
-def test_owners_delete_their_organization_and_only_its_data(hosted):
+def test_deleting_an_organization_waits_and_can_be_cancelled(hosted):
+    from datetime import datetime, timedelta, timezone
+
+    from perfagent.api.org_limits import purge_due_organizations
+
     acme = _new_org(hosted)
     _join(hosted, acme, "mo@example.com", "member", "mo")
     _project(acme, "Acme checkout")
@@ -219,9 +223,59 @@ def test_owners_delete_their_organization_and_only_its_data(hosted):
     assert hosted("DELETE", "/api/organization", "mo", json={"confirm": "acme"}).status_code == 403
     assert hosted("DELETE", "/api/organization", "founder", acme, json={"confirm": "wrong"}).status_code == 422
     assert hosted("DELETE", "/api/organization", "founder", "local", json={"confirm": "local"}).status_code == 409
-    deleted = hosted("DELETE", "/api/organization", "founder", acme, json={"confirm": "acme"})
-    assert deleted.json() == {"deleted": "acme"}
+    scheduled = hosted("DELETE", "/api/organization", "founder", acme, json={"confirm": "acme"}).json()
+    assert scheduled["scheduled"] == "acme" and scheduled["deletion_after"]
+    assert hosted("GET", "/api/organization/usage", "mo").json()["deletion_after"] == scheduled["deletion_after"]
+    assert purge_due_organizations() == []                      # still inside the waiting period
+    assert hosted("POST", "/api/organization/deletion/cancel", "founder", acme).json() == {"cancelled": "acme"}
+    hosted("DELETE", "/api/organization", "founder", acme, json={"confirm": "acme"})
+    later = datetime.now(timezone.utc) + timedelta(days=8)
+    assert purge_due_organizations(later) == ["acme"]
     with unscoped(), get_session() as session:
         assert [p.name for p in session.scalars(select(ProjectRow))] == ["Founder's private project"]
     assert hosted("GET", "/api/me", "founder", acme).status_code == 404
-    assert hosted("GET", "/api/projects", "mo").status_code == 403  # mo no longer belongs anywhere
+    assert hosted("GET", "/api/projects", "mo").status_code == 403
+
+
+def test_usage_counts_this_month_in_your_organization(hosted):
+    from perfagent.db.models import AuditRow, RunResultRow
+
+    acme = _new_org(hosted)
+    for org, requests in ((acme, 120), ("local", 999)):
+        with organization(org), get_session() as session:
+            session.add_all([RunResultRow(plan_id="p", requests=requests), AuditRow(action="plan.created", tokens=50, cost_usd=0.01)])
+            session.commit()
+    body = hosted("GET", "/api/organization/usage", "founder", acme).json()
+    assert body["usage"]["runs"] == 1 and body["usage"]["requests"] == 120
+    assert body["usage"]["ai_tokens"] == 50 and body["usage"]["members"] == 1
+    assert body["limits"] == {"max_runs_per_month": None, "max_virtual_users": None,
+                              "max_requests_per_second": None, "max_run_seconds": None}
+
+
+def test_only_owners_set_limits(hosted):
+    acme = _new_org(hosted)
+    _join(hosted, acme, "ada@example.com", "admin", "ada")
+    assert hosted("PUT", "/api/organization/limits", "ada", json={"max_virtual_users": 5}).status_code == 403
+    saved = hosted("PUT", "/api/organization/limits", "founder", acme, json={"max_virtual_users": 5, "max_run_seconds": 600})
+    assert saved.json()["limits"]["max_virtual_users"] == 5
+    assert hosted("PUT", "/api/organization/limits", "founder", acme, json={"max_virtual_users": 0}).status_code == 422
+
+
+
+def test_runs_over_an_organization_limit_are_refused_before_they_start():
+    from fastapi import HTTPException
+
+    from perfagent.api.org_limits import check_run_limits
+    from perfagent.contracts import LoadModel, LoadProfile, LoadProfileType, Scenario, Stage, Step
+    from perfagent.db.models import OrganizationRow
+
+    model = LoadModel(target_base_url="http://127.0.0.1:8000",
+                      scenarios=[Scenario(name="s", steps=[Step(name="s", method="GET", path="/")])],
+                      load_profile=LoadProfile(type=LoadProfileType.RAMP, stages=[Stage(duration_seconds=60, target_users=20)]))
+    with unscoped(), get_session() as session:
+        session.add(OrganizationRow(id="acme", slug="acme", name="Acme", limits_json='{"max_virtual_users": 10}'))
+        session.commit()
+    with pytest.raises(HTTPException) as refused:
+        check_run_limits(model, "acme")
+    assert refused.value.status_code == 403 and "20" in refused.value.detail and "10" in refused.value.detail
+    check_run_limits(model, "local")  # no limits: allowed

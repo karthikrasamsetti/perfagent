@@ -65,6 +65,8 @@ class OrganizationRow(Base):
     slug: Mapped[str] = mapped_column(String(64), unique=True)
     name: Mapped[str] = mapped_column(String(120))
     created_at: Mapped[datetime] = mapped_column(default=_now)
+    limits_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    deletion_after: Mapped[datetime | None] = mapped_column(nullable=True)
 
 
 class UserRow(Base):
