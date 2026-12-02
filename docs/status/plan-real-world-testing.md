@@ -32,9 +32,57 @@ What the engine already supports, checked in the code and in a generated script 
 - WebSocket and gRPC.
 - Browser tests.
 
-## 2. Next items, in order
+## 2. Product direction: a guided flow for clients who are not performance testers
 
-### R1. Prove it on a real-shaped API (first)
+Agreed with the owner on 2 December 2026. The current Describe, Review, Verify, Run and Report flow works well for a performance tester, but uses their vocabulary throughout (executors, arrival rates, thresholds). A client team should get a trustworthy answer without learning that vocabulary.
+
+**Guided flow (new, three screens):**
+1. **Connect your site:** a base URL, plus any of API docs (OpenAPI, Postman), a HAR recording of a real session, an access log or analytics export, and test credentials.
+2. **The agent explores and proposes.** It calls each endpoint as one user (section 2a) and learns:
+   - what each endpoint needs: sign-in, required fields, IDs that come from earlier responses;
+   - what a correct response looks like.
+
+   It then proposes the main transactions in plain words ("Sign in, search, add to cart, checkout"), each with its evidence. It proposes the mix and peak rate from logs or analytics when given, and otherwise asks two or three questions (busiest hour, orders per hour). It drafts the requirements. The client approves or edits.
+3. **Run and read the answer:** a one-user check, then the load test, then the answer-first report written for the client:
+   - how much load each transaction held;
+   - where it broke;
+   - the likely cause (with server metrics when connected);
+   - what to do next.
+
+**Expert flow:** today's screens stay for performance testers. Both flows produce the same plan, so a client can start guided and hand over to an expert, or the other way round.
+
+**2a. Exploring safely**
+- **Read requests (GET):** may be sent to any site the organization has verified.
+- **Write requests (POST, PUT, PATCH, DELETE):**
+  - only on sites marked as test or staging;
+  - one request each, with generated test data;
+  - every write the agent wants to send is shown first and needs approval.
+- **Production:** never gets writes without explicit permission.
+- **Secrets:** masked in everything shown or sent to the AI (already done by the guarded provider).
+
+**2b. Where accuracy comes from.** The script matters less than the workload model. Sources, best first:
+1. Access logs or analytics for the real mix and the busiest hour.
+2. Monitoring or APM.
+3. A HAR recording of a real session.
+4. API docs, which say what exists but not what is used.
+
+Each run also needs unique data, correct chaining, think time, a warm-up, a check that the load generator itself was not overloaded, and a repeat run to confirm the result is stable.
+
+**2c. Market check (2 December 2026).** Grafana now generates k6 scripts from plain language (Grafana Assistant) and records browser flows with automatic correlation (k6 Studio 2.0). Speedscale replays recorded production traffic. Loadmill builds flows from captured traffic or specs. Most tools stop at "a script was generated". PerfAgent's difference should be:
+- an agent that proves each transaction works before load;
+- a workload model built from the client's real traffic;
+- an answer written for the client, not a script.
+
+## 3. Next items, in order
+
+**G1–G4 come first** (guided flow and proof); the R items follow.
+- **G1. Practice API:** the realistic shop from R1 below. It serves as the proof, as the demo for prospects, and as the guided flow's sample.
+- **G2. Agent exploration:** endpoint calls under the 2a rules, building on `preflight.py`, `dynamize.py` and `request_data.py`. It works out sign-in, required fields and chaining, and shows a request inspector.
+- **G3. Transaction finder and workload model:** reads access logs, analytics exports, HAR and docs, and proposes the transactions, mix and peak rate.
+- **G4. Guided mode screens** (Connect, Proposal, Answer) on top of the existing plan and runs.
+- **G5. Client-facing report and a pitch page** ("know where your site breaks before your customers do"), and a "performance health check" offer for prospects.
+
+### R1. Prove it on a real-shaped API
 - **Practice API** shipped with PerfAgent: a small shop.
   - **Behaviour:** JWT login with refresh, sign-up that rejects duplicate emails, a nested order `POST` that validates every field and returns `201` with an ID, an idempotency key, pagination, an order that becomes `completed` after a delay, a file upload and a rate limit.
   - **Where it runs:** locally and in CI.
@@ -102,7 +150,7 @@ In order of how often clients need them:
 - Scheduled runs.
 - Alerts when a trend breaks.
 
-## 3. Screens
+## 4. Screens
 
 **Existing, to be extended:**
 - **Describe:** practice API as a sample; JMeter and cURL import.
@@ -120,7 +168,7 @@ In order of how often clients need them:
 - **Browser journey editor** (inside Review).
 - **Practice API guide** (a short tour that builds a real test against it).
 
-## 4. Runner machine (for the hosted runner, R3 and R6)
+## 5. Runner machine (for the hosted runner, R3 and R6)
 
 Rules of thumb for k6:
 - **API tests:** one CPU drives roughly 500 to 1,000 simple API users. Memory is 1 to 5 MB per user, more with large bodies or data files.
