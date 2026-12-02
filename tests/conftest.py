@@ -110,3 +110,34 @@ def _never_touch_the_configured_database(request, tmp_path_factory, monkeypatch)
     yield
     if "engine" in holder:
         holder["engine"].dispose()
+
+
+# Hosted (managed) workspace behind a simulated sign-in gateway, shared by the
+# organization tests: hosted(method, path, who, org=None, **kwargs).
+GATEWAY_SECRET = "gateway-" * 5
+
+
+@_pytest.fixture
+def hosted(monkeypatch):
+    from fastapi.testclient import TestClient
+    from pydantic import SecretStr
+
+    from perfagent import config
+    from perfagent.api import access
+    from perfagent.config import Settings
+
+    settings = Settings(_env_file=None, perfagent_access_mode="managed",
+                        perfagent_gateway_secret=SecretStr(GATEWAY_SECRET),
+                        perfagent_workspace_members={"founder"})
+    monkeypatch.setattr(access, "get_settings", lambda: settings)
+    monkeypatch.setattr(config, "get_settings", lambda: settings)
+    from perfagent.api.app import app
+
+    with TestClient(app) as client:
+        def call(method, path, who, org=None, **kwargs):
+            headers = {"X-PerfAgent-Gateway-Secret": GATEWAY_SECRET, "X-PerfAgent-Subject": who,
+                       "X-PerfAgent-Assurance": "mfa"}
+            if org:
+                headers["X-PerfAgent-Org"] = org
+            return client.request(method, path, headers=headers, **kwargs)
+        yield call
