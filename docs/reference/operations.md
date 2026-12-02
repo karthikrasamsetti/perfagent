@@ -101,6 +101,12 @@ Owners can download everything their organization owns as JSON (`GET /api/organi
 
 `GET /api/organization/usage` reports this month's runs, requests sent, AI tokens and cost, plus projects, tests and members. Owners can set optional limits (`PUT /api/organization/limits`): runs per month, virtual users in one run, requests per second in one run, and run length. A run that would exceed a limit is refused before it starts, with a message naming the limit and the planned value. All of this is under **account chip → Organization settings**.
 
+### Sites you may test
+
+In hosted mode, load only goes to sites the organization has proven it controls. An admin or owner adds a site's HTTPS address under **Organization settings → Sites you may test** (`POST /api/organization/targets`) and receives a one-time line such as `perfagent-verification=…`. They publish it at `https://<site>/.well-known/perfagent-verification.txt`, then choose **Verify** (`POST /api/organization/targets/{id}/verify`). PerfAgent fetches that one file over HTTPS, without following redirects, reading at most 4 KB, and only when every address the site resolves to is public. Private, loopback, link-local and other internal addresses are refused, so verification cannot be used to probe internal networks. Members and viewers see the list but not the token. Removing a site (`DELETE /api/organization/targets/{id}`) stops further hosted load to it.
+
+Hosted readiness (`GET /api/scripts/{id}/readiness`) accepts a target when it is a verified site of the current organization or listed for the project in `PERFAGENT_MANAGED_TARGET_ORIGINS`. It also shows an **Organization limits** check against the owner's limits. Hosted execution itself still waits for the isolated Linux runner; until then these checks show what would be admitted.
+
 ### Defence in depth
 
 - **PostgreSQL row-level security** (migration `0017_row_level_security`): every customer table has a policy that only returns or accepts rows whose `org_id` matches the organization the transaction declares. The app declares it at the start of each transaction, so even raw SQL cannot cross organizations. Run PerfAgent as an **ordinary database role**: superusers and roles with `BYPASSRLS` skip every policy. SQLite has no row-level security; the ORM filter protects it.

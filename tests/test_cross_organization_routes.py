@@ -86,11 +86,12 @@ def _seed() -> dict[str, str]:
         session.flush()
         job = m.ExternalRunRow(project_id=project.id, plan_id=plan.id, configuration={"note": MARKER},
                                release=MARKER, detail=MARKER)
-        session.add(job)
+        target = m.ApprovedTargetRow(origin=f"https://{MARKER}.example", token=MARKER, created_by=MARKER)
+        session.add_all([job, target])
         session.commit()
         ids.update(project_id=project.id, plan_id=plan.id, script_id=script.id, run_id=result.id,
                    result_id=result.id, data_file_id=data.id, sla_id=sla.id, session_id=chat.id,
-                   publisher_id=publisher.id, job_id=job.id, stage="describe")
+                   publisher_id=publisher.id, job_id=job.id, target_id=target.id, stage="describe")
     return ids
 
 
