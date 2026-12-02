@@ -34,9 +34,13 @@ MAX_PROOF_BYTES = 4096
 
 
 def _view(row: ApprovedTargetRow, with_token: bool) -> dict:
-    view = {"id": row.id, "origin": row.origin, "verified": row.verified_at is not None,
-            "verified_at": row.verified_at.isoformat() if row.verified_at else None,
-            "proof_url": row.origin + PROOF_PATH}
+    view = {
+        "id": row.id,
+        "origin": row.origin,
+        "verified": row.verified_at is not None,
+        "verified_at": row.verified_at.isoformat() if row.verified_at else None,
+        "proof_url": row.origin + PROOF_PATH,
+    }
     if with_token and row.verified_at is None:
         view["token"] = row.token
         view["proof_content"] = "perfagent-verification=" + row.token
@@ -46,8 +50,12 @@ def _view(row: ApprovedTargetRow, with_token: bool) -> dict:
 def verified_origins() -> list[str]:
     """Verified sites of the current organization (organization-scoped query)."""
     with get_session() as session:
-        return [row.origin for row in session.scalars(
-            select(ApprovedTargetRow).where(ApprovedTargetRow.verified_at.is_not(None)))]
+        return [
+            row.origin
+            for row in session.scalars(
+                select(ApprovedTargetRow).where(ApprovedTargetRow.verified_at.is_not(None))
+            )
+        ]
 
 
 def _public_address(host: str) -> bool:
@@ -64,14 +72,24 @@ def fetch_proof(origin: str) -> str:
     """Read the site's verification file. Replaced in tests."""
     host = urlsplit(origin).hostname or ""
     if not _public_address(host):
-        raise HTTPException(422, "This site resolves to a private or internal address, which cannot receive hosted load.")
+        raise HTTPException(
+            422,
+            "This site resolves to a private or internal address, "
+            "which cannot receive hosted load.",
+        )
     try:
         with httpx.Client(timeout=5, follow_redirects=False) as client:
             response = client.get(origin + PROOF_PATH)
     except httpx.HTTPError as error:
-        raise HTTPException(502, f"{origin} could not be reached ({type(error).__name__}).") from error
+        raise HTTPException(
+            502, f"{origin} could not be reached ({type(error).__name__})."
+        ) from error
     if response.status_code != 200:
-        raise HTTPException(409, f"{origin}{PROOF_PATH} answered HTTP {response.status_code}. Publish the file and try again.")
+        raise HTTPException(
+            409,
+            f"{origin}{PROOF_PATH} answered HTTP {response.status_code}. "
+            "Publish the file and try again.",
+        )
     return response.content[:MAX_PROOF_BYTES].decode("utf-8", "replace")
 
 
@@ -85,7 +103,9 @@ def list_targets(request: Request) -> dict:
     current = membership(request)
     admin = current["role"] in ("admin", "owner")
     with get_session() as session:
-        rows = session.scalars(select(ApprovedTargetRow).order_by(ApprovedTargetRow.created_at)).all()
+        rows = session.scalars(
+            select(ApprovedTargetRow).order_by(ApprovedTargetRow.created_at)
+        ).all()
         return {"targets": [_view(row, admin) for row in rows]}
 
 
@@ -96,18 +116,27 @@ def add_target(body: TargetIn, request: Request) -> dict:
     origin = https_origin(body.url.strip())
     path = urlsplit(body.url.strip()).path
     if origin is None or path not in ("", "/"):
-        raise HTTPException(422, "Enter the site's HTTPS address only, such as https://staging.example.com.")
+        raise HTTPException(
+            422, "Enter the site's HTTPS address only, such as https://staging.example.com."
+        )
     with get_session() as session:
-        existing = session.scalar(select(ApprovedTargetRow).where(ApprovedTargetRow.origin == origin))
+        existing = session.scalar(
+            select(ApprovedTargetRow).where(ApprovedTargetRow.origin == origin)
+        )
         if existing:
             return _view(existing, True)
-        row = ApprovedTargetRow(origin=origin, token=secrets.token_urlsafe(24), created_by=current["user_id"] or "")
+        row = ApprovedTargetRow(
+            origin=origin, token=secrets.token_urlsafe(24), created_by=current["user_id"] or ""
+        )
         session.add(row)
         session.commit()
         return _view(row, True)
 
 
-@router.post("/api/organization/targets/{target_id}/verify", **doc("POST", "/api/organization/targets/{target_id}/verify"))
+@router.post(
+    "/api/organization/targets/{target_id}/verify",
+    **doc("POST", "/api/organization/targets/{target_id}/verify"),
+)
 def verify_target(target_id: str, request: Request) -> dict:
     """Check the site's verification file and mark the site verified. Admins and owners."""
     require_role(request, "admin")
@@ -117,13 +146,19 @@ def verify_target(target_id: str, request: Request) -> dict:
             raise HTTPException(404, "Site not found.")
         if row.verified_at is None:
             if ("perfagent-verification=" + row.token) not in fetch_proof(row.origin):
-                raise HTTPException(409, f"The file at {row.origin}{PROOF_PATH} does not contain this site's token yet.")
+                raise HTTPException(
+                    409,
+                    f"The file at {row.origin}{PROOF_PATH} does not contain this site's token yet.",
+                )
             row.verified_at = _naive_utc()
             session.commit()
         return _view(row, True)
 
 
-@router.delete("/api/organization/targets/{target_id}", **doc("DELETE", "/api/organization/targets/{target_id}"))
+@router.delete(
+    "/api/organization/targets/{target_id}",
+    **doc("DELETE", "/api/organization/targets/{target_id}"),
+)
 def remove_target(target_id: str, request: Request) -> dict:
     """Stop allowing hosted load to a site. Admins and owners."""
     require_role(request, "admin")

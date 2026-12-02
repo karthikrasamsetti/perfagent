@@ -8,34 +8,11 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
 from sqlalchemy import select
 
-from perfagent import config
-from perfagent.api import access
-from perfagent.config import Settings
 from perfagent.db import get_session
 from perfagent.db.models import InvitationRow, ProjectRow
 from perfagent.tenancy import organization, unscoped
-
-SECRET = "gateway-" * 5
-
-
-@pytest.fixture
-def hosted(monkeypatch):
-    settings = Settings(_env_file=None, perfagent_access_mode="managed",
-                        perfagent_gateway_secret=SecretStr(SECRET), perfagent_workspace_members={"founder"})
-    monkeypatch.setattr(access, "get_settings", lambda: settings)
-    monkeypatch.setattr(config, "get_settings", lambda: settings)
-    from perfagent.api.app import app
-
-    with TestClient(app) as client:
-        def call(method, path, who, org=None, **kwargs):
-            headers = {"X-PerfAgent-Gateway-Secret": SECRET, "X-PerfAgent-Subject": who, "X-PerfAgent-Assurance": "mfa"}
-            if org:
-                headers["X-PerfAgent-Org"] = org
-            return client.request(method, path, headers=headers, **kwargs)
-        yield call
 
 
 def _new_org(call, who="founder", slug="acme"):
