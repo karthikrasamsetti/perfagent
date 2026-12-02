@@ -12,6 +12,8 @@ Severity:
 
 from __future__ import annotations
 
+import json
+
 import re
 from dataclasses import asdict, dataclass
 
@@ -175,6 +177,19 @@ def review_plan(model: LoadModel) -> list[Finding]:
                 f"“{scenario.name}” runs its first {len(once)} request(s) once before the test, but they "
                 "capture nothing for later requests. Run them every iteration unless that is intended.",
                 si, 0, "run_once"))
+
+    if model.data_file and model.data_file.fields:
+        columns = set(model.data_file.fields)
+        for si, scenario in enumerate(model.scenarios):
+            for sti, step in enumerate(scenario.setup_steps):
+                text = json.dumps(step.body or {}) + step.path + json.dumps(step.headers)
+                if any("${" + column + "}" in text for column in columns):
+                    findings.append(Finding(
+                        "warning", "run_once_shared_account",
+                        f"“{step.name}” runs once for the whole test, so every virtual user shares one "
+                        "account from the data file. Real users each have their own session; choose "
+                        "“once per virtual user” so each user signs in with its own row.",
+                        si, sti, "run_once"))
 
     for name, (si, sti) in captured_anywhere.items():
         if name not in used:

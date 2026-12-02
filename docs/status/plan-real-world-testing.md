@@ -11,7 +11,7 @@ What the engine already supports, checked in the code and in a generated script 
 | POST, PUT, PATCH, DELETE with JSON or form bodies | Yes. Nested objects and arrays render correctly |
 | Dynamic values in bodies, paths and headers | Yes: `${uuid}`, `${randomInt(1,5)}` (sent as a number), `${randomEmail}`, `${randomString(8)}`, `${timestamp}`, `${sequential}`, `${randomFrom(a,b,c)}`, `${vu}`, `${iter}`, date offsets |
 | Test data from a file | Yes: CSV with random, sequential or unique rows (unique stops when rows run out) |
-| Chaining (login token, created order ID) | Yes: capture from JSON path, header, cookie or regex; use later as `${name}`; login can run once per user |
+| Chaining (login token, created order ID) | Yes: capture from JSON path, header, cookie or regex; use later as `${name}`; a sign-in can run once per virtual user (own account each) or once for the whole test |
 | Checks on responses | Yes: status, JSON field equals, contains, greater or less than, or exists; body contains or doesn't contain; response time |
 | Imports | OpenAPI, Postman (with saved responses), HAR, existing k6 scripts |
 | GraphQL | Yes |
@@ -91,9 +91,9 @@ Each run also needs unique data, correct chaining, think time, a warm-up, a chec
 - **Pilot on one of your real staging APIs** (your choice of target), one user first, then a small load.
 
 ### R2. Complex request coverage
-**Found by G1 (do first):**
-- **Sign in once per virtual user.** Run-once steps are shared by every virtual user today, so all of them act as one account. That hides per-user costs: sessions, per-user rate limits, carts.
-- **Bundle the CSV parser.** Generated scripts download `papaparse` from `jslib.k6.io` when a CSV data file is used. `${uuid}` already uses k6's built-in `crypto.randomUUID()` since G1.
+**Found by G1, both fixed on 2 December 2026:**
+- A step can run **once per virtual user**. Each user signs in with its own data row and keeps its token; a failed sign-in is retried on the next iteration. Review warns when a shared, once-for-the-test sign-in uses data-file accounts.
+- Generated scripts no longer download anything while they run. CSV and TSV files are read by a parser written into the script, checked against Python's CSV reader on real k6, and `${uuid}` uses k6's built-in `crypto.randomUUID()`.
 
 In order of how often clients need them:
 1. Wait-until steps and loops.

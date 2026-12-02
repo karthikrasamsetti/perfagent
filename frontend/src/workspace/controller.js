@@ -1003,7 +1003,7 @@ function renderSummary(){
   const typeLabel={ramp:'Load',stress:'Stress',spike:'Spike',soak:'Soak'}[type]||type;
   const arrival=profile?.arrival_rate;
   const requestRate=profile?.target_request_rate;
-  const repeatedSteps=scenarios.length===1?scenarios[0].steps.filter(step=>!step.run_once).length:0;
+  const repeatedSteps=scenarios.length===1?scenarios[0].steps.filter(step=>!step.run_once&&!step.once_per_user).length:0;
   const journeyRate=requestRate&&repeatedSteps?requestRate/repeatedSteps:null;
   const options=profile?.executor_options;
   const executor=options?.executor||(arrival?'constant-arrival-rate':'ramping-vus');

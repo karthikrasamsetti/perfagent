@@ -98,7 +98,8 @@ export const options = {
     {{ th.expr }}
 {% endfor %}
   },
-{% if insecure_tls %}  insecureSkipTLSVerify: true,
+{% if keep_cookies %}  noCookiesReset: true,  // keep each user's sign-in cookies between iterations
+{% endif %}{% if insecure_tls %}  insecureSkipTLSVerify: true,
 {% endif %}};
 {% if setup_func %}
 

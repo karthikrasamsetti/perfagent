@@ -58,7 +58,7 @@ def _journey(quantity: str) -> list[dict]:
             "name": "sign in",
             "method": "POST",
             "path": "/auth/login",
-            "run_once": True,
+            "once_per_user": True,
             "body": {"email": "${email}", "password": "${password}"},
             "extract": [{"var": "token", "source": "json", "path": "access_token"}],
             "assertions": [{"kind": "status", "value": "200"}],
@@ -148,7 +148,7 @@ def _run(client, engine, shop, quantity: str) -> dict:
                 "think_time": {"min_seconds": 0.1, "max_seconds": 0.3},
             }
         ],
-        "load_profile": {"stages": [{"duration_seconds": 10, "target_users": 5}]},
+        "load_profile": {"start_users": 5, "stages": [{"duration_seconds": 10, "target_users": 5}]},
         "thresholds": [
             {"metric": "error_rate", "op": "<", "value": 0.01},
             {"metric": "p95_ms", "op": "<", "value": 1000},
@@ -205,10 +205,15 @@ def test_a_full_shopping_journey_creates_real_orders(setup, shop):  # noqa: F811
         == _endpoint(report, "check order")["requests"]
     )
     assert not [key for key in stats["responses"] if key.split()[-1][0] in "45"], stats["responses"]
+    # Each of the 5 virtual users signed in once, with its own account, and kept its
+    # token for the rest of the run.
+    assert stats["created"]["logins"] == 5 and stats["accounts_signed_in"] == 5
     assert (
-        stats["created"]["logins"] >= 1
-    )  # run-once sign-in is shared today; per-user sign-in is R2
-    assert "crypto.randomUUID()" in script and "jslib.k6.io/k6-utils" not in script
+        stats["responses"]["POST /auth/login 200"] == _endpoint(report, "sign in")["requests"] == 5
+    )
+    assert (
+        "crypto.randomUUID()" in script and "jslib.k6.io" not in script
+    )  # nothing downloaded at run time
 
 
 def test_a_wrong_body_is_caught_and_named(setup, shop):  # noqa: F811
