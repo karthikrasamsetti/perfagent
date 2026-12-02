@@ -131,10 +131,11 @@ def test_body_inline_placeholder_becomes_template():
     assert "`user-${row.username}`" in out
 
 
-def test_loader_csv_uses_sharedarray_and_papaparse():
+def test_loader_csv_uses_sharedarray_and_a_bundled_parser():
     ld = k6_data_loader(_model_with_data())
     assert "SharedArray" in ld
-    assert "papaparse" in ld
+    assert "perfagentParseDelimited(open(" in ld
+    assert "papaparse" not in ld and "https://" not in ld  # nothing is downloaded at run time
     assert 'open("./users.csv")' in ld
 
 

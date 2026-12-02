@@ -494,3 +494,70 @@ def test_ramped_summary_preserves_hold_windows(tmp_path, local_target):
     result = traffic_delivery({}, snapshot, [], "finished")["consistency"]
     assert result["covered"] == 3
     assert sum(window["rate"] for window in result["windows"]) == snapshot["steady_requests"]
+
+
+# ---------- once per virtual user ----------
+
+def _login_per_user_plan(**overrides) -> dict:
+    plan = _plan(**overrides)
+    plan["scenarios"][0]["steps"][0]["once_per_user"] = True
+    return plan
+
+
+def test_each_virtual_user_signs_in_once_and_keeps_its_token():
+    script = _k6(LoadModel.model_validate(_login_per_user_plan()))
+    assert "const PERFAGENT_USER = {};" in script and "noCookiesReset: true" in script
+    assert "export function setup()" not in script  # nothing is shared between users
+    flow = script[script.index("export function checkoutFlow"):script.index("export function browse")]
+    assert 'if (PERFAGENT_USER["checkout_flow"]) {' in flow
+    assert 'Object.assign(vars, PERFAGENT_USER["checkout_flow"]);' in flow
+    # A failed sign-in keeps nothing, so the next iteration signs in again.
+    assert 'if (perfagentKept(vars["token"])) PERFAGENT_USER["checkout_flow"] = { "token": vars["token"] };' in flow
+    assert flow.index("/login") < flow.index("/cart")
+
+
+def test_each_virtual_user_signs_in_with_its_own_data_row():
+    plan = _login_per_user_plan(data_file={"filename": "users.csv", "fields": ["email", "password"], "row_count": 10})
+    plan["scenarios"][0]["steps"][0]["body"] = {"username": "${email}", "password": "${password}"}
+    script = _k6(LoadModel.model_validate(plan))
+    assert "const row = DATA.length ? DATA[(__VU - 1) % DATA.length] : {};" in script
+
+
+def test_once_per_user_follows_run_once_and_leads_the_rest():
+    both = _plan()
+    both["scenarios"][0]["steps"][0] |= {"run_once": True, "once_per_user": True}
+    with pytest.raises(ValidationError, match="not both"):
+        LoadModel.model_validate(both)
+    late = _plan()
+    late["scenarios"][0]["steps"][1]["once_per_user"] = True
+    with pytest.raises(ValidationError, match="must come first"):
+        LoadModel.model_validate(late)
+    shared_then_user = _plan()
+    shared_then_user["scenarios"][0]["steps"][0]["run_once"] = True
+    shared_then_user["scenarios"][0]["steps"][1]["once_per_user"] = True
+    LoadModel.model_validate(shared_then_user)
+    user_then_shared = _plan()
+    user_then_shared["scenarios"][0]["steps"][0]["once_per_user"] = True
+    user_then_shared["scenarios"][0]["steps"][1]["run_once"] = True
+    with pytest.raises(ValidationError, match="must come first"):
+        LoadModel.model_validate(user_then_shared)
+
+
+def test_once_per_user_is_left_out_of_saved_plans_until_used():
+    dumped = _model().model_dump(mode="json")
+    assert all("once_per_user" not in step for scenario in dumped["scenarios"] for step in scenario["steps"])
+
+
+def test_request_rate_time_unit_ignores_once_per_user_steps():
+    plan = _login_per_user_plan()
+    plan["scenarios"] = plan["scenarios"][:1]
+    plan["load_profile"] = {"stages": [{"duration_seconds": 5, "target_users": 2}],
+                            "arrival_rate": 4, "target_request_rate": 4}
+    assert LoadModel.model_validate(plan).iteration_time_unit_seconds == 2
+
+
+def test_review_suggests_per_user_sign_in_when_a_shared_one_uses_test_accounts():
+    plan = _login_once_plan(data_file={"filename": "users.csv", "fields": ["email", "password"], "row_count": 10})
+    plan["scenarios"][0]["steps"][0]["body"] = {"username": "${email}", "password": "${password}"}
+    findings = [f for f in review_plan(LoadModel.model_validate(plan)) if f.code == "run_once_shared_account"]
+    assert findings and "once per virtual user" in findings[0].message

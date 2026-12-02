@@ -171,10 +171,17 @@ class Step(BaseModel):
                     "iteration, and share what it captures with every virtual user. "
                     "Only the first steps of a journey can run once, e.g. a login.",
     )
+    once_per_user: bool = Field(
+        default=False,
+        description="Run this step once per virtual user, on its first iteration, and keep "
+                    "what it captures for that user's later iterations. Each virtual user "
+                    "signs in with its own data-file row (row number = user number), so "
+                    "users do not share one account. Only the first steps of a journey.",
+    )
 
     @model_serializer(mode="wrap")
     def serialize_step(self, serialize):
-        return _omit_defaults(serialize(self), self, {"body_format": "json", "run_once": False, "query_params": {}, "headers": {}, "think_time": None})
+        return _omit_defaults(serialize(self), self, {"body_format": "json", "run_once": False, "once_per_user": False, "query_params": {}, "headers": {}, "think_time": None})
 
     @model_validator(mode="after")
     def check_body_format(self) -> Step:
@@ -207,12 +214,17 @@ class Scenario(BaseModel):
 
     @model_validator(mode="after")
     def check_run_once(self) -> Scenario:
-        flags = [step.run_once for step in self.steps]
-        once = sum(flags)
-        if once and (any(flags[once:]) or once == len(flags)):
+        if any(step.run_once and step.once_per_user for step in self.steps):
             raise ValueError(
-                f"In journey {self.name!r}, steps that run once must come first, and at least "
-                "one step must still run on every iteration.")
+                f"In journey {self.name!r}, a step runs either once for the whole test or once "
+                "per virtual user, not both.")
+        # Order: run-once-for-the-test steps, then once-per-user steps, then the rest.
+        rank = [0 if step.run_once else 1 if step.once_per_user else 2 for step in self.steps]
+        if rank != sorted(rank) or rank[-1] != 2:
+            raise ValueError(
+                f"In journey {self.name!r}, steps that run once must come first (once for the "
+                "test, then once per user), and at least one step must still run on every "
+                "iteration.")
         return self
 
     @property
@@ -220,8 +232,12 @@ class Scenario(BaseModel):
         return [step for step in self.steps if step.run_once]
 
     @property
+    def user_steps(self) -> list[Step]:
+        return [step for step in self.steps if step.once_per_user]
+
+    @property
     def iteration_steps(self) -> list[Step]:
-        return [step for step in self.steps if not step.run_once]
+        return [step for step in self.steps if not step.run_once and not step.once_per_user]
 
 
 class LoadProfileType(str, Enum):

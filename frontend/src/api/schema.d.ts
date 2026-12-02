@@ -1023,6 +1023,348 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who am I
+         * @description The signed-in person, the organization this request acts in with their role, and every organization they belong to. Local mode reports the built-in local organization.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["me_api_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create an organization
+         * @description Create an organization with a unique address name; the creator becomes its owner. Hosted workspaces only.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["create_organization_api_organizations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List members
+         * @description Members of the current organization with their roles. Admins and owners also see open invitations.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["list_members_api_organization_members_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite someone
+         * @description Invite an email address with a role. Returns a one-time token once; only its hash is stored. Admins and owners only.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["invite_api_organization_invitations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/invitations/{invitation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke an invitation
+         * @description Revoke an open invitation in the current organization. Admins and owners only.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        delete: operations["revoke_invitation_api_organization_invitations__invitation_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/invitations/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept an invitation
+         * @description Join the organization an invitation is for. Each token works once and expires after seven days.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["accept_invitation_api_invitations_accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a member
+         * @description Remove someone from the current organization. The last owner cannot be removed.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        delete: operations["remove_member_api_organization_members__user_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a member's role
+         * @description Change a member's role. Only owners grant or remove the owner role, and one owner always remains.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        patch: operations["change_role_api_organization_members__user_id__patch"];
+        trace?: never;
+    };
+    "/api/organization/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export organization data
+         * @description Download every record the current organization owns as JSON, with members. Tokens, secrets, passwords and credentials are removed. Owners only.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["export_organization_api_organization_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Usage and limits
+         * @description This month's runs, requests, AI tokens and cost, plus projects, tests, members, the organization's limits and any scheduled deletion.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["usage_api_organization_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set organization limits
+         * @description Set or clear caps on runs per month, virtual users, requests per second and run length. Runs that would exceed a limit are refused before they start. Owners only.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        put: operations["set_limits_api_organization_limits_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Schedule the organization for deletion
+         * @description Schedule the current organization and all of its projects, tests, runs, reports and settings for permanent deletion after a seven-day waiting period. Owners only; confirm by typing the address name. The local organization cannot be deleted.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        delete: operations["schedule_deletion_api_organization_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/deletion/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a scheduled deletion
+         * @description Cancel the scheduled deletion of the current organization before its date. Owners only.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["cancel_deletion_api_organization_deletion_cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sites you may test
+         * @description Sites the current organization may send hosted load to, verified or waiting for proof. Admins also see the token to publish.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["list_targets_api_organization_targets_get"];
+        put?: never;
+        /**
+         * Add a site to verify
+         * @description Add an HTTPS site and receive a one-time token to publish at /.well-known/perfagent-verification.txt. Admins and owners.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["add_target_api_organization_targets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/targets/{target_id}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify a site
+         * @description Fetch the site's verification file once (HTTPS, no redirects, public addresses only) and mark it verified when the token is there. Admins and owners.
+         *
+         *     **Access level:** `integrate` — talks to an outside system (Git / Jenkins) with credentials from the call.
+         */
+        post: operations["verify_target_api_organization_targets__target_id__verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/targets/{target_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a site
+         * @description Stop allowing hosted load to a site. Admins and owners.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        delete: operations["remove_target_api_organization_targets__target_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/schedules/{plan_id}": {
         parameters: {
             query?: never;
@@ -1238,7 +1580,7 @@ export interface paths {
         put?: never;
         /**
          * Draft a plan from a k6 script
-         * @description Builds an editable plan from a pasted k6 script — requests, bodies, checks, captures, pauses, load and pass rules — so it can be reviewed, verified, smoke-tested and exported. No AI; stores nothing.
+         * @description Builds an editable plan from a pasted k6 script — requests, bodies, checks, captures, pauses, load and pass rules — so it can be reviewed, verified, smoke-tested and exported. A migration fidelity report lists, side by side, which checks, pacing, data, correlation, load and pass rules were preserved, changed or are unsupported. No AI; stores nothing.
          *
          *     **Access level:** `read` — only reads stored data.
          */
@@ -1260,7 +1602,7 @@ export interface paths {
         put?: never;
         /**
          * Turn an uploaded script into a plan
-         * @description Drafts an editable plan from an uploaded k6 script. Nothing is saved: approving the proposed plan generates a PerfAgent script for the same test, and the uploaded script is kept as an earlier version.
+         * @description Drafts an editable plan from an uploaded k6 script. Nothing is saved: approving the proposed plan generates a PerfAgent script for the same test, and the uploaded script is kept as an earlier version. Includes the same migration fidelity report as the pasted-script endpoint.
          *
          *     **Access level:** `read` — only reads stored data.
          */
@@ -1643,6 +1985,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{result_id}/next-experiment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create the suggested follow-up test
+         * @description Create the report's proposed follow-up experiment as a new draft test with changed load steps. Nothing runs until it is reviewed and approved.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["create_next_experiment_api_runs__result_id__next_experiment_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/data": {
         parameters: {
             query?: never;
@@ -1797,6 +2161,28 @@ export interface paths {
          *     **Access level:** `read` — only reads stored data.
          */
         post: operations["plan_review_api_plan_review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plan-criteria/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest evidence for a requirement
+         * @description Match one business requirement to response checks, pass rules or the traffic target already in the plan. Deterministic; adds nothing and stores nothing.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        post: operations["suggest_criterion_links_api_plan_criteria_suggest_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2249,6 +2635,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AcceptIn */
+        AcceptIn: {
+            /** Token */
+            token: string;
+        };
         /**
          * Assertion
          * @description A check on a step's response — validates content, not just the status code.
@@ -2420,6 +2811,12 @@ export interface components {
             /** Repository */
             repository: string;
         };
+        /** CriterionSuggestBody */
+        CriterionSuggestBody: {
+            load_model: components["schemas"]["LoadModel"];
+            /** Text */
+            text: string;
+        };
         /** DataFile */
         DataFile: {
             /** Data File Id */
@@ -2447,6 +2844,11 @@ export interface components {
              * @default random
              */
             row_mode?: string;
+        };
+        /** DeleteIn */
+        DeleteIn: {
+            /** Confirm */
+            confirm: string;
         };
         /**
          * DetectedCorrelation
@@ -2698,6 +3100,16 @@ export interface components {
          * @enum {string}
          */
         HttpMethod: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
+        /** InvitationIn */
+        InvitationIn: {
+            /** Email */
+            email: string;
+            /**
+             * Role
+             * @default member
+             */
+            role?: string;
+        };
         JsonValue: unknown;
         /** LaunchBody */
         LaunchBody: {
@@ -2712,6 +3124,17 @@ export interface components {
             expected_commit?: string | null;
             /** Script Id */
             script_id?: string | null;
+        };
+        /** LimitsIn */
+        LimitsIn: {
+            /** Max Runs Per Month */
+            max_runs_per_month?: number | null;
+            /** Max Virtual Users */
+            max_virtual_users?: number | null;
+            /** Max Requests Per Second */
+            max_requests_per_second?: number | null;
+            /** Max Run Seconds */
+            max_run_seconds?: number | null;
         };
         /** LoadModel */
         LoadModel: {
@@ -2735,6 +3158,8 @@ export interface components {
             data_file?: components["schemas"]["DataFile"] | null;
             /** Success Criteria */
             success_criteria?: components["schemas"]["SuccessCriterion"][];
+            /** Test Intent */
+            test_intent?: ("release" | "peak" | "breaking_point" | "spike" | "endurance" | "rate_limit" | "smoke") | null;
             /** Headers */
             headers?: {
                 [key: string]: string;
@@ -2804,6 +3229,13 @@ export interface components {
          * @enum {string}
          */
         LoadProfileType: "ramp" | "spike" | "soak" | "stress";
+        /** OrganizationIn */
+        OrganizationIn: {
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+        };
         /** PlanDiffBody */
         PlanDiffBody: {
             before: components["schemas"]["LoadModel"];
@@ -2867,6 +3299,13 @@ export interface components {
              * @default false
              */
             ramp_request_rate?: boolean;
+            /** Test Intent */
+            test_intent?: ("release" | "peak" | "breaking_point" | "spike" | "endurance" | "rate_limit" | "smoke") | null;
+            /**
+             * Success Criteria
+             * @description Business statements the test must prove, one per item, e.g. 'checkout returns an order ID at 125 req/s'.
+             */
+            success_criteria?: string[];
             /** Target Iteration Rate */
             target_iteration_rate?: number | null;
             /** Stages */
@@ -2978,6 +3417,11 @@ export interface components {
          * @enum {string}
          */
         Role: "executive" | "qa_lead" | "engineer" | "viewer";
+        /** RoleIn */
+        RoleIn: {
+            /** Role */
+            role: string;
+        };
         /** RunOptions */
         RunOptions: {
             /**
@@ -3007,6 +3451,22 @@ export interface components {
             active_vus: number | null;
             /** Dropped Iterations */
             dropped_iterations: number;
+            /** Requests */
+            requests?: number | null;
+            /** Failed */
+            failed?: number | null;
+            /** Throttled */
+            throttled?: number | null;
+            window?: components["schemas"]["SampleWindow"] | null;
+        };
+        /** SampleWindow */
+        SampleWindow: {
+            /** Seconds */
+            seconds: number;
+            /** Requests */
+            requests: number;
+            /** P95 */
+            p95: number | null;
         };
         /** Scenario */
         Scenario: {
@@ -3211,6 +3671,12 @@ export interface components {
              * @default false
              */
             run_once?: boolean;
+            /**
+             * Once Per User
+             * @description Run this step once per virtual user, on its first iteration, and keep what it captures for that user's later iterations. Each virtual user signs in with its own data-file row (row number = user number), so users do not share one account. Only the first steps of a journey.
+             * @default false
+             */
+            once_per_user?: boolean;
         };
         /** StopBody */
         StopBody: {
@@ -3256,6 +3722,11 @@ export interface components {
         SuggestChecksBody: {
             /** Sample Response */
             sample_response: string;
+        };
+        /** TargetIn */
+        TargetIn: {
+            /** Url */
+            url: string;
         };
         /** TelemetryBody */
         TelemetryBody: {
@@ -5248,6 +5719,515 @@ export interface operations {
             };
         };
     };
+    me_api_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    create_organization_api_organizations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_members_api_organization_members_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    invite_api_organization_invitations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_invitation_api_organization_invitations__invitation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_invitation_api_invitations_accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptIn"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_member_api_organization_members__user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_role_api_organization_members__user_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_organization_api_organization_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    usage_api_organization_usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    set_limits_api_organization_limits_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LimitsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    schedule_deletion_api_organization_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_deletion_api_organization_deletion_cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    list_targets_api_organization_targets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    add_target_api_organization_targets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetIn"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_target_api_organization_targets__target_id__verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_target_api_organization_targets__target_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_schedule_api_projects__project_id__schedules__plan_id__get: {
         parameters: {
             query?: never;
@@ -5665,7 +6645,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description `load_model`, `findings`, `errors`, `warnings`. */
+            /** @description `load_model`, `findings`, `errors`, `warnings`, `fidelity` (rows of `area`, `item`, `status` preserved/changed/unsupported, `source`, `result`, `note`), `fidelity_summary` (counts per status, `total`, and per-area counts in `areas`). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5698,7 +6678,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description `plan_id`, `script_id`, `load_model`, `findings`, `errors`, `warnings`, `changes`, `accept`. */
+            /** @description `plan_id`, `script_id`, `load_model`, `findings`, `errors`, `warnings`, `fidelity`, `fidelity_summary`, `changes`, `accept`. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6291,6 +7271,39 @@ export interface operations {
             };
         };
     };
+    create_next_experiment_api_runs__result_id__next_experiment_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                result_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     upload_data_api_data_post: {
         parameters: {
             query?: never;
@@ -6509,6 +7522,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PlanReviewBody"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    suggest_criterion_links_api_plan_criteria_suggest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CriterionSuggestBody"];
             };
         };
         responses: {

@@ -113,7 +113,23 @@ export function StepEditor({ state, si, sti, insight }: Props) {
         })}/></label>
         <label>Body encoding<select value={step.body_format || 'json'} onChange={event=>editStep(current=>{current.body_format=event.target.value as 'json'|'form'})}>
           <option value="json">JSON</option><option value="form">URL-encoded form</option></select></label>
-        <label><input type="checkbox" checked={!!step.run_once} onChange={event=>editStep(current=>{current.run_once=event.target.checked})}/> Run once in setup and share captured values</label>
+        <label>How often this request runs<select value={step.run_once ? 'test' : step.once_per_user ? 'user' : 'every'}
+          aria-describedby={`stepRepeatHelp-${si}-${sti}`}
+          onChange={event=>editStep(current=>{
+            const choice = event.target.value
+            delete current.run_once; delete current.once_per_user
+            if (choice === 'test') current.run_once = true
+            if (choice === 'user') current.once_per_user = true
+          })}>
+          <option value="every">Every iteration</option>
+          <option value="user">Once per virtual user (for example, sign in)</option>
+          <option value="test">Once for the whole test, shared by every user</option>
+        </select></label>
+        <small className="hint" id={`stepRepeatHelp-${si}-${sti}`}>{step.run_once
+          ? 'Every virtual user reuses what this request captures, as one account.'
+          : step.once_per_user
+            ? 'Each virtual user sends this once, with its own data row, and keeps what it captures.'
+            : 'Sent on every pass through the journey.'}</small>
         <label>Request timeout for this test (seconds)<DraftInput type="number" min="1" max="600" value={String(plan.request_timeout_seconds??'')} onCommit={text=>editPlan(model=>{
           if(!text.trim())delete model.request_timeout_seconds
           else if(Number.isInteger(Number(text)) && Number(text)>=1 && Number(text)<=600) model.request_timeout_seconds=Number(text)

@@ -56,6 +56,6 @@ All five "done when" items are met:
 - **Importer:** imported bodies used `"string"` and `0`, which a validating API rejects. The importer now uses the spec's examples, enums, formats, digit patterns, minimum lengths, minimums, `anyOf` and `allOf`.
 - **`${uuid}`:** no longer downloads a helper library when the test runs.
 
-**Found, planned in R2:**
-- A run-once sign-in is shared by all virtual users (one sign-in for 5 users).
-- CSV data still downloads `papaparse` when the test runs.
+**Found, then fixed the same day:**
+- **Shared sign-in:** a run-once sign-in was shared by all virtual users (one sign-in for 5 users). Steps can now run once per virtual user; the acceptance run shows 5 sign-ins with 5 different accounts.
+- **CSV parser download:** CSV data downloaded `papaparse` when the test ran. The parser is now written into the script.

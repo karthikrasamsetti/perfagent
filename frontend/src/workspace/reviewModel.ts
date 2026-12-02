@@ -7,7 +7,7 @@ export type Capture = { var: string, source?: string, path?: string }
 export type PlanStep = {
   name?: string, method?: string, path?: string, body?: Record<string, Json> | null,
   headers?: Record<string,string>, query_params?: Record<string,string>, think_time?: {min_seconds:number,max_seconds:number},
-  run_once?: boolean, body_format?: "json" | "form",
+  run_once?: boolean, once_per_user?: boolean, body_format?: "json" | "form",
   assertions?: Assertion[], extract?: Capture[], graphql_query?: string,
 }
 export type Journey = {

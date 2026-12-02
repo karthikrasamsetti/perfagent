@@ -290,7 +290,9 @@ def _scenario_js(sc, si, cap, data_on, needs_vars, has_headers, dynamic,
 
 
     def emit(index, step, indent="    "):
-        out.append(_step_js(step, cap, dynamic, has_headers, data_on, indent=indent, measure_hold=measure_hold and not step.run_once))
+        repeats = not step.run_once and not step.once_per_user
+        out.append(_step_js(step, cap, dynamic, has_headers, data_on, indent=indent,
+                            measure_hold=measure_hold and repeats))
         pause = step.think_time or sc.think_time
         think, lo = round(pause.max_seconds - pause.min_seconds, 3), pause.min_seconds
         if not arrival or index < len(sc.steps) - 1:
@@ -305,8 +307,32 @@ def _scenario_js(sc, si, cap, data_on, needs_vars, has_headers, dynamic,
         for index, step in enumerate(once):
             emit(index, step, indent="      ")
         out.append("    }")
+    per_user = sc.user_steps
+    if per_user:
+        # Once per virtual user: the first iteration runs these steps (a sign-in, say)
+        # and keeps what they capture; later iterations of the same user reuse it. k6
+        # runs a separate copy of the script per virtual user, so PERFAGENT_USER is per user.
+        # Nothing is kept while a capture is empty, so a failed sign-in is retried.
+        captures = [ex.var for step in per_user for ex in step.extract]
+        out.append(f"    if (PERFAGENT_USER[{json.dumps(key)}]) {{")
+        out.append(f"      Object.assign(vars, PERFAGENT_USER[{json.dumps(key)}]);")
+        out.append("    } else {")
+        out.append("      {")
+        if data_on:
+            out.append("        // Each virtual user uses its own row (row = user number).")
+            out.append("        const row = DATA.length ? DATA[(__VU - 1) % DATA.length] : {};")
+        for index, step in enumerate(per_user):
+            emit(index, step, indent="        ")
+        out.append("      }")
+        kept = ", ".join(f"{json.dumps(name)}: vars[{json.dumps(name)}]" for name in captures)
+        if captures:
+            ready = " && ".join(f"perfagentKept(vars[{json.dumps(name)}])" for name in captures)
+            out.append(f"      if ({ready}) PERFAGENT_USER[{json.dumps(key)}] = {{ {kept} }};")
+        else:
+            out.append(f"      PERFAGENT_USER[{json.dumps(key)}] = {{}};")
+        out.append("    }")
     for index, step in enumerate(sc.steps):
-        if step.run_once:
+        if step.run_once or step.once_per_user:
             continue
         emit(index, step)
     out.append("  });")
@@ -338,6 +364,13 @@ def _setup_js(model, cap, data_on, has_headers, dynamic) -> str:
     return "\n".join(out)
 
 
+PER_USER_DECLS = """// Values each virtual user keeps between its iterations (steps run once per user).
+const PERFAGENT_USER = {};
+function perfagentKept(value) {
+  return value !== undefined && value !== null && value !== '';
+}"""
+
+
 FORM_HELPER = """function perfagentForm(fields) {
   // application/x-www-form-urlencoded body, e.g. username=ada&password=secret
   return Object.keys(fields).map(function (key) {
@@ -355,8 +388,9 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     has_headers = bool(headers)
     dynamic = has_headers and headers_dynamic(headers)
     run_once = any(sc.setup_steps for sc in model.scenarios)
+    per_user = any(sc.user_steps for sc in model.scenarios)
     # `vars` holds captured values; dynamic headers and shared setup values read it too.
-    needs_vars = corr_on or dynamic or run_once
+    needs_vars = corr_on or dynamic or run_once or per_user
 
     request_rate = model.load_profile.target_request_rate
     if request_rate is not None and (
@@ -435,6 +469,8 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         )
     elif has_headers:
         decl_parts.append("const HEADERS = " + json.dumps(headers) + ";")
+    if per_user:
+        decl_parts.append(PER_USER_DECLS)
     if any(step.body_format == "form" for sc in model.scenarios for step in sc.steps
            if step.method.value not in ("GET", "DELETE") and not step.graphql_query):
         decl_parts.append(FORM_HELPER)
@@ -462,4 +498,5 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         setup_func=_setup_js(model, cap, data_on, has_headers, dynamic) if run_once else "",
         request_timeout=f"{model.request_timeout_seconds or DEFAULT_REQUEST_TIMEOUT_SECONDS}s",
         insecure_tls=getattr(model, "insecure_tls", False),
+        keep_cookies=per_user,
     )

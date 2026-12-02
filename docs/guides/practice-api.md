@@ -53,6 +53,7 @@ Other endpoints:
 1. **Start PerfAgent and the practice API.**
 2. **Describe:** create a test with target `http://127.0.0.1:8010`. Import `http://127.0.0.1:8010/openapi.json`, saved as a file; PerfAgent fills each request body from the API's own examples. Upload `users.csv` as the data file.
 3. **Review:** build the journey above.
+   - Set the sign-in step to run **once per virtual user**, so each user signs in with its own account and keeps its token. "Once for the whole test" would make every user share one account.
    - Capture `access_token` as `token` from sign-in, `id` as `cart_id` from the new cart, and `id` as `order_id` from the order.
    - Use `${randomInt(1,16)}` for the product, `${uuid}` for the idempotency key, and `${randomFrom(upi,cod)}` for the payment method.
 4. **Verify, then run.** Ten seconds with five users is enough to see real orders created. Then compare the report with `/practice/stats`.
@@ -60,6 +61,4 @@ Other endpoints:
 
 ## Known limits (planned)
 
-- **Sign-in run once is shared** by every virtual user, so all of them shop as one account. Signing in once per virtual user, each with their own account, is planned first in R2.
 - **Waiting until the order is `completed`** needs a wait-until step (R2). For now, check that the order has a status.
-- **CSV data files download a small parser** (`jslib.k6.io/papaparse`) when the test starts, so the machine running k6 needs internet access. Bundling it is planned with the hosted runner (R6).

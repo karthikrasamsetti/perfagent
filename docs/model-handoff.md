@@ -47,7 +47,11 @@ G1 practice shop API (2026-12-02): `perfagent/practice_api/` is a FastAPI shop o
 - **Importer:** the OpenAPI sampler now uses examples, enums, formats, digit patterns, lengths, minimums, `anyOf` and `allOf`, so imported bodies are accepted.
 - **`${uuid}`:** renders as `crypto.randomUUID()` (no jslib download).
 - **Real-k6 acceptance** (`tests/test_practice_api_acceptance.py`): a full journey through PerfAgent's API creates real orders, and the shop's own counts match the report. A wrong quantity is caught and named.
-- **Findings for R2:** run-once sign-in is shared by every virtual user; CSV data still downloads papaparse.
+- **Findings, fixed the same day:**
+  - **Once per virtual user:** steps can now run with `Step.once_per_user`. The k6 script uses a per-VU `PERFAGENT_USER` store and data row `(__VU-1) % rows`, keeps nothing while a capture is empty (so a failed sign-in is retried), and sets `noCookiesReset`.
+  - **Review:** the step editor's "How often this request runs" choice offers every iteration, once per user, or once for the test. Review warns when a shared sign-in uses data-file accounts.
+  - **CSV parser:** CSV and TSV files are read by `CSV_PARSER` written into the script. `tests/test_k6_data_parser.py` compares it with Python's CSV reader on real k6.
+  - **API types:** `frontend/src/api/schema.d.ts` was regenerated; it had been stale since the organization routes were added.
 
 Guide: `docs/guides/practice-api.md`; plan: `docs/status/g1-practice-api.md`.
 

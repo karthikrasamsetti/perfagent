@@ -61,6 +61,7 @@ class State:
     peak_in_flight: int = 0
     responses: dict[str, int] = field(default_factory=dict)  # "POST /orders 201" -> count
     created: dict[str, int] = field(default_factory=dict)
+    accounts_signed_in: set[str] = field(default_factory=set)
 
 
 def _seed(state: State) -> None:
@@ -201,6 +202,7 @@ async def login(body: LoginIn) -> dict:
     if not user or user["password"] != body.password:
         raise HTTPException(401, "Email or password is wrong.")
     _count("logins")
+    STATE.accounts_signed_in.add(user["email"])
     return _issue(user["email"])
 
 
@@ -462,6 +464,7 @@ async def stats() -> dict:
     return {
         "responses": dict(sorted(STATE.responses.items())),
         "created": dict(STATE.created),
+        "accounts_signed_in": len(STATE.accounts_signed_in),
         "peak_in_flight": STATE.peak_in_flight,
         "capacity": STATE.settings.capacity,
     }
