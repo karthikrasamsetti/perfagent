@@ -415,6 +415,15 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Asks k6 to load the script and its options (`k6 inspect`). Catches syntax "
         "errors and bad options. No request is sent to the target.",
         returns="`ok`, `status`, `message`, `detail`."),
+    ("POST", "/api/explore"): _e(
+        "Scripts", "Explore an API and build a working journey",
+        "Sends the imported endpoints one request at a time, reads each reply, fixes what it "
+        "can (sign-in first, a missing header or query parameter, duplicates, requests that "
+        "must wait for others) and keeps returned IDs. Reads are always allowed; other writes "
+        "only on test or staging sites when allowed; deletes and resets are never sent; at "
+        "most 60 requests. Passwords and tokens are masked in the record.",
+        "run", returns="`records` (each request and reply, masked), `journey` (plan steps), "
+                       "`captured`, `failed`, `not_tried`, `requests_sent`."),
     ("POST", "/api/preflight"): _e(
         "Scripts", "Verify k6 journeys or check plan endpoints",
         "Exercises each journey of a saved k6 script once with a single virtual user. "

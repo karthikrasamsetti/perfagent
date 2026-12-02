@@ -116,7 +116,7 @@ def _journey(quantity: str) -> list[dict]:
     ]
 
 
-def _run(client, engine, shop, quantity: str) -> dict:
+def _run(client, engine, shop, quantity: str = "", steps: list[dict] | None = None) -> dict:
     httpx.post(shop + "/practice/reset")
     accounts = httpx.get(shop + "/practice/users.csv").text
     uploaded = client.post("/api/data", files={"file": ("users.csv", accounts, "text/csv")})
@@ -144,7 +144,7 @@ def _run(client, engine, shop, quantity: str) -> dict:
         "scenarios": [
             {
                 "name": "shopping",
-                "steps": _journey(quantity),
+                "steps": steps or _journey(quantity),
                 "think_time": {"min_seconds": 0.1, "max_seconds": 0.3},
             }
         ],
