@@ -22,7 +22,7 @@ import re
 
 # token name -> k6 JS expression (evaluated fresh each time it's referenced)
 _SIMPLE = {
-    "uuid": "uuidv4()",
+    "uuid": "crypto.randomUUID()",
     "randomFullName": "fakeName()",
     "randomFirstName": "fakeFirstName()",
     "randomLastName": "fakeLastName()",
@@ -68,7 +68,7 @@ def is_generator(token: str) -> bool:
 
 
 def needs_uuid_import(model) -> bool:
-    """Whether any body/path uses ${uuid} (so the script imports uuidv4)."""
+    """Whether any body/path uses ${uuid}. No import is needed any more (built-in crypto)."""
     for sc in model.scenarios:
         for st in sc.steps:
             blob = st.path + str(st.body or {}) + str(st.query_params) + str(st.headers)
@@ -111,8 +111,9 @@ def generator_js(token: str) -> str | None:
     return None
 
 
-# The UUID import line (k6 jslib) — included only when ${uuid} is used.
-UUID_IMPORT = "import { uuidv4 } from 'https://jslib.k6.io/k6-utils/1.4.0/index.js';"
+# ${uuid} uses k6's built-in Web Crypto (k6 v1.x, which PerfAgent pins), so the script
+# no longer downloads a helper library while it runs. Kept for callers that import it.
+UUID_IMPORT = ""
 
 
 # ---- self-contained realistic-data helpers (no external faker needed) ----

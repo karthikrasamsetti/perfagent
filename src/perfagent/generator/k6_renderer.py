@@ -424,7 +424,7 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     decl_parts = []
     if needs_exec_import(model) or profile.request_hold:
         decl_parts.append(EXEC_IMPORT)
-    if needs_uuid_import(model):
+    if needs_uuid_import(model) and UUID_IMPORT:
         decl_parts.append(UUID_IMPORT)
     if needs_faker(model):
         decl_parts.append(FAKER_HELPERS)
