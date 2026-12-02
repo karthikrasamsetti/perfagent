@@ -167,24 +167,24 @@ DummyJSON (`https://dummyjson.com`) is a free public fake API. Use it for **Veri
 3. **Dashboard → Release decision by test** lists every test, blocked first.
 4. **Runs** lists local runs and imported results, with *In progress* and *Needs attention* filters.
 
-## 11. Organizations (hosted mode, optional, 5 minutes)
+## 11. Organizations: members, invitations, usage, limits, export and deletion (10 minutes)
 
-Organizations need the hosted mode, where a sign-in gateway says who each person is. You can try the API without a gateway by sending its headers yourself. Start a separate server on port 8090 with its own database:
+In local mode you are the only user, so these screens only appear in **hosted mode**, where a sign-in gateway tells PerfAgent who each person is. A development gateway lets you try it on your own machine. Keep your normal PerfAgent running; this uses two more terminals and its own throw-away database.
 
-```bash
-PERFAGENT_ACCESS_MODE=managed PERFAGENT_GATEWAY_SECRET=local-gateway-secret-at-least-32-chars \
-PERFAGENT_WORKSPACE_MEMBERS='["founder"]' DATABASE_URL=sqlite:///orgs-trial.db \
-uv run uvicorn perfagent.api.app:app --port 8090
-```
+| Terminal | Command |
+| --- | --- |
+| 4 · Hosted PerfAgent | `PERFAGENT_ACCESS_MODE=managed PERFAGENT_GATEWAY_SECRET=dev-gateway-secret-at-least-32-characters PERFAGENT_WORKSPACE_MEMBERS='["founder"]' DATABASE_URL=sqlite:///hosted-trial.db uv run uvicorn perfagent.api.app:app --port 8090` |
+| 5 · Development gateway | `uv run python scripts/dev_gateway.py` |
 
-```bash
-H=(-H "X-PerfAgent-Gateway-Secret: local-gateway-secret-at-least-32-chars" -H "X-PerfAgent-Assurance: mfa" -H "Content-Type: application/json")
-curl -s "${H[@]}" -H "X-PerfAgent-Subject: founder" http://127.0.0.1:8090/api/me                        # owner of the local organization
-curl -s "${H[@]}" -H "X-PerfAgent-Subject: founder" -X POST http://127.0.0.1:8090/api/organizations -d '{"name":"Acme","slug":"acme"}'
-curl -s "${H[@]}" -H "X-PerfAgent-Subject: stranger" http://127.0.0.1:8090/api/projects                  # 403: not a member
-```
+Open **http://127.0.0.1:8091/workspace**. You are *founder*, owner of the local organization.
 
-✅ Pass if: the founder owns two organizations, and a person with no organization cannot read projects. The members dialog (account chip → **Members and invitations**) needs a browser that sends these headers, such as a gateway or a header extension. Delete `orgs-trial.db` afterwards.
+1. **Create an organization:** in a sixth terminal run `curl -s -X POST -H "Content-Type: application/json" http://127.0.0.1:8091/api/organizations -d '{"name":"Acme Retail","slug":"acme"}'`, then reload. An **Organization** switcher appears at the top of the sidebar; choose **Acme Retail**.
+2. **Organization settings:** account chip (top right) → **Organization settings**. You see usage this month, limits (set *Runs per month* to `25` and **Save limits**), members, and **Invite someone**.
+3. **Invite:** enter `dana@example.com`, role *Member*, **Create invitation**. Copy the invitation link.
+4. **Accept as Dana:** open `http://127.0.0.1:8091/__dev/as?subject=dana`, then paste the invitation link into the address bar, then open `/workspace`. Dana joins Acme; her Organization settings show members and limits but no invite controls.
+5. **Export and delete** (as founder: open `/__dev/as?subject=founder`): in Organization settings, **Download all data** saves a JSON file with secrets removed. **Delete this organization** → type `acme` → **Schedule deletion** shows a red banner with the date; **Cancel deletion** removes it.
+
+✅ Pass if: Dana only ever sees Acme; the founder sees both organizations; a limit saves; deletion can be scheduled and cancelled. Stop both terminals and delete `hosted-trial.db` afterwards.
 
 ---
 

@@ -35,17 +35,31 @@ export function isOwnApi(input: RequestInfo | URL, origin: string): boolean {
   return url.origin === origin && url.pathname.startsWith('/api/')
 }
 
-/** Wrap fetch so own-API requests carry the chosen organization. Returns the wrapped fetch. */
-export function withOrganization(base: typeof fetch, origin: string, organization: () => string | null): typeof fetch {
-  return (input, init) => {
+export const NOT_A_MEMBER = 'Organization not found.'
+
+/** Wrap fetch so own-API requests carry the chosen organization. Returns the wrapped fetch.
+
+    The choice is remembered per browser. When it no longer applies (another person signed in
+    on this browser, or they left that organization) the server answers 404 "Organization not
+    found."; the choice is then forgotten and the request is repeated without it, so the person
+    lands in their own default organization instead of a page of errors. */
+export function withOrganization(base: typeof fetch, origin: string, organization: () => string | null,
+  forget: () => void = () => {}): typeof fetch {
+  return async (input, init) => {
     const org = organization()
     if (!org || !isOwnApi(input, origin)) return base(input, init)
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
     headers.set(ORG_HEADER, org)
-    return base(input, { ...init, headers })
+    const response = await base(input, { ...init, headers })
+    if (response.status !== 404) return response
+    const detail = await response.clone().json().then(body => body?.detail).catch(() => null)
+    if (detail !== NOT_A_MEMBER) return response
+    forget()
+    return base(input, init)
   }
 }
 
 export function installOrganizationScope() {
-  window.fetch = withOrganization(window.fetch.bind(window), window.location.origin, chosenOrganization)
+  window.fetch = withOrganization(window.fetch.bind(window), window.location.origin, chosenOrganization,
+    () => chooseOrganization(null))
 }
