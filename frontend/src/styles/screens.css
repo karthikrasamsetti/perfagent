@@ -141,3 +141,38 @@
 .members-deletion { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 14px;
   border-radius: 10px; background: var(--pa-breach-tint); color: var(--pa-breach-text); }
 @media (max-width: 640px) { .members-usage dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } .members-limits { grid-template-columns: 1fr; } }
+
+/* ---------- O4: sites an organization may test ---------- */
+.members-sites { margin: 20px 24px 0; padding-top: 16px; border-top: 1px solid var(--pa-rule); display: grid; gap: 10px; }
+.members-sites h3 { margin: 0; }
+.members-sites > p { margin: 0; color: var(--pa-muted); font-size: 14px; }
+.members-site-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.members-site-list li { border: 1px solid var(--pa-rule); border-left: 3px solid var(--pa-caution); border-radius: 10px; padding: 10px 14px; background: #fff; display: grid; gap: 10px; }
+.members-site-list li.is-verified { border-left-color: var(--pa-pass); }
+.members-site-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.members-site-head strong { font: 500 14px var(--pa-font-mono); overflow-wrap: anywhere; }
+.members-site-state { font-size: 12.5px; font-weight: 600; border-radius: 999px; padding: 1px 9px; background: var(--pa-caution-tint); color: var(--pa-caution-text); }
+.is-verified .members-site-state { background: var(--pa-pass-tint); color: var(--pa-pass-text); }
+.members-site-actions { margin-left: auto; display: flex; gap: 6px; }
+.members-site-proof { display: grid; gap: 6px; font-size: 13px; }
+.members-site-proof p { margin: 0; color: var(--pa-muted); }
+.members-site-proof label { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 8px; color: var(--pa-muted); }
+.members-site-proof input { font: 13px var(--pa-font-mono); min-width: 0; }
+.members-site-add { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.members-site-add label { display: grid; gap: 4px; font-size: 13px; color: var(--pa-muted); flex: 1 1 240px; }
+.members-sites-empty { margin: 0; padding: 12px 14px; border: 1px dashed var(--pa-rule); border-radius: 10px; color: var(--pa-muted); font-size: 14px; }
+@media (max-width: 640px) { .members-site-proof label { grid-template-columns: 1fr; } .members-site-actions { margin-left: 0; } }
+/* Members on a phone: one stacked row per person, so the role menu and Remove never push the dialog sideways. */
+@media (max-width: 640px) {
+  .members-dialog > * { margin-inline: 16px; }
+  .members-dialog > header { padding-inline: 16px; }
+  .members-dialog :is(.members-usage, .members-sites, .members-data) { margin-inline: 16px; }
+  .members-dialog .pa-table { width: calc(100% - 32px); }
+  .members-dialog .pa-table thead { display: none; }
+  .members-dialog .pa-table, .members-dialog .pa-table tbody { display: block; }
+  .members-dialog .pa-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--pa-rule); }
+  .members-dialog .pa-table td { display: block; padding: 0; border: 0; }
+  .members-dialog .pa-table td:first-child { grid-column: 1 / -1; overflow-wrap: anywhere; }
+  .members-dialog .pa-table select { width: 100%; }
+  .members-invite { grid-template-columns: 1fr; }
+}

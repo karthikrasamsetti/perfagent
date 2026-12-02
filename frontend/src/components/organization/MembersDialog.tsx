@@ -4,6 +4,7 @@ import { canManage, type Role, useMe } from './useMe'
 
 interface Member { user_id: string; email: string; name: string; role: Role; you: boolean }
 interface Invitation { id: string; email: string; role: Role; expires_at: string }
+interface Site { id: string; origin: string; verified: boolean; proof_url: string; token?: string; proof_content?: string }
 interface Usage {
   period_start: string; deletion_after: string | null
   usage: { runs: number; requests: number; ai_tokens: number; ai_cost_usd: number; projects: number; tests: number; members: number }
@@ -37,6 +38,23 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
     setLimitDraft(Object.fromEntries(Object.keys(data.limit_labels).map(key => [key, data.limits[key]?.toString() ?? ''])))
   }).catch(() => setUsage(null))
   const [confirm, setConfirm] = useState('')
+  const [sites, setSites] = useState<Site[]>([])
+  const [siteUrl, setSiteUrl] = useState('')
+  const loadSites = () => requestJson<{ targets: Site[] }>('/api/organization/targets')
+    .then(data => setSites(data.targets)).catch(() => setSites([]))
+  const addSite = () => act(async () => {
+    await requestJson('/api/organization/targets', json('POST', { url: siteUrl.trim() }))
+    setSiteUrl('')
+    await loadSites()
+  }, 'Site added. Publish the file shown below on it, then choose Verify.')
+  const verifySite = (site: Site) => act(async () => {
+    await requestJson('/api/organization/targets/' + site.id + '/verify', json('POST'))
+    await loadSites()
+  }, site.origin + ' is verified. Hosted runs may now send load to it.')
+  const removeSite = (site: Site) => act(async () => {
+    await requestJson('/api/organization/targets/' + site.id, json('DELETE'))
+    await loadSites()
+  }, site.origin + ' removed. Hosted runs can no longer send load to it.')
 
   const downloadExport = () => act(async () => {
     const response = await fetch('/api/organization/export', { credentials: 'same-origin' })
@@ -70,7 +88,7 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
   useEffect(() => {
     const element = dialog.current
     if (!element) return
-    if (open && !element.open) { element.showModal(); setMessage(''); setLink(''); if (hosted) void load(); void loadUsage() }
+    if (open && !element.open) { element.showModal(); setMessage(''); setLink(''); if (hosted) { void load(); void loadSites() } void loadUsage() }
     if (!open && element.open) element.close()
   }, [open])
 
@@ -157,6 +175,34 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
           </ul>
         </>}
       </>}
+      {hosted && <section className="members-sites" aria-labelledby="sitesTitle">
+        <h3 id="sitesTitle">Sites you may test</h3>
+        <p>Hosted runs only send load to sites this organization has proven it controls.</p>
+        {sites.length === 0 ? <p className="members-sites-empty">{manager ? 'No sites yet. Add the address of a site you own to start.'
+          : 'No sites yet. Ask an admin to add and verify the site you want to test.'}</p>
+          : <ul className="members-site-list">{sites.map(site => (
+            <li key={site.id} className={site.verified ? 'is-verified' : 'is-pending'}>
+              <div className="members-site-head">
+                <strong>{site.origin}</strong>
+                <span className="members-site-state">{site.verified ? 'Verified' : 'Waiting for proof'}</span>
+                {manager && <span className="members-site-actions">
+                  {!site.verified && <button type="button" className="btn sm" onClick={() => void verifySite(site)}>Verify</button>}
+                  <button type="button" className="btn ghost sm" onClick={() => void removeSite(site)}>Remove</button>
+                </span>}
+              </div>
+              {manager && !site.verified && site.proof_content && <div className="members-site-proof">
+                <p>Publish a file at this address, containing this line:</p>
+                <label><span>File address</span><input readOnly value={site.proof_url} onFocus={event => event.currentTarget.select()} /></label>
+                <label><span>File content</span><input readOnly value={site.proof_content} onFocus={event => event.currentTarget.select()} /></label>
+              </div>}
+            </li>))}
+          </ul>}
+        {manager && <form className="members-site-add" onSubmit={event => { event.preventDefault(); void addSite() }}>
+          <label>Site address<input type="url" required placeholder="https://staging.example.com" value={siteUrl}
+            onChange={event => setSiteUrl(event.currentTarget.value)} /></label>
+          <button type="submit" className="btn ghost">Add site</button>
+        </form>}
+      </section>}
       {hosted && owner && me?.organization?.slug !== 'local' && <section className="members-data" aria-labelledby="orgDataTitle">
         <h3 id="orgDataTitle">Your organization’s data</h3>
         <p>Download everything this organization owns as JSON. Tokens and secrets are left out.</p>

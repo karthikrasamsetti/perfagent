@@ -117,6 +117,18 @@ class TenantMixin:
     org_id: Mapped[str] = mapped_column(String(32), index=True, server_default=LOCAL_ORG_ID)
 
 
+class ApprovedTargetRow(TenantMixin, Base):
+    """A site the organization has proven it controls, so hosted runs may send load to it."""
+
+    __tablename__ = "approved_targets"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
+    origin: Mapped[str] = mapped_column(String(300), index=True)
+    token: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[str] = mapped_column(String(32), default="")
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+    verified_at: Mapped[datetime | None] = mapped_column(nullable=True)
+
+
 class ProjectRow(TenantMixin, Base):
     __tablename__ = "projects"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)

@@ -51,7 +51,7 @@ def _seed(engine, org: str, name: str) -> str:
 def test_every_customer_table_carries_an_organization():
     tenant = {mapper.class_.__tablename__ for mapper in TenantMixin.__subclasses__()[0].registry.mappers
               if issubclass(mapper.class_, TenantMixin)}
-    assert len(tenant) == 19
+    assert len(tenant) == 20
     assert "organizations" not in tenant
 
 

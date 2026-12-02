@@ -125,6 +125,7 @@ from perfagent.api.external_runs import router as external_runs_router, tracker_
 from perfagent.tenancy import OrganizationContext, current_org_id
 from perfagent.api.organizations import router as organizations_router
 from perfagent.api.org_limits import check_run_limits, router as org_limits_router
+from perfagent.api.targets import router as targets_router, verified_origins
 
 app = FastAPI(
     lifespan=tracker_lifespan,
@@ -149,6 +150,7 @@ app.include_router(github_actions_router)
 app.include_router(external_runs_router)
 app.include_router(organizations_router)
 app.include_router(org_limits_router)
+app.include_router(targets_router)
 app.include_router(schedule_router)
 app.include_router(azure_router)
 app.include_router(assist_router)
@@ -1272,11 +1274,16 @@ def execution_readiness(script_id: str) -> dict:
             settings = access.get_settings()
             checks.extend(admission_checks(
                 model, metadata, settings.perfagent_managed_target_origins.get(
-                    plan.project_id if plan else "", []),
+                    plan.project_id if plan else "", []) + verified_origins(),
                 max_vus=settings.perfagent_managed_max_vus,
                 max_seconds=settings.perfagent_managed_max_seconds,
                 max_requests_per_second=settings.perfagent_managed_max_rps,
             ))
+            try:
+                check_run_limits(model, current_org_id())
+                checks.append({"name": "Organization limits", "ok": True, "detail": "Within your organization's limits"})
+            except HTTPException as refused:
+                checks.append({"name": "Organization limits", "ok": False, "detail": refused.detail})
         return {"checks": checks, "target": model.target_base_url,
                 "verification": _latest_verification(s, script_id) if saved is not None else None,
                 "execution": {**metadata, "duration_seconds": model.load_profile.total_seconds,
