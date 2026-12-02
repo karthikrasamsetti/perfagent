@@ -106,6 +106,7 @@ from perfagent.preflight import preflight
 from perfagent.providers import build_provider
 from perfagent.request_data import preview_requests
 from perfagent.api.run_checkpoints import checkpoint_run, discard_launch, expired_project_runs, record_launch, saved_checkpoint
+from perfagent.analyzer.capacity import stage_findings
 from perfagent.api.run_inputs import freeze_script, planned_phases, planned_stages, script_workload_version
 from perfagent.api.test_identity import saved_identity
 from perfagent.api.projects import (begin_name_write, check_test_name, is_imported_result_plan, require_project,
@@ -1346,6 +1347,14 @@ def run_script(script_id: str, body: RunOptions | None = None) -> dict:
     return {"run_id": run.run_id, "status": run.status, "message": run.message}
 
 
+def _live_capacity(run) -> dict | None:
+    """Per-stage measurements so far, so the live run can draw the trace as stages complete."""
+    try:
+        return stage_findings(run.metadata, run.snapshot, run.samples, None, run.status)
+    except Exception:  # noqa: BLE001 - the live view must never fail because of a partial sample
+        return None
+
+
 @app.get("/api/runs/{run_id}", **doc("GET", "/api/runs/{run_id}"))
 def run_status(run_id: str) -> dict:
     """Live status + aggregated metrics snapshot for a run."""
@@ -1378,6 +1387,7 @@ def run_status(run_id: str) -> dict:
         },
         "snapshot": run.snapshot,
         "traffic_delivery": traffic_delivery(run.metadata, run.snapshot, run.samples, run.status),
+        "capacity": _live_capacity(run),
         "logs": list(getattr(run, "logs", []) or [])[-200:],   # recent k6 output lines
     }
 

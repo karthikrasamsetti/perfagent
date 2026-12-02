@@ -1149,6 +1149,7 @@ return <>
     <div className="tile" id="mIterationsTile" hidden><div className="v" id="mIterations">—</div><div className="l" id="mIterationsLabel">Iterations completed / planned</div></div>
     <div className="tile"><div className="v" id="mDroppedIterations">—</div><div className="l">Dropped iterations</div></div>
   </div>
+<div id="liveTrace" className="live-trace" hidden />
 <section className="live-traffic" aria-labelledby="liveTrafficTitle">
   <h3 id="liveTrafficTitle">Traffic delivery</h3>
   <div id="liveTrafficDelivery" className="traffic-delivery" hidden />

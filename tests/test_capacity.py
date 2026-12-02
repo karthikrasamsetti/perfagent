@@ -280,3 +280,14 @@ def test_rule_scoped_to_the_only_request_is_judged_per_stage():
     assert [item["metric"] for item in judged] == ["p95_ms"] and unjudged == []
     judged, unjudged = _rules({"approved_requirements": [rule]}, {}, None)
     assert judged == [] and unjudged == ["p95 < 200 ms (Perform Search)"]
+
+
+def test_a_running_test_reports_the_stages_measured_so_far():
+    """The live run draws its trace from these partial findings (status endpoint "capacity")."""
+    planned = stages((10, 5), (20, 5), (10, 10), (20, 10), unit="req/s")
+    partial = timeline(32, rps=lambda t: 5, p95=lambda t: 90)   # still in stage 3
+    found = stage_findings(execution(planned, "breaking_point"), {}, partial, None, "running")
+    assert found is not None
+    covered = [s["covered"] for s in found["stages"]]
+    assert covered[:2] == [True, True] and covered[3] is False
+    assert found["conclusive"] is False

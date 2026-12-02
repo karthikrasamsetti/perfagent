@@ -2231,6 +2231,7 @@ async function pollRun(existing){
     const planned=j.planned_load||{};
     const elapsed=j.elapsed_s??0, plannedSeconds=planned.duration_seconds;
     document.getElementById('mElapsed').textContent=elapsed+'s'+(plannedSeconds?' / '+plannedSeconds+'s':'');
+    renderReportTrace(document.getElementById('liveTrace'),j.capacity,{live:true});
     const progress=document.getElementById('runProgress');
     if(progress){
       const percent=plannedSeconds?Math.min(100,Math.round(elapsed/plannedSeconds*100)):0;
