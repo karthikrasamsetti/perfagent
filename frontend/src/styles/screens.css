@@ -123,3 +123,5 @@
 .members-danger summary { color: var(--pa-breach-text); font-weight: 500; cursor: pointer; }
 .members-danger[open] { display: grid; gap: 10px; }
 .members-danger label { display: grid; gap: 4px; font-size: 14px; }
+.app .live-run-card .live-trace { margin: 16px 0; padding: 16px 20px; background: #fff; border: 1px solid #e1e6ee; border-radius: 12px; box-shadow: var(--pa-elev-1); }
+.app .live-run-card .live-trace[hidden] { display: none; }

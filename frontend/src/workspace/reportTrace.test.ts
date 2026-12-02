@@ -35,3 +35,12 @@ it('ignores error-rate and greater-than rules for the requirement line', () => {
   })
   expect(result.limit).toBeNull()
 })
+
+it('keeps not-yet-run stages as empty slots during a live run', () => {
+  const live = traceStagesFromCapacity({
+    stages: [stage(1, 'hold', 5, 5, 5, 82), stage(2, 'hold', 10, 10, 10, 96), stage(3, 'hold', 15, 15, null, null, false),
+      stage(4, 'ramp', 15, 0, null, null, false)],
+  }, { live: true })
+  expect(live.stages.map(s => [s.load, s.value])).toEqual([[5, 82], [10, 96], [15, null]])
+  expect(traceStagesFromCapacity({ stages: [stage(1, 'hold', 5, 5, 5, 82), stage(2, 'hold', 10, 10, null, null, false)] }).stages).toEqual([])
+})

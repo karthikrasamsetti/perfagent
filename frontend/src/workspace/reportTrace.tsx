@@ -24,14 +24,17 @@ export interface CapacityData {
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 
 /** Stages worth plotting: measured, not ramping down; steady stages only when there are several. */
-export function traceStagesFromCapacity(capacity: CapacityData | null | undefined): { stages: TraceStage[]; limit: number | null } {
-  const all = (capacity?.stages ?? []).filter(s => s.covered && finite(s.p95_ms)
+export function traceStagesFromCapacity(capacity: CapacityData | null | undefined, { live = false } = {}):
+  { stages: TraceStage[]; limit: number | null } {
+  const measured = (s: CapacityStageData) => s.covered && finite(s.p95_ms)
+  const all = (capacity?.stages ?? []).filter(s => (live || measured(s))
     && !(finite(s.start_load) && finite(s.target_load) && s.target_load < s.start_load))
   const holds = all.filter(s => s.kind === 'hold')
   const chosen = holds.length >= 2 ? holds : all
   const stages = chosen.map(s => ({
-    load: finite(s.rps) ? Math.round(s.rps * 10) / 10 : finite(s.target_load) ? s.target_load : s.index,
-    value: Math.round(s.p95_ms as number),
+    load: measured(s) && finite(s.rps) ? Math.round(s.rps * 10) / 10 : finite(s.target_load) ? s.target_load : s.index,
+    // During a live run, stages that have not run yet keep their place with no value.
+    value: measured(s) ? Math.round(s.p95_ms as number) : null,
     label: s.planned_load || `Stage ${s.index}`,
   }))
   const rule = (capacity?.rules ?? []).find(r => r.metric === 'p95_ms' && (r.op === '<' || r.op === '<=') && finite(r.limit))
@@ -40,12 +43,13 @@ export function traceStagesFromCapacity(capacity: CapacityData | null | undefine
 
 const roots = new WeakMap<HTMLElement, Root>()
 
-export function renderReportTrace(host: HTMLElement | null, capacity: CapacityData | null | undefined) {
+export function renderReportTrace(host: HTMLElement | null, capacity: CapacityData | null | undefined, { live = false } = {}) {
   if (!host) return
-  const { stages, limit } = traceStagesFromCapacity(capacity)
+  const { stages, limit } = traceStagesFromCapacity(capacity, { live })
   host.hidden = !stages.length
   let root = roots.get(host)
   if (!stages.length) { root?.render(null); return }
   if (!root) { root = createRoot(host); roots.set(host, root) }
-  root.render(<Trace title="p95 latency by load stage" stages={stages} limit={limit} loadUnit="req/s" animate />)
+  root.render(<Trace title={live ? 'p95 latency by load stage, so far' : 'p95 latency by load stage'} stages={stages}
+    limit={limit} loadUnit="req/s" animate={!live} />)
 }

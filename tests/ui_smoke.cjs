@@ -177,6 +177,10 @@ async function main(){
   else if(p==='/api/runs/saved-a'){res.statusCode=404;data={detail:'run not found'};}
   else if(p==='/api/runs/fixture-live')data={script_id:'version-latest',status:'running',mode:'full',target:'https://shop.example.test',
    elapsed_s:32,planned_load:{duration_seconds:60,requests_per_second:20,peak_users:12,iterations_per_second:10},
+   capacity:{rules:[{metric:'p95_ms',op:'<',limit:150,label:'p95 < 150 ms'}],stages:[
+    {index:1,kind:'hold',start_load:10,target_load:10,unit:'req/s',planned_load:'10 req/s',covered:true,rps:10.1,p95_ms:92},
+    {index:2,kind:'hold',start_load:20,target_load:20,unit:'req/s',planned_load:'20 req/s',covered:true,rps:19.8,p95_ms:120},
+    {index:3,kind:'hold',start_load:30,target_load:30,unit:'req/s',planned_load:'30 req/s',covered:false,rps:null,p95_ms:null}]},
    traffic_delivery:{status:'running',rates:[{label:'HTTP request rate',unit:'req/s',target:20,achieved:19.8,shortfall:.2}],
     dropped_iterations:2,first_drop:{elapsed_s:12,phase:'Steady state',active_vus:8,rps:17,p95_ms:115}},
    snapshot:{requests:632,rps:19.8,active_vus:8,iterations:316,iterations_per_second:9.9,dropped_iterations:0,
@@ -347,6 +351,9 @@ async function main(){
    await evaluate("document.querySelector('.home-actions a').click()");
    await pause(460);
    await check('Demo Home links directly to the sample release report', "document.querySelector('#panel5.show')!==null && document.querySelector('#reportReleaseDecision .release-evidence').textContent.includes('Submit checkout')");
+   await pause(400);
+   await check('Demo report answers the question with the requirement scorecard and the trace', "document.getElementById('reportQuestion').textContent.includes('Will we handle a planned peak') && document.querySelectorAll('#reportScorecardCards > li').length===3 && document.querySelectorAll('#reportTrace .pa-trace-dot').length===3 && document.getElementById('reportAnswer').textContent.includes('15 req/s')");
+   await capture('demo-report');
    await check('Demo reports do not expose a signed-in workspace link', "!document.querySelector('.report-header .run-link')");
 
    await check('Public demo downloads the sample report through the local simulation', `new Promise(resolve=>{
@@ -1088,6 +1095,7 @@ async function main(){
      return document.getElementById('liveChart').getAttribute('aria-label').includes('p95 latency')&&
        document.getElementById('liveChartReading').textContent.includes('120 ms');
    })()`);
+   await check('Live run draws the trace so far and keeps a slot for the stage still to run', "(()=>{const host=document.getElementById('liveTrace');return !host.hidden&&host.querySelectorAll('.pa-trace-dot').length===2&&host.querySelectorAll('.pa-trace-grid text').length>=8&&host.querySelector('figcaption').textContent.includes('1 of 3 stages still to run')&&host.querySelector('.pa-trace-title').textContent.includes('so far')})()");
    await evaluate("window.scrollTo(0,0);currentRunId=null");
    await capture('live-run-redesign');
  }
