@@ -344,10 +344,6 @@ def _tenant_tables():
     return [by_table[table.name] for table in Base.metadata.sorted_tables if table.name in by_table]
 
 
-class DeleteIn(BaseModel):
-    confirm: str = Field(min_length=1, max_length=64)
-
-
 @router.get("/api/organization/export", **doc("GET", "/api/organization/export"))
 def export_organization(request: Request):
     """Download everything the current organization owns as JSON. Secrets are left out."""
@@ -369,31 +365,3 @@ def export_organization(request: Request):
             "exported_at": _naive_utc().isoformat() + "Z", "members": members, "tables": tables,
             "note": "Tokens, secrets, passwords and credentials are removed from this export."}
     return JSONResponse(body, headers={"Content-Disposition": f'attachment; filename="perfagent-{org.slug}-export.json"'})
-
-
-@router.delete("/api/organization", **doc("DELETE", "/api/organization"))
-def delete_organization(body: DeleteIn, request: Request) -> dict:
-    """Permanently delete the current organization and all of its data. Owners only; type its address name."""
-    _hosted(request)
-    current = require_role(request, "owner")
-    if current["org_id"] == LOCAL_ORG_ID:
-        raise HTTPException(409, "The built-in local organization cannot be deleted.")
-    from sqlalchemy import delete
-
-    with unscoped(), get_session() as session:
-        org = session.get(OrganizationRow, current["org_id"])
-        if org is None:
-            raise HTTPException(404, "Organization not found.")
-        if body.confirm.strip().lower() != org.slug:
-            raise HTTPException(422, f"Type the organization's address name ({org.slug}) to confirm.")
-        slug = org.slug
-    with get_session() as session:  # organization-scoped deletes, children first
-        for cls in reversed(_tenant_tables()):
-            session.execute(delete(cls))
-        session.commit()
-    with unscoped(), get_session() as session:
-        session.execute(delete(InvitationRow).where(InvitationRow.org_id == current["org_id"]))
-        session.execute(delete(MembershipRow).where(MembershipRow.org_id == current["org_id"]))
-        session.execute(delete(OrganizationRow).where(OrganizationRow.id == current["org_id"]))
-        session.commit()
-    return {"deleted": slug}

@@ -95,7 +95,11 @@ In managed mode the sign-in gateway says who the person is; PerfAgent decides wh
 
 ### Export and deletion
 
-Owners can download everything their organization owns as JSON (`GET /api/organization/export`, or **Members and invitations → Download all data**). Token hashes are dropped and any JSON key that looks like a token, secret, password or credential is replaced with `[removed]`. Owners can also permanently delete a hosted organization (`DELETE /api/organization`) by typing its address name; this removes every project, test, run, report, setting, member and invitation in it, and nothing in other organizations. The built-in local organization cannot be deleted.
+Owners can download everything their organization owns as JSON (`GET /api/organization/export`, or **Members and invitations → Download all data**). Token hashes are dropped and any JSON key that looks like a token, secret, password or credential is replaced with `[removed]`. Owners can also delete a hosted organization (`DELETE /api/organization`) by typing its address name. Deletion is scheduled seven days ahead; any owner can cancel it until then (`POST /api/organization/deletion/cancel`). A background task then removes every project, test, run, report, setting, member and invitation in it, and nothing in other organizations. The built-in local organization cannot be deleted.
+
+### Usage and limits
+
+`GET /api/organization/usage` reports this month's runs, requests sent, AI tokens and cost, plus projects, tests and members. Owners can set optional limits (`PUT /api/organization/limits`): runs per month, virtual users in one run, requests per second in one run, and run length. A run that would exceed a limit is refused before it starts, with a message naming the limit and the planned value. All of this is under **account chip → Organization settings**.
 
 ### Defence in depth
 

@@ -4,6 +4,11 @@ import { canManage, type Role, useMe } from './useMe'
 
 interface Member { user_id: string; email: string; name: string; role: Role; you: boolean }
 interface Invitation { id: string; email: string; role: Role; expires_at: string }
+interface Usage {
+  period_start: string; deletion_after: string | null
+  usage: { runs: number; requests: number; ai_tokens: number; ai_cost_usd: number; projects: number; tests: number; members: number }
+  limits: Record<string, number | null>; limit_labels: Record<string, string>
+}
 const ROLES: Role[] = ['viewer', 'member', 'admin', 'owner']
 const ROLE_HELP: Record<Role, string> = {
   viewer: 'Reads projects, tests and reports', member: 'Also creates, changes and runs tests',
@@ -24,6 +29,12 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
   const [link, setLink] = useState('')
   const manager = canManage(me?.organization?.role)
   const owner = me?.organization?.role === 'owner'
+  const [usage, setUsage] = useState<Usage | null>(null)
+  const [limitDraft, setLimitDraft] = useState<Record<string, string>>({})
+  const loadUsage = () => requestJson<Usage>('/api/organization/usage').then(data => {
+    setUsage(data)
+    setLimitDraft(Object.fromEntries(Object.keys(data.limit_labels).map(key => [key, data.limits[key]?.toString() ?? ''])))
+  }).catch(() => setUsage(null))
   const [confirm, setConfirm] = useState('')
 
   const downloadExport = () => act(async () => {
@@ -37,9 +48,19 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
 
   const deleteOrganization = () => act(async () => {
     await requestJson('/api/organization', json('DELETE', { confirm }))
-    window.localStorage.removeItem('perfagent.organization')
-    window.location.assign('/workspace')
-  }, 'Organization deleted.')
+    setConfirm('')
+    await loadUsage()
+  }, 'Deletion scheduled. You can cancel it until the date shown.')
+  const cancelDeletion = () => act(async () => {
+    await requestJson('/api/organization/deletion/cancel', json('POST'))
+    await loadUsage()
+  }, 'Deletion cancelled.')
+  const saveLimits = () => act(async () => {
+    const body = Object.fromEntries(Object.entries(limitDraft).map(([key, value]) => [key, value.trim() ? Number(value) : null]))
+    await requestJson('/api/organization/limits', json('PUT', body))
+    await loadUsage()
+  }, 'Limits saved. Runs above them are refused before they start.')
+  const when = (iso: string) => new Date(iso + (iso.endsWith('Z') ? '' : 'Z')).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
 
   const load = () => requestJson<{ members: Member[]; invitations: Invitation[] }>('/api/organization/members')
     .then(data => { setMembers(data.members); setInvitations(data.invitations) })
@@ -48,7 +69,7 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
   useEffect(() => {
     const element = dialog.current
     if (!element) return
-    if (open && !element.open) { element.showModal(); setMessage(''); setLink(''); void load() }
+    if (open && !element.open) { element.showModal(); setMessage(''); setLink(''); void load(); void loadUsage() }
     if (!open && element.open) element.close()
   }, [open])
 
@@ -61,12 +82,32 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
     <dialog ref={dialog} className="members-dialog" aria-labelledby="membersTitle" onClose={onClose}>
       <header>
         <div>
-          <h2 id="membersTitle">Members of {me?.organization?.name ?? 'this organization'}</h2>
+          <h2 id="membersTitle">{me?.organization?.name ?? "Organization"} settings</h2>
           <p>Everyone here sees this organization’s projects and reports. Nobody outside it can.</p>
         </div>
         <button type="button" className="btn ghost sm" onClick={onClose}>Close</button>
       </header>
       <p className="members-status" role="status">{message}</p>
+      {usage?.deletion_after && <div className="members-deletion" role="alert">
+        <strong>This organization will be deleted on {when(usage.deletion_after)}.</strong>
+        {owner && <button type="button" className="btn ghost sm" onClick={() => void cancelDeletion()}>Cancel deletion</button>}
+      </div>}
+      {usage && <section className="members-usage" aria-labelledby="usageTitle">
+        <h3 id="usageTitle">Usage this month</h3>
+        <dl>
+          {([['Runs', usage.usage.runs], ['Requests sent', usage.usage.requests.toLocaleString()], ['AI tokens', usage.usage.ai_tokens.toLocaleString()],
+            ['AI cost', '$' + usage.usage.ai_cost_usd.toFixed(2)], ['Tests', usage.usage.tests], ['Members', usage.usage.members]] as [string, string | number][])
+            .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+        </dl>
+        <h3>Limits</h3>
+        {owner ? <form className="members-limits" onSubmit={event => { event.preventDefault(); void saveLimits() }}>
+          {Object.entries(usage.limit_labels).map(([key, label]) => <label key={key}>{label}
+            <input type="number" min={1} placeholder="No limit" value={limitDraft[key] ?? ''}
+              onChange={event => setLimitDraft({ ...limitDraft, [key]: event.currentTarget.value })} /></label>)}
+          <button type="submit" className="btn ghost">Save limits</button>
+        </form> : <ul className="members-limit-list">{Object.entries(usage.limit_labels).map(([key, label]) =>
+          <li key={key}><span>{label}</span><strong>{usage.limits[key] ?? 'No limit'}</strong></li>)}</ul>}
+      </section>}
       <table className="pa-table">
         <thead><tr><th scope="col">Person</th><th scope="col">Role</th>{manager && <th scope="col"><span className="sr-only">Actions</span></th>}</tr></thead>
         <tbody>{members.map(member => (
@@ -120,11 +161,11 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
         <button type="button" className="btn ghost" onClick={() => void downloadExport()}>Download all data</button>
         <details className="members-danger">
           <summary>Delete this organization</summary>
-          <p>This permanently deletes every project, test, run, report and setting in {me?.organization?.name}, and removes all members. It cannot be undone.</p>
+          <p>After a 7-day waiting period this permanently deletes every project, test, run, report and setting in {me?.organization?.name}, and removes all members. Until then an owner can cancel.</p>
           <label><span>Type <strong>{me?.organization?.slug}</strong> to confirm</span>
             <input value={confirm} onChange={event => setConfirm(event.currentTarget.value)} autoComplete="off" /></label>
           <button type="button" className="btn danger" disabled={confirm.trim().toLowerCase() !== me?.organization?.slug}
-            onClick={() => void deleteOrganization()}>Delete organization permanently</button>
+            onClick={() => void deleteOrganization()}>Schedule deletion</button>
         </details>
       </section>}
     </dialog>
