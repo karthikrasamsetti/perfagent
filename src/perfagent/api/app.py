@@ -415,6 +415,31 @@ def get_saved_report(result_id: str) -> dict:
 
 
 
+@app.post("/api/runs/{result_id}/next-experiment", **doc("POST", "/api/runs/{result_id}/next-experiment"))
+def create_next_experiment(result_id: str) -> dict:
+    """Create the report's proposed follow-up as a new draft test to review and approve."""
+    from perfagent.analyzer.next_experiment import apply_to_model
+
+    report = get_saved_report(result_id)
+    proposal = (report.get("evidence") or {}).get("next_experiment")
+    if not proposal or not proposal.get("loads"):
+        raise HTTPException(409, "This report has no follow-up experiment to create.")
+    with get_session() as s:
+        plan = s.get(PlanRow, report["plan_id"])
+        if plan is None:
+            raise HTTPException(404, "The tested plan no longer exists.")
+        model = apply_to_model(LoadModel.model_validate_json(plan.load_model_json), proposal)
+        if model is None:
+            raise HTTPException(409, "This workload shape cannot take the proposed steps automatically. "
+                                     "Open the test and change its load steps in Review.")
+        model.test_name = ((model.test_name or "Test") + " follow-up")[:120]
+        follow = PlanRow(project_id=plan.project_id, target_base_url=plan.target_base_url,
+                         goal=proposal["title"], load_model_json=model.model_dump_json())
+        s.add(follow)
+        s.commit()
+        return {"plan_id": follow.id, "project_id": follow.project_id, "proposal": proposal}
+
+
 _MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 

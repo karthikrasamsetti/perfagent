@@ -68,6 +68,10 @@ function demoEvidence(p95: number, stopped: boolean) {
         : `At the target load of 15 req/s (stage 3) p95 was ${p95} ms and stayed within your requirements.`,
       stages: [step(1, 5, .72), step(2, 10, .85), step(3, 15, 1)],
     },
+    next_experiment: stopped
+      ? { kind: 'repeat', title: 'Run the same test to completion', why: 'The run did not finish, so the result is partial.', unit: null, loads: [] }
+      : { kind: 'find_headroom', title: 'Find the headroom above 15 req/s', unit: 'req/s', loads: [23, 30],
+          why: 'Every stage up to 15 req/s met your requirements. Stepping to 1.5x and 2x shows how much room is left before they break.' },
     success_criteria: [
       met('Checkout p95 under 300 ms', 'Pass rule · p95 <= 300 ms', p95 + ' ms'),
       met('No checkout errors', 'Pass rule · error rate < 1%', '0.00%'),

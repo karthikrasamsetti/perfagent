@@ -2471,6 +2471,7 @@ function renderReport(j){
     renderTrafficDelivery('reportTrafficDelivery',j.evidence?.traffic_delivery);
     renderCapacityReport(document.getElementById('reportCapacity'),j.evidence?.capacity,j.evidence?.throttling);
     renderReportTrace(document.getElementById('reportTrace'),j.evidence?.capacity);
+    renderNextExperiment(j.evidence?.next_experiment);
     const outcomes=document.getElementById('reportTrafficDelivery');
     const requirements=j.evidence?.requirements||[];
     const outcomeTone=result=>result==='Met'?'pass':result==='Breached'||result==='Not met'?'fail':'na';
@@ -2712,6 +2713,35 @@ function downloadRunLogs(){
   a.download='run_logs.txt'; a.click(); URL.revokeObjectURL(a.href);
 }
 
+/* What to test next: the report's proposed follow-up, opened as a new draft test to review. */
+function renderNextExperiment(proposal){
+  const section=document.getElementById('reportNextExperiment');
+  if(!section)return;
+  section.hidden=!proposal;
+  if(!proposal)return;
+  document.getElementById('nextExperimentTitle').textContent=proposal.title;
+  document.getElementById('nextExperimentWhy').textContent=proposal.why;
+  const loads=proposal.loads||[];
+  document.getElementById('nextExperimentSteps').textContent=loads.length
+    ?'Proposed steps: '+loads.join(', ')+' '+(proposal.unit||'')+', each held for 30 seconds. Everything else stays the same.'
+    :'';
+  const button=document.getElementById('nextExperimentCreate');
+  button.hidden=!loads.length||document.documentElement.dataset.demo==='true';
+  document.getElementById('nextExperimentStatus').textContent='';
+}
+export async function createNextExperiment(){
+  const id=reportContext?.savedId;
+  const status=document.getElementById('nextExperimentStatus');
+  if(!id){status.textContent='Open a saved report first.';return;}
+  const button=document.getElementById('nextExperimentCreate');
+  button.disabled=true;
+  try{
+    const created=await requestJson('/api/runs/'+encodeURIComponent(id)+'/next-experiment',{method:'POST'});
+    status.textContent='Created. Opening it in Review: nothing runs until you approve it.';
+    window.location.assign('/projects/'+encodeURIComponent(created.project_id)+'/tests/'+encodeURIComponent(created.plan_id)+'?step=2');
+  }catch(error){status.textContent=error?.message||'The follow-up test could not be created.';}
+  finally{button.disabled=false;}
+}
 function downloadReport(){const id=reportContext?.savedId;if(id)downloadArtifact('/api/runs/'+encodeURIComponent(id)+'/report/download','demo-report.html');else showError('Open a report before downloading.');}
 
 export async function downloadReportJson(event){

@@ -109,6 +109,8 @@ def _e(tag, summary, description, access="read", uses_ai=False, returns="Success
 
 
 ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
+    ("POST", "/api/runs/{result_id}/next-experiment"): _e("Reports & history", "Create the suggested follow-up test",
+        "Create the report's proposed follow-up experiment as a new draft test with changed load steps. Nothing runs until it is reviewed and approved.", "write"),
     ("GET", "/api/me"): _e("Organizations", "Who am I",
         "The signed-in person, the organization this request acts in with their role, and every organization they belong to. Local mode reports the built-in local organization."),
     ("POST", "/api/organizations"): _e("Organizations", "Create an organization",

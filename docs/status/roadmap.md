@@ -12,8 +12,8 @@ What comes next, in order. The [feature tracker](feature-tracker.md) is the sing
 | Now | Team hands-on testing | The team has worked through the [hands-on testing guide](../getting-started/testing-guide.md) and recorded feedback per section. |
 | Now | Finish the repository cleanup | The open items in the [cleanup audit](cleanup-audit.md) are resolved. Retiring the `/legacy` workspace is deliberately deferred. |
 | P0 | Hosted acceptance | Live GitHub Actions and Azure Pipelines runs (pass, fail, cancel) import correctly, and staging verifies sign-in, MFA, session expiry, the managed k6 worker, enforced egress and PostgreSQL isolation. |
-| P1 | What to test next | A report proposes one follow-up experiment as a reviewable plan change, for example finer load steps around a breaking point. |
-| P1 | Demo refresh | `/demo` shows the purpose picker, requirement scorecard and capacity answer. |
+| Done | What to test next | Reports propose one follow-up experiment and create it as a draft test to review (2 December 2026). |
+| Done | Demo refresh | `/demo` shows the answer-first report, requirements, the trace and the proposed next test (2 December 2026). |
 | P1 | Close smaller gaps | Purpose picker in conversation mode; convert imported results into plans; HAR migration fidelity; tag-scoped pass rules; per-step pacing. |
 | P1 | AI evaluations | The planner evaluation set covers ambiguous goals, missing evidence and unsafe suggestions. |
 | P2 | Broader coverage | Browser and hybrid workloads, distributed runners, live JMeter and Gatling, gRPC and WebSocket evaluation, external notifications and issue-tracker delivery. |

@@ -3,7 +3,7 @@ import { RunLink } from '../components/RunLink'
 import { ReleaseContext } from '../components/ReleaseContext'
 import { Icon } from '../components/Icon'
 import type { CSSProperties } from 'react'
-import { actions, applyDescribePreset, applyTestIntent, assistScript, clearTestIntent, applyTrafficRate, chooseProjectRunner, downloadReportJson, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
+import { actions, applyDescribePreset, createNextExperiment, applyTestIntent, assistScript, clearTestIntent, applyTrafficRate, chooseProjectRunner, downloadReportJson, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
 import { initializeDisabled } from '../components/initializeDisabled'
 
 import { TrafficImport } from '../components/TrafficImport'
@@ -1244,6 +1244,18 @@ return <>
   </div>
 </div>
 <div id="reportTrace" className="report-trace" hidden />
+<section id="reportNextExperiment" className="next-experiment" aria-labelledby="nextExperimentHeading" hidden>
+  <div className="next-experiment-body">
+    <h2 id="nextExperimentHeading">What to test next</h2>
+    <h3 id="nextExperimentTitle" />
+    <p id="nextExperimentWhy" />
+    <p id="nextExperimentSteps" className="next-experiment-steps" />
+  </div>
+  <div className="next-experiment-actions">
+    <button type="button" className="btn" id="nextExperimentCreate" onClick={() => void createNextExperiment()}>Open as a new test</button>
+    <p id="nextExperimentStatus" className="hint" role="status" />
+  </div>
+</section>
 <div className="kpi-grid" id="kpiGrid" aria-label="Run measurements">
   {[
     ['kRequests', 'Requests'], ['kErr', 'Error rate'], ['kRps', 'Throughput'],

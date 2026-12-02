@@ -276,7 +276,7 @@ def report_evidence(payload: dict) -> dict:
     requirements = requirement_results(execution, checks, status, snapshot, delivery)
     criteria = criteria_results(execution, requirements)
     capacity = stage_findings(execution, snapshot, samples, verdict, status)
-    return {
+    evidence = {
         "capacity": capacity,
         "throttling": throttling(snapshot, samples, [
             {"index": s["index"], "start_s": s["start_s"], "end_s": s["end_s"]} for s in (capacity or {}).get("stages", [])]),
@@ -304,3 +304,7 @@ def report_evidence(payload: dict) -> dict:
             "dropped_iterations": snapshot.get("dropped_iterations"),
         },
     }
+    from perfagent.analyzer.next_experiment import propose
+
+    evidence["next_experiment"] = propose(evidence, status)
+    return evidence
