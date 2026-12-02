@@ -126,6 +126,7 @@ async function main(){
   }else if(p.endsWith('/project'))data={plan_id:'named-plan',project_id:body.project_id};
   else if(p==='/api/usage/total')data={tokens:820,cost_usd:.002};
   else if(p==='/api/workspace/session')data={managed:false};
+  else if(p==='/api/organization/usage')data={period_start:'2026-12-01',deletion_after:null,usage:{runs:4,requests:550,ai_tokens:1200,ai_cost_usd:.02,projects:2,tests:4,members:0},limits:{max_runs_per_month:null,max_virtual_users:null,max_requests_per_second:null,max_run_seconds:null},limit_labels:{max_runs_per_month:'Runs per month',max_virtual_users:'Virtual users in one run',max_requests_per_second:'Requests per second in one run',max_run_seconds:'Length of one run (seconds)'}};
   else if(p==='/api/me')data={mode:'local',user:null,organization:{id:'local',slug:'local',name:'Local workspace',role:'owner'},organizations:[{id:'local',slug:'local',name:'Local workspace',role:'owner'}]};
   else if(p==='/api/health')data={status:'ok',database:{backend:'sqlite',host:'',name:'perfagent.db',schema_revision:'0015_organizations',schema_up_to_date:true}};
   else if(p==='/api/run/available')data={k6:true};
@@ -493,11 +494,17 @@ async function main(){
    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
    await check('Escape closes account disclosure and restores focus', "!document.querySelector('.workspace-account').open && document.activeElement===document.querySelector('.workspace-account summary')");
+   await evaluate("document.querySelector('.workspace-account summary').click()");await pause(150);
+   await check('Local account menu offers usage and limits', "[...document.querySelectorAll('.workspace-account-panel button')].some(b=>b.textContent==='Usage and limits')");
+   await evaluate("[...document.querySelectorAll('.workspace-account-panel button')].find(b=>b.textContent==='Usage and limits').click()");await pause(500);
+   await check('Usage and limits opens with this month and editable limits, without members', "document.querySelector('.members-dialog').open && document.getElementById('membersTitle').textContent==='Usage and limits' && document.querySelector('.members-usage dl').textContent.includes('550') && document.querySelectorAll('.members-limits input').length===4 && !document.querySelector('.members-dialog .pa-table') && !document.querySelector('.members-invite')");
+   await capture('usage-and-limits');
+   await evaluate("document.querySelector('.members-dialog').close();document.querySelector('.workspace-account').open=false");await pause(150);
    await check('Workspace Home distinguishes its sample comparison and keeps the main actions visible', "document.querySelector('.home-comparison header span').textContent==='Sample' && document.querySelector('.home-comparison footer strong').textContent==='Budget breached' && document.querySelector('.home-lead .btnrow button').textContent.includes('Create a test')");
    await check('Workspace sidebar loads the same mark as the favicon', "document.querySelector('.sb-top .perfagent-mark').src===document.querySelector('link[rel=icon][type*=svg]').href");
    // Shell (D1): light sidebar with the project switcher, one primary action, status bar.
    await check('Sidebar is the navy frame and holds the project switcher', "getComputedStyle(document.getElementById('sidebar')).backgroundImage.includes('linear-gradient') && document.getElementById('sidebar').contains(document.getElementById('projectPicker')) && document.querySelector('label[for=projectPicker]').textContent==='Project'");
-   await check('Header no longer carries the project switcher', "!document.querySelector('.maintop #projectPicker') && !document.querySelector('.members-dialog')");
+   await check('Header no longer carries the project switcher', "!document.querySelector('.maintop #projectPicker')");
    await check('Sidebar lists the daily destinations in order', "[...document.querySelectorAll('.sb-destinations .sb-lbl')].map(e=>e.textContent).join(',')==='Home,Projects,Tests,Runs,Dashboard'");
    await check('New test is the one primary action in the sidebar', "getComputedStyle(document.querySelector('.sb-new-test')).backgroundColor==='rgb(91, 69, 224)' && [...document.querySelectorAll('#sidebar .sb-item:not(.sb-new-test)')].every(b=>getComputedStyle(b).backgroundColor!=='rgb(91, 69, 224)')");
    await check('Tools group is open and lists integrations, monitoring and settings', "document.querySelector('.sb-more').textContent.trim()==='Tools' && !document.getElementById('sidebarMore').hidden && ['integrations','monitoring','activity','settings'].every(v=>document.querySelector('#sidebarMore [data-view='+v+']'))");

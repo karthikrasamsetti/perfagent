@@ -27,7 +27,8 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
   const [role, setRole] = useState<Role>('member')
   const [message, setMessage] = useState('')
   const [link, setLink] = useState('')
-  const manager = canManage(me?.organization?.role)
+  const hosted = me?.mode === 'managed'
+  const manager = hosted && canManage(me?.organization?.role)
   const owner = me?.organization?.role === 'owner'
   const [usage, setUsage] = useState<Usage | null>(null)
   const [limitDraft, setLimitDraft] = useState<Record<string, string>>({})
@@ -69,7 +70,7 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
   useEffect(() => {
     const element = dialog.current
     if (!element) return
-    if (open && !element.open) { element.showModal(); setMessage(''); setLink(''); void load(); void loadUsage() }
+    if (open && !element.open) { element.showModal(); setMessage(''); setLink(''); if (hosted) void load(); void loadUsage() }
     if (!open && element.open) element.close()
   }, [open])
 
@@ -82,8 +83,9 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
     <dialog ref={dialog} className="members-dialog" aria-labelledby="membersTitle" onClose={onClose}>
       <header>
         <div>
-          <h2 id="membersTitle">{me?.organization?.name ?? "Organization"} settings</h2>
-          <p>Everyone here sees this organization’s projects and reports. Nobody outside it can.</p>
+          <h2 id="membersTitle">{hosted ? (me?.organization?.name ?? 'Organization') + ' settings' : 'Usage and limits'}</h2>
+          <p>{hosted ? 'Everyone here sees this organization’s projects and reports. Nobody outside it can.'
+            : 'This workspace’s activity this month, and optional limits on the runs it may start.'}</p>
         </div>
         <button type="button" className="btn ghost sm" onClick={onClose}>Close</button>
       </header>
@@ -96,7 +98,7 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
         <h3 id="usageTitle">Usage this month</h3>
         <dl>
           {([['Runs', usage.usage.runs], ['Requests sent', usage.usage.requests.toLocaleString()], ['AI tokens', usage.usage.ai_tokens.toLocaleString()],
-            ['AI cost', '$' + usage.usage.ai_cost_usd.toFixed(2)], ['Tests', usage.usage.tests], ['Members', usage.usage.members]] as [string, string | number][])
+            ['AI cost', '$' + usage.usage.ai_cost_usd.toFixed(2)], ['Tests', usage.usage.tests], hosted ? ['Members', usage.usage.members] : ['Projects', usage.usage.projects]] as [string, string | number][])
             .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
         </dl>
         <h3>Limits</h3>
@@ -108,7 +110,7 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
         </form> : <ul className="members-limit-list">{Object.entries(usage.limit_labels).map(([key, label]) =>
           <li key={key}><span>{label}</span><strong>{usage.limits[key] ?? 'No limit'}</strong></li>)}</ul>}
       </section>}
-      <table className="pa-table">
+      {hosted && <table className="pa-table">
         <thead><tr><th scope="col">Person</th><th scope="col">Role</th>{manager && <th scope="col"><span className="sr-only">Actions</span></th>}</tr></thead>
         <tbody>{members.map(member => (
           <tr key={member.user_id}>
@@ -125,7 +127,7 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
               Remove</button>}</td>}
           </tr>))}
         </tbody>
-      </table>
+      </table>}
       {manager && <>
         <form className="members-invite" onSubmit={event => {
           event.preventDefault()
@@ -155,7 +157,7 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
           </ul>
         </>}
       </>}
-      {owner && me?.organization?.slug !== 'local' && <section className="members-data" aria-labelledby="orgDataTitle">
+      {hosted && owner && me?.organization?.slug !== 'local' && <section className="members-data" aria-labelledby="orgDataTitle">
         <h3 id="orgDataTitle">Your organization’s data</h3>
         <p>Download everything this organization owns as JSON. Tokens and secrets are left out.</p>
         <button type="button" className="btn ghost" onClick={() => void downloadExport()}>Download all data</button>

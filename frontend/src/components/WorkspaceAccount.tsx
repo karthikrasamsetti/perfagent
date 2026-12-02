@@ -64,10 +64,10 @@ export function WorkspaceAccount() {
         </div>
         {orgName && <p className="workspace-account-org">Organization: <strong>{orgName}</strong> ({me?.organization?.role})</p>}
         {joinMessage && <p className="note warn" role="alert">{joinMessage}</p>}
-        {mode === 'managed' && me?.organization && <button type="button" className="btn ghost sm" onClick={() => setMembersOpen(true)}>Organization settings</button>}
+        {(mode === 'managed' || mode === 'local') && me?.organization && <button type="button" className="btn ghost sm" onClick={() => setMembersOpen(true)}>{mode === 'local' ? 'Usage and limits' : 'Organization settings'}</button>}
         <a href={demo ? '/demo' : '/'}>{demo ? 'Restart demo' : 'PerfAgent home'}</a>
       </div>
-      {mode === 'managed' && <MembersDialog open={membersOpen} onClose={() => setMembersOpen(false)} />}
+      {(mode === 'managed' || mode === 'local') && <MembersDialog open={membersOpen} onClose={() => setMembersOpen(false)} />}
     </details>
   )
 }
