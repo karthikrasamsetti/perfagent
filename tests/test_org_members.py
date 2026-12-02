@@ -62,6 +62,9 @@ def test_someone_with_no_organization_can_only_onboard(hosted):
     assert hosted("GET", "/api/me", "newcomer").json()["organizations"] == []
     assert hosted("GET", "/api/projects", "newcomer").status_code == 403
     assert hosted("GET", "/api/organization/members", "newcomer").status_code == 403
+    # The app itself must load so an invitation link can be accepted.
+    assert hosted("GET", "/workspace", "newcomer").status_code == 200
+    assert hosted("GET", "/api/workspace/session", "newcomer").json() == {"managed": True}
 
 
 def test_creating_an_organization_makes_you_its_owner(hosted):

@@ -33,3 +33,26 @@ it('sends nothing when no organization is chosen (local mode)', async () => {
   await withOrganization(base, origin, () => null)('/api/projects')
   expect(calls[0].org).toBeNull()
 })
+
+it('forgets an organization you no longer belong to and repeats the request without it', async () => {
+  const seen: (string | null)[] = []
+  let chosen: string | null = 'acme'
+  const base = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const org = new Headers(init?.headers).get(ORG_HEADER)
+    seen.push(org)
+    return org ? new Response(JSON.stringify({ detail: 'Organization not found.' }), { status: 404 })
+      : new Response('{"ok":true}')
+  }) as typeof fetch
+  const response = await withOrganization(base, origin, () => chosen, () => { chosen = null })('/api/me')
+  expect(await response.json()).toEqual({ ok: true })
+  expect(seen).toEqual(['acme', null])
+  expect(chosen).toBeNull()
+})
+
+it('leaves other 404 answers alone', async () => {
+  const base = (async () => new Response(JSON.stringify({ detail: 'plan not found' }), { status: 404 })) as typeof fetch
+  let forgotten = false
+  const response = await withOrganization(base, origin, () => 'acme', () => { forgotten = true })('/api/plans/x')
+  expect(response.status).toBe(404)
+  expect(forgotten).toBe(false)
+})

@@ -18,7 +18,8 @@ PUBLIC_PAGES = frozenset({"/", "/demo", "/sign-in", "/sign-up"})
 PUBLIC_ASSET = re.compile(r"/assets/[a-zA-Z0-9_.-]+\.(?:js|css|png|jpg|svg|woff2?)")
 # Signed-in people who belong to no organization yet may only see who they are, accept an
 # invitation or create an organization.
-ONBOARDING = frozenset({("GET", "/api/me"), ("POST", "/api/invitations/accept"), ("POST", "/api/organizations")})
+ONBOARDING = frozenset({("GET", "/api/me"), ("POST", "/api/invitations/accept"), ("POST", "/api/organizations"),
+                        ("GET", "/api/workspace/session"), ("GET", "/api/health")})
 
 MANAGED_EXECUTION_DETAIL = "Execution is unavailable in managed workspaces until an isolated runner is configured."
 
@@ -105,6 +106,8 @@ class WorkspaceAccess:
         found = await run_in_threadpool(resolve_membership, subject, requested, set(bootstrap))
         if found.get("denied"):
             return 404, "Organization not found.", found
-        if found.get("onboarding") and (scope["method"], scope["path"]) not in ONBOARDING:
+        # Pages and assets carry no customer data; the app must load to accept an invitation.
+        page = scope["method"] in {"GET", "HEAD"} and not scope["path"].startswith("/api/")
+        if found.get("onboarding") and not page and (scope["method"], scope["path"]) not in ONBOARDING:
             return 403, "Workspace membership and multi-factor sign-in are required.", found
         return None, None, found
