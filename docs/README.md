@@ -47,7 +47,8 @@ Pick the section that matches what you are doing. New to PerfAgent? Read [Local 
 | --- | --- |
 | [Feature tracker](status/feature-tracker.md) | Every feature, its status, and how it was verified (the single status source) |
 | [Roadmap](status/roadmap.md) | What comes next and what is waiting on others |
-| [Redesign and organizations plan](status/plan-redesign-and-organizations.md) | The agreed redesign of every screen and how organizations are kept apart |
+| [Redesign and organizations plan](status/plan-redesign-and-organizations.md)
+- [Plan: real-world testing, browsers, dashboards, runner machine](status/plan-real-world-testing.md) | The agreed redesign of every screen and how organizations are kept apart |
 | [Cleanup audit](status/cleanup-audit.md) | Repository cleanup: done, kept on purpose, and still open |
 | [Team briefing](briefing/PerfAgent-Briefing.html) ([PDF](briefing/PerfAgent-Briefing.pdf)) | One document with every feature, screen and code area, for presenting PerfAgent |
 
