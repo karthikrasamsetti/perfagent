@@ -81,6 +81,13 @@ Each run also needs unique data, correct chaining, think time, a warm-up, a chec
 - **G3. Transaction finder and workload model:** reads access logs, analytics exports, HAR and docs, and proposes the transactions, mix and peak rate.
 - **G4. Guided mode screens** (Connect, Proposal, Answer) on top of the existing plan and runs.
 - **G5. Client-facing report and a pitch page** ("know where your site breaks before your customers do"), and a "performance health check" offer for prospects.
+  - **Done 3 December 2026 (first part):**
+    - The landing page has "No performance tester? Start with a health check": what you give, what PerfAgent works out, what you get, and **Start a guided test** and **Ask for a health check**. The hero links to it.
+    - The guided answer has **Download the report to share** (the existing HTML report).
+  - **Still open in G5:**
+    - a client-branded report layout;
+    - a written offer and pricing for the health check;
+    - a one-page summary PDF.
 
 ### R1. Prove it on a real-shaped API
 - **Practice API** shipped with PerfAgent: a small shop.

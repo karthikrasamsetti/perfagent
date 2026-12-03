@@ -383,3 +383,9 @@
   .public-instrument-readouts div + div { padding-left: 10px; }
   .public-footer-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* G5: the health check for teams without a performance tester. */
+.public-health .public-health-lead { margin: -0.6rem 0 1.6rem; max-width: 62ch; color: var(--public-muted, inherit); font-size: 1.05rem; }
+.public-health .public-actions { margin-top: 1.8rem; }
+.public-hero-note { display: inline-block; margin-top: 1.1rem; color: var(--public-accent); font-size: .98rem; text-underline-offset: 3px; }
+.public-hero-note:hover { color: #fff; }

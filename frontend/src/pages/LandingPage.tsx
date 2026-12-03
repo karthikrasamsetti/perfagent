@@ -140,6 +140,7 @@ export function LandingPage({ page, loginHandoff }: {
               <a className="public-primary" href="/demo">Try the demo <span aria-hidden="true">↗</span></a>
               <Link className="public-secondary" to="#workflow">Explore the workflow <span aria-hidden="true">↓</span></Link>
             </div>
+            <a className="public-hero-note" href="#health-check">No performance tester? Start with a health check <span aria-hidden="true">↓</span></a>
           </div>
           <div className="public-hero-art">
             <Instrument />
@@ -192,6 +193,19 @@ export function LandingPage({ page, loginHandoff }: {
             <li><strong>Code decides</strong><span>Pass or fail comes from fixed rules on measured numbers, the same on screen, in HTML and in CI.</span></li>
             <li><strong>You approve</strong><span>No load is sent until you approve the plan, and only to targets you choose.</span></li>
           </ol>
+        </section>
+        <section className="public-principle public-health public-width" id="health-check" tabIndex={-1} aria-labelledby="public-health-title">
+          <h2 id="public-health-title">No performance tester? Start with a health check.</h2>
+          <p className="public-health-lead">Give PerfAgent your site’s address. It tries every request itself, learns how your customers use the site from your own traffic, and runs the test at your busiest time. You get a plain answer, not a script.</p>
+          <ol>
+            <li><strong>You give</strong><span>The address of a test or staging copy, your API description if you have one, a test sign-in, and an access log if you want the real mix.</span></li>
+            <li><strong>PerfAgent works out</strong><span>Your main transactions and their share, the busiest minute, the sign-in and the IDs each request needs. Every request it sent is there to inspect.</span></li>
+            <li><strong>You get</strong><span>Whether your site handles its busiest time, where it starts to slow down, which requests are slowest, and what to test next, in a report you can forward.</span></li>
+          </ol>
+          <div className="public-actions">
+            <a className="public-primary" href="/guided">Start a guided test <span aria-hidden="true">↗</span></a>
+            <Link className="public-secondary" to="/sign-up">Ask for a health check <span aria-hidden="true">↗</span></Link>
+          </div>
         </section>
         <section className="public-budget public-width" aria-labelledby="public-budget-title">
           <div className="public-budget-intro">

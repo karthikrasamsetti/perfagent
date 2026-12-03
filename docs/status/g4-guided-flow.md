@@ -8,7 +8,7 @@ The workspace (Describe, Review, Verify, Run, Report) is built for performance t
 
 ## Where
 
-`/guided`: a focused page with its own slim header, outside the workspace frame. It is linked from Home and from the workspace's **New test**. In hosted workspaces the page loads like the others; starting a run follows the same rules as the workspace (blocked until the isolated runner exists).
+`/guided`: a focused page with its own slim header, outside the workspace frame. It is linked from Home and from the landing page's health-check section. In hosted workspaces the page loads like the others; starting a run follows the same rules as the workspace (blocked until the isolated runner exists).
 
 ## The three screens
 
