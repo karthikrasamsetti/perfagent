@@ -180,3 +180,22 @@ React, TypeScript, React Router and Vite implement the UI; FastAPI serves the bu
 ## Useful entry points
 
 [Planning roadmap](archive/planning-roadmap.md) · [UI field guide](guides/ui-field-guide.md) · [Integrations](guides/integrations.md) · [Architecture](reference/architecture.md) · [Feature tracker](status/feature-tracker.md) · [Screenshots](guides/screenshots.md) · [Plan review checks](../src/perfagent/planner/review.py) · [Planner](../src/perfagent/planner/planner.py) · [Review UI controller](../frontend/src/workspace/controller.js) · [External runs](../src/perfagent/api/external_runs.py) · [Release policies](../src/perfagent/api/release_policies.py)
+
+## In flight (3 December 2026, paused at the usage limit)
+
+Three helpers worked in separate git worktrees under `.claude/worktrees/`. None is merged. Each needs finishing, the full checks, then a `--no-ff` merge into `develop`, a SPA rebuild, and a refreshed screens guide.
+
+| Work | Worktree / branch | State |
+| --- | --- | --- |
+| **R2a:** wait-until and loop steps, random pick from a response list, token refresh with an OAuth2 client-credentials helper, steady-state tolerance | `agent-a104f1f28c4138a92` / `worktree-agent-a104f1f28c4138a92` | No commits. Uncommitted edits in `load_model.py`, `k6_renderer.py`, `k6.js.j2`, `k6_corr.py`, `review.py`, `ci_summary.py`, `report_evidence.py`, `run_inputs.py`, `k6_runner.py`, `practice_api/app.py`, `StepEditor.tsx`, `ReviewJourneys.tsx`, `reviewModel.ts` and `controller.js`. The SPA build in that worktree was deleted by a local build: restore it with `git checkout -- src/perfagent/web/spa` before committing. Untested. |
+| **R2b:** multipart and raw/XML bodies, cURL and JMeter import | `agent-a3df2e587e80daaac` / `worktree-agent-a3df2e587e80daaac` | Two commits: bodies, and cURL/JMeter import (backend). Uncommitted UI: `BodyType.tsx` (Review), `CurlImport.tsx` (Describe), plus wiring in `TestWorkspacePage.tsx`, `controller.js` and `spa.css`. Still to do: finish the UI, add smoke checks, write `docs/status/r2b-bodies-import.md`. |
+| **R5:** run charts | `agent-a7f0eeb4276174321` / `worktree-agent-a7f0eeb4276174321` | One commit: per-interval run series recorded, and charts in the HTML report. Uncommitted: the workspace charts in `RunCharts.tsx`, `runChartData.ts` (with a test and fixture), `runCharts.css` and `workspace/runCharts.tsx`, plus edits to `Trace.tsx`, `TestWorkspacePage.tsx` and `controller.js`. Still to do: the live-run charts, smoke checks and screenshots, and `docs/status/r5-charts.md`. |
+
+**Worktree setup:** `.venv` and `frontend/node_modules` in the worktrees are symlinks to the main repo's. Don't commit them.
+
+**Merge order:** R5 first (fewest shared files), then R2b, then R2a. `controller.js`, `TestWorkspacePage.tsx` and `StepEditor.tsx` will conflict: resolve them by hand, then rebuild the SPA.
+
+**Also new today:**
+- `develop` pushed to `f5cd915`.
+- Local commit `f5c8993` adds the `guided-connect` screenshot to `ui_smoke.cjs`.
+- The screens guide is a private claude.ai artifact (https://claude.ai/artifact/Rvf8epPRD1S7yqeZazrZ5A), built from `PERFAGENT_SCREENSHOT_DIR` captures.
