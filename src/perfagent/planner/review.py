@@ -126,7 +126,10 @@ def review_plan(model: LoadModel) -> list[Finding]:
         available: set[str] = set()
         for sti, step in enumerate(scenario.steps):
             fields = [("path", step.path), *step.headers.items(), *step.query_params.items()]
-            fields += list(_strings(step.body, "body")) if step.body else []
+            if step.body_format == "raw":
+                fields.append(("body text", step.raw_body))
+            elif step.body:
+                fields += list(_strings(step.body, "body"))
             if step.graphql_query:
                 fields.append(("GraphQL query", step.graphql_query))
             check_headers(si, sti, available)
@@ -182,7 +185,7 @@ def review_plan(model: LoadModel) -> list[Finding]:
         columns = set(model.data_file.fields)
         for si, scenario in enumerate(model.scenarios):
             for sti, step in enumerate(scenario.setup_steps):
-                text = json.dumps(step.body or {}) + step.path + json.dumps(step.headers)
+                text = (step.raw_body if step.body_format == "raw" else json.dumps(step.body or {})) + step.path + json.dumps(step.headers)
                 if any("${" + column + "}" in text for column in columns):
                     findings.append(Finding(
                         "warning", "run_once_shared_account",

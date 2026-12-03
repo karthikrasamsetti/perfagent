@@ -87,6 +87,10 @@ def _prepare_scenarios(model: LoadModel) -> list[dict]:
                 "path": st.path,
                 "body": st.body,
                 "body_format": st.body_format,
+                "raw_body": st.raw_body,
+                "content_type": st.content_type,
+                "files": [{"field": part.field, "filename": part.filename, "content_type": part.content_type,
+                           "content": part.content, "encoding": part.encoding} for part in st.files],
                 "graphql": st.graphql_query or "",
                 "extract": [{"var": e.var, "source": e.source, "path": e.path} for e in st.extract],
                 "checks": [{"kind": a.kind, "op": a.op, "path": a.path, "value": a.value}

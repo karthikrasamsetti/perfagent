@@ -65,6 +65,24 @@ async function main(){
      pipeline_url:'https://dev.azure.com/example/project/_build/results?buildId=10'}}));
    return;
   }
+  if(pathname==='/api/import-endpoints'&&req.method==='POST'){
+   let multipart='';for await(const chunk of req)multipart+=chunk;
+   const isCurl=multipart.includes('filename="commands.curl"')&&multipart.includes('curl http://fixture.test/quote');
+   const isJmeter=multipart.includes('filename="sample.jmx"')&&multipart.includes('<jmeterTestPlan/>');
+   const result=isCurl?{source:'curl',base_url:'http://fixture.test',endpoints:[{
+     method:'POST',path:'/quote',body_format:'raw',raw_body:'<quote/>',content_type:'application/xml',
+     query_params:{lang:'en'},secret_headers:{Authorization:'Bearer fixture-import-secret'},
+     secret_headers_shown:{Authorization:'Bearer •••'},
+   }]}:isJmeter?{source:'jmeter',endpoints:[{method:'POST',path:'/receipt',body_format:'multipart',
+     files:[{field:'file',filename:'sample.pdf',content_type:'application/pdf',content:'fixture'}]}],
+     suggested_load:{users:4,duration_seconds:30,ramp_up_seconds:5},
+     warnings:['Replace sample files before running.'],
+   }:{detail:'Expected a cURL or JMeter import'};
+   res.statusCode=isCurl||isJmeter?200:422;
+   res.setHeader('Content-Type','application/json');
+   res.end(JSON.stringify(result));
+   return;
+  }
   let body={};if(['POST','PUT'].includes(req.method)){let raw='';for await(const chunk of req)raw+=chunk;body=raw?JSON.parse(raw):{};}
   const url=new URL(req.url,'http://localhost'),p=url.pathname;let data={};
   if(p==='/api/projects'){
@@ -573,6 +591,31 @@ async function main(){
  if(spaMode){
    await check('Describe puts requests before workload and offers a keyboard-accessible import',
      "Boolean(document.getElementById('endpoints').compareDocumentPosition(document.getElementById('draftSchedule'))&Node.DOCUMENT_POSITION_FOLLOWING)&&document.getElementById('impdz').tagName==='BUTTON'");
+   await evaluate(`(()=>{
+     const toggle=document.getElementById('curlImportToggle');toggle.closest('details').open=true;toggle.click();
+   })()`);await pause(50);
+   await evaluate(`(()=>{
+     const el=document.getElementById('curlImportText');
+     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,'curl http://fixture.test/quote');
+     el.dispatchEvent(new Event('input',{bubbles:true}));
+   })()`);await pause(50);
+   await evaluate("document.getElementById('curlImportBtn').click()");await pause(250);
+   await check('Describe imports cURL without showing the saved authorization value', `(()=>{
+     const [request]=readEndpoints();
+     return !document.getElementById('curlImportText')&&request.raw_body==='<quote/>'&&request.query_params.lang==='en'&&
+       request.secret_headers.Authorization==='Bearer fixture-import-secret'&&!document.getElementById('endpoints').textContent.includes('fixture-import-secret');
+   })()`);
+   await evaluate(`(()=>{
+     const input=document.getElementById('importFile'), transfer=new DataTransfer();
+     transfer.items.add(new File(['<jmeterTestPlan/>'],'sample.jmx',{type:'application/xml'}));
+     input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+   })()`);await pause(250);
+   await check('Describe imports JMeter requests and separates applied load from migration notes', `(()=>{
+     const [request]=readEndpoints(), notice=document.getElementById('importInfo').textContent;
+     return request.body_format==='multipart'&&request.files[0].filename==='sample.pdf'&&
+       document.getElementById('maxUsers').value==='4'&&notice.includes('Review these JMeter settings')&&notice.includes('Replace sample files');
+   })()`);
+   await evaluate("document.getElementById('endpoints').replaceChildren();document.getElementById('importInfo').style.display='none';for(const id of ['maxUsers','duration'])document.getElementById(id).value=document.getElementById(id).defaultValue;document.getElementById('impdz').closest('details').open=false");
    await capture('describe-redesign');
    await evaluate(`document.getElementById('target').value='http://fixture.test';addEndpoint('POST','/orders',JSON.stringify({sku:'A1'}))`);
    await evaluate("document.querySelector('#explorePanel input[value=production]').click()");await pause(50);
@@ -692,6 +735,22 @@ async function main(){
      steps.every(step=>step.querySelector('.status-dot')&&['ok','warning','error'].includes(step.dataset.status))&&
      document.getElementById('review-step-0:0').getAttribute('aria-current')==='true'&&
      document.querySelector('.review-step-editor').offsetWidth>0&&document.querySelectorAll('.review-editor #reviewStepName').length===0;
+ })()`);
+ await check('Review switches from XML to multipart and keeps imported authorization hidden', `(async()=>{
+   const steps=planModel.scenarios[0].steps, original=structuredClone(steps[0]);
+   try {
+     steps[0]={name:'Send request',method:'POST',path:'/receipt',body_format:'raw',raw_body:'<receipt/>',
+       content_type:'application/xml',headers:{Authorization:'Bearer fixture-import-secret',Accept:'application/xml'}};
+     renderPlanForm();await reviewTick();
+     document.getElementById('review-step-0:0').click();await reviewTick();
+     const editor=document.querySelector('.review-step-editor');
+     const raw=document.getElementById('reviewRawBody').value==='<receipt/>'&&document.getElementById('reviewRawType').value==='application/xml';
+     const hidden=[...editor.querySelectorAll('input, textarea')].every(input=>!input.value.includes('fixture-import-secret'));
+     const format=document.getElementById('reviewBodyFormat');
+     format.value='multipart';format.dispatchEvent(new Event('change',{bubbles:true}));await reviewTick();
+     return raw&&hidden&&steps[0].body_format==='multipart'&&!steps[0].raw_body&&
+       document.querySelector('.review-files legend').textContent==='Files sent with this request';
+   } finally { steps[0]=original;renderPlanForm();await reviewTick() }
  })()`);
  await check('Review explains dataset and response values as chips in journey order', `(async()=>{
    const steps=planModel.scenarios[0].steps;

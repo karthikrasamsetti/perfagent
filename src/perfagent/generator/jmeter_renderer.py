@@ -57,7 +57,10 @@ def _http_sampler(step, base_host: str, base_path: str, scheme: str) -> str:
     path = _gen_to_jmeter(step.path)
     body = ""
     post_bodyraw = "false"
-    if step.body:
+    if step.body_format == "raw" and step.raw_body:
+        post_bodyraw = "true"
+        body = escape(_gen_to_jmeter(step.raw_body))
+    elif step.body:
         post_bodyraw = "true"
         body = escape(_gen_to_jmeter(_j.dumps(step.body)))
     assertions = _response_assertions(step)

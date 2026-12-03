@@ -371,10 +371,32 @@ function addEndpoint(method="GET",path="",body="", evidence=null){
   d.importEvidence=evidence;
   pathInput.value=path;
   bodyInput.value=body;
+  if(evidence){
+    if(evidence.query_params&&Object.keys(evidence.query_params).length) d.querySelector('.draftQuery').value=JSON.stringify(evidence.query_params);
+    if(evidence.headers&&Object.keys(evidence.headers).length) d.querySelector('.draftHeaders').value=JSON.stringify(evidence.headers);
+    const notes=importedRequestNotes(evidence);
+    if(notes.length){
+      const note=document.createElement('p'); note.className='hint endpoint-import-note';
+      note.textContent=notes.join(' · ');
+      d.querySelector('details').before(note);
+    }
+  }
   d.querySelector('select').setAttribute('aria-label', 'HTTP method');
   document.getElementById('endpoints').appendChild(d);
 }
 
+
+/** Plain words for what an imported request sends beyond its path and JSON body. */
+function importedRequestNotes(e){
+  const notes=[];
+  if(e.body_format==='raw') notes.push('Sends '+(e.content_type||'text/plain')+' text; edit it in Review');
+  if(e.body_format==='form') notes.push('Sends a URL-encoded form');
+  if(e.body_format==='multipart') notes.push('File upload: '+(e.files||[]).map(f=>f.field+' ('+f.filename+')').join(', ')+(e.example_body&&Object.keys(e.example_body).length?' with text fields':''));
+  const hidden=Object.entries(e.secret_headers_shown||{});
+  if(hidden.length) notes.push('Also sends '+hidden.map(([k,v])=>k+': '+v).join(', '));
+  if(e.extract&&e.extract.length) notes.push('Saves '+e.extract.map(x=>x.var).join(', ')+' for later steps');
+  return notes;
+}
 
 /* ---------- body editor modal + AI dynamize ---------- */
 let _bodyTargetInput = null;
@@ -497,7 +519,9 @@ function readEndpoints(){
     const ep={method,path};
     const imported=d.importEvidence;
     if(imported && imported.method===method && imported.path===path){
-      for(const key of ["description","evidence_source","expected_statuses","response_fields","call_count","correlations"]) if(imported[key]!=null) ep[key]=imported[key];
+      for(const key of ["description","evidence_source","expected_statuses","response_fields","call_count","correlations",
+        "body_format","raw_body","content_type","files","extract","secret_headers"]) if(imported[key]!=null) ep[key]=imported[key];
+      if(imported.assertions&&imported.assertions.length) ep.assertions=[...imported.assertions];
     }
     for(const [key,selector] of [['query_params','.draftQuery'],['headers','.draftHeaders']]){
       const raw=d.querySelector(selector).value.trim();
@@ -506,7 +530,7 @@ function readEndpoints(){
       if(!fields||Array.isArray(fields)||typeof fields!=='object'||Object.values(fields).some(v=>typeof v!=='string'))throw Error(key+' must contain string values.');
       ep[key]=fields;
     }
-    if(jsonPath) ep.assertions=[{kind:'json_path',op:'exists',path:jsonPath}];
+    if(jsonPath) (ep.assertions??=[]).push({kind:'json_path',op:'exists',path:jsonPath});
     const expected=d.querySelector(".draftStatus").value;
     if(expected){if(!/^[1-5][0-9]{2}$/.test(expected))throw Error("Enter an HTTP status between 100 and 599.");(ep.assertions??=[]).push({kind:"status",op:"eq",value:expected});}
     if(bodyRaw){ try{ep.example_body=JSON.parse(bodyRaw)}catch(e){throw new Error(`Body for ${method} ${path} isn't valid JSON: ${e.message}`)} }
@@ -1440,9 +1464,11 @@ async function previewRequests(){
     j.steps.forEach(s=>{
       h+='<div class="pv-step"><div style="font-size:12.5px"><span class="stp-m '+esc(s.method)+'">'+esc(s.method)+'</span> <b>'+esc(s.path)+'</b> <span class="muted">· '+esc(s.scenario)+'</span>'+
          (s.dynamic?'':' <span class="muted">· the same every time</span>')+'</div>';
+      if(s.content_type) h+='<p class="hint">Content type · '+esc(s.content_type)+'</p>';
+      if(s.files?.length) h+='<p class="hint">Files · '+s.files.map(f=>esc(f.field+' ('+f.filename+')')).join(', ')+'</p>';
       s.requests.forEach((q,index)=>{
         h+='<div class="pv-req"><div class="pv-url">'+(s.dynamic?'Iteration '+(index+1)+' · ':'')+esc(q.method)+' '+esc(q.url)+(q.row_number?' <span class="muted" style="font-weight:400">· data row '+q.row_number+'</span>':'')+'</div>'+
-           (q.body?'<pre>'+esc(JSON.stringify(q.body,null,2))+'</pre>':'')+'</div>';
+           (q.body?'<pre>'+esc(s.body_format==='raw'?q.body:JSON.stringify(q.body,null,2))+'</pre>':'')+'</div>';
       });
       if(s.run_time_values.length) h+='<div class="muted" style="font-size:12px">Filled in while the test runs (from an earlier response): '+s.run_time_values.map(v=>'<code class="k">'+esc(v)+'</code>').join(' ')+'</div>';
       if(s.undefined.length) h+='<div class="note warn" style="margin-top:6px">⚠ No source for '+s.undefined.map(v=>'<code class="k">'+esc(v)+'</code>').join(' ')+' — it would be sent empty. Pick a data-file column or another source for it.</div>';
@@ -3746,25 +3772,65 @@ function loadScriptHistory(){
 
 /* ---------- import endpoints ---------- */
 async function importEndpoints(){
-  const input=document.getElementById('importFile'); const info=document.getElementById('importInfo');
-  if(!input.files||!input.files.length) return;
-  const fd=new FormData(); fd.append('file',input.files[0]);
-  info.style.display='flex'; info.className='note info'; info.textContent='Importing…';
+  const input=document.getElementById('importFile');
+  const file=input.files?.[0];
+  if(!file) return;
+  input.value='';
+  await runImport(file,file.name);
+}
+/** Import pasted curl commands (R2) the same way as an imported file. Resolves true on success. */
+export function importCurlText(text){
+  return runImport(new Blob([text],{type:'text/plain'}),'commands.curl');
+}
+const SOURCE_LABEL={openapi:'OpenAPI',postman:'Postman',har:'HAR',curl:'curl commands',jmeter:'JMeter plan'};
+function applySuggestedLoad(load){
+  const applied=[];
+  const suggested=[];
+  if(document.getElementById('draftSchedule').value==='users'){
+    if(load.users){
+      document.getElementById('maxUsers').value=String(load.users);
+      applied.push(load.users+' users');
+    }
+    if(load.duration_seconds>=3){
+      document.getElementById('duration').value=String(load.duration_seconds);
+      for(const id of ['draftRampUp','draftHold','draftRampDown']) document.getElementById(id).value='';
+      applied.push(load.duration_seconds+' s total duration');
+    }
+    updateDescribeWorkload();
+  }
+  if(load.ramp_up_seconds) suggested.push(load.ramp_up_seconds+' s ramp-up');
+  if(load.iterations_per_user) suggested.push(load.iterations_per_user+' iterations per user');
+  return [
+    applied.length?'Set from JMeter: '+applied.join(', ')+'.':'',
+    suggested.length?'Review these JMeter settings before running: '+suggested.join(', ')+'.':'',
+  ].filter(Boolean).join(' ');
+}
+async function runImport(file,filename){
+  const info=document.getElementById('importInfo');
+  const target=document.getElementById('target');
+  const endpoints=document.getElementById('endpoints');
+  if(info.getAttribute('aria-busy')==='true') return false;
+  const fd=new FormData(); fd.append('file',file,filename);
+  info.style.display='block'; info.className='note info'; info.textContent='Importing…';
+  info.setAttribute('aria-busy','true');
   try{
     const r=await fetch('/api/import-endpoints',{method:'POST',body:fd});
     const j=await r.json(); if(!r.ok) throw new Error(j.detail||'import failed');
-    // set target if we found one
-    if(j.base_url){ document.getElementById('target').value=j.base_url; }
-    // clear existing endpoints and add imported
-    document.getElementById('endpoints').innerHTML='';
+    if(!target.isConnected||!endpoints.isConnected) return false;
+    if(!Array.isArray(j.endpoints)||!j.endpoints.length) throw new Error('This file contains no supported requests.');
+    if(j.base_url) target.value=j.base_url;
+    endpoints.replaceChildren();
     (j.endpoints||[]).forEach(e=>addEndpoint(e.method, e.path, e.example_body?JSON.stringify(e.example_body):'',e));
     info.className='note ok';
-    let msg=`📥 Imported <b>${j.endpoints.length}</b> endpoints from ${j.source}`;
+    let msg=`Imported <b>${j.endpoints.length}</b> requests from ${esc(SOURCE_LABEL[j.source]||j.source)}`;
     if(j.base_url) msg+=` · target set to <code class="k">${esc(j.base_url)}</code>`;
+    const load=j.suggested_load?applySuggestedLoad(j.suggested_load):'';
+    if(load) msg+=`<br>${esc(load)}`;
     if(j.warnings&&j.warnings.length) msg+=`<br><span class="muted">${esc(j.warnings.join('; '))}</span>`;
     info.innerHTML=msg;
-    document.getElementById('impdz').textContent='📥 '+input.files[0].name+' — click to re-import';
-  }catch(e){ info.className='note err'; info.textContent='Import error: '+e.message; }
+    return true;
+  }catch(e){ info.className='note err'; info.textContent='Import error: '+e.message; return false; }
+  finally{ info.removeAttribute('aria-busy'); }
 }
 
 /* ---------- custom headers ---------- */

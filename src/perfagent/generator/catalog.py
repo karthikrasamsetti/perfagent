@@ -65,6 +65,7 @@ TOOLS: dict[str, ToolInfo] = {
             "Plan headers (including authorization) and data files are not added; add an "
             "HTTP Header Manager and a CSV Data Set Config.",
             "Think time is not added between steps.",
+            "File uploads (multipart bodies) are not translated; the step sends no file.",
             "Ramp-up uses one linear ramp over 20% of the duration instead of the plan's stages.",
             "JSON field checks become 'response contains' text checks; response-time, "
             "not-contains and comparison checks are skipped.",
@@ -84,6 +85,7 @@ TOOLS: dict[str, ToolInfo] = {
             "Injection is one ramp over 20% of the duration instead of the plan's stages.",
             "Only status, 'body contains' and JSON-equals checks are translated.",
             "Pass/fail rules (thresholds) are not added as Gatling assertions.",
+            "File uploads (multipart bodies) are not translated; the step sends no file.",
         ),
     ),
 }

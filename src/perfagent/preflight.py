@@ -35,6 +35,11 @@ def _fill_body(body: dict | None, row: dict | None) -> dict | None:
     return resolve(body, row)
 
 
+def _file_bytes(part) -> bytes:
+    import base64
+    return base64.b64decode(part.content) if part.encoding == "base64" else part.content.encode()
+
+
 def preflight(model: LoadModel, sample_row: dict | None = None,
               timeout: float = 5.0) -> dict:
     """Send one request per unique endpoint. Returns a summary with per-endpoint status."""
@@ -68,6 +73,17 @@ def preflight(model: LoadModel, sample_row: dict | None = None,
                     resp = client.request(method, url, headers=req_headers)
                 elif st.body_format == "form":
                     resp = client.request(method, url, headers=req_headers, data=body or {})
+                elif st.body_format == "raw":
+                    req_headers.setdefault("Content-Type", st.content_type or "text/plain")
+                    resp = client.request(method, url, headers=req_headers,
+                                          content=_fill_placeholders(st.raw_body, sample_row))
+                elif st.body_format == "multipart":
+                    req_headers = {k: v for k, v in req_headers.items() if k.lower() != "content-type"}
+                    files = [(part.field, (part.filename, _file_bytes(part), part.content_type))
+                             for part in st.files]
+                    resp = client.request(method, url, headers=req_headers,
+                                          data={k: str(v) for k, v in (body or {}).items()},
+                                          files=files or None)
                 else:
                     req_headers.setdefault("Content-Type", "application/json")
                     resp = client.request(method, url, headers=req_headers,

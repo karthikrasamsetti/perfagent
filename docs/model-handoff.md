@@ -188,11 +188,14 @@ Claude left three feature branches in separate worktrees under `.claude/worktree
 | Work | Worktree / branch | State |
 | --- | --- | --- |
 | **R2a:** wait-until and loop steps, random pick from a response list, token refresh with an OAuth2 client-credentials helper, steady-state tolerance | `agent-a104f1f28c4138a92` / `worktree-agent-a104f1f28c4138a92` | No commits. Uncommitted edits in `load_model.py`, `k6_renderer.py`, `k6.js.j2`, `k6_corr.py`, `review.py`, `ci_summary.py`, `report_evidence.py`, `run_inputs.py`, `k6_runner.py`, `practice_api/app.py`, `StepEditor.tsx`, `ReviewJourneys.tsx`, `reviewModel.ts` and `controller.js`. The SPA build in that worktree was deleted by a local build: restore it with `git checkout -- src/perfagent/web/spa` before committing. Untested. |
-| **R2b:** multipart and raw/XML bodies, cURL and JMeter import | `agent-a3df2e587e80daaac` / `worktree-agent-a3df2e587e80daaac` | Two commits: bodies, and cURL/JMeter import (backend). Uncommitted UI: `BodyType.tsx` (Review), `CurlImport.tsx` (Describe), plus wiring in `TestWorkspacePage.tsx`, `controller.js` and `spa.css`. Still to do: finish the UI, add smoke checks, write `docs/status/r2b-bodies-import.md`. |
 
 **Worktree setup:** `.venv` and `frontend/node_modules` in the worktrees are symlinks to the main repo's. Don't commit them.
 
 **Merge order:** R5 is integrated first, followed by R2b and R2a. `controller.js`, `TestWorkspacePage.tsx` and `StepEditor.tsx` will conflict: resolve them by hand, then rebuild the SPA.
+
+### R2b request bodies and imports
+
+Describe imports cURL and JMeter. Review supports multipart uploads, raw text, and XML with a traffic-free request preview. The practice-shop acceptance test checks both a receipt upload and an XML shipping quote. See [R2b request coverage](status/r2b-bodies-import.md).
 
 ### R5 run charts
 

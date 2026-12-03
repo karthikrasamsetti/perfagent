@@ -547,6 +547,10 @@ tbody tr:hover { background: #f8f6ff; }
 .describe-endpoints .endpoint { padding: .75rem; background: #f5f7fb; border-radius: .7rem; }
 .describe-endpoints .endpoint details > label { display: block; margin-top: .5rem; }
 .describe-endpoints .endpoint details > p { margin: .35rem 0 0; }
+.describe-endpoints .endpoint .endpoint-import-note { grid-column: 1 / -1; margin: 0; }
+.describe-endpoints .curl-import { flex-basis: 100%; display: grid; gap: .4rem; padding: .75rem; background: #f5f7fb; border-radius: .7rem; }
+.describe-endpoints .curl-import textarea { font-family: var(--pa-font-mono, ui-monospace, monospace); font-size: 13px; }
+.describe-endpoints .curl-import .btnrow { margin-top: 0; }
 #modeManual > .btnrow:has(#planBtn) { border-top: 1px solid var(--line); padding-top: 1rem; }
 .review-guide { border: 0; border-inline-start: 3px solid var(--teal-ring); border-radius: 0; padding-block: .35rem; }
 .review-guide p { font-size: 14px; }
@@ -1090,3 +1094,14 @@ dialog.execution-dialog {
 .execution-dialog .btnrow { position: sticky; bottom: 0; padding-top: .6rem; background: var(--card); }
 
 .report-body > .kpi-grid { margin-block: 1rem .25rem; }
+
+.review-body-type { display: grid; gap: .5rem; margin-block: .75rem; }
+.review-raw-body, .review-files { display: grid; gap: .75rem; min-width: 0; }
+.review-body-type label { display: grid; gap: .25rem; }
+.review-files { padding: .85rem; border: 1px solid var(--line); border-radius: .7rem; }
+.review-file-row { align-items: start; }
+.review-file-text { grid-column: 1 / -1; min-height: 4rem; }
+.review-file-actions { justify-self: start; }
+@media (max-width: 600px) {
+  .review-file-row { grid-template-columns: minmax(0, 1fr); }
+}

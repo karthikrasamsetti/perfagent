@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from perfagent.contracts.load_model import Assertion, ExecutorOptions, HttpMethod, LoadProfile, LoadProfileType, Scenario, Stage, Threshold
+from perfagent.contracts.load_model import Assertion, Extract, ExecutorOptions, FilePart, HttpMethod, LoadProfile, LoadProfileType, Scenario, Stage, Threshold
 
 
 class DetectedCorrelation(BaseModel):
@@ -47,11 +47,30 @@ class EndpointSpec(BaseModel):
 
     headers: dict[str, str] = Field(default_factory=dict)
     query_params: dict[str, str] = Field(default_factory=dict)
+    # How the body is sent, as imported (cURL or JMeter). Left out, the plan sends JSON.
+    body_format: Literal["json", "form", "multipart", "raw"] | None = None
+    raw_body: str = Field(default="", max_length=200_000)
+    content_type: str = Field(default="", max_length=200)
+    files: list[FilePart] = Field(default_factory=list, max_length=10)
+    extract: list[Extract] | None = Field(
+        default=None, max_length=20,
+        description="Values to capture from this response, as imported (e.g. a JMeter extractor).")
     evidence_source: Literal["openapi", "postman", "har"] | None = None
     expected_statuses: list[int] | None = Field(default=None, max_length=20)
     response_fields: list[str] | None = Field(default=None, max_length=50)
     call_count: int | None = Field(default=None, ge=1, le=10_000_000)
     correlations: list[DetectedCorrelation] | None = Field(default=None, max_length=20)
+
+    @model_validator(mode="before")
+    @classmethod
+    def merge_secret_headers(cls, data):
+        """cURL and JMeter imports return sign-in headers apart, so screens can mask them.
+        They are sent like any other header; a header typed by the user wins."""
+        if isinstance(data, dict) and isinstance(data.get("secret_headers"), dict):
+            data = dict(data)
+            data["headers"] = {**data.pop("secret_headers"), **(data.get("headers") or {})}
+            data.pop("secret_headers_shown", None)
+        return data
 
     @field_validator("expected_statuses")
     @classmethod

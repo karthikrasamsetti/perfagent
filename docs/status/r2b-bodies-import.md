@@ -1,0 +1,9 @@
+# Request bodies and imports
+
+In **Describe → Requests in this journey → Import requests or a test**, paste one or more cURL commands copied as bash from a browser, or choose a JMeter `.jmx` file. The parser fills the request list, query parameters, and headers without executing the commands or making requests to the target. JMeter load settings that still need review appear with the migration notes. Plans target one origin, so requests to additional origins are skipped and listed in the import notice.
+
+In **Review → Requests and checks**, select a request that sends a body. **How the body is sent** offers JSON, URL-encoded form fields, multipart file upload, and raw text or XML. For multipart requests, check the form field name, filename, and content type. Each inline file is limited to 256 KB and stored with the plan and generated script, so use sample files. For raw text, enter the content type and payload. A raw-body field can use a data-file column or a value captured by an earlier request. Preview shows the resolved sample or file metadata without sending traffic.
+
+cURL and JMeter imports preserve static sign-in headers for replay. Advanced request options hide the saved values and let you remove or replace them. Use test credentials and review artifacts before sharing them. Imported file paths refer to the original machine, so the parser inserts sample content where appropriate. Replace the samples before executing. JMeter custom code and controllers that have no supported mapping appear in the warnings. Confirm the target, checks and schedule in Review before approving.
+
+The loopback practice-shop acceptance test creates an order, uploads a base64-encoded receipt with a text note, and requests an XML shipping quote. It checks the generated k6 verdict and compares the request counts with the counts recorded by the practice shop.

@@ -224,8 +224,24 @@ def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEAD
             lines.append(f"      const res = http.del({url}, null, {params_obj});")
     else:
         gql = getattr(step, "graphql_query", "") or ""
-        form = getattr(step, "body_format", "json") == "form"
-        if gql:
+        body_format = getattr(step, "body_format", "json")
+        form = body_format == "form"
+        content_type = "application/x-www-form-urlencoded" if form else "application/json"
+        if body_format == "multipart" and not gql:
+            # multipart/form-data: text fields plus files; k6 writes the boundary itself,
+            # so no Content-Type is set here.
+            be = body_expr(step.body, cap, has_data)
+            files = "[" + ", ".join(
+                f"[{json.dumps(part.field)}, http.file(perfagentFileData({json.dumps(part.content)}, "
+                f"{json.dumps(part.encoding)}), {json.dumps(part.filename)}, {json.dumps(part.content_type)})]"
+                for part in step.files) + "]"
+            lines.append(f"      const payload = perfagentMultipart({be}, {files});")
+            content_type = None
+        elif body_format == "raw" and not gql:
+            raw = path_expr(step.raw_body or "", cap, has_data)
+            lines.append(f"      const payload = `{raw}`;")
+            content_type = step.content_type or "text/plain"
+        elif gql:
             # GraphQL: body is {query, variables} — variables come from step.body
             vars_expr = body_expr(step.body, cap, has_data) if step.body else "{}"
             lines.append(
@@ -237,9 +253,13 @@ def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEAD
         else:
             be = body_expr(step.body, cap, has_data)
             lines.append(f"      const payload = JSON.stringify({be});")
-        content_type = "application/x-www-form-urlencoded" if form else "application/json"
-        base_hdr = f"{{ 'Content-Type': '{content_type}' }}"
+        base_hdr = f"{{ 'Content-Type': {json.dumps(content_type)} }}" if content_type else "{}"
+        if content_type in ("application/json", "application/x-www-form-urlencoded"):
+            base_hdr = f"{{ 'Content-Type': '{content_type}' }}"  # long-standing exact form
         merged = base_hdr if not hdr else f"Object.assign({base_hdr}, {hdr})"
+        if content_type is None:
+            # A Content-Type from the test's headers would break the multipart boundary.
+            merged = f"perfagentNoContentType({merged})"
         lines.append(f"      const params = {{ headers: {merged}, {tags} }};")
         lines.append(f"      const res = http.{ml}({url}, payload, params);")
 
@@ -380,6 +400,33 @@ FORM_HELPER = """function perfagentForm(fields) {
 }"""
 
 
+MULTIPART_HELPER = """function perfagentFileData(content, encoding) {
+  // Inline file content from the plan: text, or base64 for binary files.
+  return encoding === 'base64' ? perfagentEncoding.b64decode(content, 'std') : content;
+}
+function perfagentMultipart(fields, files) {
+  // multipart/form-data body: text fields as strings, then each file.
+  const body = {};
+  Object.keys(fields).forEach(function (key) {
+    const value = fields[key];
+    body[key] = value === undefined || value === null ? '' : String(value);
+  });
+  files.forEach(function (part) { body[part[0]] = part[1]; });
+  return body;
+}
+function perfagentNoContentType(headers) {
+  const out = {};
+  Object.keys(headers).forEach(function (key) {
+    if (key.toLowerCase() !== 'content-type') out[key] = headers[key];
+  });
+  return out;
+}"""
+
+
+def _sends_body(step) -> bool:
+    return step.method.value not in ("GET", "HEAD", "OPTIONS", "DELETE") and not step.graphql_query
+
+
 def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     data_on = uses_data(model)
     corr_on = uses_correlation(model)
@@ -474,6 +521,10 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     if any(step.body_format == "form" for sc in model.scenarios for step in sc.steps
            if step.method.value not in ("GET", "DELETE") and not step.graphql_query):
         decl_parts.append(FORM_HELPER)
+    if any(step.body_format == "multipart" and _sends_body(step)
+           for sc in model.scenarios for step in sc.steps):
+        decl_parts.append("import perfagentEncoding from 'k6/encoding';")
+        decl_parts.append(MULTIPART_HELPER)
     header_decls = ("\n".join(decl_parts) + "\n") if decl_parts else ""
 
     template = _env.get_template("k6.js.j2")

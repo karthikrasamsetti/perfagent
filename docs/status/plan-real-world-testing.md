@@ -98,6 +98,9 @@ Each run also needs unique data, correct chaining, think time, a warm-up, a chec
 - **Pilot on one of your real staging APIs** (your choice of target), one user first, then a small load.
 
 ### R2. Complex request coverage
+
+Multipart uploads, raw and XML bodies, cURL paste, and JMeter file import are integrated. See [R2b implementation and coverage](r2b-bodies-import.md).
+
 **Found by G4:** with a requests-per-second target, the exact steady-state request count fails multi-step journeys with think time by a few requests. Allow about one journey's requests per in-flight user, or prefer journeys per second (the guided flow and transactions already do).
 
 **Found by G1, both fixed on 2 December 2026:**

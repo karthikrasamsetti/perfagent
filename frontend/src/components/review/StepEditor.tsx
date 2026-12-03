@@ -5,9 +5,11 @@ import {
   type Assertion, type Capture, type Journey, type PlanStep, type StepInsight,
 } from '../../workspace/reviewModel'
 import { DraftInput } from './DraftInput'
+import { BodyType, setBodyFormat } from './BodyType'
 import { RequestData } from './RequestData'
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
+const secretHeader = (key: string) => /(?:token|secret|api[-_]?key|session|password|auth)|^cookie$/i.test(key)
 const validName = (name: string) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)
 
 export function openConnectionOptions() {
@@ -41,6 +43,10 @@ export function StepEditor({ state, si, sti, insight }: Props) {
     checks: provenance(labels?.checks, original?.assertions || [], step.assertions || []),
   }
   const headers = Object.keys(state.headers)
+  const requestHeaders = Object.fromEntries(Object.entries(step.headers || {}).filter(([name]) => !secretHeader(name)))
+  const protectedHeaders = Object.entries(step.headers || {}).filter(([name]) => secretHeader(name))
+  const requestOptions = { headers: requestHeaders, query_params: step.query_params || {} }
+  const sendsBody = !['GET', 'DELETE', 'HEAD', 'OPTIONS'].includes(step.method || 'GET')
   const think = journey.think_time || { min_seconds: 1, max_seconds: 3 }
   const totalWeight = plan.scenarios.reduce((sum, item) => sum + (item.weight || 0), 0) || 1
 
@@ -99,20 +105,32 @@ export function StepEditor({ state, si, sti, insight }: Props) {
       <h5>What it sends</h5>
       <details><summary>Request execution options</summary>
         {(['query_params','headers'] as const).map(field=><label key={field}>{field==='headers'?'Request headers':'Query parameters'} (JSON object)
-          <textarea key={JSON.stringify(step[field] || {})} defaultValue={JSON.stringify(step[field]||{})} onBlur={event=>{
+          <textarea key={JSON.stringify(requestOptions[field])} defaultValue={JSON.stringify(requestOptions[field])} onBlur={event=>{
             try {
               const fields=JSON.parse(event.currentTarget.value||'{}')
               if(!fields||Array.isArray(fields)||typeof fields!=='object'||Object.values(fields).some(v=>typeof v!=='string'))throw Error()
               event.currentTarget.setCustomValidity('')
-              editStep(current=>{current[field]=fields})
+              editStep(current=>{
+                if(field==='headers'){
+                  const names=new Set(Object.keys(fields).map(name=>name.toLowerCase()))
+                  const protectedEntries=Object.entries(current.headers || {}).filter(([name])=>secretHeader(name)&&!names.has(name.toLowerCase()))
+                  current.headers={...Object.fromEntries(protectedEntries),...fields}
+                }else current[field]=fields
+              })
             } catch {event.currentTarget.setCustomValidity('Enter a JSON object with text values.');event.currentTarget.reportValidity()}
           }}/></label>)}
         <label>Pause after this step (seconds, overrides journey pause)<DraftInput type="number" min="0" step="any" value={String(step.think_time?.min_seconds??'')} onCommit={text=>editStep(current=>{
           if(!text.trim())delete current.think_time
           else if(Number.isFinite(Number(text))&&Number(text)>=0)current.think_time={min_seconds:Number(text),max_seconds:Number(text)}
         })}/></label>
-        <label>Body encoding<select value={step.body_format || 'json'} onChange={event=>editStep(current=>{current.body_format=event.target.value as 'json'|'form'})}>
-          <option value="json">JSON</option><option value="form">URL-encoded form</option></select></label>
+        {protectedHeaders.map(([name]) => <label key={name}>{name} (saved value hidden)
+          <input type="password" autoComplete="off" placeholder="Enter a replacement value" onBlur={event => {
+            const value = event.currentTarget.value
+            event.currentTarget.value = ''
+            if (value) editStep(current => { current.headers = { ...current.headers, [name]: value } })
+          }} />
+          <button type="button" className="btn ghost sm" onClick={() => editStep(current => { delete current.headers?.[name] })}>Remove {name}</button>
+        </label>)}
         <label>How often this request runs<select value={step.run_once ? 'test' : step.once_per_user ? 'user' : 'every'}
           aria-describedby={`stepRepeatHelp-${si}-${sti}`}
           onChange={event=>editStep(current=>{
@@ -135,7 +153,8 @@ export function StepEditor({ state, si, sti, insight }: Props) {
           else if(Number.isInteger(Number(text)) && Number(text)>=1 && Number(text)<=600) model.request_timeout_seconds=Number(text)
         })}/></label>
       </details>
-      <RequestData key={si + ':' + sti} plan={plan} si={si} sti={sti} dataColumns={state.dataColumns} dataFileId={state.dataFileId} />
+      {sendsBody && <BodyType key={si + ':' + sti} si={si} sti={sti} step={step} />}
+      {step.body_format !== 'raw' && <RequestData key={si + ':' + sti} plan={plan} si={si} sti={sti} dataColumns={state.dataColumns} dataFileId={state.dataFileId} />}
       {origin.body && <small className="review-source">Request body · {origin.body}</small>}
     </div>
 
@@ -190,6 +209,7 @@ export function StepEditor({ state, si, sti, insight }: Props) {
         <textarea className="review-json" aria-label="GraphQL query" value={step.graphql_query} onChange={event => editStep(current => { current.graphql_query = event.target.value })} />
         <button type="button" className="btn ghost sm" onClick={() => editStep(current => { current.graphql_query = '' })}>Stop sending as GraphQL</button>
       </> : <button type="button" className="btn ghost sm" onClick={() => editStep(current => {
+        setBodyFormat(current, 'json')
         current.graphql_query = 'query {\n  \n}'
         if ((current.method || 'GET') === 'GET') current.method = 'POST'
       })}>Send this step as a GraphQL query</button>}

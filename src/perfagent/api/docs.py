@@ -278,11 +278,16 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "`findings`, `usage`."),
     ("POST", "/api/import-endpoints"): _e(
         "Planning", "Import endpoints from a spec",
-        "Reads an uploaded OpenAPI/Swagger file, Postman collection or HAR capture and "
+        "Reads an uploaded OpenAPI/Swagger file, Postman collection, HAR capture, JMeter "
+        "test plan (.jmx) or curl commands (pasted text sent as a .curl or .txt file) and "
         "returns the endpoints found, so they need not be typed. Nothing is stored and "
-        "no AI is involved.",
+        "no AI is involved. Sign-in headers from curl and JMeter are returned in "
+        "`secret_headers`, with `secret_headers_shown` masked for display.",
         returns="`endpoints` (method, path, example body, and evidence: `expected_statuses`, "
-                "`response_fields`, `call_count`, `correlations`), `source`, `base_url`, `warnings`."),
+                "`response_fields`, `call_count`, `correlations`; from curl and JMeter also "
+                "`headers`, `secret_headers`, `query_params`, `body_format`, `raw_body`, "
+                "`content_type`, `files`, `extract`, `assertions`), `source`, `base_url`, "
+                "`warnings`; from JMeter also `suggested_load` and `data_files`."),
     ("GET", "/api/plans"): _e(
         "Planning", "List saved plans",
         "Saved plans, newest first, with target, goal, script count, and the latest stored report when available.",

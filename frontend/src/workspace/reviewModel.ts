@@ -4,10 +4,12 @@
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 export type Assertion = { kind: string, op?: string, path?: string, value?: string }
 export type Capture = { var: string, source?: string, path?: string }
+export type BodyFormat = 'json' | 'form' | 'multipart' | 'raw'
+export type FilePart = { field: string, filename: string, content_type: string, content: string, encoding?: 'text' | 'base64' }
 export type PlanStep = {
   name?: string, method?: string, path?: string, body?: Record<string, Json> | null,
   headers?: Record<string,string>, query_params?: Record<string,string>, think_time?: {min_seconds:number,max_seconds:number},
-  run_once?: boolean, once_per_user?: boolean, body_format?: "json" | "form",
+  run_once?: boolean, once_per_user?: boolean, body_format?: BodyFormat, raw_body?: string, content_type?: string, files?: FilePart[],
   assertions?: Assertion[], extract?: Capture[], graphql_query?: string,
 }
 export type Journey = {
@@ -161,8 +163,10 @@ function stepInputs(step: PlanStep, headers: [string, string][]): [string, strin
   return [
     ['request path', step.path || ''],
     ...headers.map(([name, value]): [string, string] => ['header ' + name, value]),
-    ...flattenBody(step.body || {}).filter(field => typeof field.value === 'string')
-      .map((field): [string, string] => ['body field ' + pathLabel(field.path), field.value as string]),
+    ...(step.body_format === 'raw'
+      ? [['body text', step.raw_body || ''] as [string, string]]
+      : flattenBody(step.body || {}).filter(field => typeof field.value === 'string')
+        .map((field): [string, string] => ['body field ' + pathLabel(field.path), field.value as string])),
   ]
 }
 const tokensIn = (text: string) => [...text.matchAll(/\$\{([^}]+)\}/g)].map(match => match[1].trim())
