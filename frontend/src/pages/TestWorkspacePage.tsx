@@ -3,7 +3,7 @@ import { RunLink } from '../components/RunLink'
 import { ReleaseContext } from '../components/ReleaseContext'
 import { Icon } from '../components/Icon'
 import type { CSSProperties } from 'react'
-import { actions, applyDescribePreset, createNextExperiment, applyTestIntent, assistScript, clearTestIntent, applyTrafficRate, chooseProjectRunner, downloadReportJson, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
+import { actions, applyDescribePreset, createNextExperiment, applyTestIntent, assistScript, clearTestIntent, applyTrafficRate, chooseProjectRunner, downloadReportJson, openClientSummary, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
 import { initializeDisabled } from '../components/initializeDisabled'
 
 import { TrafficImport } from '../components/TrafficImport'
@@ -1241,6 +1241,7 @@ return <>
       <div className="menu-popover" role="group" aria-label="Download report">
         <button className="btn ghost sm" type="button" onClick={handlers.h74}>Download HTML</button>
         <button className="btn ghost sm" type="button" onClick={downloadReportJson}>Download JSON</button>
+        <button className="btn ghost sm" type="button" id="clientSummaryBtn" onClick={openClientSummary}>Client summary (one page)</button>
       </div>
     </details>
   </div>

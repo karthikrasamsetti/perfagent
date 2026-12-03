@@ -375,7 +375,7 @@ function AnswerStep({ run, onAgain }: { run: RunState; onAgain: () => void }) {
       {error && <p className="guided-error" role="alert">{error}</p>}
       <div className="guided-actions">
         {report && <a className="btn guided-primary" id="guidedFullReport" href={`/projects/${encodeURIComponent(run.projectId)}/runs/${encodeURIComponent(run.runId)}`}>Open the full report</a>}
-        {report && <a className="btn ghost" id="guidedDownload" href={`/api/runs/${encodeURIComponent(run.runId)}/report/download`} download>Download the report to share</a>}
+        {report && <a className="btn ghost" id="guidedSummary" href={`/api/runs/${encodeURIComponent(run.runId)}/summary`} target="_blank" rel="noopener">One-page summary to share</a>}
         <button type="button" className="btn ghost" onClick={onAgain}>Test again</button>
       </div>
       <p className="guided-small">Saved as “{run.testName}” in the workspace, where a tester can change and rerun it.</p>

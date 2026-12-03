@@ -84,10 +84,10 @@ Each run also needs unique data, correct chaining, think time, a warm-up, a chec
   - **Done 3 December 2026 (first part):**
     - The landing page has "No performance tester? Start with a health check": what you give, what PerfAgent works out, what you get, and **Start a guided test** and **Ask for a health check**. The hero links to it.
     - The guided answer has **Download the report to share** (the existing HTML report).
-  - **Still open in G5:**
-    - a client-branded report layout;
-    - a written offer and pricing for the health check;
-    - a one-page summary PDF.
+  - **Done 3 December 2026 (second part):**
+    - **One-page client summary:** `GET /api/runs/{id}/summary?client=…` (`analyzer/client_summary.py`). It says "Prepared for" the client and leads with the answer: plain words, key numbers, load held, slowest requests, requirement outcomes, what to test next. A real run printed to exactly one A4 PDF page with no errors. The page's security policy allows only its own Print script, by hash.
+    - **Links:** "One-page summary to share" on the guided answer, and **Client summary (one page)** in the workspace report menu.
+    - **The written offer:** [docs/business/health-check-offer.md](../business/health-check-offer.md), with prices left for the owner.
 
 ### R1. Prove it on a real-shaped API
 - **Practice API** shipped with PerfAgent: a small shop.
