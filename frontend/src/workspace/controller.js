@@ -9,6 +9,7 @@ import { resolveRoute } from '../routing/routes'
 import { maxTrafficBytes, summarizeTraffic } from './trafficSummary'
 import { renderCapacityReport } from './capacityReport'
 import { renderReportTrace } from './reportTrace'
+import { hasRunCharts, renderRunCharts } from './runCharts'
 import { journeyRouteOptions, normalizedJourneyWeights } from './journeyWeights'
 import { analyzePlan, sortFindings } from './reviewModel'
 import { TEST_INTENTS, intentQuestion, intentTemplateText, isReplaceableRequirementText, isTestIntent } from './testIntents'
@@ -2240,6 +2241,20 @@ async function runScript(smoke=false){
   }
   }finally{runStarting=false;}
 }
+/* R5 run charts: per-interval series recorded by the server (snapshot.timeline). */
+function renderRunChartSection(prefix, snapshot, options={}){
+  const section=document.getElementById(prefix+'RunChartsSection');
+  if(!section)return;
+  const show=hasRunCharts(snapshot);
+  section.hidden=!show;
+  const link=document.getElementById(prefix+'RunChartsLink');
+  if(link)link.hidden=!show;
+  const seconds=snapshot?.timeline?.bucket_seconds;
+  document.getElementById(prefix+'RunChartsNote').textContent=snapshot?.timeline?.points?.length
+    ? 'Each point covers '+(seconds>1?'up to '+seconds+' seconds':'1 second')+'. Hover or use the arrow keys for values.'
+    : 'This run recorded totals only, so time charts are unavailable.';
+  renderRunCharts(document.getElementById(prefix+'RunCharts'),show?snapshot:null,options);
+}
 async function pollRun(existing){
   const runId=currentRunId, timer=pollTimer;
   if(!runId) return;
@@ -2257,6 +2272,7 @@ async function pollRun(existing){
     const elapsed=j.elapsed_s??0, plannedSeconds=planned.duration_seconds;
     document.getElementById('mElapsed').textContent=elapsed+'s'+(plannedSeconds?' / '+plannedSeconds+'s':'');
     renderReportTrace(document.getElementById('liveTrace'),j.capacity,{live:true});
+    renderRunChartSection('live',s,{live:true});
     const progress=document.getElementById('runProgress');
     if(progress){
       const percent=plannedSeconds?Math.min(100,Math.round(elapsed/plannedSeconds*100)):0;
@@ -2496,6 +2512,7 @@ function renderReport(j){
     renderTrafficDelivery('reportTrafficDelivery',j.evidence?.traffic_delivery);
     renderCapacityReport(document.getElementById('reportCapacity'),j.evidence?.capacity,j.evidence?.throttling);
     renderReportTrace(document.getElementById('reportTrace'),j.evidence?.capacity);
+    renderRunChartSection('report',s,{phases:j.execution?.planned_phases||null});
     renderNextExperiment(j.evidence?.next_experiment);
     const outcomes=document.getElementById('reportTrafficDelivery');
     const requirements=j.evidence?.requirements||[];

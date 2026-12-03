@@ -18,6 +18,7 @@ from collections import Counter, defaultdict
 
 import numpy as np
 
+from perfagent.stats.timeline import Timeline, latency_histogram
 
 _HTTP_PHASES = {"http_req_blocked", "http_req_connecting", "http_req_tls_handshaking",
                 "http_req_waiting", "http_req_receiving"}
@@ -54,6 +55,8 @@ class Aggregator:
         self.throttled = 0                  # HTTP 429 responses (rate limited)
         self._window_from = 0
         self._window_started = self._start
+        # per-interval series for the run charts (R5)
+        self._timeline = Timeline()
 
     def add_point(self, obj: dict) -> None:
         metric = obj.get("metric")
@@ -63,6 +66,7 @@ class Aggregator:
         name = tags.get("name", "(unnamed)")
         if value is None:
             return
+        self._timeline.add_point(obj)
 
         journey = tags.get("scenario")
         if journey:
@@ -166,6 +170,9 @@ class Aggregator:
         elapsed = max(0.001, time.time() - self._start)
         durations = self._durations
         n = len(durations)
+        values = np.asarray(durations, dtype=float)
+        overall = np.percentile(values, [50, 90, 95, 99]) if n else [0.0] * 4
+        p50, p90, p95, p99 = (round(float(value), 2) for value in overall)
 
         # Error rate: the WORST of the available failure signals, so a failed
         # assertion (HTTP 200 but bad body) still counts.
@@ -250,11 +257,13 @@ class Aggregator:
             "latency": {
                 "samples": n,
                 "avg_ms": round(sum(durations) / n, 2) if n else 0.0,
-                "p50_ms": self._pctl(durations, 50),
-                "p90_ms": self._pctl(durations, 90),
-                "p95_ms": self._pctl(durations, 95),
-                "p99_ms": self._pctl(durations, 99),
+                "p50_ms": p50,
+                "p90_ms": p90,
+                "p95_ms": p95,
+                "p99_ms": p99,
                 "max_ms": round(max(durations), 2) if durations else 0.0,
             },
             "per_endpoint": per_endpoint,
+            "latency_histogram": latency_histogram(values) if n else None,
+            "timeline": self._timeline.series(),
         }

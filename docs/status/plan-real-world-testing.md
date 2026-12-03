@@ -128,6 +128,9 @@ In order of how often clients need them:
 - Running other engines inside PerfAgent is not planned unless a client requires it.
 
 ### R5. Dashboard and report charts
+
+The local Run screen, Report screen, and HTML report now include the within-run charts for recorded measurements. See [R5 implementation and coverage](r5-charts.md).
+
 - **Within one run:**
   - response time over time (p50, p95, p99) with virtual users overlaid;
   - throughput against users;

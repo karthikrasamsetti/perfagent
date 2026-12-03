@@ -12,6 +12,7 @@ These screens show the React workspace with fixture data. The guided tour opens 
 | --- | --- |
 | Landing page | [Desktop](../screenshots/landing.png), [mobile](../screenshots/landing-mobile.png), [Sign in](../screenshots/sign-in.png), [Get access](../screenshots/sign-up.png), [interactive release budget](../screenshots/landing-release-budget.png) |
 | Workspace | [Demo Home](../screenshots/demo-home.png), [Home](../screenshots/home.png), [mobile Home](../screenshots/home-mobile.png), [Projects](../screenshots/projects-redesign.png), [Test library](../screenshots/test-library-redesign.png), [Project settings](../screenshots/project-settings-presets.png) |
+| Guided test | [Connect your site](../screenshots/guided-connect.png) |
 | Guided tour | [Home](../screenshots/guided-tour-home.png), [Review plan](../screenshots/guided-tour-review.png), [mobile Dashboard](../screenshots/guided-tour-dashboard-mobile.png) |
 | Describe and Review | [Describe](../screenshots/describe-redesign.png), [traffic import](../screenshots/traffic-planning.png), [Review plan](../screenshots/review-plan-redesign.png), [mobile Review](../screenshots/review-plan-redesign-mobile.png), [journey weighting](../screenshots/journey-weighting.png) |
 | Connections | [GitHub setup](../screenshots/integration-setup.png), [run destination dialog](../screenshots/launch-destination.png) |

@@ -9,13 +9,15 @@ from __future__ import annotations
 
 import html
 import re
-from urllib.parse import urlsplit
 from datetime import datetime, timezone
 from math import isfinite
+from urllib.parse import urlsplit
 
+from perfagent.analyzer.capacity import capacity_html
 from perfagent.analyzer.narrator import Narrative
 from perfagent.analyzer.report_evidence import report_evidence
-from perfagent.analyzer.capacity import capacity_html
+from perfagent.analyzer.run_charts import CSS as RUN_CHART_CSS
+from perfagent.analyzer.run_charts import run_charts_html
 from perfagent.analyzer.trace import trace_html
 from perfagent.analyzer.verdict import format_threshold_value, threshold_label
 
@@ -409,6 +411,7 @@ def render_report_html(
   .req-card.pass {{ border-left-color:#0f6e56; }} .req-card.fail {{ border-left-color:#a32d2d; }}
   .req-card strong {{ display:block; margin:6px 0 4px; }}
   .req-card ul {{ padding-left:18px; font-size:12.5px; color:#4b4a45; }}
+  {RUN_CHART_CSS}
   footer {{ margin-top:36px; color:#9a988f; font-size:11px; }}
 </style></head><body>
 
@@ -436,7 +439,7 @@ def render_report_html(
 {delivery_section}
 
 <nav aria-label="Report evidence"><a href="#threshold-results">Threshold results</a> ·
-<a href="#run-timeline">Run timeline</a> · <a href="#endpoints">Endpoints</a> ·
+<a href="#run-charts-title">Run charts</a> · <a href="#run-timeline">Run timeline</a> · <a href="#endpoints">Endpoints</a> ·
 <a href="#response-checks">Response checks</a></nav>
 
 <h2>Key metrics</h2>
@@ -461,6 +464,8 @@ def render_report_html(
 · Dropped iterations {cell(snapshot.get('dropped_iterations'))}</p>
 <p>Bytes sent {cell(snapshot.get('bytes_sent'))} · Bytes received {cell(snapshot.get('bytes_received'))}</p>
 <p>Average {latency(lat.get('avg_ms'))} · p50 {latency(lat.get('p50_ms'))} · p90 {latency(lat.get('p90_ms'))}</p>
+
+{run_charts_html(snapshot, phases)}
 
 <h2 id="run-timeline">Run timeline</h2>
 <p>Values summarize traffic observed up to each sample.</p>
