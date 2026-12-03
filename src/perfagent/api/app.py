@@ -539,9 +539,10 @@ def get_data_file(data_file_id: str) -> dict:
 
 @app.post("/api/import-endpoints", **doc("POST", "/api/import-endpoints"))
 async def import_endpoints_api(file: UploadFile) -> dict:
-    """Import endpoints from an OpenAPI/Swagger JSON, Postman collection, or HAR file."""
+    """Import endpoints from an OpenAPI/Swagger JSON, Postman collection, HAR file,
+    JMeter test plan (.jmx) or pasted curl commands (sent as a .curl or .txt file)."""
     filename, content = await _read_text_upload(
-        file, "import.json", {".json", ".har", ".yaml", ".yml"}
+        file, "import.json", {".json", ".har", ".yaml", ".yml", ".jmx", ".xml", ".curl", ".txt", ".sh"}
     )
     try:
         result = import_endpoints(filename, content)

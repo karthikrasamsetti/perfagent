@@ -1,4 +1,5 @@
-"""Import endpoints from OpenAPI/Swagger, Postman collections, and HAR captures.
+"""Import endpoints from OpenAPI/Swagger, Postman collections, HAR captures, cURL
+commands (importers/curl.py) and JMeter test plans (importers/jmeter.py).
 
 All three parsers normalize to the same shape — a list of ImportedEndpoint — so the
 UI and planner treat them identically. This removes the "type every endpoint by
@@ -44,6 +45,30 @@ class ImportedEndpoint:
     response_fields: list[str] = field(default_factory=list)
     call_count: int | None = None
     correlations: list[dict] = field(default_factory=list)
+    # Request details from cURL and JMeter imports (empty for the other formats).
+    headers: dict[str, str] = field(default_factory=dict)
+    secret_headers: dict[str, str] = field(default_factory=dict)  # sent, but shown masked
+    query_params: dict[str, str] = field(default_factory=dict)
+    body_format: str | None = None  # json | form | multipart | raw
+    raw_body: str = ""
+    content_type: str = ""
+    files: list[dict] = field(default_factory=list)
+    extract: list[dict] = field(default_factory=list)
+    assertions: list[dict] = field(default_factory=list)
+
+    def request_details(self) -> dict:
+        """The optional request fields, only when an importer set them."""
+        details = {
+            "headers": self.headers, "secret_headers": self.secret_headers,
+            "query_params": self.query_params, "body_format": self.body_format,
+            "raw_body": self.raw_body, "content_type": self.content_type,
+            "files": self.files, "extract": self.extract, "assertions": self.assertions,
+        }
+        out = {key: value for key, value in details.items() if value}
+        if self.secret_headers:
+            out["secret_headers_shown"] = {key: mask_secret(value)
+                                           for key, value in self.secret_headers.items()}
+        return out
 
 
 @dataclass
@@ -52,9 +77,18 @@ class ImportResult:
     base_url: str = ""
     endpoints: list[ImportedEndpoint] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    # JMeter: the thread group's users, ramp-up and duration, and CSV files it reads.
+    suggested_load: dict | None = None
+    data_files: list[dict] = field(default_factory=list)
 
     def to_dict(self) -> dict:
+        extra = {}
+        if self.suggested_load:
+            extra["suggested_load"] = self.suggested_load
+        if self.data_files:
+            extra["data_files"] = self.data_files
         return {
+            **extra,
             "source": self.source,
             "base_url": self.base_url,
             "warnings": self.warnings,
@@ -69,6 +103,7 @@ class ImportResult:
                     "response_fields": e.response_fields,
                     "call_count": e.call_count,
                     "correlations": e.correlations,
+                    **e.request_details(),
                 }
                 for e in self.endpoints
             ],
@@ -77,6 +112,14 @@ class ImportResult:
 
 class ImportError_(ValueError):
     """Raised when a file can't be parsed as the detected/declared format."""
+
+
+def mask_secret(value: str) -> str:
+    """How a sign-in value is shown: the scheme word kept, the secret hidden."""
+    scheme, _, rest = value.partition(" ")
+    if rest and scheme.lower() in {"bearer", "basic", "token", "digest", "apikey"}:
+        return scheme + " •••"
+    return "•••"
 
 
 _METHODS = {"get", "post", "put", "patch", "delete", "head", "options"}
@@ -89,6 +132,11 @@ def detect_format(filename: str, content: str) -> str:
     if name.endswith(".har"):
         return "har"
     stripped = content.lstrip()
+    if name.endswith(".jmx") or (stripped.startswith("<") and "<jmeterTestPlan" in content[:2000]):
+        return "jmeter"
+    # cURL commands, possibly after comment lines and a "$ " prompt.
+    if re.match(r"(?:\s*#[^\n]*\n)*\s*(?:\$\s*)?curl(?:\.exe)?\s", stripped):
+        return "curl"
     try:
         obj = json.loads(stripped) if stripped.startswith(("{", "[")) else None
     except json.JSONDecodeError:
@@ -545,6 +593,13 @@ def import_endpoints(filename: str, content: str, fmt: str | None = None) -> Imp
         return parse_postman(content)
     if fmt == "har":
         return parse_har(content)
+    if fmt == "curl":
+        from perfagent.importers.curl import parse_curl
+        return parse_curl(content)
+    if fmt == "jmeter":
+        from perfagent.importers.jmeter import parse_jmeter
+        return parse_jmeter(content)
     raise ImportError_(
-        "could not detect format — expected OpenAPI JSON, a Postman collection, or a .har file"
+        "could not detect format — expected OpenAPI JSON, a Postman collection, a .har file, "
+        "a JMeter .jmx test plan or curl commands"
     )

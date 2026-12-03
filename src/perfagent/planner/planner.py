@@ -120,6 +120,19 @@ def _apply_endpoint_inputs(model: LoadModel, request: PlanRequest) -> None:
                 step.body = endpoint.example_body
             if endpoint.assertions is not None:
                 step.assertions = endpoint.assertions
+            _apply_body_inputs(step, endpoint)
+
+
+def _apply_body_inputs(step, endpoint) -> None:
+    """Imported body encoding (raw text, file upload, form) and captures, kept exactly."""
+    if endpoint.body_format:
+        step.body_format = endpoint.body_format
+        step.raw_body = endpoint.raw_body if endpoint.body_format == "raw" else ""
+        step.content_type = endpoint.content_type if endpoint.body_format == "raw" else ""
+        step.files = list(endpoint.files) if endpoint.body_format == "multipart" else []
+    if endpoint.extract:
+        known = {item.var for item in step.extract}
+        step.extract = [*step.extract, *(item for item in endpoint.extract if item.var not in known)]
 
 
 def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> LoadModel:
@@ -255,6 +268,7 @@ def draft_plan_without_ai(request: PlanRequest) -> PlanArtifact:
             method=endpoint.method, path=endpoint.path,
             body=endpoint.example_body, headers=endpoint.headers, query_params=endpoint.query_params, assertions=endpoint.assertions or [],
         ))
+        _apply_body_inputs(steps[-1], endpoint)
     think_time = ThinkTime(min_seconds=1.0, max_seconds=3.0)
     scenarios = [Scenario(name="Main journey", weight=1.0, steps=steps, think_time=think_time)]
     extra = frequent_journey(request, steps, think_time)
