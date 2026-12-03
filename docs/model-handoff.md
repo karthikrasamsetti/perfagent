@@ -62,6 +62,13 @@ G2a agent exploration (2026-12-02): `perfagent/explorer.py` with `POST /api/expl
 - **Proof:** from the practice spec and one account, the built journey runs on real k6 and creates real orders.
 - **Next:** G2b (screens: Describe "Let PerfAgent try these endpoints", request inspector, Verify inspector) and G2c (AI help).
 
+G2b exploration screens (2026-12-03):
+- **Describe panel:** `components/describe/ExplorePanel.tsx` under the request list. It uses `describeRequests()` and `planFromExploration()` exported from `controller.js`; `doPlan(explored)` adds `explored_journey` and returns an error message or `''`.
+- **Backend:** `PlanRequest.explored_journey` keeps the journey exactly (`drafted_by: exploration`, review sources `explored`).
+- **Fix:** the explorer now uses `random.SystemRandom()`; a fixed seed repeated "unique" values across explorations.
+- **Checks:** 8 new browser checks.
+- **Next:** G2b-2 (Verify inspector, needs per-request k6 output) and G2c (AI help).
+
 All five Claude feature branches are integrated into `feat/observability`. The original React Review work is checkpointed at `3b5badf`. The temporary worktrees have been removed and their branch history is preserved.
 
 **Describe** accepts a target and goal, request imports, request headers and query parameters, response expectations and workload presets. The collection importer carries observed evidence through to drafting. The ten-case offline rules evaluation scores 78%. The rules planner still struggles with dependent requests when the inputs omit evidence of their relationship.

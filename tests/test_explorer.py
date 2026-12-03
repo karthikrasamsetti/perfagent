@@ -73,7 +73,7 @@ def test_exploration_learns_the_shop_from_its_spec_and_one_account(shop):  # noq
     ]
     assert [n["path"] for n in result["not_tried"]] == ["/practice/reset"]
     outcomes = [record["outcome"] for record in result["records"]]
-    assert any("Idempotency-Key header" in o for o in outcomes) and any(
+    assert any("an Idempotency-Key header" in o for o in outcomes) and any(
         "cart is empty" in o for o in outcomes
     )
     assert httpx.get(shop + "/practice/stats").json()["created"]["orders"] == 1
@@ -153,3 +153,45 @@ def test_the_explored_journey_runs_on_real_k6_and_buys_things(setup, shop):  # n
     orders = _endpoint(report, "POST /orders")
     assert orders["requests"] > 0 and orders["failed"] == 0
     assert stats["created"]["orders"] == orders["requests"] and stats["accounts_signed_in"] == 5
+
+
+def test_a_plan_keeps_the_explored_journey_exactly(setup, shop):  # noqa: F811
+    client, *_ = setup
+    journey = _explore(shop)["journey"]
+    response = client.post(
+        "/api/plan",
+        json={
+            "target_base_url": shop,
+            "goal": "Explored shop",
+            "max_users": 5,
+            "duration_seconds": 30,
+            "endpoints": [{"method": "GET", "path": "/health"}],
+            "explored_journey": journey,
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["drafted_by"] == "exploration"
+    steps = body["load_model"]["scenarios"][0]["steps"]
+    assert [s["name"] for s in steps] == [s["name"] for s in journey["steps"]]
+    assert steps[0]["once_per_user"] is True and body["load_model"]["load_profile"]["stages"]
+    saved = client.get(f"/api/plans/{body['plan_id']}").json()
+    assert saved["load_model"]["scenarios"][0]["steps"][0]["name"] == "sign in"
+
+
+def test_exploring_twice_still_works_because_generated_values_are_fresh(shop):  # noqa: F811
+    first = _explore(shop)
+    second = explore(
+        ExploreRequest(
+            target_base_url=shop,
+            endpoints=_endpoints(),
+            account=ACCOUNT,
+            site_kind="test",
+            allow_writes=True,
+        )
+    )  # same shop, no reset
+    for result in (first, second):
+        assert [f["path"] for f in result["failed"]] == ["/orders/{order_id}/receipt"], result[
+            "failed"
+        ]
+    assert httpx.get(shop + "/practice/stats").json()["created"]["orders"] == 2

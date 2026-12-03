@@ -736,7 +736,19 @@ export async function restoreWorkspaceDraft(stage,button){
   finally{setWorkflowBusy(button,false);}
 }
 
-async function doPlan(){
+/** Describe's target and requests, for exploring them (G2). Throws a readable message. */
+export function describeRequests(){
+  const target=document.getElementById('target').value.trim();
+  let url; try{ url=new URL(target); }catch{}
+  if(!url||!['http:','https:'].includes(url.protocol)) throw new Error('Enter the target URL first, for example https://staging.example.com.');
+  const endpoints=readEndpoints().map(ep=>({method:ep.method,path:ep.path,example_body:ep.example_body??null}));
+  if(!endpoints.length) throw new Error('Add or import the requests to try first.');
+  return {target:url.origin, endpoints};
+}
+/** Draft the plan from a journey PerfAgent explored, then open Review. */
+export function planFromExploration(journey){ return doPlan(journey); }
+
+async function doPlan(explored){
   if(!currentProject||!newTestName){showNewTestForm();return;}
   const status=document.getElementById('planStatus');
   const button=document.getElementById('planBtn');
@@ -809,14 +821,15 @@ async function doPlan(){
       max_users:users, duration_seconds:duration, profile_type:profileType, endpoints:eps,
       ...(selectedTestIntent()?{test_intent:selectedTestIntent()}:{}),
       ...(rate?{target_request_rate:rate, ramp_request_rate:document.getElementById("draftRampRate").checked, ...(document.getElementById('draftRequestRate').dataset.trafficRate===String(rate)?{traffic_sample_rate:true}:{})}:{}), ...(journeyRate?{target_iteration_rate:journeyRate}:{}), ...(stages?{stages}:{}),
-      ...(executorOptions?{executor_options:executorOptions}:{}), ...(rules.length?{thresholds:rules}:{})};
+      ...(executorOptions?{executor_options:executorOptions}:{}), ...(rules.length?{thresholds:rules}:{}),
+      ...(explored&&explored.steps?{explored_journey:explored}:{})};
     const moveFocus=document.activeElement===button;
     setWorkflowBusy(button,true);
     status.className='statusline info'; status.textContent='Inputs checked · Drafting your test plan…';
     const r=await fetch('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const j=await r.json(); if(!r.ok) throw new Error(j.detail||'plan failed');
     status.textContent='Draft received · Preparing Review…';
-    currentPlanId=j.plan_id; planModel=j.load_model; planRationale=(j.drafted_by==='rules'?'Drafted from your requests in the order given, without AI (no AI provider is configured). ':'')+(j.rationale||'');
+    currentPlanId=j.plan_id; planModel=j.load_model; planRationale=(j.drafted_by==='exploration'?'Built from the requests that worked when PerfAgent tried them, in the order that worked. ':j.drafted_by==='rules'?'Drafted from your requests in the order given, without AI (no AI provider is configured). ':'')+(j.rationale||'');
     draftEvidence={id:currentPlanId,original:j.ai_draft,assumptions:j.assumptions||[]};
     setReviewSources(j.review_sources);
     document.getElementById('importNote').style.display='none';
@@ -824,13 +837,14 @@ async function doPlan(){
     renderPlanForm(); renderRawFromModel();
     showGuardrail(j.guardrail); showPlanEval(j.evaluation); showUsage(j.usage); refreshUsage();
     document.getElementById('planMeta').style.display='inline-flex';
-    document.getElementById('planMeta').textContent='drafted by '+j.provider;
+    document.getElementById('planMeta').textContent=j.drafted_by==='exploration'?'built by exploring the API':'drafted by '+j.provider;
     status.textContent='';
     document.getElementById('reviewDraftStatus').textContent='';
     goStep(2);
     if(moveFocus&&document.activeElement===document.body) document.querySelector('.step.active')?.focus({preventScroll:true});
     loadPlans();
-  }catch(e){ status.className='statusline err'; status.textContent=e.message; }
+    return '';
+  }catch(e){ status.className='statusline err'; status.textContent=e.message; return e.message||'The plan could not be drafted.'; }
   finally{ setWorkflowBusy(button,false); }
 }
 

@@ -87,6 +87,11 @@ class _Endpoint:
     success_status: int = 200
 
 
+def _a(word: str) -> str:
+    """'a X-Request-Id', 'an Idempotency-Key'."""
+    return ("an " if word[:1].upper() in "AEIOU" else "a ") + word
+
+
 def _singular(word: str) -> str:
     word = word.lower().replace("-", "_")
     if word.endswith("ies"):
@@ -213,7 +218,9 @@ class Explorer:
         self.failed: list[dict] = []
         self.worked: list[_Endpoint] = []
         self.sent = 0
-        self.rng = random.Random(11)
+        # Fresh values on every exploration: a fixed seed would repeat the same "unique"
+        # email and idempotency key next time and the site would reject them as duplicates.
+        self.rng = random.SystemRandom()
         self.writes_ok = req.allow_writes and req.site_kind in ("test", "staging")
 
     # ---------------------------------------------------------------- planning
@@ -364,7 +371,7 @@ class Explorer:
                 if isinstance(reply.get(name), str) and ep.rank == 0:
                     self.captured["token"] = reply[name]
                     rules.append({"var": "token", "source": "json", "path": name})
-                    notes.append("kept its token as token")
+                    notes.append("kept the sign-in token")
                     break
             if ep.rank == 0 and isinstance(reply.get("refresh_token"), str):
                 self.captured["refresh_token"] = reply["refresh_token"]
@@ -403,9 +410,8 @@ class Explorer:
             hint = HEADER_HINT.search(message)
             if hint and hint.group(1) not in ep.extra_headers:
                 ep.extra_headers[hint.group(1)] = "${uuid}"
-                return (
-                    f"The reply asked for a {hint.group(1)} header; sending a fresh one each time."
-                )
+                return (f"The reply asked for {_a(hint.group(1))} header; "
+                        "sending a fresh one each time.")
         if status == 409 and re.search(r"exist|duplicate|already|taken|in use", message, re.I):
             changed = []
             if isinstance(ep.body, dict):
@@ -445,7 +451,7 @@ class Explorer:
                     if name not in ep.extra_headers:
                         ep.extra_headers[name] = "${uuid}"
                         return (
-                            f"The reply asked for a {name} header; sending a fresh one each time."
+                            f"The reply asked for {_a(name)} header; sending a fresh one each time."
                         )
         return None
 
@@ -515,7 +521,7 @@ class Explorer:
             detail = "; ".join(f"{'.'.join(loc) or kind}: {msg}" for kind, loc, msg in errors[:4])
         if status == 415:
             detail = detail or "it expects a different kind of body, such as a file upload"
-        return f"HTTP {status}" + (f": {detail}" if detail else "") + "."
+        return f"HTTP {status}" + (f": {detail.rstrip('.')}" if detail else "") + "."
 
     def _journey(self) -> dict | None:
         """The requests that worked, in the order that worked, as a plan journey."""

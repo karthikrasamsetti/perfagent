@@ -39,7 +39,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile, Respon
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.convertors import Convertor, register_url_convertor
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from perfagent import __version__, audit, tracing
 from perfagent.analyzer.baseline import compare, metrics_from_snapshot, no_baseline, refresh_baseline_display
@@ -563,7 +563,18 @@ def create_plan(request: PlanRequest) -> dict:
         provider = None  # no AI configured: draft from the supplied requests only
 
     tracing.set_step("plan")
-    if provider is None:
+    if request.explored_journey is not None:
+        # The journey was learned by exploring the API; keep it exactly as it worked.
+        provider = None
+        plan = draft_plan_without_ai(request)
+        explored = plan.load_model.model_dump()
+        explored["scenarios"] = [request.explored_journey.model_dump()]
+        try:
+            plan.load_model = LoadModel.model_validate(explored)
+        except ValidationError as exc:
+            raise HTTPException(422, "The explored journey does not fit this workload: "
+                                     + "; ".join(e["msg"] for e in exc.errors())) from exc
+    elif provider is None:
         plan = draft_plan_without_ai(request)
     else:
         try:
@@ -595,7 +606,8 @@ def create_plan(request: PlanRequest) -> dict:
     _u = _usage_summary(provider) if provider else {}
     audit.record("plan.created", entity="plan", entity_id=plan.id,
                  target=plan.load_model.target_base_url,
-                 summary=(f"AI drafted a plan with {len(plan.load_model.scenarios)} scenario(s)" if provider
+                 summary=("Drafted a plan from an explored journey" if request.explored_journey is not None
+                          else f"AI drafted a plan with {len(plan.load_model.scenarios)} scenario(s)" if provider
                           else "Drafted a plan from the supplied requests (no AI provider configured)"),
                  tokens=_u.get("total_tokens", 0), cost_usd=_u.get("cost_usd", 0.0))
 
@@ -604,8 +616,9 @@ def create_plan(request: PlanRequest) -> dict:
 
     return {
         "plan_id": plan.id,
-        "provider": provider.name if provider else "rules",
-        "drafted_by": "ai" if provider else "rules",
+        "provider": ("exploration" if request.explored_journey is not None
+                     else provider.name if provider else "rules"),
+        "drafted_by": "exploration" if request.explored_journey is not None else "ai" if provider else "rules",
         "load_model": plan.load_model.model_dump(),
         "ai_draft": plan.load_model.model_dump(mode="json") if provider else None,
         "review_sources": review_sources,
