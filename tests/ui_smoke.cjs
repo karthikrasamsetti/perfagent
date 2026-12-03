@@ -1470,6 +1470,7 @@ async function main(){
  await check('Guided test explains a missing address beside the button',"document.querySelector('.guided-error')?.textContent.includes('full address')");
  lastExploreRequest=null;lastTransactionsRequest=null;
  await evaluate(`(()=>{const set=(id,v)=>{const el=document.getElementById(id);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}))};set('guidedUrl','https://shop.fixture.test');set('guidedUser','user@fixture.test');set('guidedPassword','secret');document.getElementById('guidedWrites').click()})()`);await pause(50);
+ await capture('guided-connect');
  await evaluate("document.getElementById('guidedExplore').click()");await pause(900);
  checks.push({name:'Guided test explores the site with the account, site kind and permission',result:lastExploreRequest?.target_base_url==='https://shop.fixture.test'&&lastExploreRequest.site_kind==='test'&&lastExploreRequest.allow_writes===true&&lastExploreRequest.account.password==='secret'&&lastTransactionsRequest?.journey?.steps?.length===2});
  await check('Guided proposal shows what was found and the customer mix',"document.getElementById('guidedProposalTitle')&&document.querySelector('.guided-facts').textContent.includes('Requests tried3')&&document.querySelectorAll('.guided-mix li').length===2&&document.querySelector('.guided-mix .guided-tag').textContent==='Assumed mix'");
