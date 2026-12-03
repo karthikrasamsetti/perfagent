@@ -55,10 +55,14 @@ if _PG_URL:
 
     def pytest_sessionfinish(session, exitstatus):
         admin = _real_create_engine(_pg, poolclass=NullPool)
-        with admin.begin() as conn:
-            for schema in _schemas:
-                conn.execute(sqlalchemy.text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
-        admin.dispose()
+        try:
+            with admin.connect() as conn:
+                for schema in _schemas:
+                    # Release each schema's locks before cleaning up the next one.
+                    with conn.begin():
+                        conn.execute(sqlalchemy.text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+        finally:
+            admin.dispose()
 
 
 def pytest_report_header(config):
