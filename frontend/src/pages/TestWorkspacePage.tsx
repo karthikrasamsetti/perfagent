@@ -1152,6 +1152,13 @@ return <>
     <div className="tile"><div className="v" id="mDroppedIterations">—</div><div className="l">Dropped iterations</div></div>
   </div>
 <div id="liveTrace" className="live-trace" hidden />
+<section id="liveRunChartsSection" className="live-run-charts" aria-labelledby="liveRunChartsTitle" hidden>
+  <div className="section-header">
+    <h3 id="liveRunChartsTitle">Per-interval measurements</h3>
+    <span className="hint" id="liveRunChartsNote" />
+  </div>
+  <div id="liveRunCharts" />
+</section>
 <section className="live-traffic" aria-labelledby="liveTrafficTitle">
   <h3 id="liveTrafficTitle">Traffic delivery</h3>
   <div id="liveTrafficDelivery" className="traffic-delivery" hidden />
@@ -1328,7 +1335,15 @@ return <>
 <section id="reportTrafficDelivery" className="traffic-delivery" hidden />
 <section id="reportCapacity" className="capacity-report" aria-label="Capacity by stage" hidden />
 <section id="reportReleaseComparison" className="release-comparison" aria-label="Baseline comparison" hidden />
+<section id="reportRunChartsSection" className="report-run-charts" aria-labelledby="reportRunChartsTitle" hidden>
+  <div className="section-header">
+    <h2 id="reportRunChartsTitle">Run charts</h2>
+    <span className="hint" id="reportRunChartsNote" />
+  </div>
+  <div id="reportRunCharts" />
+</section>
 <nav className="workflow-jump-links" aria-label="Report evidence">
+  <a href="#reportRunChartsSection" id="reportRunChartsLink" hidden>Run charts</a>
   <a href="#reportHighlights">Threshold results</a>
   {[
     ['reportTimeline', 'Load phases'],

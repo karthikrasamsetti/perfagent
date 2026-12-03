@@ -389,7 +389,7 @@ def checks_chart(checks: list[dict] | None) -> str:
                     f'<text x="{label_w + bar_w + 10}" y="{y + 13}" class="rc-l">{"✓" if rate == 1 else "✕"} {fmt_num(rate * 100)}% '
                     f'<tspan class="rc-t">({check.get("passed", 0)} of {check["total"]})</tspan></text>')
     failing = [c for c in rows if c.get("failed")]
-    summary = (f"{len(rows)} checks; all passed every time." if not failing else
+    summary = ("1 check; it passed every time." if not failing and len(rows) == 1 else f"{len(rows)} checks; all passed every time." if not failing else
                f"{len(failing)} of {len(rows)} checks failed at least once; lowest pass rate "
                f"{fmt_num(rows[0].get('passed', 0) / rows[0]['total'] * 100)}% ({rows[0].get('name')}).")
     legend = _legend([("Passed", COLORS["pass"], "box"), ("Failed", COLORS["fail"], "box")])

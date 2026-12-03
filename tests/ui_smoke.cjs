@@ -9,7 +9,8 @@ const runs=[
  {run_id:'saved-b',plan_id:'plan-b',project_id:'project-a',created_at:'2026-11-19T10:00:00',target:'https://second.test',verdict:'fail',p95_ms:240,error_rate:.04,requests:200,rps:25,test_name:'Checkout flow',script_name:'checkout.js',mode:'full',endpoint_summary:'POST /checkout'},
  {run_id:'saved-c',plan_id:'plan-c',project_id:'project-a',created_at:'2026-11-19T11:00:00',target:'https://example.test',verdict:'pass',p95_ms:100,error_rate:0,requests:150,rps:20,test_name:'Login flow',script_name:'login.js',mode:'full',endpoint_summary:'POST /login'},
  {run_id:'other-project-run',plan_id:'plan-d',project_id:'project-b',created_at:'2026-11-19T12:00:00',target:'https://payment.test',verdict:'pass',p95_ms:100,requests:100,test_name:'Hidden payment test'}];
-const report={run_id:'original-a',plan_id:'plan-a',script_id:'script-a',target:'https://example.test',execution:{test_name:'Product browsing',script_name:'products.js',endpoint_summary:'GET /products'},verdict:{overall_passed:true,checks:[{metric:'p95_ms',step:'Product search',op:'<',target:130,actual:110,passed:true},{metric:'p95_ms',op:'<=',target:150,actual:120,passed:true}]},narrative:{headline:'The run met its k6 thresholds',summary:'Product browsing sustained its request target. Tail latency rose during steady load and exceeded the release budget.',observations:[],recommendations:[]},snapshot:{requests:100,error_rate:.01,rps:20,latency:{p95_ms:120,p99_ms:149,avg_ms:81}},logs:['fixture log'],
+const chartSnapshot=require('../frontend/src/design/runChartFixture.json').snapshot;
+const report={run_id:'original-a',plan_id:'plan-a',script_id:'script-a',target:'https://example.test',execution:{test_name:'Product browsing',script_name:'products.js',endpoint_summary:'GET /products'},verdict:{overall_passed:true,checks:[{metric:'p95_ms',step:'Product search',op:'<',target:130,actual:110,passed:true},{metric:'p95_ms',op:'<=',target:150,actual:120,passed:true}]},narrative:{headline:'The run met its k6 thresholds',summary:'Product browsing sustained its request target. Tail latency rose during steady load and exceeded the release budget.',observations:[],recommendations:[]},snapshot:{...chartSnapshot,requests:100,error_rate:.01,rps:20,latency:{p95_ms:120,p99_ms:149,avg_ms:81}},logs:['fixture log'],
  evidence:{failure_follow_up:{endpoint:'Product search',signal:'HTTP 429',count:1,action:'Repeat with a lower arrival rate.'},requirements:[{id:'search-p95',scope:'Product search',requirement:'p95 latency',limit:'< 130 ms',measured:'110 ms',result:'Met'}],question:{intent:'peak',label:'Peak event',question:'Will we handle the planned peak?'},success_criteria_summary:'1 of 2 met · 1 not met',success_criteria:[
   {text:'Product search p95 under 150 ms',result:'Met',evidence:[{id:'r1',description:'GET /products · p95 < 150 ms',measured:'120 ms',result:'Met'}]},
   {text:'Search returns <b>results</b>',result:'Not met',evidence:[{id:'r2',description:'GET /products · results exists',measured:'97% passed (3 of 100 failed)',result:'Breached'}]}],
@@ -208,7 +209,7 @@ async function main(){
     {index:3,kind:'hold',start_load:30,target_load:30,unit:'req/s',planned_load:'30 req/s',covered:false,rps:null,p95_ms:null}]},
    traffic_delivery:{status:'running',rates:[{label:'HTTP request rate',unit:'req/s',target:20,achieved:19.8,shortfall:.2}],
     dropped_iterations:2,first_drop:{elapsed_s:12,phase:'Steady state',active_vus:8,rps:17,p95_ms:115}},
-   snapshot:{requests:632,rps:19.8,active_vus:8,iterations:316,iterations_per_second:9.9,dropped_iterations:0,
+   snapshot:{...chartSnapshot,requests:632,rps:19.8,active_vus:8,iterations:316,iterations_per_second:9.9,dropped_iterations:0,
     error_rate:.004,latency:{samples:632,p95_ms:120,p99_ms:149},
     per_endpoint:[{name:'GET /products',requests:316,failed:0,avg_ms:54,p95_ms:90},
       {name:'POST /checkout',requests:316,failed:2,avg_ms:85,p95_ms:120}]},logs:['running checkout workload']};
@@ -993,6 +994,23 @@ async function main(){
  await capture('report-next-experiment');
  await evaluate("window.scrollTo(0,0)");
  await check('Report draws the trace from its own stages, leaving out the ramp-down', "(()=>{const host=document.getElementById('reportTrace');const cap=host.querySelector('figcaption');return !host.hidden&&host.querySelectorAll('.pa-trace-dot').length===2&&host.querySelector('.pa-trace-limit text').textContent==='Requirement: under 150 ms'&&cap.textContent==='p95 stayed under 150 ms at every stage up to 20.1 req/s.'})()");
+ if(spaMode){
+   await check('Report shows the seven recorded run charts and endpoint sparklines', `(()=>{
+     const host=document.getElementById('reportRunCharts');
+     return ['latency','throughput','errors','histogram','checks','data','endpoints'].every(key=>host.querySelector('[data-chart="'+key+'"]'))
+       && host.querySelector('[data-chart="endpoints"] svg.pa-rc-spark')!==null
+       && host.querySelector('[data-chart="errors"]').textContent.includes('401 × 64, 404 × 64');
+   })()`);
+   await evaluate(`(()=>{
+     const chart=document.querySelector('#reportRunCharts [data-chart="latency"] svg[tabindex]');
+     chart.focus();
+     chart.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
+   })()`);
+   await check('Keyboard navigation exposes latency and users for an interval', "document.querySelector('#reportRunCharts [data-chart=latency] [role=status]')?.textContent.includes('p95')");
+   await evaluate("document.querySelector('#reportRunCharts [data-chart=latency] button').click()");
+   await check('Chart table exposes the same latency and virtual user measurements', "document.querySelector('#reportRunCharts [data-chart=latency] table').textContent.includes('Virtual users') && document.querySelector('#reportRunCharts [data-chart=latency] tbody tr').cells.length===5");
+   await evaluate("document.querySelector('#reportRunCharts [data-chart=latency] button').click()");
+ }
  await check('Report header states the result with a mark and a status band, and labels the load answer', "(()=>{const title=document.getElementById('verdictHeadline');const mark=getComputedStyle(title,'::before').content;const answer=getComputedStyle(document.getElementById('reportAnswer'),'::before').content;return ['\"✕\"','\"✓\"','\"!\"'].includes(mark)&&answer==='\"Under load: \"'&&parseFloat(getComputedStyle(document.querySelector('.report-result .report-header')).borderTopWidth)>=4})()");
  await check('Report measurements are one ruled strip without boxes', "[...document.querySelectorAll('#kpiGrid .kpi')].every(k=>getComputedStyle(k).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(k).borderTopWidth==='0px')");
  await check('Release decision is a light section, not a dark slab', "!document.querySelector('.release-hero')||getComputedStyle(document.querySelector('.release-hero')).backgroundImage==='none'");
@@ -1159,6 +1177,7 @@ async function main(){
      return document.getElementById('liveChart').getAttribute('aria-label').includes('p95 latency')&&
        document.getElementById('liveChartReading').textContent.includes('120 ms');
    })()`);
+   if(spaMode)await check('Live run updates measured interval charts', "!document.getElementById('liveRunChartsSection').hidden && document.querySelector('#liveRunCharts [data-chart=latency]') && document.querySelector('#liveRunCharts [data-chart=data]')!==null");
    await check('Live run draws the trace so far and keeps a slot for the stage still to run', "(()=>{const host=document.getElementById('liveTrace');return !host.hidden&&host.querySelectorAll('.pa-trace-dot').length===2&&host.querySelectorAll('.pa-trace-grid text').length>=8&&host.querySelector('figcaption').textContent.includes('1 of 3 stages still to run')&&host.querySelector('.pa-trace-title').textContent.includes('so far')})()");
    await evaluate("window.scrollTo(0,0);currentRunId=null");
    await capture('live-run-redesign');

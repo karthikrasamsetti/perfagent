@@ -1,0 +1,438 @@
+{
+ "note": "Real k6 v1.3 run against the practice shop (tests/fixtures/k6_practice_points.jsonl.gz), aggregated by perfagent.stats.Aggregator. 'python_summaries' are the HTML export's chart summaries.",
+ "snapshot": {
+  "timeline": {
+   "version": 1,
+   "bucket_seconds": 1,
+   "points": [
+    {
+     "t": 0,
+     "seconds": 1,
+     "requests": 6,
+     "rps": 6.0,
+     "p50": 16.89,
+     "p95": 17.84,
+     "p99": 17.92,
+     "vus": null,
+     "failed": 4,
+     "errors": {
+      "401": 2,
+      "404": 2
+     },
+     "checks_passed": 4,
+     "checks_failed": 4,
+     "iterations": 1,
+     "sent": 253,
+     "received": 2261
+    },
+    {
+     "t": 1,
+     "seconds": 1,
+     "requests": 8,
+     "rps": 8.0,
+     "p50": 17.11,
+     "p95": 17.99,
+     "p99": 18.06,
+     "vus": 1,
+     "failed": 5,
+     "errors": {
+      "401": 2,
+      "404": 3
+     },
+     "checks_passed": 6,
+     "checks_failed": 5,
+     "iterations": 3,
+     "sent": 759,
+     "received": 6783
+    },
+    {
+     "t": 2,
+     "seconds": 1,
+     "requests": 13,
+     "rps": 13.0,
+     "p50": 16.66,
+     "p95": 18.37,
+     "p99": 19.12,
+     "vus": 1,
+     "failed": 9,
+     "errors": {
+      "401": 5,
+      "404": 4
+     },
+     "checks_passed": 8,
+     "checks_failed": 9,
+     "iterations": 3,
+     "sent": 759,
+     "received": 6783
+    },
+    {
+     "t": 3,
+     "seconds": 1,
+     "requests": 18,
+     "rps": 18.0,
+     "p50": 16.22,
+     "p95": 17.95,
+     "p99": 17.96,
+     "vus": 2,
+     "failed": 12,
+     "errors": {
+      "401": 6,
+      "404": 6
+     },
+     "checks_passed": 12,
+     "checks_failed": 12,
+     "iterations": 6,
+     "sent": 1518,
+     "received": 13566
+    },
+    {
+     "t": 4,
+     "seconds": 1,
+     "requests": 21,
+     "rps": 21.0,
+     "p50": 16.54,
+     "p95": 18.18,
+     "p99": 18.36,
+     "vus": 2,
+     "failed": 14,
+     "errors": {
+      "401": 7,
+      "404": 7
+     },
+     "checks_passed": 14,
+     "checks_failed": 14,
+     "iterations": 6,
+     "sent": 1518,
+     "received": 13566
+    },
+    {
+     "t": 5,
+     "seconds": 1,
+     "requests": 26,
+     "rps": 26.0,
+     "p50": 16.47,
+     "p95": 17.87,
+     "p99": 18.08,
+     "vus": 3,
+     "failed": 17,
+     "errors": {
+      "401": 8,
+      "404": 9
+     },
+     "checks_passed": 18,
+     "checks_failed": 17,
+     "iterations": 9,
+     "sent": 2277,
+     "received": 20349
+    },
+    {
+     "t": 6,
+     "seconds": 1,
+     "requests": 25,
+     "rps": 25.0,
+     "p50": 17.12,
+     "p95": 18.13,
+     "p99": 18.34,
+     "vus": 3,
+     "failed": 17,
+     "errors": {
+      "401": 9,
+      "404": 8
+     },
+     "checks_passed": 16,
+     "checks_failed": 17,
+     "iterations": 8,
+     "sent": 2024,
+     "received": 18088
+    },
+    {
+     "t": 7,
+     "seconds": 1,
+     "requests": 27,
+     "rps": 27.0,
+     "p50": 16.68,
+     "p95": 17.77,
+     "p99": 17.95,
+     "vus": 3,
+     "failed": 18,
+     "errors": {
+      "401": 9,
+      "404": 9
+     },
+     "checks_passed": 18,
+     "checks_failed": 18,
+     "iterations": 9,
+     "sent": 2277,
+     "received": 20349
+    },
+    {
+     "t": 8,
+     "seconds": 1,
+     "requests": 24,
+     "rps": 24.0,
+     "p50": 16.82,
+     "p95": 17.88,
+     "p99": 17.97,
+     "vus": 3,
+     "failed": 16,
+     "errors": {
+      "401": 8,
+      "404": 8
+     },
+     "checks_passed": 16,
+     "checks_failed": 16,
+     "iterations": 9,
+     "sent": 2277,
+     "received": 20349
+    },
+    {
+     "t": 9,
+     "seconds": 1,
+     "requests": 18,
+     "rps": 18.0,
+     "p50": 16.09,
+     "p95": 17.8,
+     "p99": 17.92,
+     "vus": 2,
+     "failed": 12,
+     "errors": {
+      "401": 6,
+      "404": 6
+     },
+     "checks_passed": 12,
+     "checks_failed": 12,
+     "iterations": 7,
+     "sent": 1771,
+     "received": 15827
+    },
+    {
+     "t": 10,
+     "seconds": 1,
+     "requests": 6,
+     "rps": 6.0,
+     "p50": 16.71,
+     "p95": 17.61,
+     "p99": 17.73,
+     "vus": 1,
+     "failed": 4,
+     "errors": {
+      "401": 2,
+      "404": 2
+     },
+     "checks_passed": 4,
+     "checks_failed": 4,
+     "iterations": 3,
+     "sent": 759,
+     "received": 6783
+    }
+   ],
+   "endpoints": [
+    {
+     "name": "List products",
+     "requests": [
+      2,
+      3,
+      4,
+      6,
+      7,
+      9,
+      8,
+      9,
+      8,
+      6,
+      2
+     ],
+     "p95": [
+      17.91,
+      18.04,
+      17.0,
+      17.92,
+      18.34,
+      18.05,
+      18.09,
+      17.75,
+      17.83,
+      17.74,
+      16.79
+     ]
+    },
+    {
+     "name": "Missing product",
+     "requests": [
+      2,
+      3,
+      4,
+      6,
+      7,
+      9,
+      8,
+      9,
+      8,
+      6,
+      2
+     ],
+     "p95": [
+      17.45,
+      16.78,
+      17.46,
+      17.69,
+      17.54,
+      16.99,
+      18.24,
+      17.56,
+      17.28,
+      17.69,
+      17.12
+     ]
+    },
+    {
+     "name": "Search",
+     "requests": [
+      2,
+      2,
+      5,
+      6,
+      7,
+      8,
+      9,
+      9,
+      8,
+      6,
+      2
+     ],
+     "p95": [
+      16.4,
+      17.78,
+      18.99,
+      17.48,
+      17.14,
+      17.63,
+      17.79,
+      17.74,
+      17.77,
+      17.1,
+      17.69
+     ]
+    }
+   ]
+  },
+  "latency_histogram": {
+   "start_ms": 14.4,
+   "bin_ms": 0.2,
+   "counts": [
+    1,
+    2,
+    3,
+    5,
+    5,
+    15,
+    10,
+    7,
+    20,
+    12,
+    12,
+    11,
+    15,
+    9,
+    19,
+    13,
+    9,
+    14,
+    7,
+    0,
+    2
+   ],
+   "over": 1,
+   "max_ms": 19.3,
+   "total": 192
+  },
+  "latency": {
+   "samples": 192,
+   "avg_ms": 16.65,
+   "p50_ms": 16.63,
+   "p90_ms": 17.88,
+   "p95_ms": 17.99,
+   "p99_ms": 18.4,
+   "max_ms": 19.3
+  },
+  "checks": [
+   {
+    "name": "missing is fast",
+    "passed": 0,
+    "failed": 64,
+    "total": 64
+   },
+   {
+    "name": "search ok",
+    "passed": 0,
+    "failed": 64,
+    "total": 64
+   },
+   {
+    "name": "missing is 404",
+    "passed": 64,
+    "failed": 0,
+    "total": 64
+   },
+   {
+    "name": "products 200",
+    "passed": 64,
+    "failed": 0,
+    "total": 64
+   }
+  ],
+  "per_endpoint": [
+   {
+    "name": "List products",
+    "timing_phases": {},
+    "requests": 64,
+    "failure_example_ms": {},
+    "status_codes": {
+     "200": 64
+    },
+    "failed": 0,
+    "checks_failed": null,
+    "p95_ms": 18.13,
+    "avg_ms": 16.84
+   },
+   {
+    "name": "Missing product",
+    "timing_phases": {},
+    "requests": 64,
+    "failure_example_ms": {
+     "404": 15.871
+    },
+    "status_codes": {
+     "404": 64
+    },
+    "failed": 64,
+    "checks_failed": null,
+    "p95_ms": 17.9,
+    "avg_ms": 16.56
+   },
+   {
+    "name": "Search",
+    "timing_phases": {},
+    "requests": 64,
+    "failure_example_ms": {
+     "401": 16.35
+    },
+    "status_codes": {
+     "401": 64
+    },
+    "failed": 64,
+    "checks_failed": null,
+    "p95_ms": 17.97,
+    "avg_ms": 16.56
+   }
+  ]
+ },
+ "python_summaries": {
+  "latency": "p95 ranged from 17.6 to 18.4 ms (highest at 2s); p99 peaked at 19.1 ms. Virtual users peaked at 3.",
+  "throughput": "Each dot is one 1s interval. At 1 users the run averaged 10.5 req/s; at 3 users, 25.5 req/s.",
+  "errors": "Error responses by interval: client errors (4xx) 128 (401 \u00d7 64, 404 \u00d7 64).",
+  "histogram": "192 requests in 0.2 ms bins from 14.4 ms. 1 were slower than 18.6 ms (slowest 19.3 ms). p50 16.6 ms, p95 18 ms, p99 18.4 ms.",
+  "checks": "2 of 4 checks failed at least once; lowest pass rate 0% (missing is fast).",
+  "data": "Received 13.2 KB/s and sent 1.47 KB/s on average; received peaked at 20.3 KB/s."
+ }
+}

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { TRACE_SIZE, traceGeometry, traceSummary, type TraceInput } from './traceGeometry'
 
 /** Track an element's width so the chart is drawn at 1:1 and its text never scales. */
-function useWidth<T extends HTMLElement>(fallback: number) {
+export function useWidth<T extends HTMLElement>(fallback: number) {
   const ref = useRef<T>(null)
   const [width, setWidth] = useState(fallback)
   useEffect(() => {
