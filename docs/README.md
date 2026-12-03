@@ -52,6 +52,7 @@ Pick the section that matches what you are doing. New to PerfAgent? Read [Local 
 | [Real-world testing plan](status/plan-real-world-testing.md) | The guided flow for clients, complex endpoints, browser tests, charts, and the runner machine |
 | [G1: practice shop API](status/g1-practice-api.md) | Why the practice API exists and what "done" means |
 | [G2: agent exploration](status/g2-agent-exploration.md) | How PerfAgent tries an API by itself, its safety rules, and results |
+| [G3: main transactions](status/g3-main-transactions.md) | How PerfAgent finds what customers do, in what proportions, at the busiest time |
 | [Cleanup audit](status/cleanup-audit.md) | Repository cleanup: done, kept on purpose, and still open |
 | [Team briefing](briefing/PerfAgent-Briefing.html) ([PDF](briefing/PerfAgent-Briefing.pdf)) | One document with every feature, screen and code area, for presenting PerfAgent |
 

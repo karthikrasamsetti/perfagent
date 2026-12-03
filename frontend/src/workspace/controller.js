@@ -747,6 +747,8 @@ export function describeRequests(){
 }
 /** Draft the plan from a journey PerfAgent explored, then open Review. */
 export function planFromExploration(journey){ return doPlan(journey); }
+/** Draft the plan from one weighted journey per main transaction (G3), then open Review. */
+export function planFromTransactions(journeys){ return doPlan({journeys}); }
 
 async function doPlan(explored){
   if(!currentProject||!newTestName){showNewTestForm();return;}
@@ -822,7 +824,8 @@ async function doPlan(explored){
       ...(selectedTestIntent()?{test_intent:selectedTestIntent()}:{}),
       ...(rate?{target_request_rate:rate, ramp_request_rate:document.getElementById("draftRampRate").checked, ...(document.getElementById('draftRequestRate').dataset.trafficRate===String(rate)?{traffic_sample_rate:true}:{})}:{}), ...(journeyRate?{target_iteration_rate:journeyRate}:{}), ...(stages?{stages}:{}),
       ...(executorOptions?{executor_options:executorOptions}:{}), ...(rules.length?{thresholds:rules}:{}),
-      ...(explored&&explored.steps?{explored_journey:explored}:{})};
+      ...(explored&&explored.steps?{explored_journey:explored}:{}),
+      ...(explored&&Array.isArray(explored.journeys)?{explored_journeys:explored.journeys}:{})};
     const moveFocus=document.activeElement===button;
     setWorkflowBusy(button,true);
     status.className='statusline info'; status.textContent='Inputs checked · Drafting your test plan…';

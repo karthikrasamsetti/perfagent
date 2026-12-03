@@ -19,6 +19,7 @@ _WORKSPACE_ROUTES = {
     ("GET", "/api/projects"),
     ("POST", "/api/preflight"),
     ("POST", "/api/explore"),
+    ("POST", "/api/transactions"),
     ("POST", "/api/plan-review"),
     ("POST", "/api/plan-diff"),
     ("POST", "/api/scripts/explain"),

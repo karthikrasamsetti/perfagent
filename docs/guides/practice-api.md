@@ -58,6 +58,8 @@ Other endpoints:
    - It signs in, finds the missing search parameter and the `Idempotency-Key` header, places the order after the cart has an item, and keeps the IDs. About 19 requests in all.
    - Choose **Use this journey** to open it in Review.
 
+   - Under **Find the main transactions**, choose a traffic file and select **Find transactions**. To make one for the practice shop, run `uv run python -c "from tests.test_transactions import practice_log; open('access.log','w').write(practice_log(days=1))"`. Then select **Use these transactions** for one weighted journey per transaction.
+
    To build it by hand instead, follow step 4.
 4. **Review:** build the journey above.
    - Set the sign-in step to run **once per virtual user**, so each user signs in with its own account and keeps its token. "Once for the whole test" would make every user share one account.
