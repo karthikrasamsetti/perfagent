@@ -690,7 +690,7 @@ export async function saveWorkspaceDraft(stage,button){
       sampledRate:document.getElementById('draftRequestRate').dataset.trafficRate,
     }:{
       model:{...planModel,headers:readHeaders()},tool:document.getElementById('tool').value,
-      raw:raw?document.getElementById('planJson').value:null,
+      raw:raw?maskDraftOAuthSecret(document.getElementById('planJson').value):null,
       dataFileId:currentDataFileId,rowMode:dataRowMode,
     };
     await requestJson(workspaceDraftUrl(stage,projectId,planId),{
@@ -761,7 +761,7 @@ export async function restoreWorkspaceDraft(stage,button){
     rawToggle.checked=typeof draft.raw==='string';
     toggleRaw();
     if(rawToggle.checked){
-      document.getElementById('planJson').value=draft.raw;
+      document.getElementById('planJson').value=maskDraftOAuthSecret(draft.raw);
       rawToggle.closest('details').open=true;
     }
     status.textContent=draft.dataFileId&&!dataset?'Draft restored. Reattach the dataset before approving.':'Review draft restored. Approve to generate a script.';
@@ -1053,7 +1053,7 @@ function renderSummary(){
   const typeLabel={ramp:'Load',stress:'Stress',spike:'Spike',soak:'Soak'}[type]||type;
   const arrival=profile?.arrival_rate;
   const requestRate=profile?.target_request_rate;
-  const repeatedSteps=scenarios.length===1?scenarios[0].steps.filter(step=>!step.run_once&&!step.once_per_user).length:0;
+  const repeatedSteps=scenarios.length===1?scenarios[0].steps.filter(step=>!step.run_once&&!step.once_per_user).reduce((sum,step)=>sum+(step.repeat||1),0):0;
   const journeyRate=requestRate&&repeatedSteps?requestRate/repeatedSteps:null;
   const options=profile?.executor_options;
   const executor=options?.executor||(arrival?'constant-arrival-rate':'ramping-vus');
@@ -1446,7 +1446,9 @@ function removeDataFile(){
 
 /* ----- preview: the requests that will be sent (nothing is sent now) ----- */
 async function fetchPreview(){
-  const payload={load_model:planModel, samples:2};
+  const auth=planModel.auth;
+  const previewModel=auth ? {...planModel,auth:{...auth,client_secret:'<redacted>'}} : planModel;
+  const payload={load_model:previewModel, samples:2};
   if(currentDataFileId){ payload.data_file_id=currentDataFileId; payload.data_row_mode=dataRowMode; }
   else if(planModel.data_file){ payload.data_row_mode=dataRowMode; }
   const r=await fetch('/api/request-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
@@ -1461,6 +1463,7 @@ async function previewRequests(){
     let h='<div class="pv"><div style="display:flex;align-items:center;gap:8px"><b>What will be sent</b>'+
       '<span class="muted" style="font-size:12px">sample values — nothing was sent to the target</span><div class="spacer"></div>'+
       '<button class="btn ghost sm" style="padding:3px 9px" onclick="document.getElementById(\'previewBox\').style.display=\'none\'">Close</button></div>';
+    if(planModel.auth) h+='<p class="hint">The sign-in helper requests a token during verification and execution. Credentials are hidden from this preview.</p>';
     j.steps.forEach(s=>{
       h+='<div class="pv-step"><div style="font-size:12.5px"><span class="stp-m '+esc(s.method)+'">'+esc(s.method)+'</span> <b>'+esc(s.path)+'</b> <span class="muted">· '+esc(s.scenario)+'</span>'+
          (s.dynamic?'':' <span class="muted">· the same every time</span>')+'</div>';
@@ -1634,7 +1637,26 @@ function addThreshold(){ planModel.thresholds=planModel.thresholds||[];
 function delThreshold(ti){ planModel.thresholds.splice(ti,1); renderPlanForm(); }
 
 /* raw <-> form sync */
-function renderRawFromModel(){ document.getElementById('planJson').value=JSON.stringify(planModel,null,2); }
+function rawPlanJson(model){
+  if(!model?.auth) return JSON.stringify(model,null,2);
+  const auth={...model.auth};
+  delete auth.client_secret;
+  return JSON.stringify({...model,auth},null,2);
+}
+function maskDraftOAuthSecret(raw){
+  if(!planModel?.auth?.client_secret) return raw;
+  const secret=JSON.stringify(planModel.auth.client_secret);
+  // Retain edits and invalid JSON from older drafts while masking a saved secret.
+  return raw.replaceAll(secret,'""');
+}
+function parseRawPlan(){
+  const model=JSON.parse(document.getElementById('planJson').value);
+  if(model?.auth && !model.auth.client_secret && planModel?.auth?.client_secret){
+    model.auth.client_secret=planModel.auth.client_secret;
+  }
+  return model;
+}
+function renderRawFromModel(){ document.getElementById('planJson').value=rawPlanJson(planModel); }
 function setRawMode(raw){
   document.getElementById('rawToggle').checked=raw;
   document.getElementById('planForm').style.display=raw?'none':'block';
@@ -1646,7 +1668,7 @@ function toggleRaw(){
   const raw=document.getElementById('rawToggle').checked;
   if(raw){ renderRawFromModel(); setRawMode(true); }
   else{
-    try{ planModel=JSON.parse(document.getElementById('planJson').value); }
+    try{ planModel=parseRawPlan(); }
     catch(e){
       document.getElementById('rawToggle').checked=true;
       const status=document.getElementById('genStatus');
@@ -1673,7 +1695,7 @@ async function doGenerate(){
   // sync model from the active editor
   document.getElementById('pfTarget') && (planModel.target_base_url=document.getElementById('pfTarget').value.trim());
   if(document.getElementById('rawToggle').checked){
-    try{ planModel=JSON.parse(document.getElementById('planJson').value); }
+    try{ planModel=parseRawPlan(); }
     catch(e){ status.className='statusline err'; status.textContent='Raw JSON invalid: '+e.message; return; }
   }
   const filename=planModel.script_filename||'';

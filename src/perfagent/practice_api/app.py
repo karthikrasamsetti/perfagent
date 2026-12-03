@@ -16,6 +16,7 @@ are async and run on one event loop, so the shared state needs no locks.
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import random
@@ -24,6 +25,7 @@ import secrets
 import time
 from dataclasses import dataclass, field
 from typing import Literal
+from urllib.parse import unquote
 
 from xml.sax.saxutils import escape as xml_escape
 
@@ -34,11 +36,16 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 CATEGORIES = ["shoes", "shirts", "bags", "watches", "books"]
 USER_PASSWORD = "Practice-123"
+# OAuth2 client credentials for a service account (POST /oauth/token).
+CLIENT_ID = "practice-client"
+CLIENT_SECRET = "Practice-client-secret"
+SERVICE_EMAIL = "service@practice.test"
 
 
 @dataclass
 class Settings:
     token_seconds: int = 900
+    client_token_seconds: int = 900  # lifetime of client-credentials tokens
     capacity: int = 40  # requests in flight before waiting time grows
     base_ms: float = 15.0  # time for an ordinary request
     order_ms: float = 45.0  # placing an order does more work
@@ -76,6 +83,12 @@ def _seed(state: State) -> None:
             "price": round(rng.uniform(5, 250), 2),
             "stock": 0 if pid % 17 == 0 else 1_000_000,
         }
+    state.users[SERVICE_EMAIL] = {
+        "id": "svc001",
+        "email": SERVICE_EMAIL,
+        "name": "Practice service client",
+        "password": secrets.token_urlsafe(16),  # signs in only by client credentials
+    }
     for n in range(1, 201):
         email = f"user{n:03d}@practice.test"
         state.users[email] = {
@@ -215,6 +228,35 @@ async def refresh(body: RefreshIn) -> dict:
     if email is None:
         raise HTTPException(401, "Unknown or used refresh token.")
     return _issue(email)
+
+
+@app.post("/oauth/token", tags=["Accounts"])
+async def oauth_token(request: Request) -> dict:
+    """OAuth2 client credentials: send grant_type=client_credentials with client_id and
+    client_secret as form fields or in an HTTP Basic header. Tokens expire; ask again."""
+    form = await request.form()
+    client_id, secret = form.get("client_id"), form.get("client_secret")
+    basic = request.headers.get("authorization", "")
+    if basic.startswith("Basic "):
+        try:
+            client_id, _, secret = (
+                base64.b64decode(basic[6:]).decode().partition(":")
+            )
+            client_id, secret = unquote(client_id), unquote(secret)
+        except (ValueError, UnicodeDecodeError):
+            client_id = secret = None
+    if form.get("grant_type") != "client_credentials":
+        return JSONResponse({"error": "unsupported_grant_type"}, status_code=400)
+    if client_id != CLIENT_ID or secret != CLIENT_SECRET:
+        return JSONResponse({"error": "invalid_client"}, status_code=401)
+    _count("client_tokens")
+    access = secrets.token_urlsafe(24)
+    STATE.tokens[access] = (SERVICE_EMAIL, time.time() + STATE.settings.client_token_seconds)
+    return {
+        "access_token": access,
+        "token_type": "Bearer",
+        "expires_in": STATE.settings.client_token_seconds,
+    }
 
 
 @app.get("/me", tags=["Accounts"])

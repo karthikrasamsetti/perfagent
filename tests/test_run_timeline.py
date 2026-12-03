@@ -165,3 +165,11 @@ def test_latency_histogram_keeps_outliers_out_of_the_bins():
     assert sum(histogram["counts"]) == 198
     single = latency_histogram([42.0])
     assert sum(single["counts"]) + single["over"] == 1
+
+
+
+def test_latency_histogram_preserves_single_fractional_sample():
+    histogram = latency_histogram([0.013])
+    assert histogram["start_ms"] <= 0.013
+    assert histogram["counts"] == [1]
+    assert histogram["over"] == 0

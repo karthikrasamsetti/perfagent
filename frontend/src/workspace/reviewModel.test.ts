@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { analyzePlan, captureChip, checkChip, classifyValue, flattenBody, stepStatus, useChip, type Plan } from './reviewModel'
+import { analyzePlan, captureChip, checkChip, classifyValue, flattenBody, repeatChip, stepStatus, useChip, type Plan } from './reviewModel'
 
 const plan: Plan = { scenarios: [{ name: 'Order', steps: [
   { name: 'Create', method: 'POST', path: '/orders', body: { account: '${account_id}', id: '${uuid}' }, extract: [{ var: 'order_id', path: 'order.id' }],
@@ -22,6 +22,23 @@ it('explains where values come from and where saved values are used', () => {
   expect(findings).toHaveLength(1)
   expect(findings[0]).toMatchObject({ severity: 'error', scenario: 0, step: 2 })
   expect(findings[0].message).toContain('missing in the body field token has no source')
+})
+
+it('treats the sign-in helper token as a known value', () => {
+  const signedIn: Plan = { auth: { token_url: '/oauth/token', client_id: 'c', client_secret: 's' },
+    scenarios: [{ steps: [{ path: '/me', headers: {}, body: { owner: '${token}' } }] }] }
+  const { steps, findings } = analyzePlan(signedIn)
+  expect(steps[0][0].uses.map(useChip)).toEqual(['Uses token from the sign-in helper'])
+  expect(findings).toEqual([])
+  expect(analyzePlan({ ...signedIn, auth: null }).findings).toHaveLength(1)
+})
+
+it('describes repeated and waiting steps in words', () => {
+  expect(repeatChip({ path: '/a' })).toBe('')
+  expect(repeatChip({ path: '/a', repeat: 3 })).toBe('Sent 3 times in a row')
+  expect(repeatChip({ path: '/a', wait_until: { kind: 'json_path', path: 'status', op: 'eq', value: 'completed', max_attempts: 8 } }))
+    .toBe('Asks again until status = completed (up to 8 times)')
+  expect(repeatChip({ path: '/a', wait_until: { kind: 'status', value: '200' } })).toBe('Asks again until status 200 (up to 10 times)')
 })
 
 it('labels checks in words', () => {

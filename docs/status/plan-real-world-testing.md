@@ -99,24 +99,18 @@ Each run also needs unique data, correct chaining, think time, a warm-up, a chec
 
 ### R2. Complex request coverage
 
-Multipart uploads, raw and XML bodies, cURL paste, and JMeter file import are integrated. See [R2b implementation and coverage](r2b-bodies-import.md).
+Bounded polling, fixed repeats, random item capture, and local or CI OAuth2 client credentials are integrated. Multipart uploads, raw and XML bodies, cURL paste, and JMeter file import are integrated. See [R2a advanced steps](r2a-steps.md) and [R2b request coverage](r2b-bodies-import.md).
 
-**Found by G4:** with a requests-per-second target, the exact steady-state request count fails multi-step journeys with think time by a few requests. Allow about one journey's requests per in-flight user, or prefer journeys per second (the guided flow and transactions already do).
+Paced multi-step journeys now allow for requests from journeys still in flight at the end of steady state. Reports disclose the original target and the allowance. The guided flow can also use journeys per second when the input measures journey starts.
 
 **Found by G1, both fixed on 2 December 2026:**
 - A step can run **once per virtual user**. Each user signs in with its own data row and keeps its token; a failed sign-in is retried on the next iteration. Review warns when a shared, once-for-the-test sign-in uses data-file accounts.
 - Generated scripts no longer download anything while they run. CSV and TSV files are read by a parser written into the script, checked against Python's CSV reader on real k6, and `${uuid}` uses k6's built-in `crypto.randomUUID()`.
 
 In order of how often clients need them:
-1. Wait-until steps and loops.
-2. Token refresh and an OAuth2 client-credentials helper.
-3. Random item from a response list.
-4. Multipart upload.
-5. XML and raw bodies.
-6. JMeter and cURL import.
-7. Response schema checks from OpenAPI.
-8. Signed requests.
-9. Per-environment variables and a secret store, so passwords never sit in plans.
+1. Response schema checks from OpenAPI.
+2. Signed requests.
+3. Per-environment variables and a secret store for credentials, including managed-worker delivery.
 
 ### R3. Browser tests
 - **Hybrid tests:** a few real browsers on the key pages, while many API users create the load. Use the k6 browser module, so it stays one engine with one report.

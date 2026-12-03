@@ -37,6 +37,7 @@ NEVER = re.compile(
     r"(^|/)(reset|purge|wipe|logout|log-out|signout|sign-out|admin|shutdown|delete)(/|$|[-_])", re.I
 )
 SIGN_IN = re.compile(r"(login|log-in|signin|sign-in|token|session|authenticate)", re.I)
+OAUTH_TOKEN = re.compile(r"(?:^|/)oauth2?(?:/v[0-9.]+)?/token(?:/|$)", re.I)
 REFRESH = re.compile(r"refresh", re.I)
 SIGN_UP = re.compile(r"(signup|sign-up|register|registration)", re.I)
 TOKEN_FIELDS = ("access_token", "accessToken", "token", "jwt", "id_token", "idToken")
@@ -238,6 +239,13 @@ class Explorer:
                         "or is an admin action.",
                     }
                 )
+                continue
+            if method == "POST" and OAUTH_TOKEN.search(path):
+                self.not_tried.append({
+                    "method": method,
+                    "path": path,
+                    "reason": "Configure this OAuth token request in the Review sign-in helper.",
+                })
                 continue
             sign_in = (
                 method == "POST"

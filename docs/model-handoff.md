@@ -181,17 +181,13 @@ React, TypeScript, React Router and Vite implement the UI; FastAPI serves the bu
 
 [Planning roadmap](archive/planning-roadmap.md) · [UI field guide](guides/ui-field-guide.md) · [Integrations](guides/integrations.md) · [Architecture](reference/architecture.md) · [Feature tracker](status/feature-tracker.md) · [Screenshots](guides/screenshots.md) · [Plan review checks](../src/perfagent/planner/review.py) · [Planner](../src/perfagent/planner/planner.py) · [Review UI controller](../frontend/src/workspace/controller.js) · [External runs](../src/perfagent/api/external_runs.py) · [Release policies](../src/perfagent/api/release_policies.py)
 
-## In flight (3 December 2026, paused at the usage limit)
+## Integration on 3 December 2026
 
-Claude left three feature branches in separate worktrees under `.claude/worktrees/`. The completed work is recorded below.
+The worktrees for R5, R2b, and R2a were integrated into local `develop` in that order. The worktree branches are retained for reference. Final verification passed 959 backend tests, including real k6 against local fixtures, 66 frontend tests, and 371 Chrome checks. Four PostgreSQL checks skipped by the default run passed separately on a temporary PostgreSQL instance. The production SPA build passed.
 
-| Work | Worktree / branch | State |
-| --- | --- | --- |
-| **R2a:** wait-until and loop steps, random pick from a response list, token refresh with an OAuth2 client-credentials helper, steady-state tolerance | `agent-a104f1f28c4138a92` / `worktree-agent-a104f1f28c4138a92` | No commits. Uncommitted edits in `load_model.py`, `k6_renderer.py`, `k6.js.j2`, `k6_corr.py`, `review.py`, `ci_summary.py`, `report_evidence.py`, `run_inputs.py`, `k6_runner.py`, `practice_api/app.py`, `StepEditor.tsx`, `ReviewJourneys.tsx`, `reviewModel.ts` and `controller.js`. The SPA build in that worktree was deleted by a local build: restore it with `git checkout -- src/perfagent/web/spa` before committing. Untested. |
+### R2a advanced steps
 
-**Worktree setup:** `.venv` and `frontend/node_modules` in the worktrees are symlinks to the main repo's. Don't commit them.
-
-**Merge order:** R5 is integrated first, followed by R2b and R2a. `controller.js`, `TestWorkspacePage.tsx` and `StepEditor.tsx` will conflict: resolve them by hand, then rebuild the SPA.
+Review supports bounded polling, fixed repeats, random selection from a response list, and an OAuth2 client-credentials helper. Local Verify and Run pass the secret at runtime and generated scripts use an environment variable. Managed broker execution still requires worker-side secret delivery. Paced workloads use an explicit in-flight request allowance at the steady-stage boundary. See [R2a advanced steps](status/r2a-steps.md).
 
 ### R2b request bodies and imports
 
@@ -199,7 +195,7 @@ Describe imports cURL and JMeter. Review supports multipart uploads, raw text, a
 
 ### R5 run charts
 
-The Run and Report screens show interval latency, users, throughput, errors, bandwidth, latency distribution, endpoint trends, and check pass rates when those measurements exist. The HTML report includes the same evidence where available. The chart branch passed 879 backend tests outside the k6 marker and 64 frontend tests. The integrated Chrome pass passed all 366 checks, after enabling focus emulation in the headless harness. See [R5 chart coverage](status/r5-charts.md).
+The Run and Report screens show interval latency, users, throughput, errors, bandwidth, latency distribution, endpoint trends, and check pass rates when those measurements exist. The HTML report includes the same evidence where available. The headless harness uses focus emulation for keyboard checks. The latency histogram keeps fractional single-sample runs reportable even when a floating-point boundary rounds above the measured value. See [R5 chart coverage](status/r5-charts.md).
 
 **Earlier handoff checkpoints:**
 - `develop` pushed to `f5cd915`.

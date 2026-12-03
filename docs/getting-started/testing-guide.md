@@ -188,6 +188,14 @@ Open **http://127.0.0.1:8091/workspace**. You are *founder*, owner of the local 
 
 ---
 
+## 12. Practice-shop import, advanced requests, and run charts
+
+Start the practice shop with `uv run python -m perfagent.practice_api`, or reuse the instance on port 8010. In **Describe → Requests in this journey → Import requests or a test**, paste `curl http://127.0.0.1:8010/products`. You can also select the [practice JMeter plan](../../tests/fixtures/practice_shop.jmx). Review the imported requests and schedule before approving them.
+
+- In **Review**, open a request that sends a body to choose JSON, form fields, multipart, or raw text and XML. Read the request preview before approving. Use the [practice-shop flow](../status/g1-practice-api.md) for an authenticated receipt upload.
+- In **Review**, configure fixed repeats, a bounded wait condition, or a random item capture. Configure client credentials through the Sign-in helper. [Advanced steps](../status/r2a-steps.md)
+- In **Run** and **Report**, open the recorded charts. Use the arrow keys on a focused chart or select **Show as table** to inspect exact readings. Compare Report with the downloaded HTML. [Run charts](../status/r5-charts.md)
+
 ## What to report back
 
 For each section, note:

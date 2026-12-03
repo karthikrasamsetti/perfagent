@@ -93,6 +93,7 @@ class RunState:
     _stop_requested: bool = False
     _deadline_reached: bool = False
     _log_secrets: tuple[str, ...] = ()
+    _oauth_client_secret: str = field(default="", repr=False)
     _agg: Aggregator = field(default_factory=Aggregator)
     _tmpdir: str | None = None
 
@@ -152,6 +153,10 @@ def start_run(
     run = RunState(run_id=run_id, script_id=script_id, tool=tool, target=target)
     run.load_model_json = load_model_json
     run._log_secrets = _request_log_secrets(load_model_json)
+    if "PERF_OAUTH_CLIENT_SECRET" in content:
+        model = LoadModel.model_validate_json(load_model_json) if load_model_json else None
+        if model and model.auth:
+            run._oauth_client_secret = model.auth.client_secret
     run.data_filename = data_filename
     run.data_content = data_content
     run.metadata = dict(metadata or {})
@@ -256,6 +261,9 @@ def _request_log_secrets(load_model_json: str) -> tuple[str, ...]:
     if not isinstance(headers, dict):
         return ()
     secrets = set()
+    auth = model.get("auth")
+    if isinstance(auth, dict) and isinstance(auth.get("client_secret"), str):
+        secrets.add(auth["client_secret"])  # the sign-in helper's client secret
     for header, value in headers.items():
         if not isinstance(value, str) or "${" in value:
             continue
@@ -342,7 +350,7 @@ def _run_worker(run: RunState, content: str, max_seconds: int) -> None:
             errors="replace",      # OS default (cp1252 on Windows) which garbles them
             bufsize=1,
             cwd=tmpdir,
-            env=k6_process_environment(tmpdir),
+            env=k6_process_environment(tmpdir, oauth_client_secret=run._oauth_client_secret),
         )
     except Exception as e:  # noqa: BLE001
         run.message = f"failed to launch k6: {e}"

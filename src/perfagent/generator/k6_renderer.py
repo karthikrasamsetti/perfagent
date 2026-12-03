@@ -13,6 +13,7 @@ sequential logic (capture into vars, reuse later) that's clearer in code.
 from __future__ import annotations
 
 import json
+import math
 import re
 
 from jinja2 import Environment, PackageLoader, StrictUndefined
@@ -27,6 +28,7 @@ from perfagent.generator.k6_corr import (
     headers_expr,
     path_expr,
     uses_correlation,
+    wait_condition_js,
 )
 from perfagent.generator.generators import FAKER_HELPERS, UUID_IMPORT, needs_faker, needs_uuid_import
 from perfagent.generator.k6_data import (
@@ -138,6 +140,41 @@ def _js_threshold_key(metric: str) -> str:
     return f"'{metric}'" if "{" not in metric else json.dumps(metric)
 
 
+def journey_request_tolerance(model: LoadModel, scenario) -> int:
+    """Requests of one journey that may fall just outside the steady-state hold.
+
+    Requests are counted when their response arrives inside the hold window. A journey
+    with several requests and think time straddles both edges of the window: journeys
+    still in flight when it closes send their later requests after it, and those that
+    started during the slower ramp-up send fewer into it. Allow one journey's requests
+    for every virtual user expected to be in flight (journey rate x think time per journey).
+    Single-request journeys and journeys without think time get no allowance.
+    """
+    steps = scenario.iteration_steps
+    requests = scenario.iteration_requests
+    rate = scenario.target_request_rate or model.load_profile.target_request_rate
+    if requests < 2 or not rate:
+        return 0
+    think = 0.0
+    for index, step in enumerate(steps):
+        pause = step.think_time or scenario.think_time
+        # One pause after each step (a repeated step pauses once, after its last request);
+        # arrival-rate journeys skip the pause after their last step.
+        if index < len(steps) - 1:
+            think += (pause.min_seconds + pause.max_seconds) / 2
+    in_flight = math.ceil(rate / requests * think - 1e-9)
+    return in_flight * requests
+
+
+def steady_request_tolerance(model: LoadModel) -> int:
+    return sum(journey_request_tolerance(model, scenario) for scenario in model.scenarios)
+
+
+def steady_request_minimum(expected: int, tolerance: int) -> int:
+    """The steady-state pass mark: the planned count less the allowance, never below half."""
+    return max(expected - tolerance, math.ceil(expected / 2))
+
+
 def _thresholds(model: LoadModel) -> list[dict]:
     rules: dict[str, list] = {}
     for th in model.thresholds:
@@ -156,13 +193,21 @@ def _thresholds(model: LoadModel) -> list[dict]:
     if model.load_profile.target_request_rate is not None:
         hold = model.load_profile.request_hold
         expected = model.load_profile.target_request_rate * (hold[1] if hold else model.load_profile.total_seconds)
+        if hold:
+            expected = steady_request_minimum(expected, steady_request_tolerance(model))
         rules["steady_http_requests" if hold else "http_reqs"] = [f"count>={expected}"]
         for index, scenario in enumerate(model.scenarios):
             if scenario.target_request_rate:
                 metric = "steady_http_requests" if hold else "http_reqs"
                 key = scenario_key(scenario, index)
                 seconds = hold[1] if hold else model.load_profile.total_seconds
-                rules[f"{metric}{{scenario:{key}}}"] = [f"count>={scenario.target_request_rate * seconds}"]
+                count = scenario.target_request_rate * seconds
+                if hold:
+                    count = steady_request_minimum(count, journey_request_tolerance(model, scenario))
+                    # The planned journey rate, so a CI report can show the goal itself
+                    # rather than the slightly lower pass mark.
+                    rules.setdefault(f"steady_target_rps{{scenario:{key}}}", [])
+                rules[f"{metric}{{scenario:{key}}}"] = [f"count>={count}"]
         if hold:
             width = (hold[1] + 29) // 30
             for index in range((hold[1] + width - 1) // width):
@@ -186,9 +231,16 @@ def _thresholds(model: LoadModel) -> list[dict]:
 
 
 def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEADERS",
-             indent: str = "    ", measure_hold=False) -> str:
-    """Generate the k6 request block for one step (handles vars, row, extract, headers)."""
+             indent: str = "    ", measure_hold=False, auth_var: str | None = None) -> str:
+    """Generate the k6 request block for one step (handles vars, row, extract, headers).
+
+    measure_hold is False or the requests/s target of the step's journey, recorded with
+    each response during the steady-state hold. A wait-until step sends its request
+    again until the condition holds; a repeated step runs the whole block N times.
+    """
     name = step.name
+    wait = step.wait_until
+    assign = "res =" if wait else "const res ="
     method = step.method.value
     ml = method.lower()
     p = path_expr(step.path, cap, has_data)
@@ -217,11 +269,11 @@ def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEAD
     if method in ("GET", "HEAD", "OPTIONS", "DELETE"):
         params_obj = "{ " + (f"headers: {hdr}, " if hdr else "") + tags + " }"
         if method in ("HEAD", "OPTIONS"):
-            lines.append(f"      const res = http.request({json.dumps(method)}, {url}, null, {params_obj});")
+            lines.append(f"      {assign} http.request({json.dumps(method)}, {url}, null, {params_obj});")
         elif method == "GET":
-            lines.append(f"      const res = http.get({url}, {params_obj});")
+            lines.append(f"      {assign} http.get({url}, {params_obj});")
         else:
-            lines.append(f"      const res = http.del({url}, null, {params_obj});")
+            lines.append(f"      {assign} http.del({url}, null, {params_obj});")
     else:
         gql = getattr(step, "graphql_query", "") or ""
         body_format = getattr(step, "body_format", "json")
@@ -261,12 +313,36 @@ def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEAD
             # A Content-Type from the test's headers would break the multipart boundary.
             merged = f"perfagentNoContentType({merged})"
         lines.append(f"      const params = {{ headers: {merged}, {tags} }};")
-        lines.append(f"      const res = http.{ml}({url}, payload, params);")
+        lines.append(f"      {assign} http.{ml}({url}, payload, params);")
 
-    if measure_hold:
-        lines.append("      const responsePhase = recordSteadyResponse();")
+    hold_rate = _rate_literal(measure_hold)
     base_check = f"{json.dumps(name + ' status ok')}: (r) => r.status >= 200 && r.status < 400"
     extra = assertion_checks(step)
+    if wait:
+        # Send the request until the condition holds or the attempts run out.
+        request = ["    " + line for line in lines[1:]]
+        lines = ["    {", "      let res;"]
+        if measure_hold:
+            lines.append("      let responsePhase;")
+        lines += [
+            "      let waitMet = false;",
+            f"      for (let attempt = 1; attempt <= {wait.max_attempts}; attempt++) {{",
+            "        {", *request, "        }",
+        ]
+        if measure_hold:
+            lines.append(f"        responsePhase = recordSteadyResponse({hold_rate});")
+        lines += [
+            f"        try {{ waitMet = Boolean(({wait_condition_js(wait)})(res)); }} catch (e) {{ waitMet = false; }}",
+            f"        if (waitMet || attempt === {wait.max_attempts}) break;",
+            f"        sleep({_rate_literal(wait.interval_seconds)});",
+            "      }",
+        ]
+        base_check += f", {json.dumps(name + ' waited until ' + wait.label)}: () => waitMet"
+    elif measure_hold:
+        lines.append(f"      const responsePhase = recordSteadyResponse({hold_rate});")
+    if auth_var:
+        # Get a token, or a fresh one shortly before the current one expires.
+        lines.insert(1, f"      vars.{auth_var} = perfagentAuthToken();")
     all_checks = base_check + (", " + extra if extra else "")
     phase_tag = ", perfagent_phase: responsePhase" if measure_hold else ""
     lines.append(f"      const ok = check(res, {{ {all_checks} }}, {{ perfagent_endpoint: {json.dumps(name)}{phase_tag} }});")
@@ -287,6 +363,10 @@ def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEAD
                 f"{{ {label}: (v) => v !== undefined && v !== null && v !== '' }});"
             )
     lines.append("    }")
+    if step.repeat > 1:
+        # A simple loop: the whole request, its checks and captures, N times in a row.
+        lines = ([f"    for (let repeat = 0; repeat < {step.repeat}; repeat++) {{"]
+                 + ["  " + line for line in lines] + ["    }"])
     block = "\n".join(lines)
     if indent != "    ":
         extra_indent = indent[4:]
@@ -294,8 +374,13 @@ def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEAD
     return block
 
 
+def _rate_literal(value) -> str:
+    return str(value).removesuffix(".0")
+
+
 def _scenario_js(sc, si, cap, data_on, needs_vars, has_headers, dynamic,
-                 row_mode="random", scenario_count=1, arrival=False, measure_hold=False) -> str:
+                 row_mode="random", scenario_count=1, arrival=False, measure_hold=False,
+                 auth_var: str | None = None) -> str:
     fn = _func_name(sc.name, si)
     key = scenario_key(sc, si)
     once = sc.setup_steps
@@ -312,7 +397,7 @@ def _scenario_js(sc, si, cap, data_on, needs_vars, has_headers, dynamic,
     def emit(index, step, indent="    "):
         repeats = not step.run_once and not step.once_per_user
         out.append(_step_js(step, cap, dynamic, has_headers, data_on, indent=indent,
-                            measure_hold=measure_hold and repeats))
+                            measure_hold=measure_hold if repeats else False, auth_var=auth_var))
         pause = step.think_time or sc.think_time
         think, lo = round(pause.max_seconds - pause.min_seconds, 3), pause.min_seconds
         if not arrival or index < len(sc.steps) - 1:
@@ -362,7 +447,7 @@ def _scenario_js(sc, si, cap, data_on, needs_vars, has_headers, dynamic,
     return "\n".join(out)
 
 
-def _setup_js(model, cap, data_on, has_headers, dynamic) -> str:
+def _setup_js(model, cap, data_on, has_headers, dynamic, auth_var: str | None = None) -> str:
     """setup(): run each journey's run-once steps (such as a login) a single time."""
     out = ["export function setup() {",
            "  // Verify runs every step inside its journey, so nothing is shared here.",
@@ -376,7 +461,7 @@ def _setup_js(model, cap, data_on, has_headers, dynamic) -> str:
         if data_on:
             out.append("    const row = DATA.length ? DATA[0] : {};")
         for step in sc.setup_steps:
-            out.append(_step_js(step, cap, dynamic, has_headers, data_on))
+            out.append(_step_js(step, cap, dynamic, has_headers, data_on, auth_var=auth_var))
         out.append("    return vars;")
         out.append("  })();")
     out.append("  return shared;")
@@ -427,11 +512,72 @@ def _sends_body(step) -> bool:
     return step.method.value not in ("GET", "HEAD", "OPTIONS", "DELETE") and not step.graphql_query
 
 
+AUTH_TOKEN_STEP = "Get access token"
+
+
+def auth_helper_js(auth) -> str:
+    """OAuth2 client credentials: one token per virtual user, fetched again shortly
+    before it expires. k6 runs a separate copy of the script per virtual user, so the
+    cached token below belongs to one user."""
+    if auth.token_url.startswith(("http://", "https://")):
+        url = json.dumps(auth.token_url)
+    else:
+        url = "BASE_URL + " + json.dumps(auth.token_url)
+    fields = {"grant_type": "client_credentials"}
+    if auth.scope:
+        fields["scope"] = auth.scope
+    if auth.send_credentials == "body":
+        body = (f"perfagentAuthForm(Object.assign({json.dumps(fields)}, "
+                "{ client_id: PERFAGENT_CLIENT_ID, client_secret: PERFAGENT_CLIENT_SECRET }))")
+        headers = "{ 'Content-Type': 'application/x-www-form-urlencoded' }"
+    else:
+        body = f"perfagentAuthForm({json.dumps(fields)})"
+        headers = ("{ 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'Basic ' + "
+                   "encoding.b64encode(encodeURIComponent(PERFAGENT_CLIENT_ID) + ':' + "
+                   "encodeURIComponent(PERFAGENT_CLIENT_SECRET)) }")
+    token_path = json.dumps(auth.token_field.replace("[", ".").replace("]", ""))
+    expires_path = json.dumps(auth.expires_field.replace("[", ".").replace("]", ""))
+    name = json.dumps(AUTH_TOKEN_STEP)
+    expires = (f"Number(res.json({expires_path})) || 0" if auth.expires_field else "0")
+    return f"""// Sign-in helper: OAuth2 client credentials, refreshed before the token expires.
+const PERFAGENT_CLIENT_ID = {json.dumps(auth.client_id)};
+const PERFAGENT_CLIENT_SECRET = (__ENV.PERF_OAUTH_CLIENT_SECRET || '');
+const PERFAGENT_AUTH = {{ token: '', refreshAt: 0 }};
+function perfagentAuthForm(fields) {{
+  return Object.keys(fields).map((key) => encodeURIComponent(key) + '=' + encodeURIComponent(fields[key])).join('&');
+}}
+function perfagentAuthToken() {{
+  if (PERFAGENT_AUTH.token && Date.now() < PERFAGENT_AUTH.refreshAt) return PERFAGENT_AUTH.token;
+  if (!PERFAGENT_CLIENT_SECRET) throw new Error('Set PERF_OAUTH_CLIENT_SECRET before running this script.');
+  const started = Date.now();
+  const res = http.post({url}, {body}, {{ headers: {headers}, tags: {{ name: {name} }}, timeout: REQUEST_TIMEOUT, redirects: 0 }});
+  let token = '';
+  let lifetime = 0;
+  try {{ token = res.json({token_path}) || ''; lifetime = {expires}; }} catch (e) {{ token = ''; }}
+  const ok = check(res, {{ {json.dumps(AUTH_TOKEN_STEP + ' status ok')}: (r) => r.status >= 200 && r.status < 300 && token !== '' }}, {{ perfagent_endpoint: {name} }});
+  errorRate.add(!ok, {{ name: {name} }});
+  if (!ok) {{
+    console.error(`[FAIL][VU ${{__VU}}] ${{{name}}} — POST status ${{res.status}} · no token in the response`);
+    return PERFAGENT_AUTH.token;  // keep the old token (if any); try again on the next request
+  }}
+  const seconds = lifetime > 0 ? lifetime : {auth.default_lifetime_seconds};
+  // Refresh early, but never sooner than halfway through the token's life.
+  const early = Math.min({auth.refresh_before_seconds}, seconds / 2);
+  PERFAGENT_AUTH.token = String(token);
+  PERFAGENT_AUTH.refreshAt = started + (seconds - early) * 1000;
+  return PERFAGENT_AUTH.token;
+}}"""
+
+
 def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     data_on = uses_data(model)
     corr_on = uses_correlation(model)
     cap = captured_vars(model)
-    headers = getattr(model, "headers", {}) or {}
+    headers = dict(getattr(model, "headers", {}) or {})
+    auth = model.auth
+    auth_var = auth.var if auth else None
+    if auth and auth.add_header and not any(name.lower() == "authorization" for name in headers):
+        headers["Authorization"] = "Bearer ${" + auth.var + "}"
     has_headers = bool(headers)
     dynamic = has_headers and headers_dynamic(headers)
     run_once = any(sc.setup_steps for sc in model.scenarios)
@@ -485,7 +631,7 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
             "stages": [{"duration": stage.duration_seconds, "target": allocation[i]}
                        for stage, allocation in zip(profile.stages, targets, strict=True)],
             "rate": rates[i],
-            "time_unit": len(sc.iteration_steps) if request_rate else 1,
+            "time_unit": sc.iteration_requests if request_rate else 1,
             "vus": vus[i],
             "start_vus": starts[i],
             "fixed_vus": targets[0][i],
@@ -497,7 +643,9 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         scenario_funcs.append(_scenario_js(
             sc, i, cap, data_on, needs_vars, has_headers, dynamic,
             row_mode=model.data_file.row_mode if data_on else "random",
-            scenario_count=len(model.scenarios), arrival=open_model, measure_hold=bool(profile.request_hold)))
+            scenario_count=len(model.scenarios), arrival=open_model,
+            measure_hold=(sc.target_request_rate or request_rate) if profile.request_hold else False,
+            auth_var=auth_var))
 
     # extra imports (uuid generator) + headers declarations.
     # Build as a list and join, so the uuid import is never overwritten by the
@@ -518,6 +666,8 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         decl_parts.append("const HEADERS = " + json.dumps(headers) + ";")
     if per_user:
         decl_parts.append(PER_USER_DECLS)
+    if auth:
+        decl_parts.append(auth_helper_js(auth))
     if any(step.body_format == "form" for sc in model.scenarios for step in sc.steps
            if step.method.value not in ("GET", "DELETE") and not step.graphql_query):
         decl_parts.append(FORM_HELPER)
@@ -546,8 +696,9 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         data_loader=k6_data_loader(model) if data_on else "",
         header_decls=header_decls,
         scenario_funcs="\n\n".join(scenario_funcs),
-        setup_func=_setup_js(model, cap, data_on, has_headers, dynamic) if run_once else "",
+        setup_func=_setup_js(model, cap, data_on, has_headers, dynamic, auth_var) if run_once else "",
         request_timeout=f"{model.request_timeout_seconds or DEFAULT_REQUEST_TIMEOUT_SECONDS}s",
         insecure_tls=getattr(model, "insecure_tls", False),
         keep_cookies=per_user,
+        basic_auth=bool(auth and auth.send_credentials == "basic"),
     )

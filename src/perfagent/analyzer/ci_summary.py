@@ -75,12 +75,21 @@ def parse_ci_summary(raw: bytes) -> tuple[dict, dict, dict]:
                    and not rule.get("journey") and rule["op"] == ">=" and rule["target"] > 0), None)
     if steady and seconds and "steady_requests" in snapshot:
         snapshot["steady_window_seconds"] = seconds
-        snapshot["steady_target_rps"] = steady["target"] / seconds
+        journey_rules = [rule for rule in verdict["checks"]
+                         if rule["metric"] == "Steady-state requests" and rule.get("journey")
+                         and rule["op"] == ">=" and rule["target"] > 0]
+        # Newer scripts record the planned rate in a gauge, because the pass mark allows a
+        # few requests of multi-step journeys to fall outside the hold. Older ones did not.
+        planned = {rule["journey"]: number(f"steady_target_rps{{scenario:{rule['journey']}}}", "value")
+                   for rule in journey_rules}
         snapshot["journey_rate_targets"] = {
-            rule["journey"]: rule["target"] / seconds for rule in verdict["checks"]
-            if rule["metric"] == "Steady-state requests" and rule.get("journey")
-            and rule["op"] == ">=" and rule["target"] > 0
-        }
+            rule["journey"]: planned[rule["journey"]] or rule["target"] / seconds for rule in journey_rules}
+        target = (sum(snapshot["journey_rate_targets"].values()) if journey_rules
+                  else number("steady_target_rps", "value")) or steady["target"] / seconds
+        snapshot["steady_target_rps"] = target
+        allowance = round(target * seconds - steady["target"])
+        if allowance > 0:
+            snapshot["steady_request_tolerance"] = allowance
         buckets = {}
         for index in range(30):
             count = number(f"steady_http_requests{{hold_bucket:{index}}}", "count")

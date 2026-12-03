@@ -13,6 +13,7 @@ import { TEST_INTENTS, TEST_INTENT_ORDER } from '../workspace/testIntents'
 import { ApprovalSummary } from "../components/review/ApprovalSummary"
 import { PlanAssistant } from "../components/review/PlanAssistant"
 import { ApprovalBlocked, ReviewFindings, ReviewJourneys } from '../components/review/ReviewJourneys'
+import { SignInHelper } from '../components/review/SignInHelper'
 
 export function TestWorkspacePage() {
 const localDrafts = document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed'
@@ -605,6 +606,7 @@ return <>
             <button type="button" className="btn ghost sm" onClick={() => openReviewEditor('dataFile', 'dz')}>Attach test data</button>
           </nav>
           <ReviewJourneys />
+          <SignInHelper />
           <PlanAssistant />
           <aside className="review-request-preview" aria-label="Sample request preview">
           <div className="btnrow">

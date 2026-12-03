@@ -2062,11 +2062,33 @@ export interface paths {
         put?: never;
         /**
          * Import endpoints from a spec
-         * @description Reads an uploaded OpenAPI/Swagger file, Postman collection or HAR capture and returns the endpoints found, so they need not be typed. Nothing is stored and no AI is involved.
+         * @description Reads an uploaded OpenAPI/Swagger file, Postman collection, HAR capture, JMeter test plan (.jmx) or curl commands (pasted text sent as a .curl or .txt file) and returns the endpoints found, so they need not be typed. Nothing is stored and no AI is involved. Sign-in headers from curl and JMeter are returned in `secret_headers`, with `secret_headers_shown` masked for display.
          *
          *     **Access level:** `read` — only reads stored data.
          */
         post: operations["import_endpoints_api_api_import_endpoints_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find the main transactions and the traffic mix
+         * @description Reads an access log, JSON log lines, the aggregate CSV or a HAR file (as text), matches requests to the API's routes, ignores health checks, static files and helpers, groups routes into plain transactions (browse, search, buy, check an order, account), finds the busiest minute and hour, and gives each transaction's share. With an explored journey it builds one journey per transaction with only the steps it needs. Only method, route, status and time are read; nothing is stored.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        post: operations["api_transactions_api_transactions_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2315,6 +2337,28 @@ export interface paths {
         get: operations["download_script_api_scripts__script_id__download_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/explore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Explore an API and build a working journey
+         * @description Sends the imported endpoints one request at a time, reads each reply, fixes what it can (sign-in first, a missing header or query parameter, duplicates, requests that must wait for others) and keeps returned IDs. Reads are always allowed; other writes only on test or staging sites when allowed; deletes and resets are never sent; at most 60 requests. Passwords and tokens are masked in the record.
+         *
+         *     **Access level:** `run` — sends real requests or load to the system under test.
+         */
+        post: operations["api_explore_api_explore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2609,6 +2653,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One-page summary for the client
+         * @description Answer first, in plain words: the headline and reasons, key numbers, how much load the site held, the slowest requests, each requirement's outcome and what to test next. Prints on one A4 page (Save as PDF in any browser). Optional `client` names who it is prepared for; the project name is used otherwise.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["run_client_summary_api_runs__run_id__summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/metrics": {
         parameters: {
             query?: never;
@@ -2806,6 +2872,78 @@ export interface components {
             /** Environment */
             environment: string;
         };
+        /**
+         * ClientCredentialsAuth
+         * @description Sign in with OAuth2 client credentials, and get a new token before the old one expires.
+         *
+         *     Each virtual user asks token_url for a token (grant_type=client_credentials), keeps it in
+         *     the variable `var` (use it as ${token}), and asks again `refresh_before_seconds` before it
+         *     expires (from the response's expires_in). With add_header, every request sends
+         *     'Authorization: Bearer <token>'. client_secret is a secret: it is masked in Review, in run
+         *     logs and in exports (an exported script reads it from PERF_OAUTH_CLIENT_SECRET).
+         */
+        ClientCredentialsAuth: {
+            /**
+             * Kind
+             * @default client_credentials
+             * @constant
+             */
+            kind?: "client_credentials";
+            /**
+             * Token Url
+             * @description Token endpoint: a path on the target (/oauth/token) or a full URL.
+             */
+            token_url: string;
+            /** Client Id */
+            client_id: string;
+            /** Client Secret */
+            client_secret: string;
+            /**
+             * Scope
+             * @default
+             */
+            scope?: string;
+            /**
+             * Send Credentials
+             * @description 'body' sends client_id and client_secret as form fields; 'basic' sends them in an HTTP Basic Authorization header.
+             * @default body
+             * @enum {string}
+             */
+            send_credentials?: "body" | "basic";
+            /**
+             * Token Field
+             * @default access_token
+             */
+            token_field?: string;
+            /**
+             * Expires Field
+             * @default expires_in
+             */
+            expires_field?: string;
+            /**
+             * Default Lifetime Seconds
+             * @description Token lifetime to assume when the response does not say.
+             * @default 300
+             */
+            default_lifetime_seconds?: number;
+            /**
+             * Refresh Before Seconds
+             * @default 30
+             */
+            refresh_before_seconds?: number;
+            /**
+             * Var
+             * @description Saved-value name, usable as ${token}.
+             * @default token
+             */
+            var?: string;
+            /**
+             * Add Header
+             * @description Send 'Authorization: Bearer <token>' with every request.
+             * @default true
+             */
+            add_header?: boolean;
+        };
         /** ConnectBody */
         ConnectBody: {
             /** Repository */
@@ -2936,6 +3074,25 @@ export interface components {
             query_params?: {
                 [key: string]: string;
             };
+            /** Body Format */
+            body_format?: ("json" | "form" | "multipart" | "raw") | null;
+            /**
+             * Raw Body
+             * @default
+             */
+            raw_body?: string;
+            /**
+             * Content Type
+             * @default
+             */
+            content_type?: string;
+            /** Files */
+            files?: components["schemas"]["FilePart"][];
+            /**
+             * Extract
+             * @description Values to capture from this response, as imported (e.g. a JMeter extractor).
+             */
+            extract?: components["schemas"]["Extract"][] | null;
             /** Evidence Source */
             evidence_source?: ("openapi" | "postman" | "har") | null;
             /** Expected Statuses */
@@ -2973,6 +3130,56 @@ export interface components {
              * @default k6
              */
             kind?: string;
+        };
+        /** ExploreEndpoint */
+        ExploreEndpoint: {
+            /** Method */
+            method: string;
+            /** Path */
+            path: string;
+            /** Example Body */
+            example_body?: {
+                [key: string]: unknown;
+            } | unknown[] | null;
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+        };
+        /** ExploreRequest */
+        ExploreRequest: {
+            /** Target Base Url */
+            target_base_url: string;
+            /** Endpoints */
+            endpoints: components["schemas"]["ExploreEndpoint"][];
+            /**
+             * Account
+             * @description Test account fields, e.g. email and password.
+             */
+            account?: {
+                [key: string]: string;
+            };
+            /**
+             * Account Columns
+             * @description Account fields that are columns of the test's data file; the journey uses ${column} for them.
+             */
+            account_columns?: string[];
+            /**
+             * Site Kind
+             * @default test
+             * @enum {string}
+             */
+            site_kind?: "test" | "staging" | "production";
+            /**
+             * Allow Writes
+             * @default false
+             */
+            allow_writes?: boolean;
+            /** Headers */
+            headers?: {
+                [key: string]: string;
+            };
         };
         /** ExportBody */
         ExportBody: {
@@ -3037,6 +3244,19 @@ export interface components {
              * @description json: dotted path, supports arrays e.g. 'data[0].id'; header: the header name e.g. 'X-Auth-Token'; cookie: the cookie name e.g. 'session'; regex: a pattern with one capture group, e.g. 'token=([A-Za-z0-9]+)'.
              */
             path: string;
+            /**
+             * Pick
+             * @description json only: 'value' saves the field at path; 'random' treats path as a list (empty path = the whole body) and saves a random item from it.
+             * @default value
+             * @enum {string}
+             */
+            pick?: "value" | "random";
+            /**
+             * Item Field
+             * @description With pick='random': the field to save from the chosen item, e.g. 'id'. Empty saves the whole item.
+             * @default
+             */
+            item_field?: string;
         };
         /** ExtractPlanBody */
         ExtractPlanBody: {
@@ -3057,6 +3277,43 @@ export interface components {
              * @default k6
              */
             kind?: string;
+        };
+        /**
+         * FilePart
+         * @description One file sent in a multipart/form-data body (an upload such as a receipt).
+         *
+         *     The file's content travels inside the plan: plain text, or base64 for binary files
+         *     such as a small PNG. The generated k6 script sends it with ``http.file``.
+         */
+        FilePart: {
+            /**
+             * Field
+             * @description Form field name the server reads the file from.
+             * @default file
+             */
+            field?: string;
+            /**
+             * Filename
+             * @default upload.txt
+             */
+            filename?: string;
+            /**
+             * Content Type
+             * @default application/octet-stream
+             */
+            content_type?: string;
+            /**
+             * Content
+             * @description The file content: text, or base64 when encoding is 'base64'.
+             * @default
+             */
+            content?: string;
+            /**
+             * Encoding
+             * @default text
+             * @enum {string}
+             */
+            encoding?: "text" | "base64";
         };
         /** GenerateBody */
         GenerateBody: {
@@ -3164,6 +3421,8 @@ export interface components {
             headers?: {
                 [key: string]: string;
             };
+            /** @description Optional sign-in helper that fetches and refreshes a token. */
+            auth?: components["schemas"]["ClientCredentialsAuth"] | null;
             /**
              * Environment
              * @description Environment label (dev/staging/prod).
@@ -3311,6 +3570,13 @@ export interface components {
             /** Stages */
             stages?: components["schemas"]["Stage"][] | null;
             executor_options?: components["schemas"]["ExecutorOptions"] | null;
+            /** @description A journey built by exploring the API (POST /api/explore). The plan keeps it exactly; the workload settings above still apply. */
+            explored_journey?: components["schemas"]["Scenario"] | null;
+            /**
+             * Explored Journeys
+             * @description Several weighted journeys, one per main transaction (POST /api/transactions). Kept exactly; a requests-per-second target is split across them by weight.
+             */
+            explored_journeys?: components["schemas"]["Scenario"][] | null;
         };
         /** PlanReviewBody */
         PlanReviewBody: {
@@ -3660,11 +3926,28 @@ export interface components {
             think_time?: components["schemas"]["ThinkTime"] | null;
             /**
              * Body Format
-             * @description How the body is sent: 'json' (application/json) or 'form' (application/x-www-form-urlencoded, for classic login forms).
+             * @description How the body is sent: 'json' (application/json), 'form' (application/x-www-form-urlencoded, for classic login forms), 'multipart' (multipart/form-data: body fields as text parts plus `files`) or 'raw' (`raw_body` sent as is, e.g. XML, with `content_type`).
              * @default json
              * @enum {string}
              */
-            body_format?: "json" | "form";
+            body_format?: "json" | "form" | "multipart" | "raw";
+            /**
+             * Raw Body
+             * @description For body_format 'raw': the exact text sent, e.g. an XML document. May contain ${name} placeholders.
+             * @default
+             */
+            raw_body?: string;
+            /**
+             * Content Type
+             * @description For body_format 'raw': the Content-Type sent, e.g. 'application/xml'. Defaults to text/plain.
+             * @default
+             */
+            content_type?: string;
+            /**
+             * Files
+             * @description For body_format 'multipart': the files sent with the text fields.
+             */
+            files?: components["schemas"]["FilePart"][];
             /**
              * Run Once
              * @description Run this step once before the test (k6 setup()) instead of every iteration, and share what it captures with every virtual user. Only the first steps of a journey can run once, e.g. a login.
@@ -3677,6 +3960,14 @@ export interface components {
              * @default false
              */
             once_per_user?: boolean;
+            /** @description Send this request again until a condition on its response holds, e.g. an order's status becomes 'completed'. */
+            wait_until?: components["schemas"]["WaitUntil"] | null;
+            /**
+             * Repeat
+             * @description Send this request this many times in a row (a simple loop).
+             * @default 1
+             */
+            repeat?: number;
         };
         /** StopBody */
         StopBody: {
@@ -3794,6 +4085,41 @@ export interface components {
              */
             abort_on_fail?: boolean;
         };
+        /** TransactionsRequest */
+        TransactionsRequest: {
+            /**
+             * Endpoints
+             * @description The API's routes ({method, path}), from docs or Describe.
+             */
+            endpoints?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Journey
+             * @description An explored journey (POST /api/explore).
+             */
+            journey?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Traffic Filename
+             * @default
+             */
+            traffic_filename?: string;
+            /**
+             * Traffic
+             * @description Access log, JSON lines, aggregate CSV or HAR, as text.
+             * @default
+             */
+            traffic?: string;
+            /**
+             * Busiest Hour
+             * @description When there is no traffic file: journeys of each transaction in the busiest hour, e.g. {'buy': 1200, 'search': 3000, 'browse': 9000}.
+             */
+            busiest_hour?: {
+                [key: string]: number;
+            };
+        };
         /** TriggerBody */
         TriggerBody: {
             /**
@@ -3876,6 +4202,51 @@ export interface components {
             load_model?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * WaitUntil
+         * @description Send a step again until a condition on its response holds (polling).
+         *
+         *     The condition uses the same kinds as a check: status, json_path, body_contains or
+         *     not_contains. The step stops at the first response that meets it, or after
+         *     max_attempts; a k6 check records whether the condition was met.
+         */
+        WaitUntil: {
+            /**
+             * Kind
+             * @description status | json_path | body_contains | not_contains | response_time
+             */
+            kind: string;
+            /**
+             * Op
+             * @description eq | ne | contains | gt | lt | exists
+             * @default eq
+             */
+            op?: string;
+            /**
+             * Path
+             * @description For json_path: dotted field, e.g. 'data.id'.
+             * @default
+             */
+            path?: string;
+            /**
+             * Value
+             * @description Expected value (as text).
+             * @default
+             */
+            value?: string;
+            /**
+             * Max Attempts
+             * @description Most requests to send before giving up.
+             * @default 10
+             */
+            max_attempts?: number;
+            /**
+             * Interval Seconds
+             * @description Pause between attempts, in seconds.
+             * @default 1
+             */
+            interval_seconds?: number;
         };
         /** WorkflowConnection */
         WorkflowConnection: {
@@ -7385,7 +7756,42 @@ export interface operations {
             };
         };
         responses: {
-            /** @description `endpoints` (method, path, example body, and evidence: `expected_statuses`, `response_fields`, `call_count`, `correlations`), `source`, `base_url`, `warnings`. */
+            /** @description `endpoints` (method, path, example body, and evidence: `expected_statuses`, `response_fields`, `call_count`, `correlations`; from curl and JMeter also `headers`, `secret_headers`, `query_params`, `body_format`, `raw_body`, `content_type`, `files`, `extract`, `assertions`), `source`, `base_url`, `warnings`; from JMeter also `suggested_load` and `data_files`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_transactions_api_transactions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionsRequest"];
+            };
+        };
+        responses: {
+            /** @description `transactions`, `journeys`, `busiest_hour`, `busiest_minute`, `ignored`, `recommendation`, `questions`, `mix_source`. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7773,6 +8179,41 @@ export interface operations {
                 };
                 content: {
                     "text/plain": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_explore_api_explore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExploreRequest"];
+            };
+        };
+        responses: {
+            /** @description `records` (each request and reply, masked), `journey` (plan steps), `captured`, `failed`, `not_tried`, `requests_sent`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -8193,6 +8634,39 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description An HTML file, as an attachment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_client_summary_api_runs__run_id__summary_get: {
+        parameters: {
+            query?: {
+                client?: string;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An HTML page. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { addScenario, addStep } from '../../workspace/controller'
 import { selectStep, useReviewState } from '../../workspace/planStore'
-import { FINDING_LABEL, STATUS_LABEL, analyzePlan, captureChip, stepStatus } from '../../workspace/reviewModel'
+import { FINDING_LABEL, STATUS_LABEL, analyzePlan, captureChip, repeatChip, stepStatus } from '../../workspace/reviewModel'
 import { StepEditor } from './StepEditor'
 
 /** Bring the editor into view and put focus on its heading (used by findings and new steps). */
@@ -54,7 +54,8 @@ export function ReviewJourneys() {
             const insight = analysis?.steps[journeyIndex]?.[stepIndex]
             const checks = (step.assertions || []).length
             const meta = [checks ? checks + (checks === 1 ? ' check' : ' checks') : 'status check only',
-              ...(insight?.captures || []).map(capture => captureChip(capture).replace(/^Saves/, 'saves'))]
+              ...(insight?.captures || []).map(capture => captureChip(capture).replace(/^Saves/, 'saves')),
+              ...(repeatChip(step) ? [repeatChip(step).replace(/^./, letter => letter.toLowerCase())] : [])]
             const current = journeyIndex === si && stepIndex === sti
             return <li key={stepIndex}>
               <button type="button" id={'review-step-' + journeyIndex + ':' + stepIndex} className="review-outline-step"

@@ -143,7 +143,7 @@ def test_peak_season_hold_uses_requests_in_the_measured_window():
                           duration_seconds=60, target_request_rate=125, ramp_request_rate=True)
     model = draft_plan_without_ai(request).load_model
     script = render_k6(model)
-    assert "count>=4500" in script and "recordSteadyResponse();" in script
+    assert "count>=4500" in script and "recordSteadyResponse(125);" in script
     phases = planned_phases(model)
     assert [(p["label"], p["end_s"]) for p in phases] == [("Ramp up", 12), ("Steady state", 48), ("Ramp down", 60)]
     payload = {"status": "finished", "execution": {"target_request_rate": 125, "planned_phases": phases},

@@ -5,7 +5,7 @@ import json
 from fastapi import HTTPException
 
 from perfagent.contracts.load_model import LoadModel
-from perfagent.generator.k6_renderer import scenario_key
+from perfagent.generator.k6_renderer import scenario_key, steady_request_tolerance
 from perfagent.db import DataFileRow
 from perfagent.db.models import ScriptSnapshotRow
 from perfagent.analyzer.requirements import approved_requirements
@@ -113,6 +113,7 @@ def freeze_script(session, script, model: LoadModel, *, generated=False):
         "planned_iteration_rate": model.planned_iteration_rate,
         "requests_per_iteration": model.iteration_time_unit_seconds if model.load_profile.target_request_rate and len(model.scenarios) == 1 else None,
         "target_request_rate": model.load_profile.target_request_rate,
+        "steady_request_tolerance": steady_request_tolerance(model) if model.load_profile.request_hold else None,
         "journey_rate_targets": {scenario_key(sc, i): sc.target_request_rate for i, sc in enumerate(model.scenarios)
                                  if sc.target_request_rate and model.load_profile.request_hold},
         "executor": model.load_profile.executor,

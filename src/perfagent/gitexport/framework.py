@@ -58,6 +58,7 @@ _SECRET_HINT = re.compile(
 )
 _PLACEHOLDER = re.compile(r"\$\{[^}]+\}")
 _SENTINEL = "__PERFAGENT_ENV__{}__"
+OAUTH_SECRET_ENV = "PERF_OAUTH_CLIENT_SECRET"
 
 
 class ExportError(ValueError):
@@ -132,9 +133,17 @@ def render_export_script(model: LoadModel) -> tuple[str, dict[str, str], LoadMod
                     secrets[env] = name
                     render_model.scenarios[si].steps[index].headers[name] = _SENTINEL.format(env)
                     portable_model.scenarios[si].steps[index].headers[name] = f"<from environment variable {env}>"
+    if model.auth is not None:
+        # The sign-in helper's client secret never goes into Git either.
+        env = OAUTH_SECRET_ENV
+        secrets[env] = "OAuth client secret"
+        portable_model.auth = model.auth.model_copy(
+            update={"client_secret": f"<from environment variable {env}>"})
     _filename, script = render(render_model, "k6")
 
     for env in secrets:
+        if env == OAUTH_SECRET_ENV:
+            continue  # the renderer emits this reference directly
         quoted = json.dumps(_SENTINEL.format(env))
         if quoted not in script:  # renderer changed shape; never silently ship a literal
             raise ExportError(f"could not wire secret {env} into the script")

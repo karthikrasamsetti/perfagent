@@ -285,7 +285,7 @@
 .plan-chips { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 0; }
 .plan-chip { display: inline-flex; align-items: center; max-width: 100%; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #eef1f6; color: #34405a; overflow-wrap: anywhere; }
 .plan-chip[data-kind="saves"] { background: #ebe5fc; color: #41308a; }
-.plan-chip[data-kind="captured"] { background: var(--teal-l); color: var(--teal-d); }
+.plan-chip[data-kind="captured"], .plan-chip[data-kind="signin"] { background: var(--teal-l); color: var(--teal-d); }
 .plan-chip[data-kind="dataset"] { background: #e9f0f9; color: #1d4f86; }
 .plan-chip[data-kind="generated"] { background: #e7f5ee; color: #17663f; }
 .plan-chip[data-kind="check"] { background: #f2f4f8; color: var(--ink); border: 1px solid var(--line); }

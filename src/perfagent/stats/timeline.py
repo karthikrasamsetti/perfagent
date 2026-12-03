@@ -249,8 +249,9 @@ def latency_histogram(durations, max_bins: int = 24) -> dict | None:
     power = 10 ** np.floor(np.log10(raw))
     step = next(m * power for m in (1, 2, 2.5, 5, 10) if m * power >= raw)
     step = float(round(step, 6)) or 0.001
-    start = float(np.floor(low / step) * step)
-    bins = min(max_bins, int(np.floor((high - start) / step)) + 1)
+    # Floating-point multiplication can put a bucket boundary above the minimum.
+    start = min(low, float(np.floor(low / step) * step))
+    bins = max(1, min(max_bins, int(np.floor((high - start) / step)) + 1))
     end = start + bins * step
     counts, _ = np.histogram(values[values < end], bins=bins, range=(start, end))
     return {
