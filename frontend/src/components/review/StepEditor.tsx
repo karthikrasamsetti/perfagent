@@ -273,6 +273,18 @@ export function StepEditor({ state, si, sti, insight }: Props) {
 }
 
 function CheckRow({ check, onChange, onRemove }: { check: Assertion, onChange: (mutate: (check: Assertion) => void) => void, onRemove: () => void }) {
+  if (check.kind === 'json_shape') {
+    let schema = check.value
+    try { schema = JSON.stringify(JSON.parse(check.value || ''), null, 2) } catch { /* Keep the original value visible. */ }
+    return <div className="review-edit-row">
+      <details>
+        <summary>Imported JSON response shape</summary>
+        <p className="hint">k6 checks required fields, value types, and array items. Extra fields are allowed.</p>
+        <pre className="review-json" tabIndex={0} aria-label="Imported response shape">{schema}</pre>
+      </details>
+      <button type="button" className="iconbtn" aria-label="Remove imported response shape check" onClick={onRemove}>×</button>
+    </div>
+  }
   const type = CHECK_TYPES.find(item => item.kind === check.kind) || CHECK_TYPES[0]
   return <div className="review-edit-row">
     <select aria-label="Kind of check" value={check.kind} onChange={event => onChange(current => {

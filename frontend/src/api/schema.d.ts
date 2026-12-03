@@ -2062,7 +2062,7 @@ export interface paths {
         put?: never;
         /**
          * Import endpoints from a spec
-         * @description Reads an uploaded OpenAPI/Swagger file, Postman collection, HAR capture, JMeter test plan (.jmx) or curl commands (pasted text sent as a .curl or .txt file) and returns the endpoints found, so they need not be typed. Nothing is stored and no AI is involved. Sign-in headers from curl and JMeter are returned in `secret_headers`, with `secret_headers_shown` masked for display.
+         * @description Reads an uploaded OpenAPI/Swagger file, Postman collection, HAR capture, JMeter test plan (.jmx) or curl commands (pasted text sent as a .curl or .txt file) and returns the endpoints found, so they need not be typed. Nothing is stored and no AI is involved. Sign-in headers from curl and JMeter are returned in `secret_headers`, with `secret_headers_shown` masked for display. Supported OpenAPI JSON success responses include a structural check in `assertions`.
          *
          *     **Access level:** `read` — only reads stored data.
          */
@@ -2719,7 +2719,7 @@ export interface components {
         Assertion: {
             /**
              * Kind
-             * @description status | json_path | body_contains | not_contains | response_time
+             * @description status | json_path | body_contains | not_contains | response_time | json_shape
              */
             kind: string;
             /**
@@ -4214,7 +4214,7 @@ export interface components {
         WaitUntil: {
             /**
              * Kind
-             * @description status | json_path | body_contains | not_contains | response_time
+             * @description status | json_path | body_contains | not_contains | response_time | json_shape
              */
             kind: string;
             /**

@@ -171,6 +171,32 @@ def headers_dynamic(headers: dict) -> bool:
     return any(isinstance(v, str) and _PLACEHOLDER.search(v) for v in headers.values())
 
 
+RESPONSE_SHAPE_HELPER = """const perfagentResponseShapes = new Map();
+function perfagentCheckResponseShape(response, schema) {
+  try {
+    if (!perfagentResponseShapes.has(schema)) perfagentResponseShapes.set(schema, JSON.parse(schema));
+    return perfagentMatchesShape(response.json(), perfagentResponseShapes.get(schema));
+  } catch (e) {
+    return false;
+  }
+}
+function perfagentMatchesShape(value, shape) {
+  if (value === null) return shape.nullable === true || shape.type === 'null';
+  if (shape.type === 'object') {
+    if (typeof value !== 'object' || Array.isArray(value)) return false;
+    const owns = key => Object.prototype.hasOwnProperty.call(value, key);
+    return (shape.required || []).every(owns) && Object.entries(shape.properties || {}).every(
+      ([key, rule]) => !owns(key) || perfagentMatchesShape(value[key], rule));
+  }
+  if (shape.type === 'array') {
+    return Array.isArray(value) && value.every(item => perfagentMatchesShape(item, shape.items));
+  }
+  if (shape.type === 'integer') return Number.isInteger(value);
+  if (shape.type === 'number') return Number.isFinite(value);
+  return typeof value === shape.type;
+}"""
+
+
 def assertion_checks(step) -> str:
     """Emit k6 check() entries for a step's assertions. Returns the JS object body."""
     import json as _json
@@ -202,6 +228,9 @@ def assertion_checks(step) -> str:
         elif kind == "not_contains":
             label = a.label
             parts.append(f"{_json.dumps(label)}: (r) => !(r.body && r.body.includes({_json.dumps(val)}))")
+        elif kind == "json_shape":
+            shape = _json.dumps(val)
+            parts.append(f"{_json.dumps(a.label)}: (r) => perfagentCheckResponseShape(r, {shape})")
         elif kind == "response_time":
             label = a.label
             parts.append(f"{_json.dumps(label)}: (r) => r.timings.duration < {_num(val)}")

@@ -282,7 +282,8 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "test plan (.jmx) or curl commands (pasted text sent as a .curl or .txt file) and "
         "returns the endpoints found, so they need not be typed. Nothing is stored and "
         "no AI is involved. Sign-in headers from curl and JMeter are returned in "
-        "`secret_headers`, with `secret_headers_shown` masked for display.",
+        "`secret_headers`, with `secret_headers_shown` masked for display. Supported "
+        "OpenAPI JSON success responses include a structural check in `assertions`.",
         returns="`endpoints` (method, path, example body, and evidence: `expected_statuses`, "
                 "`response_fields`, `call_count`, `correlations`; from curl and JMeter also "
                 "`headers`, `secret_headers`, `query_params`, `body_format`, `raw_body`, "

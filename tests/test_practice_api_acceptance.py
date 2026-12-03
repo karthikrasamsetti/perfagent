@@ -430,3 +430,51 @@ def test_steady_state_requests_pass_for_a_multi_step_journey_with_think_time(set
                   and not c.get("journey"))
     assert steady["passed"] is True, steady
     assert report["verdict"]["overall_passed"] is True, report["verdict"]
+
+
+def test_imported_response_shape_in_verify_and_real_k6(setup, shop):
+    """Both requests return 200. A documented type mismatch still fails the check."""
+    import json
+
+    client, engine, *_ = setup
+    schema = {
+        "type": "object",
+        "required": ["items", "total", "next_page"],
+        "properties": {
+            "items": {"type": "array", "items": {
+                "type": "object", "required": ["id"],
+                "properties": {"id": {"type": "integer"}},
+            }},
+            "total": {"type": "integer"},
+            "next_page": {"type": "integer", "nullable": True},
+        },
+    }
+    spec = {"openapi": "3.0.3", "paths": {"/products": {"get": {
+        "responses": {"200": {"content": {"application/json": {"schema": schema}}}},
+    }}}}
+    imported = client.post("/api/import-endpoints", files={"file": ("shop.json", json.dumps(spec))})
+    assert imported.is_success, imported.text
+    source = imported.json()["endpoints"][0]
+    draft = client.post("/api/plan", json={
+        "target_base_url": shop, "goal": "Check the catalogue response",
+        "max_users": 1, "endpoints": [source],
+    })
+    assert draft.is_success, draft.text
+    model = draft.json()["load_model"]
+    good = model["scenarios"][0]["steps"][0]
+    assert any(check["kind"] == "json_shape" for check in good["assertions"])
+    generated = client.post(f"/api/plan/{draft.json()['plan_id']}/generate",
+                            json={"tool": "k6", "load_model": model})
+    assert generated.is_success, generated.text
+    verification = client.post("/api/preflight", json={"script_id": generated.json()["script_id"]})
+    assert verification.is_success and verification.json()["all_ok"], verification.text
+
+    bad_schema = json.loads(good["assertions"][-1]["value"])
+    bad_schema["properties"]["items"]["items"]["properties"]["id"] = {"type": "string"}
+    wrong = {"name": "Catalogue with wrong ID type", "method": "GET", "path": "/products",
+             "assertions": [{"kind": "json_shape", "value": json.dumps(bad_schema)}]}
+    result = _run(client, engine, shop, steps=[good, wrong])
+    report = result["report"]
+    assert report["verdict"]["overall_passed"] is False
+    assert _endpoint(report, good["name"])["checks_failed"] == 0
+    assert _endpoint(report, wrong["name"])["checks_failed"] > 0

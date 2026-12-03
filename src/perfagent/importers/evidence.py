@@ -97,6 +97,30 @@ def json_fields(value) -> list[str]:
     return out[:_MAX_FIELDS]
 
 
+def resolve_shape_ref(spec: dict, node):
+    seen = set()
+    while isinstance(node, dict) and "$ref" in node:
+        ref = node["$ref"]
+        if (node.keys() - {"$ref", "title", "description"}
+                or not isinstance(ref, str) or not ref.startswith("#/") or ref in seen
+                or len(seen) >= 10):
+            raise ValueError("The response schema has an unsupported reference.")
+        seen.add(ref)
+        node = resolve_ref(spec, node, depth=9)
+    return node
+
+
+def json_response_schema(spec: dict, response) -> dict | None:
+    response = resolve_ref(spec, response)
+    if not isinstance(response, dict):
+        return None
+    content = response.get("content")
+    if isinstance(content, dict):
+        media = content.get("application/json")
+        return media.get("schema") if isinstance(media, dict) else None
+    return response.get("schema")  # Swagger 2
+
+
 def openapi_response_evidence(spec: dict, op: dict) -> tuple[list[int], list[str]]:
     """Documented success statuses and the response fields of the first one."""
     responses = op.get("responses")

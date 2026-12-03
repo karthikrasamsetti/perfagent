@@ -39,6 +39,9 @@ def render(model: LoadModel, tool: str = DEFAULT_TOOL) -> tuple[str, str]:
     key = tool.lower()
     if (model.load_profile.arrival_rate or model.load_profile.executor_options) and key != "k6":
         raise ValueError("This traffic schedule currently supports k6 only.")
+    if key != "k6" and any(check.kind == "json_shape" for journey in model.scenarios
+                           for step in journey.steps for check in step.assertions):
+        raise ValueError("JSON response shape checks require k6. Remove the shape check before exporting to another engine.")
     if key not in _RENDERERS:
         raise ValueError(
             f"unsupported tool {tool!r}; supported: {', '.join(supported_tools())}"

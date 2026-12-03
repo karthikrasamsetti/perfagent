@@ -20,6 +20,7 @@ from jinja2 import Environment, PackageLoader, StrictUndefined
 
 from perfagent.contracts.load_model import LoadModel
 from perfagent.generator.k6_corr import (
+    RESPONSE_SHAPE_HELPER,
     assertion_checks,
     body_expr,
     captured_vars,
@@ -675,6 +676,9 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
            for sc in model.scenarios for step in sc.steps):
         decl_parts.append("import perfagentEncoding from 'k6/encoding';")
         decl_parts.append(MULTIPART_HELPER)
+    if any(check.kind == "json_shape" for journey in model.scenarios
+           for step in journey.steps for check in step.assertions):
+        decl_parts.append(RESPONSE_SHAPE_HELPER)
     header_decls = ("\n".join(decl_parts) + "\n") if decl_parts else ""
 
     template = _env.get_template("k6.js.j2")

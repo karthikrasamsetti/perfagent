@@ -740,6 +740,21 @@ async function main(){
      document.getElementById('review-step-0:0').getAttribute('aria-current')==='true'&&
      document.querySelector('.review-step-editor').offsetWidth>0&&document.querySelectorAll('.review-editor #reviewStepName').length===0;
  })()`);
+ await check('Review shows the imported JSON response shape and lets the tester remove it', `(async()=>{
+   const step=planModel.scenarios[0].steps[0], original=step.assertions;
+   try {
+     step.assertions=[{kind:'json_shape',value:JSON.stringify({type:'object',required:['id'],properties:{id:{type:'integer'}}})}];
+     renderPlanForm();await reviewTick();
+     document.getElementById('review-step-0:0').click();await reviewTick();
+     const shape=document.querySelector('[aria-label="Imported response shape"]');
+     if (!shape) return false;
+     shape.closest('details').open=true;
+     const visible=shape.textContent.includes('integer')&&shape.getBoundingClientRect().height>0;
+     document.querySelector('[aria-label="Remove imported response shape check"]').click();
+     await reviewTick();
+     return visible&&step.assertions.length===0&&!document.querySelector('[aria-label="Imported response shape"]');
+   } finally { step.assertions=original;renderPlanForm();await reviewTick() }
+ })()`);
  await check('Review switches from XML to multipart and keeps imported authorization hidden', `(async()=>{
    const steps=planModel.scenarios[0].steps, original=structuredClone(steps[0]);
    try {

@@ -108,9 +108,10 @@ Paced multi-step journeys now allow for requests from journeys still in flight a
 - Generated scripts no longer download anything while they run. CSV and TSV files are read by a parser written into the script, checked against Python's CSV reader on real k6, and `${uuid}` uses k6's built-in `crypto.randomUUID()`.
 
 In order of how often clients need them:
-1. Response schema checks from OpenAPI.
-2. Signed requests.
-3. Per-environment variables and a secret store for credentials, including managed-worker delivery.
+1. Signed requests.
+2. Per-environment variables and a secret store for credentials, including managed-worker delivery.
+
+OpenAPI imports can add a k6 check for the documented JSON response shape. Review shows the shape before approval. The check covers required fields, primitive types, objects, and arrays for an explicitly documented single success response. Combinators, formats, and other unsupported constraints produce an import warning.
 
 ### R3. Browser tests
 - **Hybrid tests:** a few real browsers on the key pages, while many API users create the load. Use the k6 browser module, so it stays one engine with one report.

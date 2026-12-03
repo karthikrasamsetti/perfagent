@@ -21,6 +21,7 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from perfagent.contracts.response_shape import response_shape
 from perfagent.importers.evidence import (
     MAX_HEADER_VALUE,
     HarCorrelator,
@@ -28,6 +29,8 @@ from perfagent.importers.evidence import (
     har_response_json,
     json_fields,
     openapi_response_evidence,
+    json_response_schema,
+    resolve_shape_ref,
     postman_captures,
     postman_saved_responses,
     resolve_ref,
@@ -316,11 +319,33 @@ def parse_openapi(content: str) -> ImportResult:
                         if isinstance(sample, dict):
                             body = sample
             statuses, fields = openapi_response_evidence(spec, op)
+            assertions = []
+            successful = [code for code in statuses if 200 <= code < 300]
+            responses = op.get("responses") or {}
+            schemas = [json_response_schema(spec, responses.get(str(code), responses.get(code)))
+                       for code in successful]
+            produces = op.get("produces", spec.get("produces"))
+            if isinstance(produces, list) and "application/json" not in produces:
+                schemas = []
+            exact_success = (len(successful) == 1
+                             and not any(str(code).upper() == "2XX" for code in responses))
+            if exact_success and schemas and schemas[0] is not None:
+                try:
+                    shape = response_shape(schemas[0], lambda node: resolve_shape_ref(spec, node))
+                    encoded = json.dumps(shape, ensure_ascii=True)
+                    if len(encoded) > 24_000:
+                        raise ValueError("The response schema is too large.")
+                    assertions = [{"kind": "status", "value": str(successful[0])},
+                                  {"kind": "json_shape", "value": encoded}]
+                except ValueError as error:
+                    res.warnings.append(f"{method.upper()} {path}: {error} No response shape check added.")
+            elif any(schema is not None for schema in schemas):
+                res.warnings.append(f"{method.upper()} {path}: Multiple success statuses. Review the response checks.")
             res.endpoints.append(ImportedEndpoint(
                 method=method.upper(), path=path,
                 example_body=body,
                 description=str(op.get("summary") or op.get("operationId") or "")[:120],
-                expected_statuses=statuses, response_fields=fields,
+                expected_statuses=statuses, response_fields=fields, assertions=assertions,
             ))
     if not res.endpoints:
         raise ImportError_("no operations found in the OpenAPI spec")

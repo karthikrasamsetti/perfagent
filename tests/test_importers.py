@@ -94,3 +94,26 @@ def test_schema_samples_respect_enums_formats_patterns_and_minimums():
         "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6", "email": "user@example.com", "postcode": "123456",
         "code": "stringstri", "method": "card", "quantity": 1, "price": 1, "note": "2026-01-15",
         "tags": ["string", "string"], "plain": "string"}
+
+
+def test_openapi_structural_checks_keep_local_refs_and_report_unsupported_rules():
+    schemas = {
+        "Entry": {"type": "object", "properties": {"id": {"type": "integer"}},
+                  "required": ["id"]},
+        "Constrained": {"type": "string", "pattern": "^yes$"},
+    }
+    paths = {}
+    for name in schemas:
+        paths["/" + name.lower()] = {"get": {"responses": {"200": {"content": {
+            "application/json": {"schema": {"type": "array", "items": {
+                "$ref": "#/components/schemas/" + name}}}
+        }}}}}
+    result = import_endpoints("api.json", json.dumps({
+        "openapi": "3.0.3", "paths": paths, "components": {"schemas": schemas},
+    }))
+    status, check = result.endpoints[0].assertions
+    assert status == {"kind": "status", "value": "200"}
+    assert check["kind"] == "json_shape"
+    assert json.loads(check["value"])["items"]["required"] == ["id"]
+    assert result.endpoints[1].assertions == []
+    assert "No response shape check added" in result.warnings[0]

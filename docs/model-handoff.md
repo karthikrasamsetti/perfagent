@@ -201,3 +201,7 @@ The Run and Report screens show interval latency, users, throughput, errors, ban
 - `develop` pushed to `f5cd915`.
 - Local commit `f5c8993` adds the `guided-connect` screenshot to `ui_smoke.cjs`.
 - The screens guide is a private claude.ai artifact (https://claude.ai/artifact/Rvf8epPRD1S7yqeZazrZ5A), built from `PERFAGENT_SCREENSHOT_DIR` captures.
+
+### OpenAPI response shape checks
+
+The OpenAPI importer can create a k6 check for JSON types, required object properties and array items on a single documented success response. The Review step editor shows the imported shape with a remove action. Unsupported schema constraints are listed in the import notice. The real-k6 practice shop test proves a type change fails the check even when the endpoint returns HTTP 200.

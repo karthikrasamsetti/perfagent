@@ -11,8 +11,11 @@ steps reference as ${var} (e.g. capture a login token, reuse it on protected cal
 from __future__ import annotations
 
 from enum import Enum
+import json
 import re
 from typing import Literal
+
+from perfagent.contracts.response_shape import response_shape
 
 from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 
@@ -111,7 +114,7 @@ class Assertion(BaseModel):
     op: eq | ne | contains | gt | lt | exists (exists checks whether a JSON field is present)
     """
 
-    kind: str = Field(..., description="status | json_path | body_contains | not_contains | response_time")
+    kind: str = Field(..., description="status | json_path | body_contains | not_contains | response_time | json_shape")
     op: str = Field(default="eq", description="eq | ne | contains | gt | lt | exists")
     path: str = Field(default="", description="For json_path: dotted field, e.g. 'data.id'.")
     value: str = Field(default="", description="Expected value (as text).")
@@ -119,9 +122,9 @@ class Assertion(BaseModel):
     @field_validator("kind")
     @classmethod
     def known_kind(cls, v: str) -> str:
-        if v not in {"status", "json_path", "body_contains", "not_contains", "response_time"}:
+        if v not in {"status", "json_path", "body_contains", "not_contains", "response_time", "json_shape"}:
             raise ValueError("kind must be status, json_path, body_contains, "
-                             "not_contains, or response_time")
+                             "not_contains, response_time, or json_shape")
         return v
 
     @field_validator("op")
@@ -131,10 +134,23 @@ class Assertion(BaseModel):
             raise ValueError(f"unsupported assertion op {v!r}")
         return v
 
+    @model_validator(mode="after")
+    def check_json_shape(self) -> Assertion:
+        if self.kind == "json_shape":
+            if self.op != "eq" or self.path or len(self.value) > 24_000:
+                raise ValueError("Use one bounded JSON response shape with equality.")
+            try:
+                response_shape(json.loads(self.value))
+            except (ValueError, RecursionError) as exc:
+                raise ValueError("Invalid or unsupported JSON response shape.") from exc
+        return self
+
     @property
     def label(self) -> str:
         """The k6 check name. Reports match measured results to the plan by this label."""
         op, val, path = self.op, self.value, self.path
+        if self.kind == "json_shape":
+            return "Matches imported JSON response shape"
         if self.kind == "status":
             return f"status {op} {val}"
         if self.kind == "json_path":
@@ -163,6 +179,8 @@ class WaitUntil(Assertion):
     def check_condition(self) -> WaitUntil:
         if self.kind == "response_time":
             raise ValueError("Wait until a status, a JSON field or body text, not a response time.")
+        if self.kind == "json_shape":
+            raise ValueError("Use a JSON response shape as a check on a request.")
         if self.kind == "json_path" and not self.path.strip():
             raise ValueError("Name the JSON field to wait for, e.g. 'status'.")
         if self.kind == "status" and not self.value.strip().isdigit():

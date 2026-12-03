@@ -157,6 +157,7 @@ export function checkChip(check: Assertion) {
   if (check.kind === 'json_path') return (check.path || 'field') + (check.op === 'exists' ? ' exists' : ' ' + (opWords[check.op || 'eq'] || check.op) + ' ' + value)
   if (check.kind === 'body_contains') return 'Body contains “' + value + '”'
   if (check.kind === 'not_contains') return 'Body never contains “' + value + '”'
+  if (check.kind === 'json_shape') return 'Matches imported JSON response shape'
   if (check.kind === 'response_time') return 'Faster than ' + value + ' ms'
   return check.kind
 }
