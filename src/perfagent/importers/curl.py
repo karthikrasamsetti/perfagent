@@ -241,14 +241,23 @@ def _command_endpoint(args: list[str], index: int, result: ImportResult) -> Impo
     url = urls[0]
     if "://" not in url:
         url = "http://" + url
-    parts = urlsplit(url)
-    origin = f"{parts.scheme}://{parts.netloc}"
+    try:
+        parts = urlsplit(url)
+        hostname, port = parts.hostname, parts.port
+    except ValueError:
+        result.warnings.append(f"Command {index}: invalid HTTP address, so it was skipped.")
+        return None
+    if parts.scheme not in {"http", "https"} or not hostname or parts.username is not None:
+        result.warnings.append(f"Command {index}: use an HTTP or HTTPS address without inline credentials.")
+        return None
+    host = f"[{hostname}]" if ":" in hostname else hostname
+    default_port = {"http": 80, "https": 443}[parts.scheme]
+    origin = f"{parts.scheme}://{host}" + (f":{port}" if port and port != default_port else "")
     if not result.base_url:
         result.base_url = origin
     elif origin != result.base_url:
-        result.warnings.append(
-            f"Command {index} calls {parts.netloc}; the test targets {result.base_url}, so only "
-            "its path was kept.")
+        result.warnings.append(f"Command {index} targets a different origin and was skipped.")
+        return None
 
     method = ""
     raw_headers: list[tuple[str, str]] = []

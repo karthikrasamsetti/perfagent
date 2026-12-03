@@ -8,6 +8,7 @@ import { initializeDisabled } from '../components/initializeDisabled'
 
 import { TrafficImport } from '../components/TrafficImport'
 import { ExplorePanel } from '../components/describe/ExplorePanel'
+import { CurlImport } from '../components/describe/CurlImport'
 import { TEST_INTENTS, TEST_INTENT_ORDER } from '../workspace/testIntents'
 import { ApprovalSummary } from "../components/review/ApprovalSummary"
 import { PlanAssistant } from "../components/review/PlanAssistant"
@@ -191,12 +192,13 @@ return <>
   <div className="section-header">
     <h4>Requests in this journey</h4>
     <details><summary>Import requests or a test</summary><div className="btnrow">
-    <button type="button" className="btn ghost sm" id="impdz" onClick={handlers.h22}><Icon name="upload" /> OpenAPI, Postman or HAR</button>
+    <button type="button" className="btn ghost sm" id="impdz" onClick={handlers.h22}><Icon name="upload" /> OpenAPI, Postman, HAR or JMeter</button>
+    <CurlImport />
     <button className="btn ghost sm" type="button" onClick={()=>actions.startProjectImport("script")}>Import k6 script</button>
     <button className="btn ghost sm" type="button" onClick={()=>actions.startProjectImport("git")}>Browse Git framework</button></div></details>
   </div>
   <p className="hint">For a single page test, the target URL is enough. For a journey, list requests in the order they run.</p>
-  <input type="file" id="importFile" accept=".json,.har" hidden onChange={handlers.h23} />
+  <input type="file" id="importFile" accept=".json,.har,.yaml,.yml,.jmx" hidden onChange={handlers.h23} />
   <div className="note info" id="importInfo" style={{display: 'none'}} role="status" />
   <div id="endpoints" />
   <button type="button" className="btn ghost sm" onClick={handlers.h24}><Icon name="add" /> Add request</button>

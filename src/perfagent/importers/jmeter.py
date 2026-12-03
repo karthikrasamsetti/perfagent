@@ -212,7 +212,7 @@ class _Reader:
             text = self.value(_prop(element, name)).strip()
             try:
                 return int(float(text))
-            except ValueError:
+            except (ValueError, OverflowError):
                 return fallback
 
         load: dict = {"name": element.get("testname", "")}
@@ -249,15 +249,31 @@ class _Reader:
         path = get("path") or "/"
         protocol, domain, port = get("protocol") or "http", get("domain"), get("port")
         if "://" in path:
-            parts = urlsplit(path)
-            protocol, domain, port = parts.scheme, parts.hostname or "", str(parts.port or "")
+            try:
+                parts = urlsplit(path)
+                protocol, domain, port = parts.scheme, parts.hostname or "", str(parts.port or "")
+            except ValueError:
+                self.note("requests with invalid HTTP addresses were left out")
+                return
+            if parts.username is not None:
+                self.note("requests with inline credentials in the URL were left out")
+                return
             path = parts.path + (("?" + parts.query) if parts.query else "")
         if domain:
-            default_port = {"http": "80", "https": "443"}.get(protocol, "")
-            origin = f"{protocol}://{domain}" + (f":{port}" if port and port != default_port else "")
+            if (protocol not in {"http", "https"} or any(char in domain for char in "@/?#\\")
+                    or any(char.isspace() for char in domain)
+                    or port and not re.fullmatch(r"[0-9]{1,5}", port)
+                    or port and not 1 <= int(port) <= 65535):
+                self.note("requests with invalid HTTP addresses were left out")
+                return
+            host = f"[{domain}]" if ":" in domain and not domain.startswith("[") else domain
+            default_port = {"http": "80", "https": "443"}[protocol]
+            origin = f"{protocol}://{host}" + (f":{port}" if port and port != default_port else "")
             self.hosts.add(origin)
             if not self.result.base_url:
                 self.result.base_url = origin
+            elif self.result.base_url != origin:
+                return
         path = path if path.startswith("/") else "/" + path
         path, _, query = path.partition("?")
         method = (_prop(element, "HTTPSampler.method") or "GET").upper()
@@ -371,7 +387,7 @@ class _Reader:
         if len(self.hosts) > 1:
             result.warnings.append(
                 f"The plan calls {len(self.hosts)} hosts; the test targets {result.base_url}, so "
-                "other requests keep only their paths.")
+                "requests to other origins were skipped.")
         for entry in result.data_files:
             columns = ", ".join(entry["columns"]) or "the columns in its first row"
             result.warnings.append(

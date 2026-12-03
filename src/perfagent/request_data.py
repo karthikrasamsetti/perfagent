@@ -262,14 +262,16 @@ def preview_requests(model, rows: list[dict] | None = None, samples: int = 3,
     for si, sc in enumerate(model.scenarios):
         chosen = pick_rows(rows, samples, row_mode, rng)
         for sti, st in enumerate(sc.steps):
+            raw = st.body_format == "raw" and st.method.value not in ("GET", "DELETE", "HEAD", "OPTIONS")
+            body_input = st.raw_body if raw else st.body
             dynamic = bool(_TOKEN.search(json.dumps(st.query_params))) or bool(_TOKEN.search(st.path)) or bool(
-                st.body and _TOKEN.search(json.dumps(st.body)))
+                body_input and _TOKEN.search(json.dumps(body_input)))
             requests = []
             for i, row in enumerate(chosen):
                 path = resolve_text(st.path, row, rng, i)
                 if st.query_params:
                     path += ("&" if "?" in path else "?") + urlencode(resolve(st.query_params, row, rng, i))
-                body = resolve(st.body, row, rng, i) if st.body else None
+                body = resolve(body_input, row, rng, i) if body_input else None
                 requests.append({
                     "method": st.method.value,
                     "url": base + str(path),
@@ -288,7 +290,12 @@ def preview_requests(model, rows: list[dict] | None = None, samples: int = 3,
                 "scenario": sc.name, "scenario_index": si, "step_index": sti,
                 "name": st.name, "method": st.method.value, "path": st.path,
                 "dynamic": dynamic,
-                "fields": describe_fields(st.body, columns) if st.body else [],
+                "fields": describe_fields(st.body, columns) if st.body and not raw else [],
+                **({"body_format": "raw", "content_type": st.content_type or "text/plain"} if raw else {}),
+                **({"body_format": "multipart", "files": [
+                    {"field": part.field, "filename": part.filename, "content_type": part.content_type}
+                    for part in st.files
+                ]} if st.body_format == "multipart" else {}),
                 "requests": requests,
                 "run_time_values": [t for t in pending if t not in undefined],
                 "undefined": undefined,

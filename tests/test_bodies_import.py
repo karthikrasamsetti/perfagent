@@ -1,7 +1,7 @@
 """R2 part B: file uploads, raw/XML bodies, and cURL and JMeter imports.
 
 The real-k6 proof that uploads and XML reach a server is in
-tests/test_practice_api_acceptance.py (test_file_uploads_and_xml_bodies_reach_the_server).
+tests/test_practice_api_acceptance.py (test_receipt_files_and_xml_are_sent_to_the_practice_shop).
 """
 
 from __future__ import annotations
@@ -190,7 +190,7 @@ def test_curl_errors_are_plain(text, message):
 
 def test_curl_method_and_short_options():
     endpoints = import_endpoints("p.curl", "curl -XPUT -H'X-Mode: fast' -d'{\"a\":1}' shop.test/items/1\n"
-                                           "curl -I https://shop.test/health").to_dict()["endpoints"]
+                                           "curl -I http://shop.test/health").to_dict()["endpoints"]
     assert endpoints[0]["method"] == "PUT" and endpoints[0]["headers"] == {"X-Mode": "fast"}
     assert endpoints[0]["example_body"] == {"a": 1} and endpoints[1]["method"] == "HEAD"
 
@@ -264,3 +264,50 @@ def test_import_route_takes_jmx_files_and_pasted_curl(client):  # noqa: F811
     assert len(pasted.json()["endpoints"]) == 7
     unknown = client.post("/api/import-endpoints", files={"file": ("notes.txt", "hello", "text/plain")})
     assert unknown.status_code == 400 and "curl commands" in unknown.json()["detail"]
+
+def test_curl_never_replays_another_origins_credentials_on_the_first_target():
+    result = import_endpoints("commands.curl", "\n".join([
+        "curl https://shop.test/products",
+        "curl -H 'Authorization: Bearer second-origin-secret' https://other.test/cart",
+    ])).to_dict()
+    assert result["base_url"] == "https://shop.test"
+    assert [step["path"] for step in result["endpoints"]] == ["/products"]
+    assert "different origin" in result["warnings"][0]
+    assert "second-origin-secret" not in json.dumps(result)
+
+
+def test_request_preview_shows_xml_and_file_metadata_without_bytes():
+    from perfagent.request_data import preview_requests
+
+    model = _model({**QUOTE, "raw_body": "<quote>${missing}</quote>"}, UPLOAD)
+    raw, upload = preview_requests(model)["steps"]
+    assert raw["content_type"] == "application/xml"
+    assert raw["requests"][0]["body"] == "<quote>${missing}</quote>"
+    assert raw["undefined"] == ["missing"]
+    assert upload["files"][0] == {"field": "file", "filename": "r.png", "content_type": "image/png"}
+    assert PNG not in json.dumps(upload)
+
+
+def test_refinement_prompt_omits_raw_body_and_files_and_restores_them():
+    from perfagent.planner.refine import apply_refine_controls, build_refine_prompt
+
+    base = _model(QUOTE, UPLOAD)
+    prompt = build_refine_prompt(base, "Increase the arrival rate")
+    assert PNG not in prompt and "<quote id" not in prompt
+    proposed = _model({**QUOTE, "raw_body": ""}, {**UPLOAD, "files": []})
+    refined, _ = apply_refine_controls(base, proposed)
+    assert refined.scenarios[0].steps[0].raw_body == QUOTE["raw_body"]
+    assert refined.scenarios[0].steps[1].files[0].content == PNG
+
+
+def test_raw_text_can_be_the_only_consumer_of_the_data_file():
+    from perfagent.planner.review import review_plan
+
+    model = _model({**QUOTE, "raw_body": "<quote postcode='${postcode}' city='${randomCity}' />"})
+    assert any(f.code == "unresolved_value" and "postcode" in f.message for f in review_plan(model))
+    model = LoadModel.model_validate(model.model_dump() | {"data_file": {
+        "filename": "addresses.csv", "fields": ["postcode"], "row_count": 1,
+    }})
+    assert not any(f.code == "unresolved_value" for f in review_plan(model))
+    script = render_k6(model)
+    assert "addresses.csv" in script and "row.postcode" in script and "function fakeCity()" in script

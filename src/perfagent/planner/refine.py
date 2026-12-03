@@ -100,10 +100,15 @@ _COMMON_TLDS = {
 
 def build_refine_prompt(model: LoadModel, instruction: str) -> str:
     plan = model.model_dump(mode="json")
+    for journey in plan["scenarios"]:
+        for step in journey["steps"]:
+            step.pop("raw_body", None)
+            step.pop("files", None)
     return (
         "Current plan (JSON):\n" + json.dumps(plan, indent=2)[:24000]
         + "\n\nInstruction from the user:\n" + instruction.strip()[:2000]
-        + "\n\nReturn the full updated plan and a short explanation."
+        + "\n\nRaw text and file attachments are omitted. Leave their requests unchanged."
+        + "\nReturn the full updated plan and a short explanation."
     )
 
 
@@ -153,14 +158,22 @@ def apply_refine_controls(base: LoadModel, proposed: LoadModel) -> tuple[LoadMod
     base_bodies = {}
     for scenario in base.scenarios:
         for step in scenario.steps:
-            base_bodies.setdefault((step.method, step.path), step.body)
+            base_bodies.setdefault((step.method, step.path, step.name), step)
+            base_bodies.setdefault((step.method, step.path), step)
     restored = 0
     for scenario in model.scenarios:
         for step in scenario.steps:
-            if step.body is not None and _contains_redaction(step.body):
-                original = base_bodies.get((step.method, step.path))
-                if original is not None:
-                    step.body = original
+            original = base_bodies.get((step.method, step.path, step.name)) or base_bodies.get((step.method, step.path))
+            if original and original.body_format in ("raw", "multipart"):
+                step.body_format = original.body_format
+                step.raw_body = original.raw_body
+                step.content_type = original.content_type
+                step.files = [part.model_copy() for part in original.files]
+                step.body = original.body
+                step.graphql_query = original.graphql_query
+            elif step.body is not None and _contains_redaction(step.body):
+                if original and original.body is not None:
+                    step.body = original.body
                     restored += 1
                 else:
                     notes.append(f"Step '{step.name}' has hidden values in its body; check it before saving.")
