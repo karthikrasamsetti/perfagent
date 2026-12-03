@@ -91,6 +91,8 @@ Each run also needs unique data, correct chaining, think time, a warm-up, a chec
 - **Pilot on one of your real staging APIs** (your choice of target), one user first, then a small load.
 
 ### R2. Complex request coverage
+**Found by G4:** with a requests-per-second target, the exact steady-state request count fails multi-step journeys with think time by a few requests. Allow about one journey's requests per in-flight user, or prefer journeys per second (the guided flow and transactions already do).
+
 **Found by G1, both fixed on 2 December 2026:**
 - A step can run **once per virtual user**. Each user signs in with its own data row and keeps its token; a failed sign-in is retried on the next iteration. Review warns when a shared, once-for-the-test sign-in uses data-file accounts.
 - Generated scripts no longer download anything while they run. CSV and TSV files are read by a parser written into the script, checked against Python's CSV reader on real k6, and `${uuid}` uses k6's built-in `crypto.randomUUID()`.

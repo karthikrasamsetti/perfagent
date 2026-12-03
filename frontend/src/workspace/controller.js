@@ -528,6 +528,14 @@ export function applyTrafficRate(rate){
   input.dataset.trafficRate=String(rate);
   updateDescribeWorkload();
 }
+/** Set Describe's schedule to journey starts per second (G3: the busiest minute's journeys). */
+export function applyJourneyRate(rate){
+  const schedule=document.getElementById('draftSchedule');
+  schedule.value='journey-rate';
+  schedule.dispatchEvent(new Event('change',{bubbles:true}));
+  document.getElementById('draftJourneyRate').value=String(rate);
+  updateDescribeWorkload();
+}
 export function updateDescribeWorkload(){
   const output=document.getElementById('describeWorkloadValues');
   if(!output)return;

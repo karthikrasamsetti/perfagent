@@ -129,7 +129,7 @@ async function main(){
        {key:'buy',name:'Buy',description:'Customers fill a cart and place an order.',share:.25,journeys_per_second:assumed?null:2,requests:300,evidence:assumed?'25% assumed. Replace it with your own numbers or a traffic file.':'25% of journeys: 300 orders in the busiest hour.',endpoints:[]}],
      journeys:[{name:'Browse products',weight:.75,steps:[{name:'GET /products',method:'GET',path:'/products'}]},{name:'Buy',weight:.25,steps:[{name:'sign in',method:'POST',path:'/login',once_per_user:true},{name:'POST /orders',method:'POST',path:'/orders'}]}],
      ignored:assumed?[]:[{method:'GET',path:'/health',reason:'Health or monitoring check',requests:8640}],
-     recommendation:assumed?{summary:'Upload traffic or give busiest-hour numbers to set a traffic target from evidence.'}:{peak_requests_per_second:15,busiest_hour_requests_per_second:10,summary:'Test a peak at 15.00 requests per second (the busiest minute).'},
+     recommendation:assumed?{summary:'Upload traffic or give busiest-hour numbers to set a traffic target from evidence.'}:{peak_requests_per_second:15,busiest_hour_requests_per_second:10,peak_journeys_per_second:6.2,summary:'Test a peak at 6.20 customer journeys per second.'},
      questions:assumed?[{key:'browse',question:'In your busiest hour, how many times do customers view products?'},{key:'buy',question:'In your busiest hour, how many times do customers place an order?'}]:[]};
   }else if(p==='/api/explore'){
    lastExploreRequest=body;
@@ -596,7 +596,7 @@ async function main(){
    await check('Transactions show shares, the busiest time and what was left out',"document.querySelector('.transactions-source').textContent==='From your traffic'&&document.querySelectorAll('.transactions-table tbody tr').length===3&&document.querySelector('.transactions-busiest').textContent.includes('15 requests per second')&&document.querySelector('.transactions-ignored summary').textContent.includes('8,640')");
    await capture('describe-transactions');
    await evaluate("document.getElementById('transactionsUse').click()");await pause(300);
-   checks.push({name:'Use these transactions drafts weighted journeys at the busiest-minute rate',result:lastPlanRequest?.explored_journeys?.length===2&&lastPlanRequest.explored_journeys[0].weight===.75&&lastPlanRequest.target_request_rate===15});
+   checks.push({name:'Use these transactions drafts weighted journeys at the busiest-minute journey rate',result:lastPlanRequest?.explored_journeys?.length===2&&lastPlanRequest.explored_journeys[0].weight===.75&&lastPlanRequest.target_iteration_rate===7&&lastPlanRequest.target_request_rate===undefined});
    await evaluate("goStep(1);document.getElementById('draftSchedule').value='users';document.getElementById('draftSchedule').dispatchEvent(new Event('change',{bubbles:true}));document.querySelectorAll('#endpoints .endpoint').forEach((row,index)=>{if(index>0)row.remove()})");await pause(100);
  }
  if(spaMode){
@@ -1459,6 +1459,29 @@ async function main(){
  await capture('design-system-mobile');
  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
  }
+ await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/guided'});await pause(1500);
+ await check('Guided test opens on Connect your site with three steps',"document.getElementById('guidedConnectTitle')?.textContent==='Connect your site'&&document.querySelectorAll('.guided-steps li').length===3&&document.querySelector('.guided-steps li.is-current').textContent.includes('Connect')");
+ await evaluate("document.querySelector('.guided-site input[value=production]').click()");await pause(50);
+ await check('Guided test never lets a production site create data',"document.getElementById('guidedWrites').disabled&&!document.getElementById('guidedWrites').checked");
+ await evaluate("document.querySelector('.guided-site input[value=test]').click();document.getElementById('guidedExplore').click()");await pause(100);
+ await check('Guided test explains a missing address beside the button',"document.querySelector('.guided-error')?.textContent.includes('full address')");
+ lastExploreRequest=null;lastTransactionsRequest=null;
+ await evaluate(`(()=>{const set=(id,v)=>{const el=document.getElementById(id);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}))};set('guidedUrl','https://shop.fixture.test');set('guidedUser','user@fixture.test');set('guidedPassword','secret');document.getElementById('guidedWrites').click()})()`);await pause(50);
+ await evaluate("document.getElementById('guidedExplore').click()");await pause(900);
+ checks.push({name:'Guided test explores the site with the account, site kind and permission',result:lastExploreRequest?.target_base_url==='https://shop.fixture.test'&&lastExploreRequest.site_kind==='test'&&lastExploreRequest.allow_writes===true&&lastExploreRequest.account.password==='secret'&&lastTransactionsRequest?.journey?.steps?.length===2});
+ await check('Guided proposal shows what was found and the customer mix',"document.getElementById('guidedProposalTitle')&&document.querySelector('.guided-facts').textContent.includes('Requests tried3')&&document.querySelectorAll('.guided-mix li').length===2&&document.querySelector('.guided-mix .guided-tag').textContent==='Assumed mix'");
+ await evaluate("[...document.querySelectorAll('.guided-issues summary')].pop().click()");await pause(50);
+ await evaluate("document.querySelector('.guided-records button').click()");await pause(50);
+ await check('Guided proposal opens any request to show what was sent and the reply',"document.querySelector('.guided-record-detail')?.textContent.includes('user@fixture.test')&&!document.querySelector('.guided-record-detail').textContent.includes('secret')");
+ await capture('guided-proposal');
+ await evaluate("document.querySelector('.guided-questions input[value=breaking_point]').click()");await pause(50);
+ lastPlanRequest=null;
+ await evaluate("document.getElementById('guidedApprove').click()");await pause(600);
+ checks.push({name:'Guided approval drafts a stepped breaking-point plan from the explored journeys',result:lastPlanRequest?.test_intent==='breaking_point'&&lastPlanRequest.explored_journeys?.length===2&&lastPlanRequest.stages?.length===6&&lastPlanRequest.thresholds?.[0]?.op==='<'&&lastPlanRequest.success_criteria?.[0]?.startsWith('p95 response time under')});
+ await check('Guided approval shows a failure beside the button and stays on the proposal',"document.querySelector('.guided-error')?.textContent.includes('Fixture: generation request recorded.')&&!!document.getElementById('guidedProposalTitle')");
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:2,mobile:true});await pause(300);
+ await check('Guided test fits a phone without sideways scrolling',"document.documentElement.scrollWidth<=390");
  if(checks.some(c=>c.result!==true)||errors.length)process.exitCode=1;console.log(JSON.stringify({mode:(spaMode?'React SPA':'Legacy fallback')+', real Edge, fixture APIs, no performance load',checks,errors},null,2));
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{if(ws&&ws.readyState===1){ws.send(JSON.stringify({id:++sequence,method:'Browser.close'}));await pause(150);ws.close();}if(browser)browser.kill();if(server)server.close();});

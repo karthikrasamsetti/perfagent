@@ -287,3 +287,15 @@ def test_the_route_and_a_plan_with_one_journey_per_transaction(setup, shop):  # 
     assert too_low.status_code == 422 and "at least 4" in too_low.json()["detail"]
     bad = client.post("/api/transactions", json={"traffic": "just some notes"})
     assert bad.status_code == 422 and "not a recognised" in bad.json()["detail"]
+
+
+def test_peak_is_also_given_as_customer_journeys_per_second():
+    result = analyse(TransactionsRequest(endpoints=_endpoints(), traffic=practice_log(days=1)))
+    rec = result["recommendation"]
+    hour_journeys = sum(t["journeys_per_second"] or 0 for t in result["transactions"])
+    assert rec["busiest_hour_journeys_per_second"] == round(hour_journeys, 3)
+    expected = (
+        hour_journeys * rec["peak_requests_per_second"] / rec["busiest_hour_requests_per_second"]
+    )
+    assert abs(rec["peak_journeys_per_second"] - expected) < 0.01
+    assert "customer journeys per second" in rec["summary"]

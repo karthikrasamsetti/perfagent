@@ -82,6 +82,13 @@ G3 main transactions (2026-12-03):
 - **Tests:** `tests/test_transactions.py` (9, including a generated two-day log and a real k6 run of four weighted journeys) and 5 browser checks.
 - **Known limits:** no session analysis yet; the rate is a whole number of at least one per journey.
 
+G4 guided flow (2026-12-03):
+- **Page:** `/guided` is `pages/GuidedPage.tsx` plus `guided.css`, lazy-loaded in `main.tsx`, outside the controller.
+- **Chain:** import-endpoints → projects (find by target or create) → explore → transactions → plan (`explored_journeys` and `target_iteration_rate`, or stages, or a smoke run) → generate (with the data file) → run → poll → report.
+- **G3 change:** the recommendation adds `peak_journeys_per_second`, and Describe's **Use these transactions** now sets the journey-start rate (`applyJourneyRate`).
+- **Finding for R2:** the exact steady-state request count is too strict for multi-step journeys.
+- **Checks:** 9 browser checks.
+
 All five Claude feature branches are integrated into `feat/observability`. The original React Review work is checkpointed at `3b5badf`. The temporary worktrees have been removed and their branch history is preserved.
 
 **Describe** accepts a target and goal, request imports, request headers and query parameters, response expectations and workload presets. The collection importer carries observed evidence through to drafting. The ten-case offline rules evaluation scores 78%. The rules planner still struggles with dependent requests when the inputs omit evidence of their relationship.
