@@ -31,7 +31,7 @@ const releaseComparison={baseline:releaseSeries,candidate:candidateSeries,phases
  endpoints:[{name:'<img src=x onerror=alert(1)>',baseline_ms:100,candidate_ms:120}],
  baseline_metrics:{p95_ms:100,rps:20,error_percent:0},candidate_metrics:{p95_ms:120,rps:21,error_percent:0}};
 let savedReleasePolicy, fixtureRunStarts=0;
-const profiles={},slaProfiles=[],workspaceDrafts=new Map();let lastPlanRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],pending=new Map();let sequence=0;
+const profiles={},slaProfiles=[],workspaceDrafts=new Map();let lastPlanRequest,lastExploreRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],pending=new Map();let sequence=0;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 let showScriptHistoryFixture=false;
 let dashboardRequests=0, dashboardDelay=0;
@@ -118,6 +118,16 @@ async function main(){
    data={steps:[]};
   }else if(p==='/api/plan/named-plan/generate'){
    lastGenerateRequest=body;res.statusCode=409;data={detail:'Fixture: generation request recorded.'};
+  }else if(p==='/api/explore'){
+   lastExploreRequest=body;
+   data={requests_sent:3,worked:2,captured:['token'],site_kind:body.site_kind,writes_allowed:body.allow_writes,
+     records:[{method:'POST',path:'/login',url:'/login',status:200,ms:21,outcome:'Signed in (200); kept the sign-in token.',request:{headers:{},query:{},body:{email:'user@fixture.test',password:'•••'}},response:{content_type:'application/json',body:'{"access_token": "•••"}'}},
+       {method:'POST',path:'/orders',url:'/orders',status:400,ms:30,outcome:'The reply asked for an Idempotency-Key header; sending a fresh one each time.',request:{headers:{Authorization:'Bearer •••'},query:{},body:{sku:'A1'}},response:{content_type:'application/json',body:'{"detail": "Send an Idempotency-Key header"}'}},
+       {method:'POST',path:'/orders',url:'/orders',status:201,ms:42,outcome:'Created (201); kept its ID as order_id.',request:{headers:{Authorization:'Bearer •••','Idempotency-Key':'0b6c'},query:{},body:{sku:'A1'}},response:{content_type:'application/json',body:'{"id": "o-1"}'}}],
+     failed:[{method:'POST',path:'/upload',reason:'HTTP 415: Send a PNG, JPEG or PDF file.'}],
+     not_tried:[{method:'DELETE',path:'/orders/{id}',reason:'Never sent while exploring: it deletes or resets data, or is an admin action.'}],
+     journey:{name:'explored journey',steps:[{name:'sign in',method:'POST',path:'/login',once_per_user:true,extract:[{var:'token',source:'json',path:'access_token'}],body:{email:'user@fixture.test',password:'secret'},assertions:[{kind:'status',value:'200'}]},
+       {name:'POST /orders',method:'POST',path:'/orders',headers:{Authorization:'Bearer ${token}','Idempotency-Key':'${uuid}'},body:{sku:'A1'},assertions:[{kind:'status',value:'201'}]}]}};
   }else if(p==='/api/plan'){
    const arrival=body.target_request_rate||body.target_iteration_rate;
    lastPlanRequest=body;data={plan_id:'named-plan',provider:'fixture',load_model:{test_name:body.test_name,target_base_url:body.target_base_url,scenarios:[{name:'Browse',weight:1,steps:[{name:'Products',method:'GET',path:'/products'}],think_time:{min_seconds:1,max_seconds:2}}],...(body.test_intent?{test_intent:body.test_intent}:{}),load_profile:arrival?{type:'ramp',arrival_rate:arrival,target_request_rate:body.target_request_rate,pre_allocated_vus:body.max_users,stages:[{duration_seconds:body.duration_seconds,target_users:body.max_users}]}:{type:'ramp',stages:[{duration_seconds:30,target_users:3}]},thresholds:[]}};
@@ -548,6 +558,23 @@ async function main(){
    await check('Describe puts requests before workload and offers a keyboard-accessible import',
      "Boolean(document.getElementById('endpoints').compareDocumentPosition(document.getElementById('draftSchedule'))&Node.DOCUMENT_POSITION_FOLLOWING)&&document.getElementById('impdz').tagName==='BUTTON'");
    await capture('describe-redesign');
+   await evaluate(`document.getElementById('target').value='http://fixture.test';addEndpoint('POST','/orders',JSON.stringify({sku:'A1'}))`);
+   await evaluate("document.querySelector('#explorePanel input[value=production]').click()");await pause(50);
+   await check('Exploring a production site cannot send requests that change data',"document.getElementById('exploreWrites').disabled&&!document.getElementById('exploreWrites').checked");
+   await evaluate(`(()=>{document.querySelector('#explorePanel input[value=test]').click();const set=(id,v)=>{const el=document.getElementById(id);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}))};set('exploreUser','user@fixture.test');set('explorePassword','secret')})()`);await pause(50);
+   await evaluate("document.getElementById('exploreWrites').click()");await pause(50);
+   await evaluate("document.getElementById('exploreRun').click()");await pause(300);
+   checks.push({name:'Exploring sends the requests, account, site kind and permission',result:lastExploreRequest?.target_base_url==='http://fixture.test'&&lastExploreRequest.site_kind==='test'&&lastExploreRequest.allow_writes===true&&lastExploreRequest.account.password==='secret'&&lastExploreRequest.account.email==='user@fixture.test'&&lastExploreRequest.endpoints.some(e=>e.method==='POST'&&e.path==='/orders'&&e.example_body.sku==='A1')});
+   await check('Exploration shows counts and one row per request',"document.querySelector('.explore-summary').textContent.includes('Requests sent3')&&document.querySelectorAll('.explore-record').length===3&&document.querySelector('.explore-record.is-warn .explore-outcome').textContent.includes('Idempotency-Key')");
+   await evaluate("document.querySelectorAll('.explore-record-row')[2].click()");await pause(50);
+   await check('A request opens to show what was sent and the reply, with secrets hidden',"(()=>{const d=document.querySelector('.explore-record-detail');return d&&d.textContent.includes('Bearer •••')&&d.textContent.includes('o-1')&&document.querySelectorAll('.explore-record-row')[2].getAttribute('aria-expanded')==='true'&&!document.getElementById('exploreResults').textContent.includes('secret')})()");
+   await check('What did not work and what was not tried are listed with reasons',"document.querySelector('.explore-issues').textContent.includes('HTTP 415')&&document.querySelector('.explore-issues').textContent.includes('Never sent while exploring')");
+   await check('The built journey shows per-user sign-in and what each step keeps',"document.querySelector('.explore-journey').textContent.includes('Once per virtual user')&&document.querySelector('.explore-journey').textContent.includes('Keeps token')");
+   await capture('describe-explore');
+   await evaluate("document.getElementById('exploreUseJourney').click()");await pause(300);
+   checks.push({name:'Use this journey drafts the plan from the explored steps',result:lastPlanRequest?.explored_journey?.steps?.length===2&&lastPlanRequest.explored_journey.steps[0].once_per_user===true});
+   await check('Use this journey opens Review',"document.querySelector('button.step[aria-current=step]').textContent.includes('Review plan')");
+   await evaluate("goStep(1);document.querySelectorAll('#endpoints .endpoint').forEach((row,index)=>{if(index>0)row.remove()})");await pause(100);
  }
  if(spaMode){
    await evaluate("document.getElementById('target').value='invalid host';document.getElementById('planBtn').click()");

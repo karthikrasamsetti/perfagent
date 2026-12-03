@@ -7,7 +7,13 @@ from perfagent.planner.spec import PlanRequest
 def draft_review_sources(request: PlanRequest, model: LoadModel) -> dict:
     endpoints = {(endpoint.method, endpoint.path): endpoint for endpoint in request.endpoints}
     journeys = []
-    for scenario in model.scenarios:
+    if request.explored_journey is not None:
+        # Every step was sent to the site and worked while exploring.
+        journeys = [{"source": "explored", "steps": [
+            {"endpoint": "explored", "body": "explored" if step.body is not None else None,
+             "checks": "explored" if step.assertions else None}
+            for step in scenario.steps]} for scenario in model.scenarios]
+    for scenario in ([] if journeys else model.scenarios):
         steps = []
         for step in scenario.steps:
             supplied = endpoints[(step.method, step.path)]

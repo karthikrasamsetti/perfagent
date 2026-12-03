@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from perfagent.contracts.load_model import Assertion, ExecutorOptions, HttpMethod, LoadProfile, LoadProfileType, Stage, Threshold
+from perfagent.contracts.load_model import Assertion, ExecutorOptions, HttpMethod, LoadProfile, LoadProfileType, Scenario, Stage, Threshold
 
 
 class DetectedCorrelation(BaseModel):
@@ -99,6 +99,10 @@ class PlanRequest(BaseModel):
     target_iteration_rate: int | None = Field(default=None, ge=1, le=1_000_000)
     stages: list[Stage] | None = Field(default=None, min_length=1, max_length=20)
     executor_options: ExecutorOptions | None = None
+    explored_journey: Scenario | None = Field(
+        default=None,
+        description="A journey built by exploring the API (POST /api/explore). The plan keeps it "
+                    "exactly; the workload settings above still apply.")
 
     @field_validator("success_criteria")
     @classmethod

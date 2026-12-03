@@ -7,6 +7,7 @@ import { actions, applyDescribePreset, createNextExperiment, applyTestIntent, as
 import { initializeDisabled } from '../components/initializeDisabled'
 
 import { TrafficImport } from '../components/TrafficImport'
+import { ExplorePanel } from '../components/describe/ExplorePanel'
 import { TEST_INTENTS, TEST_INTENT_ORDER } from '../workspace/testIntents'
 import { ApprovalSummary } from "../components/review/ApprovalSummary"
 import { PlanAssistant } from "../components/review/PlanAssistant"
@@ -199,6 +200,7 @@ return <>
   <div className="note info" id="importInfo" style={{display: 'none'}} role="status" />
   <div id="endpoints" />
   <button type="button" className="btn ghost sm" onClick={handlers.h24}><Icon name="add" /> Add request</button>
+  <ExplorePanel />
 </div>
 <div className="describe-section describe-load" onInput={updateDescribeWorkload} onChange={updateDescribeWorkload}>
   <h3>Traffic and duration</h3>

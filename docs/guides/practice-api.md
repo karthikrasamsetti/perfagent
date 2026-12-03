@@ -52,12 +52,19 @@ Other endpoints:
 
 1. **Start PerfAgent and the practice API.**
 2. **Describe:** create a test with target `http://127.0.0.1:8010`. Import `http://127.0.0.1:8010/openapi.json`, saved as a file; PerfAgent fills each request body from the API's own examples. Upload `users.csv` as the data file.
-3. **Review:** build the journey above.
+3. **Let PerfAgent build the journey:**
+   - Under **Let PerfAgent try these requests**, choose **Test** and allow requests that create or change data.
+   - Enter `user001@practice.test` and `Practice-123`, then choose **Try these requests**.
+   - It signs in, finds the missing search parameter and the `Idempotency-Key` header, places the order after the cart has an item, and keeps the IDs. About 19 requests in all.
+   - Choose **Use this journey** to open it in Review.
+
+   To build it by hand instead, follow step 4.
+4. **Review:** build the journey above.
    - Set the sign-in step to run **once per virtual user**, so each user signs in with its own account and keeps its token. "Once for the whole test" would make every user share one account.
    - Capture `access_token` as `token` from sign-in, `id` as `cart_id` from the new cart, and `id` as `order_id` from the order.
    - Use `${randomInt(1,16)}` for the product, `${uuid}` for the idempotency key, and `${randomFrom(upi,cod)}` for the payment method.
-4. **Verify, then run.** Ten seconds with five users is enough to see real orders created. Then compare the report with `/practice/stats`.
-5. **Find the breaking point.** Run a breaking-point test, or start the API with `--capacity 10`. Responses stay flat up to the capacity and then slow down steeply. Measured on 2 December 2026 with capacity 10: median 20 ms at 10 requests at once, 94 ms at 40, and 362 ms at 80.
+5. **Verify, then run.** Ten seconds with five users is enough to see real orders created. Then compare the report with `/practice/stats`.
+6. **Find the breaking point.** Run a breaking-point test, or start the API with `--capacity 10`. Responses stay flat up to the capacity and then slow down steeply. Measured on 2 December 2026 with capacity 10: median 20 ms at 10 requests at once, 94 ms at 40, and 362 ms at 80.
 
 ## Known limits (planned)
 

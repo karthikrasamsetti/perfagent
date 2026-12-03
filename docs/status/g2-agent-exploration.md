@@ -1,6 +1,6 @@
 # G2: the agent explores an API
 
-Part of [plan-real-world-testing.md](plan-real-world-testing.md). G2a done 2 December 2026 (see [G2a results](#g2a-results)); G2b and G2c next.
+Part of [plan-real-world-testing.md](plan-real-world-testing.md). G2a done 2 December 2026 (see [G2a results](#g2a-results)). G2b done 3 December 2026 (see [G2b results](#g2b-results)). G2b-2 and G2c next.
 
 ## Why
 
@@ -63,6 +63,21 @@ Input: the target address, the endpoints from an import (OpenAPI, Postman or HAR
   - **"Let PerfAgent try these endpoints"** after an import in Describe, with the request inspector: each request and reply, expandable.
   - **"Use this journey"** opens it in Review.
   - **Verify** shows the same inspector for its one-user check.
+- **G2b plan (3 December 2026):**
+  - **Backend:** `POST /api/plan` accepts `explored_journey`. The plan then keeps that journey exactly as explored; neither AI nor rules redraft it. The workload settings from Describe still apply.
+  - **Describe panel, "Let PerfAgent try these requests"**, under the request list:
+    - the site type (test, staging or production);
+    - "Allow requests that create or change data", which only applies to test and staging;
+    - a test account (email or username, and password);
+    - a **Try these requests** button.
+  - **Results:**
+    - a one-line summary;
+    - the request inspector: one row per request with its status, method, address, time and a plain sentence; each row opens to show the request's headers, query and body, and the reply (masked);
+    - what did not work and what was not tried, each with the reason;
+    - the journey it built, with what each step keeps;
+    - **Use this journey**, which drafts the plan from it and opens Review.
+  - **Checks:** a backend test that the plan keeps the explored journey, and browser checks for the panel, the inspector and "Use this journey".
+  - **G2b-2 (later):** the same inspector for Verify's one-user k6 check. It needs k6 to report each request's content.
 - **G2c:** the AI helps where the fixed rules stop:
   - rejected fields the rules can't fix;
   - naming the main transactions (with G3);
@@ -106,3 +121,23 @@ The engine is `src/perfagent/explorer.py`, exposed as `POST /api/explore` and re
 - **Every working request becomes a step.** Choosing the main transactions is G3.
 - **Token refresh is left out of the journey,** because refresh tokens work once.
 - **Field errors the rules can't fix** are reported, not fixed (G2c).
+
+## G2b results
+
+- **Describe:** the **Let PerfAgent try these requests** panel (`frontend/src/components/describe/ExplorePanel.tsx`) offers:
+  - the site type;
+  - permission to write, turned off and disabled for production;
+  - a test account;
+  - the request inspector, where each row opens to show the headers, query and body sent and the reply;
+  - what did not work and what was not tried, with reasons;
+  - the built journey, with "Once per virtual user" and "Keeps …" tags;
+  - **Use this journey**, whose errors show beside the button.
+- **Plan:** `POST /api/plan` with `explored_journey` keeps it exactly. Review says "built by exploring the API" and labels each step "Worked when PerfAgent tried it".
+- **Checked in the real app** against the practice shop:
+  - importing its spec gave 17 requests;
+  - trying them sent 19, of which 15 worked, 1 did not (the file upload) and 1 was not tried (reset);
+  - the password never appeared;
+  - Review opened with 14 steps;
+  - no sideways scrolling on a phone.
+- **Bug found by running it twice:** the explorer used a fixed random seed, so its "unique" sign-up email and "fresh" idempotency key repeated on every exploration and the site rejected them. It now uses fresh randomness; a test explores the same shop twice.
+- **Browser checks** (8 new): production turns off writes; the request carries the account, site type and permission; counts and rows; an opened row with secrets hidden; failures and skips listed; per-user sign-in and keeps tags; Use this journey sends the journey and opens Review.

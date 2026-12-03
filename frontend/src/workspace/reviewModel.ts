@@ -257,5 +257,5 @@ export function provenance(source: string | null | undefined, previous: unknown,
   if (!source) return ''
   const key = JSON.stringify(previous) === JSON.stringify(current) ? source : 'edited'
   return ({ user: 'From you', suggested: 'Suggested by PerfAgent', profile: 'Load shape uses profile defaults',
-    traffic: 'From an aggregate traffic sample', edited: 'Edited in Review' } as Record<string, string>)[key] || ''
+    traffic: 'From an aggregate traffic sample', explored: 'Worked when PerfAgent tried it', edited: 'Edited in Review' } as Record<string, string>)[key] || ''
 }
