@@ -113,7 +113,7 @@ from perfagent.api.run_inputs import freeze_script, planned_phases, planned_stag
 from perfagent.api.test_identity import saved_identity
 from perfagent.api.projects import (begin_name_write, check_test_name, is_imported_result_plan, require_project,
                                     router as projects_router)
-from perfagent.db.models import ReleasePolicyRow, RunCheckpointRow, ScriptSnapshotRow, ScriptVerificationRow
+from perfagent.db.models import ProjectRow, ReleasePolicyRow, RunCheckpointRow, ScriptSnapshotRow, ScriptVerificationRow
 from perfagent.runner import get_run, k6_available, start_run, stop_run
 from perfagent.runner.k6_runner import RunCapacityExceeded
 from perfagent.runner.admission import admission_checks
@@ -1810,6 +1810,23 @@ def run_report_download(run_id: str) -> HTMLResponse:
     return HTMLResponse(report_html, headers={
         "Content-Disposition": f'attachment; filename="report_{run_id[:8]}.html"',
         "Cache-Control": "no-store"})
+
+
+@app.get("/api/runs/{run_id}/summary", response_class=HTMLResponse, **doc("GET", "/api/runs/{run_id}/summary"))
+def run_client_summary(run_id: str, client: str = "") -> HTMLResponse:
+    """A one-page summary for the client, answer first; prints on one A4 page (G5)."""
+    from perfagent.analyzer.client_summary import render_client_summary
+    with get_session() as s:
+        row = _saved_report(s, run_id)
+        payload = json.loads(row.report_json) if row is not None else None
+        plan = s.get(PlanRow, payload.get("plan_id")) if payload and payload.get("plan_id") else None
+        project = s.get(ProjectRow, plan.project_id) if plan is not None and plan.project_id else None
+        project_name = project.name if project is not None else ""
+    if payload is None:
+        payload = run_report(run_id)
+    prepared_for = " ".join(client.split())[:80] or project_name or "Your team"
+    page = render_client_summary(payload, report_evidence(payload), prepared_for=prepared_for, run_id=run_id)
+    return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/metrics", **doc("GET", "/api/metrics"))

@@ -54,6 +54,7 @@ Pick the section that matches what you are doing. New to PerfAgent? Read [Local 
 | [G2: agent exploration](status/g2-agent-exploration.md) | How PerfAgent tries an API by itself, its safety rules, and results |
 | [G3: main transactions](status/g3-main-transactions.md) | How PerfAgent finds what customers do, in what proportions, at the busiest time |
 | [G4: guided flow](status/g4-guided-flow.md) | The three-screen guided test for clients, and what testing it found |
+| [Health check offer](business/health-check-offer.md) | What a client gives, gets and can expect from a performance health check, plus internal pricing notes |
 | [Cleanup audit](status/cleanup-audit.md) | Repository cleanup: done, kept on purpose, and still open |
 | [Team briefing](briefing/PerfAgent-Briefing.html) ([PDF](briefing/PerfAgent-Briefing.pdf)) | One document with every feature, screen and code area, for presenting PerfAgent |
 

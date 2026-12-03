@@ -486,6 +486,13 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "write", True,
         "`run_id`, `target`, `verdict`, `narrative`, `evaluation`, `diagnostics`, "
         "`baseline`, `logs`."),
+    ("GET", "/api/runs/{run_id}/summary"): _e(
+        "Runs", "One-page summary for the client",
+        "Answer first, in plain words: the headline and reasons, key numbers, how much load "
+        "the site held, the slowest requests, each requirement's outcome and what to test "
+        "next. Prints on one A4 page (Save as PDF in any browser). Optional `client` names who "
+        "it is prepared for; the project name is used otherwise.",
+        "read", returns="An HTML page."),
     ("GET", "/api/runs/{run_id}/report/download"): _e(
         "Reports & history", "Download the report",
         "The full report as a self-contained HTML file.",

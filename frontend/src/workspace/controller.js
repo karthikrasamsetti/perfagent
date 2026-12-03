@@ -2769,6 +2769,12 @@ export async function createNextExperiment(){
 }
 function downloadReport(){const id=reportContext?.savedId;if(id)downloadArtifact('/api/runs/'+encodeURIComponent(id)+'/report/download','demo-report.html');else showError('Open a report before downloading.');}
 
+/** Open the one-page summary written for the client (G5) in a new tab. */
+export function openClientSummary(){
+  const id=reportContext?.savedId;
+  if(!id){showError('Open a saved report first.');return;}
+  window.open('/api/runs/'+encodeURIComponent(id)+'/summary','_blank','noopener');
+}
 export async function downloadReportJson(event){
   const id=reportContext?.savedId;
   if(!id){showError('Open a saved report before downloading.');return;}

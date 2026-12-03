@@ -92,7 +92,10 @@ G4 guided flow (2026-12-03):
 G5, first part (2026-12-03):
 - **Landing page:** the health-check section `#health-check` in `LandingPage.tsx`, with a quiet hero link and **Start a guided test** going to `/guided`.
 - **Guided answer:** **Download the report to share** uses `/api/runs/{id}/report/download`.
-- **Still open:** branded client report, the written offer, a one-page PDF.
+- **Second part (2026-12-03):**
+  - **Client summary:** `analyzer/client_summary.py` with `GET /api/runs/{id}/summary`. It is one A4 page, answer first in plain words, with a policy that allows only its Print script by hash.
+  - **Links:** from the guided answer and from the workspace report menu (`openClientSummary`).
+  - **Offer:** `docs/business/health-check-offer.md`, with prices left for the owner.
 
 All five Claude feature branches are integrated into `feat/observability`. The original React Review work is checkpointed at `3b5badf`. The temporary worktrees have been removed and their branch history is preserved.
 

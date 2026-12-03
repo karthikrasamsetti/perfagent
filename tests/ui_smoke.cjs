@@ -1125,6 +1125,7 @@ async function main(){
  })()`);
  }
  await check('Report has own identity',"reportContext.savedId==='saved-a'&&currentRunId===null");await send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:os.tmpdir()});await evaluate('downloadReport()');await pause(200);checks.push({name:'Download uses displayed report',result:downloads.includes('/api/runs/saved-a/report/download')});
+ await check('Report menu opens the one-page client summary for the displayed report',"(()=>{let opened='';const original=window.open;window.open=(url)=>{opened=url;return null};document.getElementById('clientSummaryBtn').click();window.open=original;return opened==='/api/runs/saved-a/summary'})()");
  await evaluate('selectReportBaseline()');await check('Baseline saved',"getSelectedBaseline()==='saved-a'");await evaluate('clearSelectedBaseline()');await check('Baseline cleared','getSelectedBaseline()===null');
  await evaluate("currentScriptId='script-a';checkReadiness()");await check('Readiness checklist shown',"document.getElementById('readinessResult').textContent.includes('Before you run')");
  // Match the compatibility controller's native enablement after script generation.
