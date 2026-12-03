@@ -46,7 +46,12 @@ def _request(step) -> str:
     path = _gen_to_gatling(step.path)
     lines = [f'    exec(http("{name}")']
     lines.append(f'      .{method}("{path}")')
-    if step.body:
+    if step.body_format == "raw" and step.raw_body:
+        body = _gen_to_gatling(step.raw_body).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+        content_type = (step.content_type or "text/plain").replace('"', "")
+        lines.append(f'      .header("Content-Type", "{content_type}")')
+        lines.append(f'      .body(StringBody("{body}"))')
+    elif step.body:
         body = _gen_to_gatling(json.dumps(step.body)).replace('"', '\\"')
         lines.append('      .header("Content-Type", "application/json")')
         lines.append(f'      .body(StringBody("{body}"))')

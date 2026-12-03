@@ -231,3 +231,58 @@ def test_a_wrong_body_is_caught_and_named(setup, shop):  # noqa: F811
     assert "orders" not in stats["created"]  # nothing was bought with an invalid cart
     failed = {e["name"] for e in report["snapshot"]["per_endpoint"] if e["failed"]}
     assert "add item" in failed and "new cart" not in failed
+
+
+# A 1x1 PNG (68 bytes): the receipt endpoint accepts PNG, JPEG or PDF files.
+RECEIPT_PNG = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+)
+
+
+def test_file_uploads_and_xml_bodies_reach_the_server(setup, shop):  # noqa: F811
+    """R2: a multipart upload (a text field and a PNG file) and a raw XML body, sent by
+    real k6 and counted by the shop itself."""
+    client, engine, *_ = setup
+    steps = _journey("1")[:4] + [
+        {
+            "name": "upload receipt",
+            "method": "POST",
+            "path": "/orders/${order_id}/receipt",
+            "headers": AUTH,
+            "body_format": "multipart",
+            "body": {"note": "paid ${uuid}"},
+            "files": [{"field": "file", "filename": "receipt.png", "content_type": "image/png",
+                       "content": RECEIPT_PNG, "encoding": "base64"}],
+            "assertions": [
+                {"kind": "status", "value": "201"},
+                {"kind": "json_path", "path": "filename", "value": "receipt.png"},
+                {"kind": "json_path", "path": "bytes", "value": "68"},
+            ],
+        },
+        {
+            "name": "shipping quote",
+            "method": "POST",
+            "path": "/shipping/quote",
+            "body_format": "raw",
+            "content_type": "application/xml",
+            "raw_body": "<quote><postcode>560001</postcode><weight_kg>${randomInt(1,5)}</weight_kg></quote>",
+            "extract": [{"var": "price", "source": "regex", "path": "<price>([0-9.]+)</price>"}],
+            "assertions": [
+                {"kind": "status", "value": "200"},
+                {"kind": "body_contains", "value": "<currency>INR</currency>"},
+            ],
+        },
+    ]
+    result = _run(client, engine, shop, steps=steps)
+    report, stats, script = result["report"], result["stats"], result["script"]
+    assert report["verdict"]["overall_passed"] is True, report["verdict"]
+    uploads = _endpoint(report, "upload receipt")
+    quotes = _endpoint(report, "shipping quote")
+    assert uploads["requests"] > 0 and uploads["failed"] == 0
+    assert quotes["requests"] > 0 and quotes["failed"] == 0
+    # The shop received every file with its text field, and every XML quote.
+    assert stats["created"]["receipts"] == stats["created"]["receipt_notes"] == uploads["requests"]
+    assert stats["responses"]["POST /orders/{order_id}/receipt 201"] == uploads["requests"]
+    assert stats["created"]["shipping_quotes"] == quotes["requests"]
+    assert not [key for key in stats["responses"] if key.split()[-1][0] in "45"], stats["responses"]
+    assert "http.file(" in script and "'Content-Type': \"application/xml\"" in script

@@ -133,6 +133,47 @@ class ThinkTime(BaseModel):
         return self
 
 
+# Most bytes one inline file part may hold (after base64 decoding). Plans are stored as
+# JSON and the file is written into the generated script, so it must stay small.
+MAX_FILE_PART_BYTES = 256 * 1024
+
+
+class FilePart(BaseModel):
+    """One file sent in a multipart/form-data body (an upload such as a receipt).
+
+    The file's content travels inside the plan: plain text, or base64 for binary files
+    such as a small PNG. The generated k6 script sends it with ``http.file``.
+    """
+
+    field: str = Field(default="file", min_length=1, max_length=100,
+                       description="Form field name the server reads the file from.")
+    filename: str = Field(default="upload.txt", min_length=1, max_length=200)
+    content_type: str = Field(default="application/octet-stream", max_length=200)
+    content: str = Field(default="", description="The file content: text, or base64 when encoding is 'base64'.")
+    encoding: Literal["text", "base64"] = "text"
+
+    @model_serializer(mode="wrap")
+    def serialize_file(self, serialize):
+        return _omit_defaults(serialize(self), self, {"encoding": "text"})
+
+    @model_validator(mode="after")
+    def check_size(self) -> FilePart:
+        if self.encoding == "base64":
+            import base64
+            import binascii
+            try:
+                size = len(base64.b64decode(self.content, validate=True))
+            except (binascii.Error, ValueError) as exc:
+                raise ValueError(f"File {self.filename!r} is not valid base64.") from exc
+        else:
+            size = len(self.content.encode("utf-8"))
+        if size > MAX_FILE_PART_BYTES:
+            raise ValueError(f"File {self.filename!r} is larger than 256 KB; use a smaller sample file.")
+        if any(ch in self.field + self.filename for ch in '"\r\n'):
+            raise ValueError("A file field or file name cannot contain quotes or line breaks.")
+        return self
+
+
 class Step(BaseModel):
     """A single request within a scenario (one call in a user journey).
 
@@ -160,11 +201,24 @@ class Step(BaseModel):
     headers: dict[str, str] = Field(default_factory=dict)
     query_params: dict[str, str] = Field(default_factory=dict)
     think_time: ThinkTime | None = None
-    body_format: Literal["json", "form"] = Field(
+    body_format: Literal["json", "form", "multipart", "raw"] = Field(
         default="json",
-        description="How the body is sent: 'json' (application/json) or 'form' "
-                    "(application/x-www-form-urlencoded, for classic login forms).",
+        description="How the body is sent: 'json' (application/json), 'form' "
+                    "(application/x-www-form-urlencoded, for classic login forms), "
+                    "'multipart' (multipart/form-data: body fields as text parts plus "
+                    "`files`) or 'raw' (`raw_body` sent as is, e.g. XML, with `content_type`).",
     )
+    raw_body: str = Field(
+        default="", max_length=200_000,
+        description="For body_format 'raw': the exact text sent, e.g. an XML document. "
+                    "May contain ${name} placeholders.")
+    content_type: str = Field(
+        default="", max_length=200,
+        description="For body_format 'raw': the Content-Type sent, e.g. 'application/xml'. "
+                    "Defaults to text/plain.")
+    files: list[FilePart] = Field(
+        default_factory=list, max_length=10,
+        description="For body_format 'multipart': the files sent with the text fields.")
     run_once: bool = Field(
         default=False,
         description="Run this step once before the test (k6 setup()) instead of every "
@@ -181,7 +235,8 @@ class Step(BaseModel):
 
     @model_serializer(mode="wrap")
     def serialize_step(self, serialize):
-        return _omit_defaults(serialize(self), self, {"body_format": "json", "run_once": False, "once_per_user": False, "query_params": {}, "headers": {}, "think_time": None})
+        return _omit_defaults(serialize(self), self, {"body_format": "json", "run_once": False, "once_per_user": False, "query_params": {}, "headers": {}, "think_time": None,
+                                                      "raw_body": "", "content_type": "", "files": []})
 
     @model_validator(mode="after")
     def check_body_format(self) -> Step:
@@ -190,6 +245,17 @@ class Step(BaseModel):
                 raise ValueError("A GraphQL step cannot send a form body.")
             if any(isinstance(value, (dict, list)) for value in (self.body or {}).values()):
                 raise ValueError("A form body can only hold simple values, not nested objects or lists.")
+        if self.body_format in ("multipart", "raw") and self.graphql_query:
+            raise ValueError("A GraphQL step sends JSON; it cannot send a file upload or raw text.")
+        if self.body_format == "multipart":
+            if any(isinstance(value, (dict, list)) for value in (self.body or {}).values()):
+                raise ValueError("A file upload's text fields can only hold simple values, not nested objects or lists.")
+        elif self.files:
+            raise ValueError("Files can only be sent with a multipart (file upload) body.")
+        if self.body_format != "raw" and (self.raw_body or self.content_type):
+            raise ValueError("Raw text and its content type are only used with a raw (text or XML) body.")
+        if any(ch in self.content_type for ch in "\r\n"):
+            raise ValueError("A content type cannot contain line breaks.")
         return self
 
     @field_validator("path")

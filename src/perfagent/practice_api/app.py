@@ -25,7 +25,9 @@ import time
 from dataclasses import dataclass, field
 from typing import Literal
 
-from fastapi import FastAPI, Header, HTTPException, Query, Request, UploadFile
+from xml.sax.saxutils import escape as xml_escape
+
+from fastapi import FastAPI, Form, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -433,9 +435,13 @@ async def get_order(order_id: str, authorization: str | None = Header(default=No
 
 @app.post("/orders/{order_id}/receipt", status_code=201, tags=["Orders"])
 async def upload_receipt(
-    order_id: str, file: UploadFile, authorization: str | None = Header(default=None)
+    order_id: str,
+    file: UploadFile,
+    note: str | None = Form(default=None, max_length=200),
+    authorization: str | None = Header(default=None),
 ) -> dict:
-    """Attach a receipt: PNG, JPEG or PDF, at most 1 MB (multipart field 'file')."""
+    """Attach a receipt: PNG, JPEG or PDF, at most 1 MB (multipart field 'file'),
+    with an optional text field 'note'."""
     user = _user(authorization)
     order = STATE.orders.get(order_id)
     if not order or order["owner"] != user["email"]:
@@ -446,7 +452,53 @@ async def upload_receipt(
     if len(data) > 1_048_576:
         raise HTTPException(413, "The file is larger than 1 MB.")
     _count("receipts")
-    return {"order_id": order_id, "filename": file.filename, "bytes": len(data)}
+    if note:
+        _count("receipt_notes")
+    return {"order_id": order_id, "filename": file.filename, "bytes": len(data), "note": note}
+
+
+_XML_FIELD = re.compile(r"<(postcode|weight_kg)>\s*([^<]{1,20}?)\s*</\1>")
+
+
+_QUOTE_EXAMPLE = "<quote><postcode>560001</postcode><weight_kg>2</weight_kg></quote>"
+
+
+@app.post(
+    "/shipping/quote",
+    tags=["Shipping"],
+    response_class=Response,
+    # Kept out of the OpenAPI file: exploration and imports send JSON, and the XML quote
+    # is there to prove raw bodies (tests/test_practice_api_acceptance.py).
+    include_in_schema=False,
+    openapi_extra={"requestBody": {"required": True, "content": {
+        "application/xml": {"schema": {"type": "string"}, "example": _QUOTE_EXAMPLE}}}},
+)
+async def shipping_quote(request: Request) -> Response:
+    """A legacy carrier's XML quote: send
+    `<quote><postcode>560001</postcode><weight_kg>2</weight_kg></quote>` as application/xml."""
+    if request.headers.get("content-type", "").split(";")[0].strip() not in {"application/xml", "text/xml"}:
+        raise HTTPException(415, "Send the quote as application/xml.")
+    text = (await request.body())[:10_000].decode("utf-8", "replace")
+    fields = dict(_XML_FIELD.findall(text))
+    try:
+        weight = float(fields["weight_kg"])
+        postcode = fields["postcode"]
+    except (KeyError, ValueError):
+        return Response(
+            "<error>Send postcode and weight_kg.</error>", status_code=422, media_type="application/xml"
+        )
+    if not (re.fullmatch(r"\d{6}", postcode) and 0 < weight <= 50):
+        return Response(
+            "<error>Postcode must be 6 digits and weight 0-50 kg.</error>",
+            status_code=422, media_type="application/xml",
+        )
+    _count("shipping_quotes")
+    price = round(40 + weight * 12.5, 2)
+    return Response(
+        f"<quote><postcode>{xml_escape(postcode)}</postcode><price>{price}</price>"
+        "<currency>INR</currency></quote>",
+        media_type="application/xml",
+    )
 
 
 # ---------------------------------------------------------------- practice helpers
