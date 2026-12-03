@@ -89,6 +89,11 @@ G4 guided flow (2026-12-03):
 - **Finding for R2:** the exact steady-state request count is too strict for multi-step journeys.
 - **Checks:** 9 browser checks.
 
+G5, first part (2026-12-03):
+- **Landing page:** the health-check section `#health-check` in `LandingPage.tsx`, with a quiet hero link and **Start a guided test** going to `/guided`.
+- **Guided answer:** **Download the report to share** uses `/api/runs/{id}/report/download`.
+- **Still open:** branded client report, the written offer, a one-page PDF.
+
 All five Claude feature branches are integrated into `feat/observability`. The original React Review work is checkpointed at `3b5badf`. The temporary worktrees have been removed and their branch history is preserved.
 
 **Describe** accepts a target and goal, request imports, request headers and query parameters, response expectations and workload presets. The collection importer carries observed evidence through to drafting. The ten-case offline rules evaluation scores 78%. The rules planner still struggles with dependent requests when the inputs omit evidence of their relationship.
