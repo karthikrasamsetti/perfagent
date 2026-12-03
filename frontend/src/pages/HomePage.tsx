@@ -23,6 +23,7 @@ export function HomePage() {
               </Link> : <button type="button" className="btn" onClick={() => openHomeAction('create')}>
                 <Icon name="add" /> Create a test
               </button>}
+              {!demo && <a className="btn ghost" id="homeGuided" href="/guided">Guided test in three steps</a>}
               <Link className="btn ghost" to="/projects"><Icon name="projects" /> Open projects</Link>
             </div>
           </div>

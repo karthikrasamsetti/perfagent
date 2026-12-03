@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { ApiError, requestJson } from '../../api/client'
-import { applyTrafficRate, planFromTransactions } from '../../workspace/controller'
+import { applyJourneyRate, planFromTransactions } from '../../workspace/controller'
 
 interface Transaction {
   key: string; name: string; description: string; share: number | null
@@ -13,7 +13,7 @@ interface Analysis {
   busiest_minute: Busiest | null; busiest_hour: Busiest | null
   transactions: Transaction[]; journeys: { name: string; weight: number; steps: unknown[] }[]
   ignored: { method: string; path: string; reason: string; requests: number }[]
-  recommendation: { summary: string; peak_requests_per_second?: number; busiest_hour_requests_per_second?: number }
+  recommendation: { summary: string; peak_requests_per_second?: number; busiest_hour_requests_per_second?: number; peak_journeys_per_second?: number | null }
   questions: { key: string; question: string }[]
 }
 
@@ -62,12 +62,14 @@ export function TransactionsPanel({ journey, endpoints }: { journey: unknown; en
   }
 
   const usable = (result?.journeys || []).filter(item => item.weight > 0)
-  const peak = result?.recommendation.peak_requests_per_second
+  // Journeys started per second, not requests: a journey's requests spread over its pauses,
+  // so an exact request count at the edges of the run would fail a healthy site.
+  const peak = result?.recommendation.peak_journeys_per_second ?? undefined
   const target = peak ? Math.max(usable.length, Math.ceil(peak)) : null
   const use = async () => {
     setDraftError(''); setDrafting(true)
     try {
-      if (useRate && target) applyTrafficRate(target)
+      if (useRate && target) applyJourneyRate(target)
       const problem = await planFromTransactions(usable)
       if (problem) setDraftError(problem)
     } finally { setDrafting(false) }
@@ -129,7 +131,7 @@ export function TransactionsPanel({ journey, endpoints }: { journey: unknown; en
         <p className="transactions-recommendation">{result.recommendation.summary}</p>
         {usable.length > 0 ? <div className="explore-use">
           {target && <label className="transactions-rate"><input type="checkbox" checked={useRate} onChange={event => setUseRate(event.target.checked)} />
-            Set the traffic target to {target} requests per second{peak && target > peak ? ` (the busiest minute, ${number.format(peak)}, rounded up so each journey gets one)` : ' (the busiest minute)'}</label>}
+            Start {target} customer journeys per second{peak && target > peak ? ` (the busiest minute had ${number.format(peak)}, rounded up so each transaction starts at least once a second)` : ' (the busiest minute)'}</label>}
           <button type="button" className="btn" id="transactionsUse" disabled={drafting} onClick={() => void use()}>
             {drafting ? 'Opening Review…' : `Use these ${usable.length} transactions`}</button>
           <small>Opens Review with one journey per transaction, weighted by its share. Nothing runs until you approve.</small>

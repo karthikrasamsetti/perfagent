@@ -31,9 +31,17 @@ const DesignSystem = lazy(async () => {
   return { default: DesignSystemPage }
 })
 
+const Guided = lazy(async () => {
+  const { GuidedPage } = await import('./pages/GuidedPage')
+  return { default: GuidedPage }
+})
+
 function BrowserShell() {
   const { pathname } = useLocation()
   const path = pathname.replace(/\/$/, '')
+  if (path === '/guided') return <Suspense fallback={<div className="spa-loading" role="status">Opening the guided test…</div>}>
+    <Guided />
+  </Suspense>
   if (path === '/design-system') return <Suspense fallback={<div className="spa-loading" role="status">Opening the design system…</div>}>
     <DesignSystem />
   </Suspense>

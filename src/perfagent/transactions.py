@@ -612,7 +612,12 @@ def analyse(req: TransactionsRequest) -> dict:
             for (m, p), (r, c) in sorted(ignored.items(), key=lambda kv: -kv[1][1])
         ][:50],
         "journeys": built,
-        "recommendation": _recommend(peak_rps, hour_rps, mix_source),
+        "recommendation": _recommend(
+            peak_rps,
+            hour_rps,
+            mix_source,
+            sum(t["journeys_per_second"] or 0 for t in transactions if t["key"] != "sign_in"),
+        ),
         "questions": []
         if mix_source != "assumed"
         else [
@@ -662,18 +667,26 @@ def _evidence(key, group, share, journeys, mix_source, hour_start) -> str:
     return f"{pct} assumed. Replace it with your own numbers or a traffic file."
 
 
-def _recommend(peak_rps, hour_rps, mix_source) -> dict:
+def _recommend(peak_rps, hour_rps, mix_source, hour_journeys_per_second=0.0) -> dict:
     if mix_source != "traffic" or peak_rps is None:
         return {
             "summary": "Upload traffic or give busiest-hour numbers "
             "to set a traffic target from evidence."
         }
+    # Journeys started per second at the busiest minute: the busiest hour's journey rate,
+    # scaled by how much busier that minute was than the hour's average.
+    peak_journeys = round(hour_journeys_per_second * (peak_rps / hour_rps), 3) if hour_rps else None
     return {
         "peak_requests_per_second": peak_rps,
         "busiest_hour_requests_per_second": hour_rps,
+        "peak_journeys_per_second": peak_journeys,
+        "busiest_hour_journeys_per_second": round(hour_journeys_per_second, 3),
         "summary": (
-            f"Test a peak at {peak_rps:.2f} requests per second (the busiest minute). "
-            f"For an ordinary release check, {hour_rps:.2f} per second "
-            "is the busiest hour's average."
-        ),
+            f"Test a peak at {peak_journeys:.2f} customer journeys per second "
+            f"({peak_rps:.2f} requests per second, the busiest minute). "
+            "For an ordinary release check, the busiest hour averaged "
+            f"{hour_journeys_per_second:.2f} journeys per second."
+        )
+        if peak_journeys is not None
+        else (f"Test a peak at {peak_rps:.2f} requests per second (the busiest minute)."),
     }
