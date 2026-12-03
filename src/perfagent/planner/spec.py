@@ -103,6 +103,10 @@ class PlanRequest(BaseModel):
         default=None,
         description="A journey built by exploring the API (POST /api/explore). The plan keeps it "
                     "exactly; the workload settings above still apply.")
+    explored_journeys: list[Scenario] | None = Field(
+        default=None, min_length=1, max_length=12,
+        description="Several weighted journeys, one per main transaction (POST /api/transactions). "
+                    "Kept exactly; a requests-per-second target is split across them by weight.")
 
     @field_validator("success_criteria")
     @classmethod

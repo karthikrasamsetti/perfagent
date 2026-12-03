@@ -116,7 +116,8 @@ def _journey(quantity: str) -> list[dict]:
     ]
 
 
-def _run(client, engine, shop, quantity: str = "", steps: list[dict] | None = None) -> dict:
+def _run(client, engine, shop, quantity: str = "", steps: list[dict] | None = None,
+         scenarios: list[dict] | None = None) -> dict:
     httpx.post(shop + "/practice/reset")
     accounts = httpx.get(shop + "/practice/users.csv").text
     uploaded = client.post("/api/data", files={"file": ("users.csv", accounts, "text/csv")})
@@ -141,7 +142,8 @@ def _run(client, engine, shop, quantity: str = "", steps: list[dict] | None = No
             "row_count": data["row_count"],
             "row_mode": "random",
         },
-        "scenarios": [
+        "scenarios": scenarios
+        or [
             {
                 "name": "shopping",
                 "steps": steps or _journey(quantity),

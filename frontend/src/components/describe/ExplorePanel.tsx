@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { ApiError, requestJson } from '../../api/client'
 import { describeRequests, planFromExploration } from '../../workspace/controller'
+import { TransactionsPanel } from './TransactionsPanel'
 
 type SiteKind = 'test' | 'staging' | 'production'
 interface ExploreRecord {
@@ -77,6 +78,7 @@ export function ExplorePanel() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState<Exploration | null>(null)
+  const [explored, setExplored] = useState<unknown[]>([])
   const writesAllowed = writes && site !== 'production'
   const [drafting, setDrafting] = useState(false)
   const [draftError, setDraftError] = useState('')
@@ -93,6 +95,7 @@ export function ExplorePanel() {
     setError('')
     let input: { target: string; endpoints: unknown[] }
     try { input = describeRequests() } catch (problem) { setError((problem as Error).message); return }
+    setExplored(input.endpoints)
     const account: Record<string, string> = {}
     if (user.trim()) for (const key of ['email', 'username', 'login', 'user']) account[key] = user.trim()
     if (password) account.password = password
@@ -174,6 +177,7 @@ export function ExplorePanel() {
             <small>Opens Review with these steps and your traffic settings. Nothing runs until you approve.</small>
           </div>
           {draftError && <p className="note err" role="alert" id="exploreDraftError">{draftError}</p>}
+          <TransactionsPanel journey={result.journey} endpoints={explored} />
         </div> : <p className="note warn">No request worked, so there is no journey yet. Open the requests above to see why.</p>}
       </div>}
     </section>

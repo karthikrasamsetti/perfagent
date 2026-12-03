@@ -104,6 +104,7 @@ from perfagent.planner.profile import build_profile
 from perfagent.planner.review_sources import draft_review_sources, update_review_sources
 from perfagent.preflight import preflight
 from perfagent.explorer import ExploreRequest, explore
+from perfagent.transactions import TransactionsRequest, analyse
 from perfagent.providers import build_provider
 from perfagent.request_data import preview_requests
 from perfagent.api.run_checkpoints import checkpoint_run, discard_launch, expired_project_runs, record_launch, saved_checkpoint
@@ -550,6 +551,32 @@ async def import_endpoints_api(file: UploadFile) -> dict:
 
 
 
+def _split_rate(total: int, weights: list[float]) -> list[int]:
+    """Whole requests per second per journey, by weight, each at least 1, adding up to total."""
+    weights = [max(w, 0.0) for w in weights]
+    scale = sum(weights) or 1.0
+    exact = [total * w / scale for w in weights]
+    shares = [int(e) for e in exact]
+    for i in sorted(range(len(weights)), key=lambda i: exact[i] - shares[i], reverse=True)[: total - sum(shares)]:
+        shares[i] += 1
+    # Every journey runs at least once a second; take the difference from the largest.
+    for i, share in enumerate(shares):
+        if share < 1:
+            largest = max(range(len(shares)), key=lambda j: shares[j])
+            shares[largest] -= 1 - share
+            shares[i] = 1
+    return shares
+
+
+@app.post("/api/transactions", **doc("POST", "/api/transactions"))
+def api_transactions(body: TransactionsRequest) -> dict:
+    """Find the main transactions, the traffic mix and the busiest time (G3)."""
+    try:
+        return analyse(body)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @app.post("/api/plan", **doc("POST", "/api/plan"))
 def create_plan(request: PlanRequest) -> dict:
     """AI drafts a LoadModel from the endpoints, saved; returns it for review."""
@@ -563,12 +590,20 @@ def create_plan(request: PlanRequest) -> dict:
         provider = None  # no AI configured: draft from the supplied requests only
 
     tracing.set_step("plan")
-    if request.explored_journey is not None:
-        # The journey was learned by exploring the API; keep it exactly as it worked.
+    kept = request.explored_journeys or ([request.explored_journey] if request.explored_journey else None)
+    if kept:
+        # Journeys learned by exploring the API (and split into transactions): keep them exactly.
         provider = None
         plan = draft_plan_without_ai(request)
         explored = plan.load_model.model_dump()
-        explored["scenarios"] = [request.explored_journey.model_dump()]
+        explored["scenarios"] = [journey.model_dump() for journey in kept]
+        rate = explored["load_profile"].get("target_request_rate")
+        if rate and len(kept) > 1:
+            if rate < len(kept):
+                raise HTTPException(422, f"A requests-per-second target needs at least {len(kept)} "
+                                         f"to give each of the {len(kept)} journeys one request per second.")
+            for journey, share in zip(explored["scenarios"], _split_rate(rate, [j.weight for j in kept]), strict=True):
+                journey["target_request_rate"] = share
         try:
             plan.load_model = LoadModel.model_validate(explored)
         except ValidationError as exc:
@@ -606,7 +641,7 @@ def create_plan(request: PlanRequest) -> dict:
     _u = _usage_summary(provider) if provider else {}
     audit.record("plan.created", entity="plan", entity_id=plan.id,
                  target=plan.load_model.target_base_url,
-                 summary=("Drafted a plan from an explored journey" if request.explored_journey is not None
+                 summary=(f"Drafted a plan from {len(kept)} explored journey(s)" if kept
                           else f"AI drafted a plan with {len(plan.load_model.scenarios)} scenario(s)" if provider
                           else "Drafted a plan from the supplied requests (no AI provider configured)"),
                  tokens=_u.get("total_tokens", 0), cost_usd=_u.get("cost_usd", 0.0))
@@ -616,9 +651,8 @@ def create_plan(request: PlanRequest) -> dict:
 
     return {
         "plan_id": plan.id,
-        "provider": ("exploration" if request.explored_journey is not None
-                     else provider.name if provider else "rules"),
-        "drafted_by": "exploration" if request.explored_journey is not None else "ai" if provider else "rules",
+        "provider": "exploration" if kept else provider.name if provider else "rules",
+        "drafted_by": "exploration" if kept else "ai" if provider else "rules",
         "load_model": plan.load_model.model_dump(),
         "ai_draft": plan.load_model.model_dump(mode="json") if provider else None,
         "review_sources": review_sources,

@@ -31,7 +31,7 @@ const releaseComparison={baseline:releaseSeries,candidate:candidateSeries,phases
  endpoints:[{name:'<img src=x onerror=alert(1)>',baseline_ms:100,candidate_ms:120}],
  baseline_metrics:{p95_ms:100,rps:20,error_percent:0},candidate_metrics:{p95_ms:120,rps:21,error_percent:0}};
 let savedReleasePolicy, fixtureRunStarts=0;
-const profiles={},slaProfiles=[],workspaceDrafts=new Map();let lastPlanRequest,lastExploreRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],pending=new Map();let sequence=0;
+const profiles={},slaProfiles=[],workspaceDrafts=new Map();let lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],pending=new Map();let sequence=0;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 let showScriptHistoryFixture=false;
 let dashboardRequests=0, dashboardDelay=0;
@@ -118,6 +118,19 @@ async function main(){
    data={steps:[]};
   }else if(p==='/api/plan/named-plan/generate'){
    lastGenerateRequest=body;res.statusCode=409;data={detail:'Fixture: generation request recorded.'};
+  }else if(p==='/api/transactions'){
+   lastTransactionsRequest=body;
+   const assumed=!body.traffic&&!Object.keys(body.busiest_hour||{}).length;
+   data={source:assumed?'none':'access_log',mix_source:assumed?'assumed':'traffic',lines_read:assumed?0:1200,
+     busiest_minute:assumed?null:{start:'2026-11-20T20:14:00+00:00',requests:900,requests_per_second:15},
+     busiest_hour:assumed?null:{start:'2026-11-20T20:00:00+00:00',requests:36000,requests_per_second:10},
+     transactions:[{key:'sign_in',name:'Sign in',description:'Each customer signs in once.',share:null,journeys_per_second:null,requests:40,evidence:'Each virtual user signs in once; not counted in the mix.',endpoints:[]},
+       {key:'browse',name:'Browse products',description:'Customers look through lists and product pages.',share:.75,journeys_per_second:assumed?null:6,requests:900,evidence:assumed?'75% assumed. Replace it with your own numbers or a traffic file.':'75% of journeys: 900 product-list views in the busiest hour.',endpoints:[]},
+       {key:'buy',name:'Buy',description:'Customers fill a cart and place an order.',share:.25,journeys_per_second:assumed?null:2,requests:300,evidence:assumed?'25% assumed. Replace it with your own numbers or a traffic file.':'25% of journeys: 300 orders in the busiest hour.',endpoints:[]}],
+     journeys:[{name:'Browse products',weight:.75,steps:[{name:'GET /products',method:'GET',path:'/products'}]},{name:'Buy',weight:.25,steps:[{name:'sign in',method:'POST',path:'/login',once_per_user:true},{name:'POST /orders',method:'POST',path:'/orders'}]}],
+     ignored:assumed?[]:[{method:'GET',path:'/health',reason:'Health or monitoring check',requests:8640}],
+     recommendation:assumed?{summary:'Upload traffic or give busiest-hour numbers to set a traffic target from evidence.'}:{peak_requests_per_second:15,busiest_hour_requests_per_second:10,summary:'Test a peak at 15.00 requests per second (the busiest minute).'},
+     questions:assumed?[{key:'browse',question:'In your busiest hour, how many times do customers view products?'},{key:'buy',question:'In your busiest hour, how many times do customers place an order?'}]:[]};
   }else if(p==='/api/explore'){
    lastExploreRequest=body;
    data={requests_sent:3,worked:2,captured:['token'],site_kind:body.site_kind,writes_allowed:body.allow_writes,
@@ -574,7 +587,17 @@ async function main(){
    await evaluate("document.getElementById('exploreUseJourney').click()");await pause(300);
    checks.push({name:'Use this journey drafts the plan from the explored steps',result:lastPlanRequest?.explored_journey?.steps?.length===2&&lastPlanRequest.explored_journey.steps[0].once_per_user===true});
    await check('Use this journey opens Review',"document.querySelector('button.step[aria-current=step]').textContent.includes('Review plan')");
-   await evaluate("goStep(1);document.querySelectorAll('#endpoints .endpoint').forEach((row,index)=>{if(index>0)row.remove()})");await pause(100);
+   await evaluate("goStep(1)");await pause(100);
+   await evaluate("document.getElementById('transactionsFind').click()");await pause(300);
+   await check('Without traffic the mix is marked assumed and busiest-hour questions are asked',"document.querySelector('.transactions-source').textContent.includes('Assumed')&&document.querySelectorAll('.transactions-questions input').length===2");
+   checks.push({name:'Finding transactions sends the explored journey and the requests',result:lastTransactionsRequest?.journey?.steps?.length===2&&lastTransactionsRequest.endpoints.some(e=>e.path==='/orders')});
+   await evaluate(`(async()=>{const input=document.getElementById('transactionsFile');const dt=new DataTransfer();dt.items.add(new File(['10.0.0.1 - - [20/Nov/2026:20:14:00 +0000] "GET /products HTTP/1.1" 200 1'],'access.log',{type:'text/plain'}));input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));await new Promise(r=>setTimeout(r,200));document.getElementById('transactionsFind').click()})()`);await pause(400);
+   checks.push({name:'A chosen traffic file is sent as text with its name',result:lastTransactionsRequest?.traffic_filename==='access.log'&&lastTransactionsRequest.traffic.includes('GET /products')});
+   await check('Transactions show shares, the busiest time and what was left out',"document.querySelector('.transactions-source').textContent==='From your traffic'&&document.querySelectorAll('.transactions-table tbody tr').length===3&&document.querySelector('.transactions-busiest').textContent.includes('15 requests per second')&&document.querySelector('.transactions-ignored summary').textContent.includes('8,640')");
+   await capture('describe-transactions');
+   await evaluate("document.getElementById('transactionsUse').click()");await pause(300);
+   checks.push({name:'Use these transactions drafts weighted journeys at the busiest-minute rate',result:lastPlanRequest?.explored_journeys?.length===2&&lastPlanRequest.explored_journeys[0].weight===.75&&lastPlanRequest.target_request_rate===15});
+   await evaluate("goStep(1);document.getElementById('draftSchedule').value='users';document.getElementById('draftSchedule').dispatchEvent(new Event('change',{bubbles:true}));document.querySelectorAll('#endpoints .endpoint').forEach((row,index)=>{if(index>0)row.remove()})");await pause(100);
  }
  if(spaMode){
    await evaluate("document.getElementById('target').value='invalid host';document.getElementById('planBtn').click()");

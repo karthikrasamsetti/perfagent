@@ -69,6 +69,19 @@ G2b exploration screens (2026-12-03):
 - **Checks:** 8 new browser checks.
 - **Next:** G2b-2 (Verify inspector, needs per-request k6 output) and G2c (AI help).
 
+G3 main transactions (2026-12-03):
+- **Engine:** `perfagent/transactions.py` with `POST /api/transactions`.
+  - **Reads:** access logs (combined), JSON lines, the aggregate CSV and HAR. Only method, route, status and time are kept.
+  - **Routes and noise:** paths are matched to API routes, or IDs become `{id}`. Health checks, static files, OPTIONS/HEAD, admin or helper paths and refresh are left out with reasons.
+  - **Transactions:** routes are grouped (browse, search, buy, check an order, account, sign-up, other), and each journey is counted by its best anchor request.
+  - **Busiest time:** the busiest minute and a sliding-window busiest hour.
+  - **Journeys:** one per transaction from the explored journey, with prerequisite steps (a provider step brings its transaction's earlier steps).
+  - **No traffic:** the mix is assumed and questions are asked.
+- **Plan:** `PlanRequest.explored_journeys`, with the requests-per-second target split by weight (`_split_rate`).
+- **Screen:** `components/describe/TransactionsPanel.tsx` inside the exploration results.
+- **Tests:** `tests/test_transactions.py` (9, including a generated two-day log and a real k6 run of four weighted journeys) and 5 browser checks.
+- **Known limits:** no session analysis yet; the rate is a whole number of at least one per journey.
+
 All five Claude feature branches are integrated into `feat/observability`. The original React Review work is checkpointed at `3b5badf`. The temporary worktrees have been removed and their branch history is preserved.
 
 **Describe** accepts a target and goal, request imports, request headers and query parameters, response expectations and workload presets. The collection importer carries observed evidence through to drafting. The ten-case offline rules evaluation scores 78%. The rules planner still struggles with dependent requests when the inputs omit evidence of their relationship.

@@ -415,6 +415,16 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Asks k6 to load the script and its options (`k6 inspect`). Catches syntax "
         "errors and bad options. No request is sent to the target.",
         returns="`ok`, `status`, `message`, `detail`."),
+    ("POST", "/api/transactions"): _e(
+        "Scripts", "Find the main transactions and the traffic mix",
+        "Reads an access log, JSON log lines, the aggregate CSV or a HAR file (as text), matches "
+        "requests to the API's routes, ignores health checks, static files and helpers, groups "
+        "routes into plain transactions (browse, search, buy, check an order, account), finds the "
+        "busiest minute and hour, and gives each transaction's share. With an explored journey it "
+        "builds one journey per transaction with only the steps it needs. Only method, route, "
+        "status and time are read; nothing is stored.",
+        "read", returns="`transactions`, `journeys`, `busiest_hour`, `busiest_minute`, `ignored`, "
+                        "`recommendation`, `questions`, `mix_source`."),
     ("POST", "/api/explore"): _e(
         "Scripts", "Explore an API and build a working journey",
         "Sends the imported endpoints one request at a time, reads each reply, fixes what it "
