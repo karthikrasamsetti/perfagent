@@ -1087,7 +1087,11 @@ def api_preflight(body: PreflightBody) -> dict:
             script_content = script.content if script is not None and script.tool == "k6" else None
         if script_content is not None:
             started_at = time.time()
-            result = preflight_script(script_content, data_filename, data_content)
+            if model.auth:
+                result = preflight_script(script_content, data_filename, data_content,
+                                          oauth_client_secret=model.auth.client_secret)
+            else:
+                result = preflight_script(script_content, data_filename, data_content)
             completed_at = time.time()
             with get_session() as s:
                 s.add(ScriptVerificationRow(

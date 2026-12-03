@@ -16,6 +16,7 @@ import json
 
 import re
 from dataclasses import asdict, dataclass
+from urllib.parse import urlsplit
 
 from perfagent.contracts.load_model import LoadModel
 from perfagent.generator.generators import is_generator
@@ -122,8 +123,9 @@ def review_plan(model: LoadModel) -> list[Finding]:
                         "from a login response, add it as a dataset column, or set the header value directly.",
                         None, None, f"header {header}"))
 
+    signed_in = {model.auth.var} if model.auth else set()
     for si, scenario in enumerate(model.scenarios):
-        available: set[str] = set()
+        available: set[str] = set(signed_in)  # the sign-in helper's token exists from the start
         for sti, step in enumerate(scenario.steps):
             fields = [("path", step.path), *step.headers.items(), *step.query_params.items()]
             fields += list(_strings(step.body, "body")) if step.body else []
@@ -235,8 +237,108 @@ def review_plan(model: LoadModel) -> list[Finding]:
                     "warning", "loose_error_rule",
                     f"The error-rate limit allows {threshold.value:.0%} of requests to fail. "
                     "Most teams use 1–5%.", field="thresholds"))
+    findings += _step_option_findings(model)
     findings += _criteria_findings(model)
     return findings
+
+
+def _step_option_findings(model: LoadModel) -> list[Finding]:
+    """Wait-until steps, repeated steps, random picks and the sign-in helper."""
+    findings = []
+    rate_goal = bool(model.load_profile.target_request_rate)
+    for si, scenario in enumerate(model.scenarios):
+        for sti, step in enumerate(scenario.steps):
+            wait = step.wait_until
+            if wait is not None:
+                if wait.interval_seconds == 0:
+                    findings.append(Finding(
+                        "warning", "wait_without_pause",
+                        f"“{step.name}” asks again with no pause between attempts, so it sends up to "
+                        f"{wait.max_attempts} requests back to back. Add a pause between attempts, such "
+                        "as 1 second.", si, sti, "wait_until"))
+                elif wait.max_attempts * wait.interval_seconds > 120:
+                    findings.append(Finding(
+                        "warning", "wait_too_long",
+                        f"“{step.name}” can wait up to {round(wait.max_attempts * wait.interval_seconds)} "
+                        "seconds. Each waiting virtual user is busy all that time; lower the attempts or "
+                        "the pause unless the server really is that slow.", si, sti, "wait_until"))
+                if wait.kind == "json_path" and wait.op in {"eq", "ne", "contains"} and not wait.value:
+                    findings.append(Finding(
+                        "error", "wait_without_value",
+                        f"“{step.name}” waits for {wait.path} to match an empty value. Enter the value to "
+                        "wait for, such as completed.", si, sti, "wait_until"))
+                if wait.kind == "json_path" and wait.op in {"gt", "lt"} and not _is_number(wait.value):
+                    findings.append(Finding(
+                        "error", "wait_not_a_number",
+                        f"“{step.name}” compares {wait.path} with “{wait.value}”, which is not a number.",
+                        si, sti, "wait_until"))
+                if rate_goal:
+                    findings.append(Finding(
+                        "info", "wait_adds_requests",
+                        f"“{step.name}” may ask more than once. Extra attempts are counted as requests on "
+                        "top of the requests-per-second goal.", si, sti, "wait_until"))
+            if step.repeat > 1 and (step.run_once or step.once_per_user):
+                findings.append(Finding(
+                    "warning", "repeat_runs_once",
+                    f"“{step.name}” runs once {'for the whole test' if step.run_once else 'per virtual user'} "
+                    f"but is set to repeat {step.repeat} times. Repeating a sign-in is rarely intended.",
+                    si, sti, "repeat"))
+            for extract in step.extract or []:
+                if extract.pick == "random" and not extract.item_field:
+                    findings.append(Finding(
+                        "info", "random_item_whole",
+                        f"${{{extract.var}}} saves a whole random item from {extract.path or 'the response'}. "
+                        "To send one value, such as its ID, name the field of the item to save.",
+                        si, sti, "captures"))
+    auth = model.auth
+    if auth is not None:
+        steps = [(si, sti) for si, scenario in enumerate(model.scenarios)
+                 for sti, step in enumerate(scenario.steps)
+                 if any(extract.var == auth.var for extract in step.extract or [])]
+        if steps:
+            findings.append(Finding(
+                "warning", "auth_token_overwritten",
+                f"A step also saves a value named ${{{auth.var}}}, which replaces the sign-in token until "
+                "the next request. Give one of them another name.", *steps[0], "captures"))
+        marker = "${" + auth.var + "}"
+        for si, scenario in enumerate(model.scenarios):
+            for sti, step in enumerate(scenario.steps):
+                if marker in json.dumps(step.model_dump(exclude={"headers"})):
+                    findings.append(Finding(
+                        "error", "auth_token_outside_header",
+                        "Send the sign-in token in a request header so URLs and request data stay clear of credentials.",
+                        si, sti, "headers"))
+        text = json.dumps(model.headers) + json.dumps([step.model_dump() for scenario in model.scenarios
+                                                        for step in scenario.steps])
+        if not auth.add_header and "${" + auth.var + "}" not in text:
+            findings.append(Finding(
+                "warning", "auth_token_unused",
+                "The sign-in helper gets a token, but no request sends it. Turn on “Send it with every "
+                f"request” or use ${{{auth.var}}} in a header.", field="auth"))
+        endpoint = auth.token_url if "://" in auth.token_url else model.target_base_url
+        try:
+            token_url = urlsplit(endpoint)
+            loopback = token_url.hostname in {"localhost", "127.0.0.1", "::1"}
+        except ValueError:
+            token_url = None
+            loopback = False
+        if not token_url or not token_url.hostname or token_url.username or token_url.password:
+            findings.append(Finding(
+                "error", "auth_token_url_invalid",
+                "Enter a token URL without a username or password in the address.", field="auth"))
+        elif token_url.scheme != "https" and not loopback:
+            findings.append(Finding(
+                "error", "auth_token_url_insecure",
+                "Use HTTPS for the token URL. HTTP is available for local practice on loopback.", field="auth"))
+    return findings
+
+
+def _is_number(text: str) -> bool:
+    try:
+        float(text)
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def _criteria_findings(model: LoadModel) -> list[Finding]:

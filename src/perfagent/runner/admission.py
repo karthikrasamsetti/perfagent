@@ -54,7 +54,7 @@ def admission_checks(
         and exact_rate is not None
         and profile.arrival_rate == exact_rate
     )
-    return [
+    checks = [
         {
             "name": "Approved origin",
             "ok": bool(origin and origin in approved and not model.insecure_tls),
@@ -77,3 +77,10 @@ def admission_checks(
             f"{max_vus} VUs, and {max_seconds} s including graceful stop.",
         },
     ]
+    if model.auth:
+        checks.append({
+            "name": "Sign-in helper",
+            "ok": False,
+            "detail": "Use local k6 or a CI runner to supply the client secret.",
+        })
+    return checks

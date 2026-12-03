@@ -192,7 +192,7 @@ def _verification_results(metrics_path: Path) -> list[dict]:
 
 
 def preflight_script(content: str, data_filename: str = "", data_content: str = "",
-                     timeout: float = 30.0) -> dict:
+                     timeout: float = 30.0, *, oauth_client_secret: str = "") -> dict:
     """Exercise each configured journey once using one VU and a bounded runtime."""
     result = {"mode": "script", "all_ok": False, "journeys": []}
     try:
@@ -208,7 +208,7 @@ def preflight_script(content: str, data_filename: str = "", data_content: str = 
             proc = subprocess.run(
                 [k6, "run", "--address=", "--quiet", "--vus", "1", "--iterations", "1",
                  "--rps", "10", "-e", "PERFAGENT_VERIFY=1", "--out", f"json={metrics}", str(entry)],
-                cwd=tmpdir, env=k6_process_environment(tmpdir),
+                cwd=tmpdir, env=k6_process_environment(tmpdir, oauth_client_secret=oauth_client_secret),
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout,
             )
             journeys = _verification_results(metrics)

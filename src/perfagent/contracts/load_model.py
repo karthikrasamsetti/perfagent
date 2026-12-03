@@ -62,6 +62,30 @@ class Extract(BaseModel):
                     "regex: a pattern with one capture group, e.g. 'token=([A-Za-z0-9]+)'.",
     )
 
+    pick: Literal["value", "random"] = Field(
+        default="value",
+        description="json only: 'value' saves the field at path; 'random' treats path as a "
+                    "list (empty path = the whole body) and saves a random item from it.",
+    )
+    item_field: str = Field(
+        default="",
+        max_length=200,
+        description="With pick='random': the field to save from the chosen item, e.g. 'id'. "
+                    "Empty saves the whole item.",
+    )
+
+    @model_serializer(mode="wrap")
+    def serialize_extract(self, serialize):
+        return _omit_defaults(serialize(self), self, {"pick": "value", "item_field": ""})
+
+    @model_validator(mode="after")
+    def check_pick(self) -> Extract:
+        if self.pick == "random" and self.source != "json":
+            raise ValueError("A random item can only be picked from a JSON list in the response.")
+        if self.item_field and self.pick != "random":
+            raise ValueError("A field of an item is only used when picking a random item from a list.")
+        return self
+
     @field_validator("var")
     @classmethod
     def var_is_identifier(cls, v: str) -> str:
@@ -122,6 +146,32 @@ class Assertion(BaseModel):
         return f"response under {val}ms"
 
 
+class WaitUntil(Assertion):
+    """Send a step again until a condition on its response holds (polling).
+
+    The condition uses the same kinds as a check: status, json_path, body_contains or
+    not_contains. The step stops at the first response that meets it, or after
+    max_attempts; a k6 check records whether the condition was met.
+    """
+
+    max_attempts: int = Field(default=10, ge=2, le=100,
+                              description="Most requests to send before giving up.")
+    interval_seconds: float = Field(default=1.0, ge=0, le=60,
+                                    description="Pause between attempts, in seconds.")
+
+    @model_validator(mode="after")
+    def check_condition(self) -> WaitUntil:
+        if self.kind == "response_time":
+            raise ValueError("Wait until a status, a JSON field or body text, not a response time.")
+        if self.kind == "json_path" and not self.path.strip():
+            raise ValueError("Name the JSON field to wait for, e.g. 'status'.")
+        if self.kind == "status" and not self.value.strip().isdigit():
+            raise ValueError("Give the status code to wait for, e.g. 200.")
+        if self.kind in {"body_contains", "not_contains"} and not self.value:
+            raise ValueError("Give the text to wait for in the response body.")
+        return self
+
+
 class ThinkTime(BaseModel):
     min_seconds: float = Field(1.0, ge=0)
     max_seconds: float = Field(3.0, ge=0)
@@ -179,9 +229,30 @@ class Step(BaseModel):
                     "users do not share one account. Only the first steps of a journey.",
     )
 
+    wait_until: WaitUntil | None = Field(
+        default=None,
+        description="Send this request again until a condition on its response holds, "
+                    "e.g. an order's status becomes 'completed'.",
+    )
+    repeat: int = Field(default=1, ge=1, le=100,
+                        description="Send this request this many times in a row (a simple loop).")
+
     @model_serializer(mode="wrap")
     def serialize_step(self, serialize):
-        return _omit_defaults(serialize(self), self, {"body_format": "json", "run_once": False, "once_per_user": False, "query_params": {}, "headers": {}, "think_time": None})
+        return _omit_defaults(serialize(self), self, {"body_format": "json", "run_once": False, "once_per_user": False, "query_params": {}, "headers": {}, "think_time": None,
+                                                      "wait_until": None, "repeat": 1})
+
+    @model_validator(mode="after")
+    def check_repeat(self) -> Step:
+        if self.wait_until is not None and self.repeat > 1:
+            raise ValueError(f"Step {self.name!r} either repeats a set number of times or waits "
+                             "until a condition holds, not both.")
+        return self
+
+    @property
+    def planned_requests(self) -> int:
+        """Requests this step sends per iteration (at least one for a wait-until step)."""
+        return self.repeat
 
     @model_validator(mode="after")
     def check_body_format(self) -> Step:
@@ -238,6 +309,11 @@ class Scenario(BaseModel):
     @property
     def iteration_steps(self) -> list[Step]:
         return [step for step in self.steps if not step.run_once and not step.once_per_user]
+
+    @property
+    def iteration_requests(self) -> int:
+        """HTTP requests one iteration sends (repeated steps count each time)."""
+        return sum(step.planned_requests for step in self.iteration_steps)
 
 
 class LoadProfileType(str, Enum):
@@ -451,6 +527,52 @@ class SuccessCriterion(BaseModel):
         return v
 
 
+class ClientCredentialsAuth(BaseModel):
+    """Sign in with OAuth2 client credentials, and get a new token before the old one expires.
+
+    Each virtual user asks token_url for a token (grant_type=client_credentials), keeps it in
+    the variable `var` (use it as ${token}), and asks again `refresh_before_seconds` before it
+    expires (from the response's expires_in). With add_header, every request sends
+    'Authorization: Bearer <token>'. client_secret is a secret: it is masked in Review, in run
+    logs and in exports (an exported script reads it from PERF_OAUTH_CLIENT_SECRET).
+    """
+
+    kind: Literal["client_credentials"] = "client_credentials"
+    token_url: str = Field(..., min_length=1, max_length=2000,
+                           description="Token endpoint: a path on the target (/oauth/token) or a full URL.")
+    client_id: str = Field(..., min_length=1, max_length=500)
+    client_secret: str = Field(..., min_length=1, max_length=2000)
+    scope: str = Field(default="", max_length=1000)
+    send_credentials: Literal["body", "basic"] = Field(
+        default="body",
+        description="'body' sends client_id and client_secret as form fields; 'basic' sends "
+                    "them in an HTTP Basic Authorization header.")
+    token_field: str = Field(default="access_token", min_length=1, max_length=200)
+    expires_field: str = Field(default="expires_in", max_length=200)
+    default_lifetime_seconds: int = Field(
+        default=300, ge=1, le=86_400,
+        description="Token lifetime to assume when the response does not say.")
+    refresh_before_seconds: int = Field(default=30, ge=0, le=3600)
+    var: str = Field(default="token", description="Saved-value name, usable as ${token}.")
+    add_header: bool = Field(default=True,
+                             description="Send 'Authorization: Bearer <token>' with every request.")
+
+    @field_validator("var")
+    @classmethod
+    def var_is_identifier(cls, v: str) -> str:
+        if not v.isidentifier():
+            raise ValueError(f"The token name must be a simple name such as token: {v!r}")
+        return v
+
+    @field_validator("token_url")
+    @classmethod
+    def token_url_shape(cls, v: str) -> str:
+        v = v.strip()
+        if not (v.startswith("/") or v.startswith("http://") or v.startswith("https://")):
+            raise ValueError("The token URL must be a path starting with / or a full http(s) URL.")
+        return v
+
+
 class LoadModel(BaseModel):
     test_name: str = Field(default="", max_length=120)
     script_filename: str = Field(default="", max_length=120)
@@ -462,6 +584,8 @@ class LoadModel(BaseModel):
     success_criteria: list[SuccessCriterion] = Field(default_factory=list, max_length=30)
     test_intent: TestIntent | None = None
     headers: dict[str, str] = Field(default_factory=dict)
+    auth: ClientCredentialsAuth | None = Field(
+        default=None, description="Optional sign-in helper that fetches and refreshes a token.")
     environment: str = Field(default="", description="Environment label (dev/staging/prod).")
     insecure_tls: bool = Field(default=False, description="Skip TLS verification (test hosts only).")
     request_timeout_seconds: int | None = Field(
@@ -471,13 +595,13 @@ class LoadModel(BaseModel):
 
     @model_serializer(mode="wrap")
     def serialize_model(self, serialize):
-        return _omit_defaults(serialize(self), self, {"request_timeout_seconds": None, "success_criteria": [], "test_intent": None})
+        return _omit_defaults(serialize(self), self, {"request_timeout_seconds": None, "success_criteria": [], "test_intent": None, "auth": None})
 
     @property
     def iteration_time_unit_seconds(self) -> int:
         if self.load_profile.target_request_rate and len(self.scenarios) == 1:
             # Steps that run once in setup() are not part of the per-iteration rate.
-            return len(self.scenarios[0].iteration_steps)
+            return self.scenarios[0].iteration_requests
         return 1
 
     @model_validator(mode="after")
@@ -491,7 +615,7 @@ class LoadModel(BaseModel):
     @property
     def planned_iteration_rate(self) -> float | None:
         if self.load_profile.arrival_rate and all(sc.target_request_rate for sc in self.scenarios):
-            return sum(sc.target_request_rate / len(sc.iteration_steps) for sc in self.scenarios)
+            return sum(sc.target_request_rate / sc.iteration_requests for sc in self.scenarios)
         rate = self.load_profile.arrival_rate
         return rate / self.iteration_time_unit_seconds if rate is not None else None
 

@@ -73,6 +73,15 @@ def traffic_delivery(execution: dict, snapshot: dict, samples: list[dict], statu
         rate = rates[0]
         outcome = ("Insufficient evidence" if status != "finished" or rate["achieved"] is None else
                    "Target met" if rate["achieved"] >= rate["target"] else "Below target")
+        # Multi-step journeys straddle the edges of the hold, so the pass mark allows one
+        # journey's requests per virtual user in flight (see k6_renderer.journey_request_tolerance).
+        allowance = _measurement(execution.get("steady_request_tolerance",
+                                               snapshot.get("steady_request_tolerance")))
+        if outcome == "Below target" and hold and allowance:
+            seconds = hold["end_s"] - hold["start_s"]
+            if rate["achieved"] * seconds + allowance >= rate["target"] * seconds - 1e-6:
+                outcome = (f"Target met within the allowance of {allowance:g} requests "
+                           "for journeys in flight at the edges of the hold")
         window = f" during the {hold['end_s'] - hold['start_s']} s steady state" if hold else " across the run"
         observed = f" · measured {rate['achieved']:.2f} req/s" if rate["achieved"] is not None else ""
         objective = f"{outcome} · goal {rate['target']} req/s{window}{observed}."

@@ -6,6 +6,7 @@ import {
 } from '../../workspace/reviewModel'
 import { DraftInput } from './DraftInput'
 import { RequestData } from './RequestData'
+import { StepRepeat } from './StepRepeat'
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
 const validName = (name: string) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)
@@ -138,6 +139,8 @@ export function StepEditor({ state, si, sti, insight }: Props) {
       <RequestData key={si + ':' + sti} plan={plan} si={si} sti={sti} dataColumns={state.dataColumns} dataFileId={state.dataFileId} />
       {origin.body && <small className="review-source">Request body · {origin.body}</small>}
     </div>
+
+    <StepRepeat step={step} id={`stepRepeat-${si}-${sti}`} editStep={editStep} />
 
     <div className="review-step-part">
       <h5>Headers</h5>
@@ -279,11 +282,25 @@ function CaptureRow({ capture, onChange, onRemove }: { capture: Capture, onChang
     <input aria-label="Saved value name" placeholder="order_id" value={capture.var} aria-invalid={!validName(capture.var) || undefined}
       onChange={event => onChange(current => { current.var = event.target.value.trim() })} />
     <span className="muted">from the</span>
-    <select aria-label="Where to read it" value={capture.source || 'json'} onChange={event => onChange(current => { current.source = event.target.value })}>
+    <select aria-label="Where to read it" value={capture.source || 'json'} onChange={event => onChange(current => {
+      current.source = event.target.value
+      if (current.source !== 'json') { delete current.pick; delete current.item_field }
+    })}>
       {CAPTURE_SOURCES.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
     </select>
-    <input aria-label="Field, header, cookie or pattern" placeholder={source[2]} value={capture.path || ''}
+    {(capture.source || 'json') === 'json' && <select aria-label="Which value" value={capture.pick || 'value'}
+      onChange={event => onChange(current => {
+        if (event.target.value === 'random') current.pick = 'random'
+        else { delete current.pick; delete current.item_field }
+      })}>
+      <option value="value">the field</option>
+      <option value="random">a random item from the list</option>
+    </select>}
+    <input aria-label={capture.pick === 'random' ? 'List in the response' : 'Field, header, cookie or pattern'}
+      placeholder={capture.pick === 'random' ? 'e.g. items (empty: the whole response)' : source[2]} value={capture.path || ''}
       onChange={event => onChange(current => { current.path = event.target.value })} />
+    {capture.pick === 'random' && <input aria-label="Field of the item" placeholder="field of the item, e.g. id" value={capture.item_field || ''}
+      onChange={event => onChange(current => { current.item_field = event.target.value })} />}
     <button type="button" className="iconbtn" aria-label={'Stop saving ' + (capture.var || 'this value')} onClick={onRemove}>×</button>
     {!validName(capture.var) && <p className="review-row-error">Use letters, digits and _ only, starting with a letter, e.g. <code>order_id</code>.</p>}
   </div>

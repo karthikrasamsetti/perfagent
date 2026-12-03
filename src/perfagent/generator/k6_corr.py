@@ -26,6 +26,9 @@ def captured_vars(model) -> set[str]:
         for st in sc.steps:
             for ex in getattr(st, "extract", []) or []:
                 out.add(ex.var)
+    auth = getattr(model, "auth", None)
+    if auth is not None:
+        out.add(auth.var)  # the sign-in helper keeps its token in vars.<var>
     return out
 
 
@@ -139,6 +142,21 @@ def extract_code(step, indent: str = "      ") -> str:
                 f"catch (e) {{ vars.{ex.var} = ''; }}"
             )
             continue
+        elif getattr(ex, "pick", "value") == "random":
+            # A random item from a JSON list (path empty = the body itself is the list),
+            # or one field of that item.
+            getter = f"res.json({json.dumps(_json_path_to_k6(ex.path))})" if ex.path else "res.json()"
+            field = [part for part in _json_path_to_k6(ex.item_field).split(".") if part]
+            lines.append(
+                f"{indent}try {{ const _list_{ex.var} = {getter}; "
+                f"const _item_{ex.var} = Array.isArray(_list_{ex.var}) && _list_{ex.var}.length "
+                f"? _list_{ex.var}[Math.floor(Math.random() * _list_{ex.var}.length)] : undefined; "
+                f"const _value_{ex.var} = {json.dumps(field)}.reduce((node, key) => "
+                f"node === undefined || node === null ? undefined : node[key], _item_{ex.var}); "
+                f"vars.{ex.var} = _value_{ex.var} === undefined || _value_{ex.var} === null ? '' : _value_{ex.var}; }} "
+                f"catch (e) {{ vars.{ex.var} = ''; }}"
+            )
+            continue
         else:  # json (with array-index support)
             expr = f"res.json({json.dumps(_json_path_to_k6(ex.path))})"
         lines.append(
@@ -195,3 +213,14 @@ def _num(v):
         f = float(v); return int(f) if f.is_integer() else f
     except (ValueError, TypeError):
         return 0
+
+
+def wait_condition_js(wait) -> str:
+    """The JS predicate `(r) => ...` for a wait-until condition (same rules as a check)."""
+    from types import SimpleNamespace
+
+    entry = assertion_checks(SimpleNamespace(assertions=[wait]))
+    prefix = json.dumps(wait.label) + ": "
+    if not entry.startswith(prefix):  # pragma: no cover - assertion_checks changed shape
+        raise ValueError("could not build the wait-until condition")
+    return entry[len(prefix):]

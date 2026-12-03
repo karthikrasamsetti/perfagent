@@ -71,7 +71,7 @@ def test_exploration_learns_the_shop_from_its_spec_and_one_account(shop):  # noq
             "reason": "HTTP 422: file: Field required.",
         }
     ]
-    assert [n["path"] for n in result["not_tried"]] == ["/practice/reset"]
+    assert [n["path"] for n in result["not_tried"]] == ["/oauth/token", "/practice/reset"]
     outcomes = [record["outcome"] for record in result["records"]]
     assert any("an Idempotency-Key header" in o for o in outcomes) and any(
         "cart is empty" in o for o in outcomes
@@ -100,6 +100,7 @@ def test_no_data_is_created_on_production_or_without_permission(shop, overrides,
     stats = httpx.get(shop + "/practice/stats").json()
     assert set(stats["created"]) <= {"logins"}  # signing in reads; nothing is created
     skipped = {(n["method"], n["path"]): n["reason"] for n in result["not_tried"]}
+    assert "Review sign-in helper" in skipped[("POST", "/oauth/token")]
     assert reason in skipped[("POST", "/orders")] and reason in skipped[("POST", "/carts")]
     assert not [
         r

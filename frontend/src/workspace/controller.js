@@ -1028,7 +1028,7 @@ function renderSummary(){
   const typeLabel={ramp:'Load',stress:'Stress',spike:'Spike',soak:'Soak'}[type]||type;
   const arrival=profile?.arrival_rate;
   const requestRate=profile?.target_request_rate;
-  const repeatedSteps=scenarios.length===1?scenarios[0].steps.filter(step=>!step.run_once&&!step.once_per_user).length:0;
+  const repeatedSteps=scenarios.length===1?scenarios[0].steps.filter(step=>!step.run_once&&!step.once_per_user).reduce((sum,step)=>sum+(step.repeat||1),0):0;
   const journeyRate=requestRate&&repeatedSteps?requestRate/repeatedSteps:null;
   const options=profile?.executor_options;
   const executor=options?.executor||(arrival?'constant-arrival-rate':'ramping-vus');
@@ -1421,7 +1421,9 @@ function removeDataFile(){
 
 /* ----- preview: the requests that will be sent (nothing is sent now) ----- */
 async function fetchPreview(){
-  const payload={load_model:planModel, samples:2};
+  const auth=planModel.auth;
+  const previewModel=auth ? {...planModel,auth:{...auth,client_secret:'<redacted>'}} : planModel;
+  const payload={load_model:previewModel, samples:2};
   if(currentDataFileId){ payload.data_file_id=currentDataFileId; payload.data_row_mode=dataRowMode; }
   else if(planModel.data_file){ payload.data_row_mode=dataRowMode; }
   const r=await fetch('/api/request-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
@@ -1436,6 +1438,7 @@ async function previewRequests(){
     let h='<div class="pv"><div style="display:flex;align-items:center;gap:8px"><b>What will be sent</b>'+
       '<span class="muted" style="font-size:12px">sample values — nothing was sent to the target</span><div class="spacer"></div>'+
       '<button class="btn ghost sm" style="padding:3px 9px" onclick="document.getElementById(\'previewBox\').style.display=\'none\'">Close</button></div>';
+    if(planModel.auth) h+='<p class="hint">The sign-in helper requests a token during verification and execution. Credentials are hidden from this preview.</p>';
     j.steps.forEach(s=>{
       h+='<div class="pv-step"><div style="font-size:12.5px"><span class="stp-m '+esc(s.method)+'">'+esc(s.method)+'</span> <b>'+esc(s.path)+'</b> <span class="muted">· '+esc(s.scenario)+'</span>'+
          (s.dynamic?'':' <span class="muted">· the same every time</span>')+'</div>';

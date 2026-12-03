@@ -793,6 +793,58 @@ async function main(){
      renderPlanForm();
    }
  })()`);
+ await check('Step editor sets a wait-until step, a loop and a random list item in plain words', `(async()=>{
+   const original=structuredClone(planModel);
+   const choose=(element,value)=>{element.value=value;element.dispatchEvent(new Event('change',{bubbles:true}));};
+   try {
+     planModel.scenarios[0].steps=[{name:'List products',method:'GET',path:'/products',extract:[{var:'product_id',source:'json',path:'items'}]},
+       {name:'Check order',method:'GET',path:'/orders/1'}];
+     renderPlanForm();await reviewTick();
+     document.getElementById('review-step-0:1').click();await reviewTick();
+     const mode=document.getElementById('stepRepeat-0-1-mode');
+     const label=mode&&document.querySelector('label[for="stepRepeat-0-1-mode"]').textContent==='How many times it is sent';
+     choose(mode,'wait');await reviewTick();
+     const step=()=>planModel.scenarios[0].steps[1];
+     const waitDefault=step().wait_until?.kind==='json_path'&&step().wait_until.path==='status'&&step().wait_until.value==='completed'&&step().wait_until.max_attempts===10;
+     reviewType(document.querySelector('[aria-label="Value to wait for"]'),'shipped');
+     reviewType(document.querySelector('[aria-label="Most tries"]'),'6');await reviewTick();
+     const waitEdited=step().wait_until.value==='shipped'&&step().wait_until.max_attempts===6&&
+       document.getElementById('review-step-0:1').textContent.includes('asks again until status = shipped (up to 6 times)');
+     choose(document.getElementById('stepRepeat-0-1-mode'),'repeat');await reviewTick();
+     const repeated=step().repeat===2&&!step().wait_until&&document.getElementById('stepRepeat-0-1-help').textContent.includes('this many times');
+     choose(document.getElementById('stepRepeat-0-1-mode'),'once');await reviewTick();
+     const once=step().repeat===undefined&&step().wait_until===undefined;
+     document.getElementById('review-step-0:0').click();await reviewTick();
+     choose(document.querySelector('[aria-label="Which value"]'),'random');await reviewTick();
+     reviewType(document.querySelector('[aria-label="Field of the item"]'),'id');await reviewTick();
+     const capture=planModel.scenarios[0].steps[0].extract[0];
+     const random=capture.pick==='random'&&capture.item_field==='id'&&Boolean(document.querySelector('[aria-label="List in the response"]'));
+     choose(document.querySelector('[aria-label="Which value"]'),'value');await reviewTick();
+     const plain=planModel.scenarios[0].steps[0].extract[0].pick===undefined&&!document.querySelector('[aria-label="Field of the item"]');
+     return label&&waitDefault&&waitEdited&&repeated&&once&&random&&plain;
+   } finally {
+     planModel=original;renderPlanForm();
+   }
+ })()`);
+ await check('Sign-in helper keeps the client secret masked and sends it with the plan', `(async()=>{
+   const original=structuredClone(planModel);
+   try {
+     const section=document.getElementById('reviewSignIn');
+     section.open=true;
+     [...section.querySelectorAll('button')].find(button=>button.textContent==='Add a sign-in helper').click();await reviewTick();
+     const added=planModel.auth?.token_url==='/oauth/token'&&planModel.auth.add_header===true;
+     reviewType(document.getElementById('signIn-client_id'),'load-client');
+     const secret=document.getElementById('signIn-client_secret');
+     reviewType(secret,'fixture-oauth-secret');await reviewTick();
+     const saved=planModel.auth.client_id==='load-client'&&planModel.auth.client_secret==='fixture-oauth-secret';
+     const masked=secret.type==='password'&&!document.querySelector('.review-layout').innerText.includes('fixture-oauth-secret');
+     const summary=section.querySelector('summary').textContent.includes('token as \${token}');
+     [...section.querySelectorAll('button')].find(button=>button.textContent==='Remove the sign-in helper').click();await reviewTick();
+     return added&&saved&&masked&&summary&&planModel.auth===undefined;
+   } finally {
+     planModel=original;renderPlanForm();document.getElementById('reviewSignIn').open=false;
+   }
+ })()`);
  await pause(400);
  await evaluate("document.getElementById('review-step-0:0').click();reviewType(document.getElementById('reviewStepName'),'Browse the catalogue')");
  for(let i=0;i<40&&lastReviewRequest?.load_model?.scenarios?.[0]?.steps?.[0]?.name!=='Browse the catalogue';i++)await pause(100);

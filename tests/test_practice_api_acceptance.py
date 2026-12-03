@@ -117,7 +117,7 @@ def _journey(quantity: str) -> list[dict]:
 
 
 def _run(client, engine, shop, quantity: str = "", steps: list[dict] | None = None,
-         scenarios: list[dict] | None = None) -> dict:
+         scenarios: list[dict] | None = None, extra: dict | None = None) -> dict:
     httpx.post(shop + "/practice/reset")
     accounts = httpx.get(shop + "/practice/users.csv").text
     uploaded = client.post("/api/data", files={"file": ("users.csv", accounts, "text/csv")})
@@ -155,11 +155,17 @@ def _run(client, engine, shop, quantity: str = "", steps: list[dict] | None = No
             {"metric": "error_rate", "op": "<", "value": 0.01},
             {"metric": "p95_ms", "op": "<", "value": 1000},
         ],
-    }
+    } | (extra or {})
     generated = client.post(
         f"/api/plan/{drafted.json()['plan_id']}/generate", json={"tool": "k6", "load_model": model}
     )
     assert generated.status_code == 200, generated.text
+    if model.get("auth"):
+        artifact = generated.json()
+        assert model["auth"]["client_secret"] not in artifact["content"]
+        verified = client.post("/api/preflight", json={"script_id": artifact["script_id"]})
+        assert verified.is_success and verified.json()["all_ok"], verified.json()
+        assert httpx.post(shop + "/practice/reset").is_success
     started = client.post(
         f"/api/scripts/{generated.json()['script_id']}/run", json={"release_label": "practice"}
     )
@@ -231,3 +237,103 @@ def test_a_wrong_body_is_caught_and_named(setup, shop):  # noqa: F811
     assert "orders" not in stats["created"]  # nothing was bought with an invalid cart
     failed = {e["name"] for e in report["snapshot"]["per_endpoint"] if e["failed"]}
     assert "add item" in failed and "new cart" not in failed
+
+
+# ---------------------------------------------------------------- R2 part A
+def _check(report: dict, name: str) -> dict:
+    return next(c for c in report["snapshot"]["checks"] if c["name"] == name)
+
+
+def test_wait_until_random_item_and_repeat_on_real_k6(setup, shop):  # noqa: F811
+    """Pick a random product from the list, view it twice, buy it, then wait for the
+    order's background status change to reach 'completed'."""
+    client, engine, *_ = setup
+    journey = _journey("1")
+    browse = [
+        {
+            "name": "list shoes",
+            "method": "GET",
+            "path": "/products",
+            "query_params": {"category": "shoes"},  # all in stock
+            "extract": [{"var": "product_id", "source": "json", "path": "items",
+                         "pick": "random", "item_field": "id"}],
+            "assertions": [{"kind": "status", "value": "200"}],
+        },
+        {
+            "name": "view product",
+            "method": "GET",
+            "path": "/products/${product_id}",
+            "repeat": 2,
+            "assertions": [{"kind": "json_path", "path": "category", "value": "shoes"}],
+        },
+    ]
+    journey[2]["body"]["product_id"] = "${product_id}"
+    journey[4]["wait_until"] = {"kind": "json_path", "path": "status", "value": "completed",
+                                "max_attempts": 12, "interval_seconds": 0.5}
+    result = _run(client, engine, shop, steps=[journey[0], *browse, *journey[1:]])
+    report, stats, script = result["report"], result["stats"], result["script"]
+    assert report["verdict"]["overall_passed"] is True, report["verdict"]
+    lists = _endpoint(report, "list shoes")["requests"]
+    assert lists > 0 and _endpoint(report, "view product")["requests"] == 2 * lists
+    orders = _endpoint(report, "place order")["requests"]
+    # Every order was polled until it completed (about 2 s, so several attempts each).
+    waited = _check(report, "check order waited until status eq completed")
+    assert waited["failed"] == 0 and waited["passed"] == orders
+    polls = stats["responses"]["GET /orders/{order_id} 200"]
+    assert polls == _endpoint(report, "check order")["requests"] and polls >= 3 * orders
+    # Carts hold random shoes, not always the same product.
+    bought = {item["product_id"] for cart in practice.STATE.carts.values() for item in cart["items"]}
+    assert len(bought) > 1 and all(pid % 5 == 0 for pid in bought)
+    assert "for (let attempt = 1; attempt <= 12; attempt++)" in script
+
+
+def test_client_credentials_token_is_refreshed_before_it_expires(setup, shop):  # noqa: F811
+    client, engine, *_ = setup
+    practice.STATE.settings.client_token_seconds = 3
+    try:
+        result = _run(
+            client, engine, shop,
+            steps=[{"name": "who am I", "method": "GET", "path": "/me",
+                    "assertions": [{"kind": "json_path", "path": "email",
+                                    "value": practice.SERVICE_EMAIL}]}],
+            extra={"auth": {"token_url": "/oauth/token", "client_id": practice.CLIENT_ID,
+                            "client_secret": practice.CLIENT_SECRET, "refresh_before_seconds": 1}},
+        )
+    finally:
+        practice.STATE.settings.client_token_seconds = 900
+    report, stats = result["report"], result["stats"]
+    assert report["verdict"]["overall_passed"] is True, report["verdict"]
+    me = _endpoint(report, "who am I")
+    assert me["failed"] == 0 and stats["responses"]["GET /me 200"] == me["requests"]
+    assert not [key for key in stats["responses"] if key.endswith(" 401")], stats["responses"]
+    # 5 users over 10 s with 3 s tokens refreshed 1 s early: each user asked several times,
+    # and far less often than once per request.
+    tokens = stats["created"]["client_tokens"]
+    assert 5 * 3 <= tokens < me["requests"] / 2, (tokens, me["requests"])
+    assert _endpoint(report, "Get access token")["requests"] == tokens
+    assert not any(practice.CLIENT_SECRET in line for line in report.get("logs") or [])
+
+
+def test_steady_state_requests_pass_for_a_multi_step_journey_with_think_time(setup, shop):  # noqa: F811
+    """G4 found the exact steady-state count failing by a few requests for journeys like this."""
+    client, engine, *_ = setup
+    steps = [{"name": name, "method": "GET", "path": path,
+              "assertions": [{"kind": "status", "value": "200"}]}
+             for name, path in [("home", "/health"), ("list", "/products"), ("detail", "/products/3")]]
+    result = _run(
+        client, engine, shop,
+        scenarios=[{"name": "browse", "steps": steps,
+                    "think_time": {"min_seconds": 0.5, "max_seconds": 1.5}}],
+        extra={"load_profile": {
+            "target_request_rate": 6, "stages": [{"duration_seconds": 20, "target_users": 20}],
+            "executor_options": {"executor": "ramping-arrival-rate", "rate_stages": [
+                {"duration_seconds": 4, "target_rate": 6}, {"duration_seconds": 12, "target_rate": 6},
+                {"duration_seconds": 4, "target_rate": 0}]}}},
+    )
+    report, script = result["report"], result["script"]
+    # 6 req/s = 2 journeys/s; 2 pauses of 1 s keep 4 users in flight: 4 x 3 = 12 of 72.
+    assert "'steady_http_requests': ['count>=60']" in script
+    steady = next(c for c in report["verdict"]["checks"] if c["metric"] == "Steady-state requests"
+                  and not c.get("journey"))
+    assert steady["passed"] is True, steady
+    assert report["verdict"]["overall_passed"] is True, report["verdict"]

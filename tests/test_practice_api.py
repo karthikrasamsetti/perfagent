@@ -237,3 +237,23 @@ def test_bodies_imported_from_its_own_spec_are_accepted(api):
         ).status_code
         == 201
     )
+
+
+def test_client_credentials_tokens_expire(api, monkeypatch):
+    import base64
+
+    form = {"grant_type": "client_credentials", "client_id": practice.CLIENT_ID,
+            "client_secret": practice.CLIENT_SECRET}
+    token = api.post("/oauth/token", data=form)
+    assert token.status_code == 200 and token.json()["expires_in"] == 900
+    auth = {"Authorization": "Bearer " + token.json()["access_token"]}
+    assert api.get("/me", headers=auth).json()["email"] == practice.SERVICE_EMAIL
+    basic = base64.b64encode(f"{practice.CLIENT_ID}:{practice.CLIENT_SECRET}".encode()).decode()
+    assert api.post("/oauth/token", data={"grant_type": "client_credentials"},
+                    headers={"Authorization": "Basic " + basic}).status_code == 200
+    assert api.post("/oauth/token", data=form | {"client_secret": "wrong"}).status_code == 401
+    assert api.post("/oauth/token", data=form | {"grant_type": "password"}).status_code == 400
+    monkeypatch.setattr(practice.time, "time", lambda: time.time_ns() / 1e9 + 10_000)
+    assert "expired" in api.get("/me", headers=auth).json()["detail"]
+    monkeypatch.undo()
+    assert api.get("/practice/stats").json()["created"]["client_tokens"] == 2

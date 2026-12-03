@@ -3,12 +3,21 @@
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 export type Assertion = { kind: string, op?: string, path?: string, value?: string }
-export type Capture = { var: string, source?: string, path?: string }
+export type Capture = { var: string, source?: string, path?: string, pick?: 'value' | 'random', item_field?: string }
+/** Send a step again until a condition on its response holds (a check-like condition). */
+export type WaitUntil = Assertion & { max_attempts?: number, interval_seconds?: number }
+/** OAuth2 client-credentials sign-in helper for the whole test. */
+export type SignInHelper = {
+  kind?: 'client_credentials', token_url: string, client_id: string, client_secret: string, scope?: string,
+  send_credentials?: 'body' | 'basic', token_field?: string, expires_field?: string,
+  default_lifetime_seconds?: number, refresh_before_seconds?: number, var?: string, add_header?: boolean,
+}
 export type PlanStep = {
   name?: string, method?: string, path?: string, body?: Record<string, Json> | null,
   headers?: Record<string,string>, query_params?: Record<string,string>, think_time?: {min_seconds:number,max_seconds:number},
   run_once?: boolean, once_per_user?: boolean, body_format?: "json" | "form",
   assertions?: Assertion[], extract?: Capture[], graphql_query?: string,
+  wait_until?: WaitUntil, repeat?: number,
 }
 export type Journey = {
   name?: string, weight?: number, target_request_rate?: number, steps: PlanStep[],
@@ -19,6 +28,7 @@ export type Plan = {
   request_timeout_seconds?: number, load_profile?: unknown, thresholds?: unknown[], headers?: Record<string, string>,
   data_file?: { fields?: string[] } | null,
   success_criteria?: SuccessCriterion[],
+  auth?: SignInHelper | null,
 }
 /** A business statement and the stable references of the checks, rules or rate that prove it. */
 export type SuccessCriterion = { text: string, links: string[] }
@@ -151,7 +161,7 @@ export function checkChip(check: Assertion) {
 
 export type ValueUse = {
   token: string, destination: string,
-  kind: 'dataset' | 'generated' | 'captured' | 'later' | 'unresolved',
+  kind: 'dataset' | 'generated' | 'captured' | 'later' | 'unresolved' | 'signin',
   fromStep?: number,
 }
 export type CaptureUse = { name: string, from: string, usedIn: number[] }
@@ -174,6 +184,7 @@ export function analyzePlan(plan: Plan, options: { dataColumns?: string[], heade
   const columns = new Set(options.dataColumns || [])
   const headers = Object.entries(options.headers || {}).filter(([, value]) => value)
   const everywhere = capturedNames(plan)
+  const signIn = plan.auth ? plan.auth.var || 'token' : null
   const findings: Finding[] = []
   const target = (plan.load_profile as {target_request_rate?: number} | undefined)?.target_request_rate
   if (target && plan.scenarios.length > 1) {
@@ -192,6 +203,7 @@ export function analyzePlan(plan: Plan, options: { dataColumns?: string[], heade
         for (const token of tokensIn(text)) {
           const generator = token.split('(')[0]
           if (GEN_NAMES.has(generator)) uses.push({ token, destination, kind: 'generated' })
+          else if (token === signIn && !savedAt.has(token)) uses.push({ token, destination, kind: 'signin' })
           else if (savedAt.has(token)) uses.push({ token, destination, kind: 'captured', fromStep: savedAt.get(token)! + 1 })
           else if (everywhere.has(token)) {
             uses.push({ token, destination, kind: 'later' })
@@ -225,6 +237,14 @@ export function analyzePlan(plan: Plan, options: { dataColumns?: string[], heade
 
 const list = (numbers: number[]) => numbers.length === 1 ? 'step ' + numbers[0] :
   'steps ' + numbers.slice(0, -1).join(', ') + ' and ' + numbers[numbers.length - 1]
+/** How a step repeats, in words, or '' for a step sent once. */
+export function repeatChip(step: PlanStep) {
+  const wait = step.wait_until
+  if (wait) return 'Asks again until ' + checkChip(wait).replace(/^Expects /, 'status ') + ' (up to ' + (wait.max_attempts ?? 10) + ' times)'
+  if ((step.repeat ?? 1) > 1) return 'Sent ' + step.repeat + ' times in a row'
+  return ''
+}
+
 export function captureChip(capture: CaptureUse) {
   return 'Saves ' + capture.name + (capture.usedIn.length ? ' → used in ' + list(capture.usedIn) : ' · not used yet')
 }
@@ -235,6 +255,7 @@ export function useChip(use: ValueUse) {
     const base = use.token.split('(')[0]
     return 'Generated ' + (GEN_KINDS.find(kind => kind[0] === base)?.[1].replace(/…$/, '').toLowerCase() || base)
   }
+  if (use.kind === 'signin') return 'Uses ' + use.token + ' from the sign-in helper'
   if (use.kind === 'later') return use.token + ' is not saved before this step'
   return 'No source for ' + use.token
 }

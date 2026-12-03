@@ -18,6 +18,9 @@
 import http from 'k6/http';
 import { check, sleep, group } from 'k6';
 import { Rate, Trend{% if hold %}, Counter, Gauge{% endif %} } from 'k6/metrics';
+{% if basic_auth %}
+import encoding from 'k6/encoding';
+{% endif %}
 {% if data_on %}
 {{ data_loader }}
 {% endif %}
@@ -25,8 +28,10 @@ const BASE_URL = __ENV.BASE_URL || {{ target_js }};
 {% if hold %}
 const steadyRequests = new Counter('steady_http_requests');
 const steadySeconds = new Gauge('steady_window_seconds');
-function recordSteadyResponse() {
+const steadyTarget = new Gauge('steady_target_rps');
+function recordSteadyResponse(targetRps) {
   steadySeconds.add({{ hold[1] }});
+  steadyTarget.add(targetRps);
   const elapsedMs = Date.now() - exec.scenario.startTime;
   const holdMs = elapsedMs - {{ hold[0] * 1000 }};
   if (holdMs >= 0 && holdMs < {{ hold[1] * 1000 }}) {
