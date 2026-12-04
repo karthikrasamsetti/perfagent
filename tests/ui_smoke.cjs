@@ -1782,6 +1782,11 @@ async function main(){
   await evaluate("document.getElementById('planSummaryToggle').click()");await pause(100);
   await check('Edit full plan opens the full editor', "document.querySelector('.plan-summary').dataset.compact==='false'&&getComputedStyle(document.querySelector('#panel2 .review-layout')).display!=='none'");
   await evaluate("document.querySelector('.plan-summary-always input').click();goStep(1)");await pause(200);
+  await evaluate("[...document.querySelectorAll('.ds-templates button')].find(b=>b.textContent==='E-commerce checkout').click()");await pause(100);
+  await check('A template fills the requests, purpose and a reminder to change the address', "document.querySelectorAll('.ds-card[data-card=requests] .ds-step').length===4&&document.querySelector('.ds-chip[aria-pressed=true]').textContent==='Planned peak'&&document.querySelector('.ds-found').textContent.includes('Change the site address')");
+  await evaluate("document.querySelector('.ds-card[data-card=traffic] > button').click()");await pause(50);
+  await check('Traffic shows how many virtual users the rate needs and whether this machine can run it', "document.querySelector('.ds-machine').textContent.includes('needs about')");
+  await evaluate("document.querySelector('.ds-card[data-card=traffic] > button').click()");
   await evaluate(`(()=>{
     const form=document.querySelector('#modeManual .guided-post');
     const input=form.querySelector('textarea');

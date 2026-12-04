@@ -114,6 +114,23 @@ On drafting, `withSuggested` and `bodyWithSources` write each source into the bo
 - Data-file and earlier-reply values use the example value for that single try.
 - Wait-until, repeat, how often a request runs, and body types stay in Review's step editor.
 
+**P4 is mostly done** (4 December 2026). Done:
+- **1. "Why this?"** for each field (P3) and for the picked question.
+- **2. Unique-value warnings** with a fix (P3).
+- **3. Data file check** (P3).
+- **4. Readiness footer** (P2).
+- **6. Templates:** Login API, E-commerce checkout, Public page smoke.
+- **8. Machine-size hint** in the Traffic card.
+
+Reading a new input now replaces the requests. The pure rules live in `describeRules.ts` and `requestSources.ts`, with unit tests in `describeStart.test.ts`.
+
+Still open:
+- **5. Journey mix:** reuse G3's `TransactionsPanel` with a traffic file in the Traffic card.
+- **7. Undo for AI changes:** this comes with the P5 Ask box.
+- **Copy a past test.**
+
+Checks: 423 browser checks and 71 frontend tests pass.
+
 ## Next steps for the next agent
 
 **P3: request panel (done; kept for reference).** In `DescribeStart`, clicking a request in the Requests card opens a panel with three tabs (mockup v3, layouts A+C and checks 2).

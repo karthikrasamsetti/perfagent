@@ -1,0 +1,28 @@
+import { expect, it } from 'vitest'
+import { machineHint, purposeFromWords } from './describeRules'
+import { bodyWithSources, suggestSource, withSuggested, type Step } from './requestSources'
+
+it('picks the test purpose from plain words', () => {
+  expect(purposeFromWords('Our sale starts Friday')).toBe('peak')
+  expect(purposeFromWords('does the gateway return 429 at the limit')).toBe('rate_limit')
+  expect(purposeFromWords('flash sale burst at 9am')).toBe('spike')
+  expect(purposeFromWords('run it overnight to find a leak')).toBe('endurance')
+  expect(purposeFromWords('how much load before it breaks')).toBe('breaking_point')
+  expect(purposeFromWords('check the products page')).toBeNull()
+})
+
+it('sizes the machine roughly and says when it is too much', () => {
+  expect(machineHint(50, 10, 4)).toMatch(/needs about 60 virtual users.*can usually run that/)
+  expect(machineHint(null, 5000, 2)).toMatch(/more than this machine/)
+})
+
+it('suggests sources with a reason and writes them as plan tokens', () => {
+  const [email, reason] = suggestSource('email', 'a@b.test', 'POST', [], null)
+  expect(email).toEqual({ kind: 'gen', gen: 'randomEmail' })
+  expect(reason).toMatch(/reject a repeated email/)
+  expect(suggestSource('product_id', 5, 'POST', ['/products'], null)[0]).toEqual({ kind: 'resp', name: 'product_id' })
+  const data = { data_file_id: 'd', filename: 'u.csv', fields: ['password'], row_count: 2, sample_rows: [], mode: 'random' }
+  expect(suggestSource('password', 'x', 'POST', [], data)[0]).toEqual({ kind: 'data', column: 'password' })
+  const step: Step = { method: 'POST', path: '/orders', body: '{"email":"a@b.test","n":{"quantity":1},"note":"hi"}', sources: {}, checks: [], headers: [], why: {} }
+  expect(bodyWithSources(withSuggested(step, [], null))).toEqual({ email: '${randomEmail}', n: { quantity: '${randomInt(1,3)}' }, note: 'hi' })
+})
