@@ -9,7 +9,8 @@ export type Sample = {
   response_truncated?: boolean
 }
 
-export function SampleExchange({ sample, error, method, path, probing, expectedStatus, responseField, onTry, onStatus, onField, disabled }: {
+export function SampleExchange({ sample, error, method, path, probing, expectedStatus, responseField, onTry, onStatus, onField, disabled,
+  onSuggest, suggesting = false, aiChecks = null, host = 'the target' }: {
   sample: Sample | null
   error: string
   method: string
@@ -21,13 +22,17 @@ export function SampleExchange({ sample, error, method, path, probing, expectedS
   onStatus: (status: number) => void
   onField: (field: string) => void
   disabled: boolean
+  onSuggest?: () => void
+  suggesting?: boolean
+  aiChecks?: string[] | null
+  host?: string
 }) {
   const successful = sample && sample.status >= 200 && sample.status < 300
   const seenRequest = sample?.request_preview
   return <section className="describe-sample" aria-labelledby="sampleExchangeTitle">
     <div className="sample-exchange-heading">
       <div><h3 id="sampleExchangeTitle"><Icon name="pulse" /> Sample request</h3>
-        <p className="hint">Send once to the configured local project target.</p></div>
+        <p className="hint">Sends one real request to {host}, after you confirm. The request and the reply appear here, masked.</p></div>
       <button type="button" className="btn ghost sm" disabled={disabled} onClick={onTry}>
         {probing ? 'Sending one request…' : sample ? 'Try another request' : 'Try one request'}
       </button>
@@ -60,6 +65,15 @@ export function SampleExchange({ sample, error, method, path, probing, expectedS
         {sample.response_fields.map(field => <button key={field} type="button" className="btn ghost sm"
           disabled={disabled} data-selected={responseField === field} onClick={() => onField(field)}>Require {field}</button>)}
       </div>
+      {onSuggest && sample.response_preview != null && <div className="sample-ai-checks">
+        <button type="button" className="btn ghost sm" disabled={disabled || suggesting} onClick={onSuggest}>
+          {suggesting ? 'Asking AI…' : 'Suggest more checks with AI'}</button>
+        <p className="hint">AI sees the reply's field names with values masked, never secrets. It only suggests; you choose.</p>
+        {aiChecks && (aiChecks.length
+          ? <div className="btnrow" aria-label="Checks suggested by AI">{aiChecks.map(field => <button key={field} type="button" className="btn ghost sm"
+            disabled={disabled} data-selected={responseField === field} onClick={() => onField(field)}>Require {field} <span className="pill ghost">AI</span></button>)}</div>
+          : <p className="hint">AI found nothing more to check in this reply.</p>)}
+      </div>}
     </div>}
   </section>
 }
