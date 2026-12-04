@@ -5,6 +5,7 @@
 import { useMemo, useRef, useState, type DragEvent } from 'react'
 import { requestJson } from '../../api/client'
 import { attachDescribeDataFile, currentTestName, draftFromDescribe } from '../../workspace/controller'
+import { ExplorePanel } from './ExplorePanel'
 import { bodyWithSources, parseBody, RequestPanel, withSuggested, type DataFile, type Step as PanelStep } from './RequestPanel'
 import './describeStart.css'
 import { machineHint, purposeFromWords } from './describeRules'
@@ -149,9 +150,8 @@ export function DescribeStart() {
     return items
   }, [target, steps, rate, must, intent])
 
-  async function review() {
-    if (!purpose || readiness.length) { setEditing(readiness[0]?.card ?? 'question'); return }
-    setBusy(true); setError('')
+  function planFields(): Record<string, unknown> {
+    if (!purpose) throw new Error('Pick what the test should prove.')
     const workload = TEST_INTENTS[purpose].workload
     const traffic: Record<string, unknown> = { max_users: users, duration_seconds: seconds }
     if (workload.kind === 'preset') {
@@ -161,9 +161,7 @@ export function DescribeStart() {
     } else if (workload.kind === 'rate') Object.assign(traffic, { target_request_rate: rate, ramp_request_rate: true })
     else traffic.executor_options = { executor: 'ramping-arrival-rate', start_rate: workload.startRate,
       rate_stages: workload.stages.map(([duration_seconds, target_rate]) => ({ duration_seconds, target_rate })) }
-    try {
-      attachDescribeDataFile(data)
-      await draftFromDescribe({
+    return {
         test_name: name.trim(), target_base_url: new URL(target).origin, test_intent: purpose,
         goal: text.trim().slice(0, 2000) || TEST_INTENTS[purpose].question,
         success_criteria: must.split('\n').map(line => line.trim()).filter(Boolean).slice(0, 30),
@@ -171,8 +169,20 @@ export function DescribeStart() {
           ...(s.checks.length ? { assertions: s.checks.map(c => c.kind === 'status' ? { kind: 'status', op: 'eq', value: c.value } : { kind: 'json_path', op: 'exists', path: c.path }) } : {}),
           ...(s.headers.some(([k]) => k.trim()) ? { headers: Object.fromEntries(s.headers.filter(([k]) => k.trim())) } : {}) })),
         ...traffic,
-      })
-    } catch (reason) { setError((reason as Error).message) }
+      }
+  }
+
+  async function review(extra: Record<string, unknown> = {}): Promise<string> {
+    if (!purpose || readiness.length) { setEditing(readiness[0]?.card ?? 'question'); return readiness[0]?.text ?? 'Pick what the test should prove.' }
+    setBusy(true); setError('')
+    try {
+      attachDescribeDataFile(data)
+      const fields = planFields()
+      // A journey rate from the traffic replaces the purpose's own load settings.
+      if (extra.target_iteration_rate) for (const key of ['executor_options', 'target_request_rate', 'ramp_request_rate', 'profile_type']) delete fields[key]
+      await draftFromDescribe({ ...fields, ...extra })
+      return ''
+    } catch (reason) { setError((reason as Error).message); return (reason as Error).message }
     finally { setBusy(false) }
   }
 
@@ -253,6 +263,15 @@ export function DescribeStart() {
             {s.method !== 'GET' && <textarea aria-label={'Example JSON body of request ' + (i + 1)} value={s.body} placeholder='{"email":"user@example.test"}' onChange={event => updateStep(i, { body: event.target.value })} />}
           </div>)}
           <div className="btnrow"><button type="button" className="btn ghost sm" onClick={() => setSteps(current => [...current, newStep('GET', '/')])}>+ Add request</button></div>
+          <details className="ds-explore"><summary>Try them on my site</summary>
+            <ExplorePanel input={() => {
+              let origin = ''
+              try { origin = new URL(target).origin } catch { throw new Error('Enter the site address first, for example https://staging.example.com.') }
+              if (!steps.length) throw new Error('Add the requests to try first.')
+              return { target: origin, endpoints: steps.map(s => ({ method: s.method, path: s.path, example_body: parseBody(s.body) })) }
+            }} onUseJourney={journey => review({ explored_journey: journey })}
+              onUseTransactions={(journeys, rate) => review({ explored_journeys: journeys, ...(rate ? { target_iteration_rate: rate, max_users: Math.max(users, rate * 2) } : {}) })} />
+          </details>
         </div>}
       </div>
 

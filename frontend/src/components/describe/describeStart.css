@@ -99,3 +99,6 @@ button.ds-step:hover, button.ds-step[aria-pressed="true"] { border-color: var(--
 @media (max-width: 760px) { .ds-data-grid, .ds-checks { grid-template-columns: minmax(0, 1fr); } }
 .ds-templates { display: inline-block; margin-left: 10px; }
 .ds-machine { color: var(--ink, #172330); }
+.ds-explore { margin-top: 6px; border-top: 1px dashed var(--line, #e1e6ee); padding-top: 8px; }
+.ds-explore > summary { cursor: pointer; font-weight: 600; color: var(--pa-trace-text, #4a36c9); }
+.plan-summary-ask h3 { margin-top: 0; }

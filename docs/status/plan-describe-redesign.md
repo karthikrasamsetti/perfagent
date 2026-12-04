@@ -131,6 +131,20 @@ Still open:
 
 Checks: 423 browser checks and 71 frontend tests pass.
 
+**P5 is done** (4 December 2026), with one deliberate limit.
+- **Older forms hidden:**
+  - The single-request form and "Advanced requests and workloads", including its "Open planning conversation" button, are no longer shown. The new page is the only way in.
+  - They stay in the DOM inside `.describe-older`, because `controller.js` still reads their fields for Import script, Import from Git and saved Describe drafts.
+  - `localStorage['perfagent:legacy-describe']='1'` shows them again; the Chrome suite sets it so their older checks keep running.
+  - **Deleting that markup** and moving the controller off its fields is the remaining clean-up.
+- **Try them on my site** (exploration, then the journey mix from a traffic file) now lives in the Requests card. `ExplorePanel` and `TransactionsPanel` take the page's own requests and draft through `draftFromDescribe`. A journey rate from traffic replaces the purpose's load settings.
+- **Ask PerfAgent to change it** sits on the Review summary (`PlanAssistant`). It proposes a change, shows the difference, and changes nothing until the tester accepts; that is the undo.
+- **Checks:**
+  - `tests/test_describe_start_contract.py` checks every purpose's request shape against the real planner.
+  - Totals: 974 backend tests, 71 frontend tests and 425 browser checks pass.
+
+**Not built:** "Copy a past test" (P4.6). The Tests library already opens a past test to edit; a one-click copy is still to do.
+
 ## Next steps for the next agent
 
 **P3: request panel (done; kept for reference).** In `DescribeStart`, clicking a request in the Requests card opens a panel with three tabs (mockup v3, layouts A+C and checks 2).

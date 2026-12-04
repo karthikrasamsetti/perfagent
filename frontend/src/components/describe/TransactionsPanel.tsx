@@ -28,7 +28,7 @@ const time = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday:
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
 
 /** Find the main transactions, the mix and the busiest time from the client's traffic (G3). */
-export function TransactionsPanel({ journey, endpoints }: { journey: unknown; endpoints: unknown[] }) {
+export function TransactionsPanel({ journey, endpoints, onUse }: { journey: unknown; endpoints: unknown[]; onUse?: (journeys: unknown[], rate: number | null) => Promise<string> }) {
   const file = useRef<HTMLInputElement>(null)
   const [traffic, setTraffic] = useState<{ name: string; text: string } | null>(null)
   const [answers, setAnswers] = useState<Record<string, string>>({})
@@ -69,8 +69,8 @@ export function TransactionsPanel({ journey, endpoints }: { journey: unknown; en
   const use = async () => {
     setDraftError(''); setDrafting(true)
     try {
-      if (useRate && target) applyJourneyRate(target)
-      const problem = await planFromTransactions(usable)
+      const problem = onUse ? await onUse(usable, useRate ? target : null)
+        : (useRate && target && applyJourneyRate(target), await planFromTransactions(usable))
       if (problem) setDraftError(problem)
     } finally { setDrafting(false) }
   }

@@ -70,7 +70,13 @@ function Record({ record, index }: { record: ExploreRecord; index: number }) {
 }
 
 /** Let PerfAgent try Describe's requests against the site and build a working journey (G2). */
-export function ExplorePanel() {
+type Input = { target: string; endpoints: unknown[] }
+/** Explore the requests once each. Without props it reads the older Describe form; the new
+ * Describe page passes its own requests and drafts through its own handlers. */
+export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions }: {
+  input?: () => Input, onUseJourney?: (journey: unknown) => Promise<string>,
+  onUseTransactions?: (journeys: unknown[], rate: number | null) => Promise<string>,
+} = {}) {
   const [site, setSite] = useState<SiteKind>('test')
   const [writes, setWrites] = useState(false)
   const [user, setUser] = useState('')
@@ -86,7 +92,7 @@ export function ExplorePanel() {
     if (!result?.journey) return
     setDraftError(''); setDrafting(true)
     try {
-      const problem = await planFromExploration(result.journey)
+      const problem = await (onUseJourney ?? planFromExploration)(result.journey)
       if (problem) setDraftError(problem)
     } finally { setDrafting(false) }
   }
@@ -94,7 +100,7 @@ export function ExplorePanel() {
   const explore = async () => {
     setError('')
     let input: { target: string; endpoints: unknown[] }
-    try { input = describeRequests() } catch (problem) { setError((problem as Error).message); return }
+    try { input = (readInput ?? describeRequests)() } catch (problem) { setError((problem as Error).message); return }
     setExplored(input.endpoints)
     const account: Record<string, string> = {}
     if (user.trim()) for (const key of ['email', 'username', 'login', 'user']) account[key] = user.trim()
@@ -177,7 +183,7 @@ export function ExplorePanel() {
             <small>Opens Review with these steps and your traffic settings. Nothing runs until you approve.</small>
           </div>
           {draftError && <p className="note err" role="alert" id="exploreDraftError">{draftError}</p>}
-          <TransactionsPanel journey={result.journey} endpoints={explored} />
+          <TransactionsPanel journey={result.journey} endpoints={explored} onUse={onUseTransactions} />
         </div> : <p className="note warn">No request worked, so there is no journey yet. Open the requests above to see why.</p>}
       </div>}
     </section>

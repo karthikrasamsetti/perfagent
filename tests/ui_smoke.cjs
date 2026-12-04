@@ -324,6 +324,7 @@ async function main(){
  await send('Emulation.setFocusEmulationEnabled',{enabled:true});
  if(spaMode)await send('Page.addScriptToEvaluateOnNewDocument',{source:`
    try{if(!sessionStorage.getItem('summary-test'))localStorage.setItem('perfagent:review-full','1')}catch{}
+   try{localStorage.setItem('perfagent:legacy-describe','1')}catch{}
    const realInterval=window.setInterval.bind(window);
    window.setInterval=(callback,delay,...args)=>{
      if(delay===30000){
@@ -1755,6 +1756,7 @@ async function main(){
   await evaluate(`(()=>{const setv=(el,v,proto)=>{Object.getOwnPropertyDescriptor(proto.prototype,'value').set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}))};
     setv(document.querySelector('input[aria-label="Path of request 2"]'),'/orders',HTMLInputElement);
     setv(document.querySelector('textarea[aria-label="Example JSON body of request 2"]'),'{"email":"a@b.test","quantity":1,"product_id":5}',HTMLTextAreaElement);})()`);await pause(50);
+  await check('Try them on my site lives in the Requests card', "!!document.querySelector('.ds-card[data-card=requests] .ds-explore')");
   await evaluate("[...document.querySelectorAll('.ds-card[data-card=requests] .ds-step')][1].click()");await pause(100);
   await check('A request opens a panel where PerfAgent suggests where each value comes from, with a reason', `(()=>{const rows=[...document.querySelectorAll('.ds-fields tbody tr')];const src=p=>document.querySelector('select[aria-label="Where '+p+' comes from"]').value;
     return rows.length===3&&src('email')==='gen'&&document.querySelector('select[aria-label="Generator for email"]').value==='randomEmail'&&src('quantity')==='gen'&&src('product_id')==='resp'&&rows[2].querySelector('.ds-why').textContent.includes('/products/list')&&document.querySelectorAll('.ds-users tbody tr').length===3})()`);
@@ -1777,6 +1779,7 @@ async function main(){
   checks.push({name:'Review test plan drafts through the plan API with the purpose, requests and requirements',result:lastPlanRequest?.test_intent==='smoke'&&lastPlanRequest.target_base_url==='https://shop.fixture.test'&&lastPlanRequest.endpoints?.[0]?.path==='/products/list'&&lastPlanRequest.success_criteria?.length===2&&lastPlanRequest.executor_options?.executor==='constant-vus'});
   checks.push({name:'Each value source is sent as a plan token and clicked checks become assertions',result:(()=>{const e=lastPlanRequest?.endpoints?.[1];return e?.method==='POST'&&e.example_body?.email==='${randomEmail}'&&e.example_body?.quantity==='${randomInt(1,3)}'&&e.example_body?.product_id==='${product_id}'&&e.assertions?.some(a=>a.kind==='json_path'&&a.path==='id')})()});
   await evaluate("document.querySelector('.plan-summary-always input').click()");await pause(100);
+  await check('The Review summary offers Ask PerfAgent to change it', "!!document.querySelector('.plan-summary-ask textarea, .plan-summary-ask input')");
   await check('Review opens as a summary first, with the full editor hidden', "document.querySelector('#panel2.show')&&document.querySelector('.plan-summary').dataset.compact==='true'&&document.querySelector('.plan-summary').textContent.includes('What we send')&&getComputedStyle(document.querySelector('#panel2 .review-layout')).display==='none'");
   if(process.env.PERFAGENT_SCREENSHOT_DIR)await capture('review-summary-first');
   await evaluate("document.getElementById('planSummaryToggle').click()");await pause(100);

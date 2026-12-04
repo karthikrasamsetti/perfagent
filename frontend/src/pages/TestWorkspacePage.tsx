@@ -20,6 +20,9 @@ import { ApprovalBlocked, ReviewFindings, ReviewJourneys } from '../components/r
 import { SignInHelper } from '../components/review/SignInHelper'
 
 export function TestWorkspacePage() {
+/** The older Describe forms stay in the page (the workspace controller still reads their
+ * fields) but are shown only when perfagent:legacy-describe is set, for their checks. */
+function legacyDescribe() { try { return localStorage.getItem('perfagent:legacy-describe') === '1' } catch { return false } }
 const guidedAvailable = document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed'
 
 const localDrafts = document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed'
@@ -152,7 +155,7 @@ return <>
 </div>
 <div role="tabpanel" aria-labelledby="modeManualBtn" id={"modeManual"}>
 {guidedAvailable && <DescribeStart />}
-{guidedAvailable && <h3 className="describe-older-title">Or use the previous forms <span className="hint">(being replaced by the page above)</span></h3>}
+<div className="describe-older" hidden={guidedAvailable && !legacyDescribe()}>
 {guidedAvailable && <GuidedPostForm />}
 <details id="describeAdvanced" className="describe-advanced" open={!guidedAvailable || undefined}>
 <summary>Advanced requests and workloads</summary>
@@ -351,6 +354,7 @@ return <>
 
 </div>
 </details>
+</div>
 </div>
 <div role="tabpanel" aria-labelledby="modeScriptBtn" id={"modeScript"} style={{"display": "none"} as CSSProperties}>
 <div className={"field"}>

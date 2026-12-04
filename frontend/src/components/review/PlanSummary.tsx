@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import { Icon } from '../Icon'
 import { useReviewState } from '../../workspace/planStore'
+import { PlanAssistant } from './PlanAssistant'
 import '../describe/describeStart.css'
 
 const FULL_KEY = 'perfagent:review-full'
@@ -72,6 +73,11 @@ export function PlanSummary() {
           {(blocking > 0 || warnings > 0) && <button type="button" className="btn ghost sm" onClick={() => setFullFor(planId)}>See them</button>}</p>
       </section>
     </div>}
+    {compact && <section className="guided-review-card plan-summary-ask" aria-label="Ask PerfAgent to change it">
+      <h3>Ask PerfAgent to change it</h3>
+      <p className="hint">Describe a change in plain words. PerfAgent proposes it and shows what would change; nothing changes until you accept.</p>
+      <PlanAssistant />
+    </section>}
     <label className="plan-summary-always"><input type="checkbox" checked={remember} onChange={event => setAlways(event.target.checked)} /> Always open the full plan</label>
   </section>
 }
