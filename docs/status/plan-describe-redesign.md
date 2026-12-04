@@ -71,3 +71,64 @@ Each phase ends with its tests, the browser checks and screenshots for the owner
 - **Nothing is sent to a site** without a click on a Try button.
 - **Fixed rules still win:** no data changes on production, no deletes, verified sites only.
 - **AI never decides pass or fail.**
+
+## Progress (4 December 2026)
+
+**P1 is done**, merged and pushed. Try one request now:
+- states that it reaches the real server and names the host;
+- lists each field's value source, masked;
+- offers **Suggest more checks with AI**, which goes through the guarded provider using the masked reply only.
+
+The files involved are `components/describe/GuidedPostForm.tsx` (the dialog, `hostOf`, `suggestFromSample`) and `components/describe/SampleExchange.tsx`.
+
+**P2 is done** on `feat/describe-redesign` (commit `d346f1a`). It is not yet merged or pushed.
+- `components/describe/DescribeStart.tsx` and `describeStart.css` hold the new start page:
+  - the start box, file drop and seven purpose chips;
+  - **What PerfAgent found** and the five cards;
+  - the readiness footer;
+  - **Review test plan**, which calls `controller.draftFromDescribe(fields)`.
+- `draftFromDescribe` posts the same body as the older form. It shares `applyDraftedPlan(j)`, which was taken out of `doPlan`.
+- Reading the start box uses existing endpoints only: `/api/describe/import` (files and cURL) and `/api/guided-post/notes` (notes, through AI).
+- The purpose comes from `purposeFromWords()`. Workloads come from `TEST_INTENTS` in `workspace/testIntents.ts`, and the preset numbers match the old form's presets in `controller.js`.
+- `components/review/PlanSummary.tsx` makes Review open every non-guided plan as a summary, with **Edit full plan**.
+  - It reuses the `.guided-review[data-compact]` CSS rule that hides the full editor.
+  - **Always open the full plan** is saved in `localStorage` under `perfagent:review-full`.
+- The older forms still sit under the new page, under the heading "Or use the previous forms". P5 removes them.
+- Browser checks: 415 pass. `tests/ui_smoke.cjs` pins `perfagent:review-full` so the older Review checks see the full editor; the new checks follow "Describe redesign (P2)". The keyboard check "Keyboard can return to Describe" failed once and passed on the rerun, so it can be flaky.
+
+## Next steps for the next agent
+
+**P3: request panel.** In `DescribeStart`, clicking a request in the Requests card opens a panel with three tabs (mockup v3, layouts A+C and checks 2).
+
+- **Body and data:**
+  - Flatten the example body as `bodyFields()` does in `GuidedPostForm.tsx`.
+  - Give each field a source:
+    - **Keep:** the literal value.
+    - **Data file:** `${column}`. Upload the CSV with the existing dataset flow; see `/api/guided-post/columns`, and check how Review attaches `data_file` with `currentDataFileId` in `controller.js`.
+    - **Generate:** the generator tokens in `src/perfagent/generator/generators.py`, for example `${randomEmail()}`, `${uuid}`, `${randomInt(1,3)}`.
+    - **Earlier response:** `${var}`; the planner's `infer_captures` adds the capture.
+  - Write the tokens into `example_body` before drafting.
+  - Show users 1–3 as a preview. `/api/request-preview` can render samples from a draft load model.
+- **Checks:**
+  - **Try one request** per step: reuse `sampleDescribeRequest` and the confirmation dialog from P1.
+  - Clicking a field name in the reply adds a `json_path exists` check; clicking a value adds `eq`.
+  - **Suggest more checks with AI:** `/api/suggest-checks` with the masked reply.
+  - Send the checks as `assertions` on each endpoint.
+- **More:** headers, query parameters, body type, wait-until, repeat and run-once. Each maps to an existing `Step` field in `contracts/load_model.py`.
+
+**P4: additions 1–8** (listed above). The "why this?" reasons can come from the same rules that pick the suggestions:
+- `purposeFromWords`;
+- the field-source picker;
+- `infer_captures` in `src/perfagent/planner/evidence.py`.
+
+**P5: remove the older forms.**
+- Remove `GuidedPostForm` and `#describeAdvanced`, with its "Open planning conversation" button.
+- Replace them with an **Ask PerfAgent to change it** box that calls the existing refine endpoint (`/api/plan/{id}/refine`) and supports undo.
+- Rewrite every `ui_smoke.cjs` check that uses `.guided-post` or `#describeAdvanced`, and keep every element ID that `controller.js` still reads.
+
+**Checks for every phase** (see `docs/model-handoff.md`):
+- `.venv/bin/python -m pytest -q -m "not k6"`;
+- `cd frontend && npm test && npx tsc --noEmit && npm run build`;
+- the Chrome suite.
+
+Commit the rebuilt SPA. Push only with the owner's approval.
