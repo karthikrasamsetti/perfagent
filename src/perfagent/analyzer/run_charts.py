@@ -174,13 +174,18 @@ def _mid(point: dict) -> float:
 
 def _direct_labels(entries: list[tuple[str, float, str]], x: float) -> str:
     """Right-edge labels for lines, nudged apart so they never overlap."""
-    placed, out = [], []
-    for label, y, color in sorted(entries, key=lambda e: e[1]):
-        if placed and y - placed[-1] < 12:
-            y = placed[-1] + 12
-        placed.append(y)
-        out.append(f'<text x="{x + 6:.1f}" y="{y + 4:.1f}" class="rc-l" fill="{color}">{esc(label)}</text>')
-    return "".join(out)
+    ordered = sorted(entries, key=lambda e: e[1])
+    placed: list[float] = []
+    for _, y, _ in ordered:
+        placed.append(max(y, placed[-1] + LABEL_GAP) if placed else y)
+    if placed:                                 # keep the group centred on the lines it names
+        shift = sum(e[1] for e in ordered) / len(ordered) - sum(placed) / len(placed)
+        placed = [y + shift for y in placed]
+    return "".join(f'<text x="{x + 6:.1f}" y="{y + 4:.1f}" class="rc-l" fill="{color}">{esc(label)}</text>'
+                   for (label, _, color), y in zip(ordered, placed))
+
+
+LABEL_GAP = 15  # px between line labels at the right edge; 12 px text needs the room
 
 
 def latency_chart(points: list[dict], phases: list[dict] | None = None) -> str:
@@ -249,8 +254,9 @@ def throughput_users_chart(points: list[dict]) -> str:
         by_users.setdefault(users, []).append(rps)
     low, high = min(by_users), max(by_users)
     mean = lambda values: sum(values) / len(values)  # noqa: E731
-    summary = (f"Each dot is one {fmt_time(points[0].get('seconds', 1))} interval. At {fmt_num(low)} users the run averaged "
-               f"{fmt_num(mean(by_users[low]))} req/s; at {fmt_num(high)} users, {fmt_num(mean(by_users[high]))} req/s.")
+    users = lambda n: f"{fmt_num(n)} {'user' if n == 1 else 'users'}"  # noqa: E731
+    summary = (f"Each dot is one {fmt_time(points[0].get('seconds', 1))} interval. At {users(low)} the run averaged "
+               f"{fmt_num(mean(by_users[low]))} req/s; at {users(high)}, {fmt_num(mean(by_users[high]))} req/s.")
     return _figure("throughput", "Throughput against virtual users", summary, "".join(body), plot.bottom + 40)
 
 

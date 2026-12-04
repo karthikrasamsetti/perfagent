@@ -24,7 +24,7 @@ GitHub read access worked for the saved personal repository. Its saved workflow 
 
 A private claude.ai page with every screen, its screenshot and the clicks that open it: https://claude.ai/artifact/Rvf8epPRD1S7yqeZazrZ5A (refreshed 4 December 2026 from the browser checks; rebuild with `PERFAGENT_SCREENSHOT_DIR=<dir> node tests/ui_smoke.cjs`).
 
-**Polish noticed in the new run charts:** "At 1 users" should read "At 1 user", and the p50/p95/p99 end labels overlap when the lines are close.
+**Run chart polish (fixed 4 December 2026):** "At 1 user" is singular, and the p50/p95/p99 end labels keep 15 px apart, centred on their lines, in the workspace and the HTML report.
 
 ## What already works
 
