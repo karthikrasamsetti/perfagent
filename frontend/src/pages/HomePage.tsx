@@ -11,12 +11,12 @@ export function HomePage() {
   return (
     <section className="view" id="view-home" aria-label="PerfAgent home">
       <div className="viewwrap home-workspace">
-        <header className="home-lead">
+        <header className={'home-lead' + (demo ? '' : ' is-compact')}>
           <div className="home-intro">
-            <h2>From first request to a release decision</h2>
-            <p>{demo
+            {demo ? <h2>From first request to a release decision</h2> : <h2 className="sr-only">Start something new</h2>}
+            {demo && <p>{demo
               ? 'Verify the sample checkout, run a simulated workload, and see how its release compares against the approved baseline.'
-              : 'Build a k6 workload, verify the requests it sends, and compare the results against your performance budgets.'}</p>
+              : ''}</p>}
             <div className="btnrow">
               {demo ? <Link className="btn" to={demoTestPath + '?step=3'}>
                 <Icon name="shield" /> Try the checkout test
@@ -27,7 +27,7 @@ export function HomePage() {
               <Link className="btn ghost" to="/projects"><Icon name="projects" /> Open projects</Link>
             </div>
           </div>
-          <section className="home-comparison" aria-labelledby="homeComparisonTitle">
+          {demo && <section className="home-comparison" aria-labelledby="homeComparisonTitle">
             <header>
               <Icon name="pulse" />
               <h3 id="homeComparisonTitle">Release comparison</h3>
@@ -38,7 +38,7 @@ export function HomePage() {
               <div><dt>Candidate p95</dt><dd>{comparison.candidateP95} <span>ms</span></dd></div>
             </dl>
             <footer><strong>Budget breached</strong><span>+{Number(change.toFixed(1))}% measured · {comparison.maxIncreasePercent}% allowed</span></footer>
-          </section>
+          </section>}
         </header>
         {!demo && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed' && <HomeQueue />}
         <section aria-labelledby="homeActionsTitle">
