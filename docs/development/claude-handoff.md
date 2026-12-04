@@ -20,6 +20,12 @@ The five capture cases were `ecommerce-checkout` (product ID), `travel-search-bo
 
 GitHub read access worked for the saved personal repository. Its saved workflow mappings target external sites. Azure has no saved connection in the workspace. Real hosted pass, failure, and cancellation remain open. Local integration checks and real k6 pass/failure probes passed. [Hosted acceptance checklist](release-verification.md#hosted-execution-acceptance)
 
+## Screens guide
+
+A private claude.ai page with every screen, its screenshot and the clicks that open it: https://claude.ai/artifact/Rvf8epPRD1S7yqeZazrZ5A (refreshed 4 December 2026 from the browser checks; rebuild with `PERFAGENT_SCREENSHOT_DIR=<dir> node tests/ui_smoke.cjs`).
+
+**Polish noticed in the new run charts:** "At 1 users" should read "At 1 user", and the p50/p95/p99 end labels overlap when the lines are close.
+
 ## What already works
 
 - **Describe and Review.** The one-endpoint flow accepts URL, cURL, OpenAPI or notes. The user can bind fields, confirm a single loopback sample, compare masked request and response side by side, and review the rate chart. A changed draft requires approval before its new workload runs.
