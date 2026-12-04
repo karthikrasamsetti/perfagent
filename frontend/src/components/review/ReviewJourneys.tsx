@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { addScenario, addStep } from '../../workspace/controller'
 import { selectStep, useReviewState } from '../../workspace/planStore'
-import { FINDING_LABEL, STATUS_LABEL, analyzePlan, captureChip, repeatChip, stepStatus } from '../../workspace/reviewModel'
+import { FINDING_LABEL, STATUS_LABEL, analyzePlan, captureChip, repeatChip, stepStatus, useChip } from '../../workspace/reviewModel'
 import { StepEditor } from './StepEditor'
 
 /** Bring the editor into view and put focus on its heading (used by findings and new steps). */
@@ -38,7 +38,40 @@ export function ReviewJourneys() {
       editor.scrollIntoView({ block: 'start', behavior: 'smooth' })
   }
 
-  return <div className="review-journeys-wrap" id="reviewRequestsOverview"><div className="review-journeys">
+  const dataJourneys = plan.scenarios.flatMap((journey, journeyIndex) => {
+    const rows = (analysis?.steps[journeyIndex] || []).flatMap((insight, stepIndex) => insight.uses.length || insight.captures.length
+      ? [{ insight, stepIndex, step: journey.steps[stepIndex] }] : [])
+    return journey.steps.length > 1 && rows.length ? [{ journeyIndex, journey, rows }] : []
+  })
+
+  return <div className="review-journeys-wrap" id="reviewRequestsOverview">
+    {dataJourneys.length > 0 && <details className="review-journey-data">
+      <summary>Follow the test data</summary>
+      {dataJourneys.map(({ journeyIndex, journey, rows }) => <section key={journeyIndex} aria-label={journey.name || 'Journey ' + (journeyIndex + 1)}>
+        {plan.scenarios.length > 1 && <h5>{journey.name || 'Journey ' + (journeyIndex + 1)}</h5>}
+        <ol>
+          {rows.map(({ insight, stepIndex, step }) => <li key={stepIndex}>
+            <div>
+              <button type="button" className="btn ghost sm" onClick={() => {
+                choose(journeyIndex, stepIndex)
+                revealStepEditor()
+              }}>{stepIndex + 1}. {step.name || 'Request'}</button>
+              {step.once_per_user && <small>Once per virtual user</small>}
+            </div>
+            <ul>
+              {insight.uses.map((use, index) => <li key={index}>
+                {useChip(use)}{use.kind === 'dataset' && plan.data_file?.filename ? ' (' + plan.data_file.filename + ')' : ''}
+                <small>{use.destination}</small>
+              </li>)}
+              {insight.captures.map(capture => <li key={capture.name}>
+                {captureChip(capture)}{capture.from && <small>Response selector <code>{capture.from}</code></small>}
+              </li>)}
+            </ul>
+          </li>)}
+        </ol>
+      </section>)}
+    </details>}
+    <div className="review-journeys">
     <nav className="review-outline" ref={outline} aria-label="Journeys and steps">
       <p className="review-legend" aria-hidden="true">
         {(['error', 'warning', 'ok'] as const).map(status => <span key={status}><span className="status-dot" data-status={status} />{STATUS_LABEL[status]}</span>)}

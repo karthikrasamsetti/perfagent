@@ -266,6 +266,27 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "write", returns="`deleted`: the conversation id."),
 
     # ---------------------------------------------------------------- Planning
+    ("POST", "/api/describe/import"): _e(
+        "Planning", "Read a cURL command or OpenAPI specification",
+        "Parses a request locally without sending target traffic.",
+        "read", returns="A target and supported requests."),
+    ("POST", "/api/projects/{project_id}/describe/sample"): _e(
+        "Planning", "Send one confirmed request",
+        "Sends one request to the configured loopback project target and reports HTTP status and JSON field names.",
+        "run", returns="Status, elapsed milliseconds, masked request and response previews, and response field names."),
+
+    ("POST", "/api/projects/{project_id}/guided-post"): _e(
+        "Planning", "Draft a guided POST test",
+        "Compiles explicit request fields and optional datasets into a local draft for approval. Sends no traffic.",
+        "write", returns="`plan_id` and `evaluation`."),
+    ("POST", "/api/guided-post/notes"): _e(
+        "Planning", "Suggest settings from test notes",
+        "Extracts possible response and workload settings from redacted notes for the tester to confirm.",
+        "read", True, "Optional suggested settings and one clarification question."),
+    ("POST", "/api/guided-post/columns"): _e(
+        "Planning", "Inspect a guided dataset",
+        "Validates a data file and returns only column names and a row count.",
+        "write", returns="`fields` and `row_count`."),
     ("POST", "/api/plan"): _e(
         "Planning", "Draft a plan from the form",
         "The AI drafts a plan (journeys, weights, think times, thresholds) from the "
@@ -504,9 +525,9 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "The full report as a self-contained HTML file.",
         returns="An HTML file, as an attachment."),
     ("GET", "/api/runs"): _e(
-        "Reports & history", "List past runs",
-        "Runs that have a saved report, newest first.",
-        returns="`runs`."),
+        "Reports & history", "List saved runs and optionally active runs",
+        "Returns saved reports, newest first. In local mode, include_active adds run checkpoints in the same project scope.",
+        returns="`runs` and optional `active_runs`."),
     ("GET", "/api/runs/trend"): _e(
         "Reports & history", "Trend across runs of a plan",
         "The key metrics of a plan's recent runs, oldest to newest, for the trend chart.",

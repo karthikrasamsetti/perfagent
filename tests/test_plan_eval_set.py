@@ -139,6 +139,17 @@ def test_scorer_catches_invented_requests_and_wrong_load():
     assert {"grounding", "think_time", "profile", "pass_rules"} <= failed
 
 
+def test_explicit_checkout_contract_is_preserved_and_weakening_it_fails_evaluation():
+    case = _case("checkout-explicit-response")
+    plan = rules_planner(case.request)
+    assert all(check.passed for check in score_plan(plan, case))
+    plan.scenarios[0].steps[0].assertions.pop()
+    plan.thresholds[1].value = 0.05
+    grounding = next(check for check in score_plan(plan, case) if check.name == "grounding")
+    assert not grounding.passed
+    assert "requested_assertions" in grounding.detail and "requested_thresholds" in grounding.detail
+
+
 class FakeProvider:
     """Returns a preset LoadModel, as the guarded provider would after validation."""
 

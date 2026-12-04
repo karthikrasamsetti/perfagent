@@ -5,7 +5,8 @@ import { Link, useNavigate } from 'react-router'
 import { Icon } from './Icon'
 import { createPortal } from 'react-dom'
 import { requestJson } from '../api/client'
-import { azureRunnerAvailable, githubRepository, runnerProject, preferredProjectRunner, setGithubRunnerAvailability, verifyScriptId, verifyExecutionPlanId } from '../workspace/controller'
+import { publishWorkspaceUpdate } from '../workspace/updates'
+import { azureRunnerAvailable, githubRepository, runnerProject, preferredProjectRunner, setGithubRunnerAvailability, verifyScriptId, verifyExecutionPlanId, checkCurrentApproval } from '../workspace/controller'
 
 type Configuration = Record<'repository' | 'workflow' | 'ref' | 'test' | 'environment' | 'target' | 'runner' | 'workload' | 'artifact', string>
 type CommittedWorkload = {
@@ -125,6 +126,7 @@ function RunOptions({ planId }: { planId: string }) {
         if (controller.signal.aborted) return
         setReport(result)
         setStatus('GitHub result imported.')
+        publishWorkspaceUpdate({kind:'runs',projectId:result.project_id})
       })
         .catch(error => {
           if (!controller.signal.aborted) {
@@ -155,9 +157,11 @@ function RunOptions({ planId }: { planId: string }) {
     setBusy(true)
     setStatus('Requesting GitHub Actions run…')
     try {
+      await checkCurrentApproval()
       const result = await requestJson<Job>(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ release: label, expected_commit: review.commit, script_id: review.script_id }),
       })
+      publishWorkspaceUpdate({kind:'runs',projectId:project?.project_id})
       if (result.tracking_id && project) {
         dialog.current?.close()
         void navigate(`/projects/${project.project_id}/external-runs/${result.tracking_id}`)

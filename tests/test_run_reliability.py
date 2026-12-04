@@ -75,6 +75,7 @@ def test_identical_generation_reuses_latest_version_and_changes_preserve_history
 def test_report_retries_do_not_duplicate_and_download_survives_restart(setup, monkeypatch):
     client, engine, api, script_id, _ = setup
     run = finished(api, script_id, monkeypatch)
+    run.metadata["test_name"] = 'Checkout "/Web"'
     first = client.get(f'/api/runs/{run.run_id}/report')
     assert first.status_code == 200, first.text
     assert first.json()['snapshot']['requests'] == 20
@@ -86,6 +87,7 @@ def test_report_retries_do_not_duplicate_and_download_survives_restart(setup, mo
     assert client.get(f'/api/runs/{run.run_id}/report').json() == first.json()
     download = client.get(f'/api/runs/{run.run_id}/report/download')
     assert download.status_code == 200
+    assert download.headers["content-disposition"] == 'attachment; filename="perfagent-checkout-web-original-run.html"'
     assert '100' in download.text and 'http://fixture.test' in download.text
 
 

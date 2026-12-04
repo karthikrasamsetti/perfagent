@@ -15,7 +15,7 @@ What comes next, in order. The [feature tracker](feature-tracker.md) is the sing
 | Done | What to test next | Reports propose one follow-up experiment and create it as a draft test to review (2 December 2026). |
 | Done | Demo refresh | `/demo` shows the answer-first report, requirements, the trace and the proposed next test (2 December 2026). |
 | P1 | Close smaller gaps | Purpose picker in conversation mode; convert imported results into plans; HAR migration fidelity; tag-scoped pass rules; per-step pacing. |
-| P1 | AI evaluations | The planner evaluation set covers ambiguous goals, missing evidence and unsafe suggestions. |
+| P1 | AI evaluations | Explicit checks, ambiguous rates, missing metrics and unsupported diagnoses have local regression coverage. A live OpenAI rerun scored 88.1% across 11 synthetic cases. Improve response capture when the source field is uncertain or the producer and consumer are split across journeys. |
 | P2 | Broader coverage | Browser and hybrid workloads, distributed runners, live JMeter and Gatling, gRPC and WebSocket evaluation, external notifications and issue-tracker delivery. |
 
 ## Waiting on others

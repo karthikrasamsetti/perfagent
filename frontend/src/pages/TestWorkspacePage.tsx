@@ -1,9 +1,11 @@
+import { GuidedPostForm } from "../components/describe/GuidedPostForm"
+import { GuidedPostReview } from "../components/review/GuidedPostReview"
 import { ExecutionLocation } from '../components/ExecutionLocation'
 import { RunLink } from '../components/RunLink'
 import { ReleaseContext } from '../components/ReleaseContext'
 import { Icon } from '../components/Icon'
 import type { CSSProperties } from 'react'
-import { actions, applyDescribePreset, createNextExperiment, applyTestIntent, assistScript, clearTestIntent, applyTrafficRate, chooseProjectRunner, downloadReportJson, openClientSummary, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
+import { actions, applyDescribePreset, createNextExperiment, applyTestIntent, assistScript, clearTestIntent, applyTrafficRate, chooseProjectRunner, downloadReportJson, openClientSummary, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, setMode, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
 import { initializeDisabled } from '../components/initializeDisabled'
 
 import { TrafficImport } from '../components/TrafficImport'
@@ -16,11 +18,13 @@ import { ApprovalBlocked, ReviewFindings, ReviewJourneys } from '../components/r
 import { SignInHelper } from '../components/review/SignInHelper'
 
 export function TestWorkspacePage() {
+const guidedAvailable = document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed'
+
 const localDrafts = document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed'
 return <>
 <section className={"view"} id={"view-create"} onInput={event => {
   if (!(event.target instanceof HTMLInputElement)) return
-  if (event.target.id === 'target') updateTestFocus(1)
+  if (event.target.id === 'target' || event.target.id === 'guidedPostTarget') updateTestFocus(1)
   event.target.removeAttribute('aria-invalid')
   event.target.removeAttribute('aria-errormessage')
 }}>
@@ -47,7 +51,7 @@ return <>
 <div className={"panel show"} id={"panel1"}>
 <div className="card workflow-stage-card">
 <h2>
-{"How do you want to start?"}
+{"What do you want to test?"}
 </h2>
 <div className={"modeswitch"} role={"tablist"} aria-label={"How to start"}>
 <button className={"modebtn"} role={"tab"} aria-controls="modeConv" id={"modeConvBtn"} onClick={handlers.h13} style={{"display": "none"} as CSSProperties}>
@@ -67,6 +71,7 @@ return <>
 
 </p>
 <div role="tabpanel" aria-labelledby="modeConvBtn" id={"modeConv"} style={{"display": "none"} as CSSProperties}>
+<button type="button" className="btn ghost sm" onClick={() => setMode('manual')}>Back to Describe</button>
 <div className={"conv"}>
 <div className={"conv-main"}>
 <div className={"conv-head"}>
@@ -144,6 +149,10 @@ return <>
 </div>
 </div>
 <div role="tabpanel" aria-labelledby="modeManualBtn" id={"modeManual"}>
+{guidedAvailable && <GuidedPostForm />}
+<details id="describeAdvanced" className="describe-advanced" open={!guidedAvailable || undefined}>
+<summary>Advanced requests and workloads</summary>
+<button type="button" className="btn ghost sm" onClick={() => setMode('conv')} hidden id="describeConversation">Open planning conversation</button>
 <p className={"hint"}>
 {"Describe the user journey, choose the requests it needs, then set the traffic and pass rules."}
 </p>
@@ -337,6 +346,7 @@ return <>
 <div className={"statusline"} id={"planStatus"} role="status">
 
 </div>
+</details>
 </div>
 <div role="tabpanel" aria-labelledby="modeScriptBtn" id={"modeScript"} style={{"display": "none"} as CSSProperties}>
 <div className={"field"}>
@@ -467,20 +477,21 @@ return <>
   <div className="card rv review-card">
     <header className="section-header review-heading">
       <div>
-        <h2>Review test plan</h2>
+        <h2 tabIndex={-1}>Review test plan</h2>
         <p className="hint">Confirm the target, requests, and load before approving. Review sends no traffic.</p>
       </div>
       <span className="pill ghost" id="planMeta" style={{display: 'none'}} />
     </header>
     <div className="note" id="importNote" style={{display: 'none'}} />
+    <ReviewFindings />
+    <GuidedPostReview />
     <section className="review-guide" aria-labelledby="reviewGuideTitle">
       <h3 id="reviewGuideTitle">Before you approve</h3>
       <p id="reviewDraftExplanation" hidden />
       <p>Check the target and traffic first. Then confirm the request data, checks, and captured values for each step.</p>
       <ApprovalSummary />
-      <ReviewFindings />
     </section>
-    {localDrafts && <div className="btnrow">
+    {localDrafts && <div className="btnrow review-drafts">
       <button className="btn ghost sm" type="button" onClick={event => void saveWorkspaceDraft('review', event.currentTarget)}>Save Review draft</button>
       <button className="btn ghost sm" type="button" onClick={event => void restoreWorkspaceDraft('review', event.currentTarget)}>Restore saved draft</button>
     </div>}
@@ -851,6 +862,7 @@ return <>
         </div>
       </li>
     </ol>
+    <p id="verifyApprovalStatus" className="statusline" role="status" />
     <p id="verifyRerunNotice" className="note info" hidden>Saved workload loaded. Enter a new release label, then select Start load test.</p>
     <ExecutionLocation>
     <div className="verify-launch">
@@ -1233,8 +1245,8 @@ return <>
       <p className="report-question" id="reportQuestion" hidden />
       <h2 className="rpt-hero-title" id="verdictHeadline">Waiting for a finished run…</h2>
       <p className="report-answer" id="reportAnswer" hidden />
-      <aside id="reportFollowUp" className="note info" hidden><strong>Investigate first</strong><p id="reportFollowUpEvidence" /><p id="reportFollowUpAction" /></aside>
       <ul id="reportImpact" className="report-impact" hidden />
+      <aside id="reportFollowUp" className="note info" hidden><strong>Investigate first</strong><p id="reportFollowUpEvidence" /><p id="reportFollowUpAction" /></aside>
       <div className="rpt-hero-sub" id="verdictSub" />
       <a id="reportFailureJump" className="report-failure-jump" href="#reportFailureEvidence" hidden onClick={event => {
         const evidence = document.getElementById('reportFailureEvidence')

@@ -28,17 +28,22 @@ Then open:   http://127.0.0.1:8080
 from __future__ import annotations
 
 import json
+import re
 import threading
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile, Response
+import httpx
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.convertors import Convertor, register_url_convertor
+from instructor.core.exceptions import InstructorRetryException
 from pydantic import BaseModel, Field, ValidationError
 
 from perfagent import __version__, audit, tracing
@@ -46,7 +51,7 @@ from perfagent.analyzer.baseline import compare, metrics_from_snapshot, no_basel
 from perfagent.analyzer.diagnostics import Finding, diagnose
 from perfagent.observability.correlation import correlate
 from perfagent.analyzer.verdict import evaluate_k6_summary
-from perfagent.analyzer.requirements import approved_requirements, requirement_catalog
+from perfagent.analyzer.requirements import TRAFFIC_REF, approved_requirements, requirement_catalog
 from perfagent.analyzer.report_evidence import report_evidence, traffic_delivery
 from perfagent.api import access
 from perfagent.api.access import (
@@ -73,7 +78,10 @@ from perfagent.contracts.artifacts import PlanArtifact
 from perfagent.contracts.load_model import (
     ROW_MODES,
     DataFile,
+    ExecutorOptions,
     LoadModel,
+    RateStage,
+    SuccessCriterion,
     LoadProfileType,
 )
 from perfagent.data import load_data
@@ -83,6 +91,7 @@ from perfagent.dynamize import DYNAMIZE_SYSTEM_PROMPT, DynamizedBody, build_dyna
 from perfagent.evaluation import evaluate_plan, evaluate_report
 from perfagent.generator import generate_script, supported_tools
 from perfagent.generator.catalog import tool_details, tool_info
+from perfagent.guardrails.redaction import redact
 from perfagent.importers import ImportError_, import_endpoints
 from perfagent.logging_config import configure as _configure_logging
 from perfagent.logging_config import get_logger
@@ -97,6 +106,10 @@ from perfagent.plan_summary import (
 )
 from perfagent.planner import PlanRequest, draft_plan
 from perfagent.planner.assumptions import plan_assumptions
+from perfagent.planner.guided_post import (
+    GUIDED_NOTES_PROMPT, GuidedNotesSuggestion, GuidedPost, compile_inputs, ground_notes_suggestion,
+)
+from perfagent.planner.sample_request import sample_request
 from perfagent.planner.diff import diff_dicts
 from perfagent.planner.review import blocking, review_plan
 from perfagent.planner.planner import DraftEndpointMismatch, draft_plan_without_ai
@@ -107,13 +120,13 @@ from perfagent.explorer import ExploreRequest, explore
 from perfagent.transactions import TransactionsRequest, analyse
 from perfagent.providers import build_provider
 from perfagent.request_data import preview_requests
-from perfagent.api.run_checkpoints import checkpoint_run, discard_launch, expired_project_runs, record_launch, saved_checkpoint
+from perfagent.api.run_checkpoints import OWNER_LEASE_SECONDS, checkpoint_run, discard_launch, expired_project_runs, record_launch, saved_checkpoint
 from perfagent.analyzer.capacity import stage_findings
 from perfagent.api.run_inputs import freeze_script, planned_phases, planned_stages, script_workload_version
 from perfagent.api.test_identity import saved_identity
 from perfagent.api.projects import (begin_name_write, check_test_name, is_imported_result_plan, require_project,
                                     router as projects_router)
-from perfagent.db.models import ProjectRow, ReleasePolicyRow, RunCheckpointRow, ScriptSnapshotRow, ScriptVerificationRow
+from perfagent.db.models import ProjectRow, ReleasePolicyRow, RunCheckpointRow, ScriptSnapshotRow, ScriptVerificationRow, WorkspaceDraftRow
 from perfagent.runner import get_run, k6_available, start_run, stop_run
 from perfagent.runner.k6_runner import RunCapacityExceeded
 from perfagent.runner.admission import admission_checks
@@ -284,9 +297,11 @@ def get_traces(limit: int = 100) -> dict:
 
 
 @app.get("/api/runs", **doc("GET", "/api/runs"))
-def list_runs(limit: int = 50, project_id: str | None = None) -> dict:
+def list_runs(limit: int = 50, project_id: str | None = None, include_active: bool = False) -> dict:
     """List past runs (with their saved report) — newest first, for the Runs history."""
     with get_session() as s:
+        # Read checkpoints first so finalizing a report between queries cannot hide the run.
+        active = _active_local_runs(s, project_id) if include_active and not managed_execution_blocked() else []
         query = s.query(RunResultRow)
         if project_id:
             query = query.join(PlanRow, PlanRow.id == RunResultRow.plan_id).filter(PlanRow.project_id == project_id)
@@ -297,7 +312,8 @@ def list_runs(limit: int = 50, project_id: str | None = None) -> dict:
                       .filter(PlanRow.id.in_({r.plan_id for r in rows})).all()) if rows else {}
         runs = []
         for r in rows:
-            execution = json.loads(r.report_json or "{}").get("execution", {})
+            report = json.loads(r.report_json or "{}")
+            execution = report.get("execution", {})
             runs.append({
                 **saved_identity(r, s),
                 "project_id": owners.get(r.plan_id),
@@ -313,13 +329,50 @@ def list_runs(limit: int = 50, project_id: str | None = None) -> dict:
                 "p95_ms": r.p95_ms,
                 "rps": r.rps,
                 "has_report": bool(r.report_json),
+                "status": report.get("status", "finished"),
                 "mode": execution.get("mode", "full"),
             })
+        if include_active:
+            saved_ids = {run["run_id"] for run in runs}
+            return {"runs": runs, "active_runs": [run for run in active if run["run_id"] not in saved_ids]}
         return {"runs": runs}
 
 
 
 
+
+
+def _active_local_runs(session, project_id: str | None) -> list[dict]:
+    query = (
+        session.query(RunCheckpointRow, PlanRow.id, PlanRow.project_id)
+        .join(ScriptRow, ScriptRow.id == RunCheckpointRow.script_id)
+        .join(PlanRow, PlanRow.id == ScriptRow.plan_id)
+    )
+    if project_id:
+        query = query.filter(PlanRow.project_id == project_id)
+    activity = []
+    now = time.time()
+    for checkpoint, plan_id, owner in query.order_by(RunCheckpointRow.updated_at.desc()).limit(100):
+        payload = json.loads(checkpoint.payload_json)
+        metadata = payload.get("metadata", {})
+        live = get_run(checkpoint.run_id)
+        expired = now - checkpoint.updated_at >= OWNER_LEASE_SECONDS
+        if live and live.status in {"starting", "preparing", "running"}:
+            stage = "running" if live.status == "running" else "queued"
+        elif expired:
+            stage = "attention"
+        elif live and live.status in {"finished", "stopped", "error"}:
+            stage = "collecting"
+        else:
+            stage = "running" if payload.get("run_start_ts") else "queued"
+        activity.append({
+            "run_id": checkpoint.run_id, "plan_id": plan_id, "project_id": owner,
+            "created_at": datetime.fromtimestamp(payload.get("started_at", checkpoint.updated_at), timezone.utc).isoformat(),
+            "stage": stage, "mode": metadata.get("mode", "full"), "target": payload.get("target"),
+            "test_name": metadata.get("test_name"), "release_label": metadata.get("release_label"),
+            "environment": metadata.get("environment"),
+        })
+    return activity
 
 
 class SlaProfileBody(BaseModel):
@@ -468,6 +521,252 @@ async def _read_text_upload(file: UploadFile, default: str, extensions: set[str]
     return filename, content
 
 
+_GUIDED_DATA_EXTENSIONS = {".csv", ".tsv", ".txt", ".json", ".jsonl", ".ndjson"}
+
+
+class GuidedNotesBody(BaseModel):
+    notes: str = Field(min_length=1, max_length=4000)
+
+
+@app.post("/api/guided-post/notes", **doc("POST", "/api/guided-post/notes"))
+def suggest_guided_post_notes(body: GuidedNotesBody) -> dict:
+    require_local_execution()
+    if not body.notes.strip():
+        raise HTTPException(422, "Enter test notes first.")
+    try:
+        provider = build_provider()
+    except ValueError:
+        raise HTTPException(503, "AI suggestions are unavailable. You can enter the settings directly.") from None
+    if provider is None:
+        raise HTTPException(503, "AI suggestions are unavailable. You can enter the settings directly.")
+    tracing.set_step("guided_post_notes")
+    try:
+        suggestion = provider.structured(response_model=GuidedNotesSuggestion, system=GUIDED_NOTES_PROMPT, user=body.notes)
+    except (InstructorRetryException, ValidationError, ValueError):
+        raise HTTPException(502, "AI could not read these notes. You can enter the settings directly.") from None
+    return redact(ground_notes_suggestion(body.notes, suggestion).model_dump()).text
+
+
+@app.post("/api/guided-post/columns", **doc("POST", "/api/guided-post/columns"))
+async def guided_post_columns(file: UploadFile) -> dict:
+    require_local_execution()
+    filename, content = await _read_text_upload(file, "data.csv", _GUIDED_DATA_EXTENSIONS)
+    try:
+        dataset = load_data(filename, content)
+    except (ValueError, RecursionError):
+        raise HTTPException(422, "Use a supported data file with valid, consistently named columns.") from None
+    return {"fields": dataset.fields, "row_count": dataset.row_count}
+
+
+def _describe_source(session, project_id, plan_id):
+    if not plan_id:
+        return {}
+    row = session.get(WorkspaceDraftRow, (project_id, f"guided:{plan_id}"))
+    return json.loads(row.payload_json) if row else {}
+
+
+def _describe_files(session, source):
+    return {
+        key: item for key, identifier in source.get("files", {}).items()
+        if (item := session.get(DataFileRow, identifier)) is not None
+    }
+
+
+async def _read_guided_request(design, file_a, file_b, saved_files=None):
+    try:
+        inputs = GuidedPost.model_validate_json(design)
+    except ValidationError as error:
+        message = error.errors(include_input=False)[0]["msg"]
+        raise HTTPException(422, "Check the guided inputs. " + message) from None
+    used = {binding.source for binding in inputs.bindings}
+    files = {key: item for key, item in (saved_files or {}).items() if key in used}
+    for key, file in (("file_a", file_a), ("file_b", file_b)):
+        if file is not None and key in used:
+            files[key] = await _read_text_upload(file, "data.csv", _GUIDED_DATA_EXTENSIONS)
+    try:
+        return inputs, files, *compile_inputs(inputs, files)
+    except (ValueError, RecursionError) as error:
+        detail = str(error) if not isinstance(error, RecursionError) else "The request body or data is nested too deeply."
+        raise HTTPException(422, detail) from None
+
+
+@app.post("/api/describe/import", **doc("POST", "/api/describe/import"))
+async def describe_import(file: UploadFile) -> dict:
+    require_local_execution()
+    filename, content = await _read_text_upload(file, "request.curl", {".curl", ".json", ".yaml", ".yml"})
+    try:
+        result = import_endpoints(filename, content)
+    except (ImportError_, RecursionError):
+        raise HTTPException(422, "Could not parse this cURL command or API specification.") from None
+    if result.source not in {"curl", "openapi"}:
+        raise HTTPException(422, "Choose a cURL command or OpenAPI specification.")
+    if result.source == "curl" and result.warnings:
+        raise HTTPException(422, "Some cURL options change the request and need the advanced editor.")
+    try:
+        base = urlsplit(result.base_url)
+        if base.username is not None or base.password is not None or base.query or base.fragment:
+            raise ValueError
+    except ValueError:
+        raise HTTPException(422, "Use an import target without credentials or query parameters.") from None
+    origin = f"{base.scheme}://{base.netloc}" if base.netloc else ""
+    requests = []
+    for endpoint in result.endpoints[:100]:
+        headers = {key.lower(): value for key, value in endpoint.headers.items()}
+        if (endpoint.method not in {"GET", "POST"} or endpoint.secret_headers or endpoint.query_params
+                or endpoint.files or endpoint.body_format not in {None, "json"}
+                or any(key.lower() not in {"content-type", "accept"} for key in endpoint.headers)
+                or headers.get("accept", "*/*") not in {"*/*", "application/json"}
+                or headers.get("content-type", "application/json").split(";")[0] != "application/json"):
+            continue
+        body = endpoint.example_body
+        safe_body = redact(body).text if body else body
+        requests.append({
+            "method": endpoint.method, "path": base.path.rstrip("/") + endpoint.path, "body": safe_body,
+            "body_redacted": safe_body != body,
+        })
+    if not requests:
+        raise HTTPException(422, "This request needs the advanced editor. Quick import supports GET or JSON POST without credentials, custom headers or query parameters.")
+    return {"target": origin, "requests": requests, "skipped": len(result.endpoints) - len(requests)}
+
+
+@app.post("/api/projects/{project_id}/describe/sample", **doc("POST", "/api/projects/{project_id}/describe/sample"))
+async def describe_sample(
+    project_id: str, design: str = Form(max_length=120_000), confirmed: bool = Form(False),
+    file_a: UploadFile | None = None, file_b: UploadFile | None = None,
+    draft_id: str | None = Form(default=None, max_length=32),
+) -> dict:
+    from starlette.concurrency import run_in_threadpool
+
+    require_local_execution()
+    if not confirmed:
+        raise HTTPException(422, "Confirm before sending one request to the target.")
+    with get_session() as session:
+        project_id = require_project(session, project_id)
+        project = session.get(ProjectRow, project_id)
+        target = json.loads(project.settings_json).get("target_url", "") if project else ""
+        source = _describe_source(session, project_id, draft_id)
+        saved_files = {key: (item.filename, item.content)
+                       for key, item in _describe_files(session, source).items()}
+    inputs, _, request, rows, _ = await _read_guided_request(design, file_a, file_b, saved_files)
+    try:
+        result = await run_in_threadpool(sample_request, inputs, request, rows, target)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    except httpx.HTTPError:
+        raise HTTPException(502, "The sample response could not be read. Check the target before retrying.") from None
+    audit.record("api.sampled", entity="project", entity_id=project_id,
+                 summary=f"One {inputs.method} sample returned HTTP {result['status']}")
+    return result
+
+
+@app.post("/api/projects/{project_id}/guided-post", **doc("POST", "/api/projects/{project_id}/guided-post"))
+async def guided_post(
+    project_id: str, test_name: str = Form(max_length=120), design: str = Form(max_length=120_000),
+    file_a: UploadFile | None = None, file_b: UploadFile | None = None,
+    draft_id: str | None = Form(default=None, max_length=32),
+    base_revision: str | None = Form(default=None, max_length=32),
+) -> dict:
+    require_local_execution()
+    with get_session() as session:
+        require_project(session, project_id)
+        old_files = _describe_files(session, _describe_source(session, project_id, draft_id))
+        saved_files = {key: (item.filename, item.content) for key, item in old_files.items()}
+    inputs, files, request, rows, sources = await _read_guided_request(design, file_a, file_b, saved_files)
+    try:
+        plan = draft_plan_without_ai(request)
+        model = plan.load_model
+        model.test_name = test_name.strip()
+        if not model.test_name:
+            raise ValueError("Enter a test name.")
+        model.guided_post_bindings = sources
+        model.guided_post_revision = uuid.uuid4().hex
+        model.load_profile.arrival_rate = None
+        model.load_profile.executor_options = ExecutorOptions(
+            executor="ramping-arrival-rate", rate_stages=[
+                RateStage(duration_seconds=inputs.ramp_up, target_rate=inputs.rate),
+                RateStage(duration_seconds=inputs.hold, target_rate=inputs.rate),
+                RateStage(duration_seconds=inputs.ramp_down, target_rate=0),
+            ],
+        )
+        model.success_criteria = [SuccessCriterion(
+            text=f"Sustain {inputs.rate} requests/s during the hold phase", links=[TRAFFIC_REF],
+        )]
+        model = LoadModel.model_validate(model.model_dump())
+        evaluation = evaluate_plan(model, request).summary()
+    except ValidationError:
+        raise HTTPException(422, "Check the target, body, load stages, and pass rules.") from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    except RecursionError:
+        raise HTTPException(422, "The request body or dataset is nested too deeply.") from None
+
+    with get_session() as session:
+        begin_name_write(session)
+        project_id = require_project(session, project_id)
+        project = session.get(ProjectRow, project_id)
+        model.environment = json.loads(project.settings_json).get("environment", "") if project else ""
+        previous = (session.query(PlanRow).filter_by(id=draft_id).with_for_update().one_or_none()
+                    if draft_id else None)
+        if draft_id:
+            if previous is None or previous.project_id != project_id:
+                raise HTTPException(404, "Guided draft not found.")
+            old_model = LoadModel.model_validate_json(previous.load_model_json)
+            if old_model.guided_post_bindings is None:
+                raise HTTPException(409, "This test uses advanced planning. Edit it in Review.")
+            if base_revision and base_revision != old_model.guided_post_revision:
+                raise HTTPException(409, "This test changed in another tab. Reopen it before saving.")
+            if old_model.target_base_url == model.target_base_url:
+                model.headers = old_model.headers
+                model.auth = old_model.auth
+            model.script_filename = old_model.script_filename
+            old_source = _describe_source(session, project_id, draft_id)
+            if (old_source.get("design") == inputs.model_dump() and files == saved_files
+                    and model.test_name == old_model.test_name):
+                return {"plan_id": previous.id, "evaluation": evaluation, "unchanged": True}
+        check_test_name(session, project_id, model.test_name, plan_id=draft_id)
+        if rows:
+            dataset = DataFileRow(
+                filename="guided-request-data.json", source_format="json",
+                columns_csv=",".join(sources), row_count=len(rows), content=json.dumps(rows, ensure_ascii=False),
+            )
+            session.add(dataset)
+            session.flush()
+            model.data_file = _attach_data_file(model, dataset, "random")
+        problems = blocking(review_plan(model))
+        if problems:
+            raise HTTPException(422, problems[0].message)
+        row = previous or PlanRow(id=plan.id, project_id=project_id)
+        row.target_base_url = model.target_base_url
+        row.goal = request.goal
+        row.load_model_json = model.model_dump_json()
+        row.review_sources_json = json.dumps(draft_review_sources(request, model))
+        session.add(row)
+        session.flush()
+        source_ids = {}
+        for key, (filename, content) in files.items():
+            if key in saved_files and saved_files[key] == (filename, content):
+                source_ids[key] = old_files[key].id
+                continue
+            dataset = load_data(filename, content)
+            source_file = DataFileRow(
+                filename=filename, source_format=dataset.source_format,
+                columns_csv=",".join(dataset.fields), row_count=dataset.row_count, content=content,
+            )
+            session.add(source_file)
+            session.flush()
+            source_ids[key] = source_file.id
+        session.merge(WorkspaceDraftRow(project_id=project_id, draft_key=f"guided:{row.id}",
+                                       payload_json=json.dumps({"design": inputs.model_dump(), "files": source_ids})))
+        review_draft = session.get(WorkspaceDraftRow, (project_id, f"review:{row.id}"))
+        if review_draft is not None:
+            session.delete(review_draft)
+        session.commit()
+        plan_id = row.id
+    audit.record("plan.updated" if draft_id else "plan.created", entity="plan", entity_id=plan_id,
+                 target=model.target_base_url, summary="Saved Describe revision" if draft_id else "Saved Describe plan")
+    return {"plan_id": plan_id, "evaluation": evaluation}
+
+
 @app.post("/api/data", **doc("POST", "/api/data"))
 async def upload_data(file: UploadFile) -> dict:
     """Upload a test-data file (CSV/TSV/TXT/JSON/JSONL). Parse + validate + store.
@@ -591,6 +890,7 @@ def create_plan(request: PlanRequest) -> dict:
         provider = None  # no AI configured: draft from the supplied requests only
 
     tracing.set_step("plan")
+    used_fallback = False
     kept = request.explored_journeys or ([request.explored_journey] if request.explored_journey else None)
     if kept:
         # Journeys learned by exploring the API (and split into transactions): keep them exactly.
@@ -617,6 +917,10 @@ def create_plan(request: PlanRequest) -> dict:
             plan = draft_plan(request, provider)
         except DraftEndpointMismatch as exc:
             raise HTTPException(422, str(exc)) from exc
+        except InstructorRetryException:
+            plan = draft_plan_without_ai(request)
+            provider = None
+            used_fallback = True
     plan.load_model.test_name = request.test_name.strip() or plan.load_model.test_name
     review_sources = draft_review_sources(request, plan.load_model)
     redaction_counts = (getattr(provider, "last_redaction_counts", {}) or {}) if provider else {}
@@ -644,6 +948,7 @@ def create_plan(request: PlanRequest) -> dict:
                  target=plan.load_model.target_base_url,
                  summary=(f"Drafted a plan from {len(kept)} explored journey(s)" if kept
                           else f"AI drafted a plan with {len(plan.load_model.scenarios)} scenario(s)" if provider
+                          else "Drafted from supplied requests after AI drafting failed" if used_fallback
                           else "Drafted a plan from the supplied requests (no AI provider configured)"),
                  tokens=_u.get("total_tokens", 0), cost_usd=_u.get("cost_usd", 0.0))
 
@@ -659,7 +964,8 @@ def create_plan(request: PlanRequest) -> dict:
         "review_sources": review_sources,
         "guardrail": _summarize_redactions(redaction_counts),
         "evaluation": plan_eval,
-        "rationale": _plan_rationale(plan.load_model),
+        "rationale": ("AI drafting did not complete. PerfAgent used the requests and workload you supplied. "
+                      if used_fallback else "") + _plan_rationale(plan.load_model),
         "assumptions": plan_assumptions(request, plan.load_model, "ai" if provider else "rules"),
         "findings": [finding.to_dict() for finding in review_plan(plan.load_model)],
         "usage": _usage_summary(provider) if provider else {},
@@ -840,7 +1146,17 @@ def request_preview(body: RequestPreviewBody) -> dict:
         if body.data_row_mode:
             model.data_file = model.data_file.model_copy(
                 update={"row_mode": _row_mode(body.data_row_mode)})
-    return preview_requests(model, rows, samples=body.samples)
+    if model.guided_post_bindings is not None:
+        # Guided previews show representative values without returning uploaded cells.
+        rows = [
+            {key: False if type(value) is bool else index + 1 if type(value) in (int, float)
+             else f"<sample {index + 1}>" for key, value in row.items()}
+            for index, row in enumerate(rows[:body.samples])
+        ]
+    result = preview_requests(model, rows, samples=body.samples)
+    if model.guided_post_bindings is not None:
+        return redact(result).text
+    return result
 
 
 @app.post("/api/plan/{plan_id}/generate", **doc("POST", "/api/plan/{plan_id}/generate"))
@@ -859,9 +1175,15 @@ def generate(plan_id: str, body: GenerateBody) -> dict:
             raise HTTPException(409, "This test only holds an imported k6 result and has no request plan. "
                                      "Create a test to plan and run load.")
 
-        model = body.load_model or LoadModel.model_validate_json(row.load_model_json)
+        saved_model = LoadModel.model_validate_json(row.load_model_json)
+        model = body.load_model or saved_model
+        if saved_model.guided_post_revision and model.guided_post_revision != saved_model.guided_post_revision:
+            raise HTTPException(409, "This draft changed. Reopen Review before approving.")
+        if saved_model.guided_post_bindings is not None and body.tool != "k6":
+            raise HTTPException(422, "Guided POST plans use k6.")
+        model.guided_post_bindings = saved_model.guided_post_bindings
         model.test_name = model.test_name.strip()
-        saved_name = json.loads(row.load_model_json).get("test_name") or ""
+        saved_name = saved_model.test_name
         if row.project_id not in (None, "legacy") and saved_name.strip() and not model.test_name.strip():
             raise HTTPException(400, "Enter a test name before approving the plan.")
         previous_name = saved_name or row.goal
@@ -926,6 +1248,10 @@ def generate(plan_id: str, body: GenerateBody) -> dict:
             s.add(script_row)
             s.flush()
             s.add(frozen)
+        if model.guided_post_revision:
+            review_draft = s.get(WorkspaceDraftRow, (row.project_id, f"review:{row.id}"))
+            if review_draft is not None:
+                s.delete(review_draft)
         s.commit()
 
         audit.record("plan.approved", entity="plan", entity_id=plan_id,
@@ -1021,6 +1347,21 @@ def get_plan(plan_id: str) -> dict:
             raise HTTPException(status_code=404, detail="plan not found")
         model = LoadModel.model_validate_json(row.load_model_json)
         ai_draft = LoadModel.model_validate_json(row.ai_draft_json) if row.ai_draft_json else None
+        scripts = _plan_script_versions(s, row)
+        latest = next((item for item in reversed(scripts) if item["mode"] != "smoke"), None)
+        snapshot = s.get(ScriptSnapshotRow, latest["script_id"]) if latest and model.guided_post_revision else None
+        approval_pending = bool(snapshot and model.guided_post_revision !=
+                                json.loads(snapshot.load_model_json).get("guided_post_revision"))
+        source = _describe_source(s, row.project_id, row.id) if model.guided_post_revision else {}
+        draft_row = s.get(WorkspaceDraftRow, (row.project_id, f"review:{row.id}")) if source else None
+        review_draft = json.loads(draft_row.payload_json) if draft_row else None
+        if review_draft and review_draft.get("model", {}).get("guided_post_revision") != model.guided_post_revision:
+            review_draft = None
+        describe = ({
+            "design": source["design"],
+            "files": {key: {"filename": item.filename, "fields": load_data(item.filename, item.content).fields,
+                            "row_count": item.row_count} for key, item in _describe_files(s, source).items()},
+        } if source else None)
         return {
             "plan_id": row.id,
             "project_id": row.project_id,
@@ -1030,7 +1371,10 @@ def get_plan(plan_id: str) -> dict:
             "ai_draft": ai_draft.model_dump(mode="json") if ai_draft else None,
             "changes_from_ai_draft": diff_dicts(ai_draft, model) if ai_draft else [],
             "review_sources": json.loads(row.review_sources_json) if row.review_sources_json else None,
-            "scripts": _plan_script_versions(s, row),
+            "scripts": scripts,
+            "approval_pending": approval_pending,
+            "describe": describe,
+            "review_draft": review_draft,
         }
 
 
@@ -1056,6 +1400,21 @@ class PreflightBody(BaseModel):
     script_id: str | None = None
     data_file_id: str | None = None
     headers: dict[str, str] | None = None
+    expected_plan_revision: str | None = Field(default=None, max_length=32)
+
+
+def _check_execution_revision(session, script, saved, expected: str | None):
+    if expected is None:
+        return
+    plan = session.get(PlanRow, script.plan_id) if script else None
+    latest = next((item for item in reversed(_plan_script_versions(session, plan))
+                   if item["mode"] != "smoke"), None) if plan else None
+    draft = session.get(WorkspaceDraftRow, (plan.project_id, f"review:{plan.id}")) if plan else None
+    pending_review = draft and json.loads(draft.payload_json).get("model", {}).get("guided_post_revision") == expected
+    if (plan is None or saved is None or pending_review or latest is None or latest["script_id"] != script.id
+            or json.loads(plan.load_model_json).get("guided_post_revision") != expected
+            or json.loads(saved.load_model_json).get("guided_post_revision") != expected):
+        raise HTTPException(409, "This test has a newer plan or script. Open the current revision before running.")
 
 
 @app.post("/api/explore", **doc("POST", "/api/explore"))
@@ -1080,6 +1439,7 @@ def api_preflight(body: PreflightBody) -> dict:
             if saved is None:
                 raise HTTPException(400, "No frozen plan for this script. Validate the imported script instead.")
             script = s.get(ScriptRow, body.script_id)
+            _check_execution_revision(s, script, saved, body.expected_plan_revision)
             metadata = json.loads(saved.metadata_json)
             model = LoadModel.model_validate_json(saved.load_model_json)
             if not metadata.get("generated") and model.scenarios[0].name == "uploaded":
@@ -1360,6 +1720,7 @@ class RunOptions(BaseModel):
     smoke: bool = False
     baseline_id: str | None = None
     release_label: str = Field(default="", max_length=100)
+    expected_plan_revision: str | None = Field(default=None, max_length=32)
 
 
 @app.post("/api/scripts/{script_id}/run", **doc("POST", "/api/scripts/{script_id}/run"))
@@ -1374,6 +1735,7 @@ def run_script(script_id: str, body: RunOptions | None = None) -> dict:
         if row.tool != "k6":
             raise HTTPException(400, "Live execution currently supports k6 scripts only.")
         saved = s.get(ScriptSnapshotRow, row.id)
+        _check_execution_revision(s, row, saved, body.expected_plan_revision)
         if saved is None:
             plan = s.get(PlanRow, row.plan_id)
             if plan is None:
@@ -1812,8 +2174,11 @@ def run_report_download(run_id: str) -> HTMLResponse:
         execution=payload.get("execution"), status=payload.get("status"),
         samples=payload.get("samples"), logs=payload.get("logs"), release_readiness=payload.get("release_readiness"),
         server_metrics=(payload.get("diagnostics") or {}).get("server_metrics"))
+    test_name = (payload.get("execution") or {}).get("test_name") or ""
+    name = re.sub(r"[^a-z0-9]+", "-", test_name.lower())[:60].strip("-") or "report"
+    reference = re.sub(r"[^a-zA-Z0-9_-]", "", row.id if row is not None else run_id)[:12]
     return HTMLResponse(report_html, headers={
-        "Content-Disposition": f'attachment; filename="report_{run_id[:8]}.html"',
+        "Content-Disposition": f'attachment; filename="perfagent-{name}-{reference}.html"',
         "Cache-Control": "no-store"})
 
 

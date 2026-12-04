@@ -119,7 +119,7 @@ def _apply_endpoint_inputs(model: LoadModel, request: PlanRequest) -> None:
             if endpoint.example_body is not None:
                 step.body = endpoint.example_body
             if endpoint.assertions is not None:
-                step.assertions = endpoint.assertions
+                step.assertions = [check.model_copy(deep=True) for check in endpoint.assertions]
             _apply_body_inputs(step, endpoint)
 
 
@@ -158,7 +158,8 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
         journey.steps = [
             steps[(endpoint.method, endpoint.path)].model_copy(update={
                 **({"body": endpoint.example_body} if endpoint.example_body is not None else {}),
-                **({"assertions": endpoint.assertions} if endpoint.assertions is not None else {}),
+                **({"assertions": [check.model_copy(deep=True) for check in endpoint.assertions]}
+                   if endpoint.assertions is not None else {}),
             })
             for endpoint in request.endpoints
         ]
@@ -199,7 +200,7 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
     if request.thresholds is None:
         _sanitize_thresholds(model)
     else:
-        model.thresholds = request.thresholds
+        model.thresholds = [rule.model_copy(deep=True) for rule in request.thresholds]
 
     # 5. Auto-add the Authorization header when an auth token is captured.
     caps = _captured_vars(model)
@@ -234,7 +235,10 @@ def draft_plan(request: PlanRequest, provider: LLMProvider) -> PlanArtifact:
                                     user=user + feedback)
         actual = {step for scenario in model.scenarios for step in _step_signature(scenario)}
         if actual == expected:
-            return PlanArtifact(load_model=_apply_deterministic_controls(model, request))
+            model = _apply_deterministic_controls(model, request)
+            for scenario, weight in zip(model.scenarios, model.normalised_weights(), strict=True):
+                scenario.weight = weight
+            return PlanArtifact(load_model=model)
         missing = ", ".join(f"{method} {path}" for method, path in sorted(expected - actual))
         unexpected = ", ".join(f"{method} {path}" for method, path in sorted(actual - expected))
         feedback = f"\nEndpoint coverage mismatch. Missing: {missing or 'none'}. Unexpected: {unexpected or 'none'}."

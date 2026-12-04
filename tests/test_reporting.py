@@ -103,7 +103,7 @@ def test_report_leads_with_saved_explanation_and_orders_breaches_first():
     )
     assert html.index("What happened") < html.index("p95 reached 420 ms.") < html.index("Threshold results")
     assert html.index("<td>p95_ms</td>") < html.index("<td>error_rate</td>")
-    assert "12.8 / 15" in html
+    assert "goal 15 req/s across the run · measured 12.80 req/s" in html
     assert '<h2 id="traffic-delivery">Traffic delivery</h2>' in html
     assert "<td>15 req/s</td><td>12.8 req/s</td><td>2.2 req/s</td>" in html
     assert "<td>15</td><td>12.8</td><td>420</td><td>Unavailable</td>" in html
@@ -272,7 +272,8 @@ def test_ci_and_local_reports_agree_on_business_failures(failed, status, headlin
                                   narrative=Narrative(headline="Checkout", summary="Checkout run."), **payload)
         assert headline in html
         if failed:
-            assert "2 of 10 requests failed." in html and "2 of 10 requests failed." in evidence["reasons"]
+            impact = next(reason for reason in evidence["reasons"] if reason.startswith("2 of 10 requests failed"))
+            assert impact in html
     for metric in ("http_req_failed", "errors"):
         del metrics[metric]["passes"]
     sparse, _, _ = parse_ci_summary(json.dumps({"metrics": metrics}).encode())

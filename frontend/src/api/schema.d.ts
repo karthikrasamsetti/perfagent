@@ -1877,8 +1877,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List past runs
-         * @description Runs that have a saved report, newest first.
+         * List saved runs and optionally active runs
+         * @description Returns saved reports, newest first. In local mode, include_active adds run checkpoints in the same project scope.
          *
          *     **Access level:** `read` — only reads stored data.
          */
@@ -2001,6 +2001,118 @@ export interface paths {
          *     **Access level:** `write` — creates or changes stored data.
          */
         post: operations["create_next_experiment_api_runs__result_id__next_experiment_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/guided-post/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest settings from test notes
+         * @description Extracts possible response and workload settings from redacted notes for the tester to confirm.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         *
+         *     **Uses AI:** yes — spends tokens; inputs are redacted first.
+         */
+        post: operations["suggest_guided_post_notes_api_guided_post_notes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/guided-post/columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Inspect a guided dataset
+         * @description Validates a data file and returns only column names and a row count.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["guided_post_columns_api_guided_post_columns_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/describe/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a cURL command or OpenAPI specification
+         * @description Parses a request locally without sending target traffic.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        post: operations["describe_import_api_describe_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/describe/sample": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send one confirmed request
+         * @description Sends one request to the configured loopback project target and reports HTTP status and JSON field names.
+         *
+         *     **Access level:** `run` — sends real requests or load to the system under test.
+         */
+        post: operations["describe_sample_api_projects__project_id__describe_sample_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/guided-post": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft a guided POST test
+         * @description Compiles explicit request fields and optional datasets into a local draft for approval. Sends no traffic.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["guided_post_api_projects__project_id__guided_post_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2778,6 +2890,47 @@ export interface components {
             /** Publisher */
             publisher: string;
         };
+        /** Body_describe_import_api_describe_import_post */
+        Body_describe_import_api_describe_import_post: {
+            /** File */
+            file: string;
+        };
+        /** Body_describe_sample_api_projects__project_id__describe_sample_post */
+        Body_describe_sample_api_projects__project_id__describe_sample_post: {
+            /** Design */
+            design: string;
+            /**
+             * Confirmed
+             * @default false
+             */
+            confirmed?: boolean;
+            /** File A */
+            file_a?: string | null;
+            /** File B */
+            file_b?: string | null;
+            /** Draft Id */
+            draft_id?: string | null;
+        };
+        /** Body_guided_post_api_projects__project_id__guided_post_post */
+        Body_guided_post_api_projects__project_id__guided_post_post: {
+            /** Test Name */
+            test_name: string;
+            /** Design */
+            design: string;
+            /** File A */
+            file_a?: string | null;
+            /** File B */
+            file_b?: string | null;
+            /** Draft Id */
+            draft_id?: string | null;
+            /** Base Revision */
+            base_revision?: string | null;
+        };
+        /** Body_guided_post_columns_api_guided_post_columns_post */
+        Body_guided_post_columns_api_guided_post_columns_post: {
+            /** File */
+            file: string;
+        };
         /** Body_import_ci_result_api_projects__project_id__ci_results_post */
         Body_import_ci_result_api_projects__project_id__ci_results_post: {
             /** File */
@@ -3347,6 +3500,11 @@ export interface components {
             /** Git Token */
             git_token?: string | null;
         };
+        /** GuidedNotesBody */
+        GuidedNotesBody: {
+            /** Notes */
+            notes: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3413,6 +3571,14 @@ export interface components {
             /** Thresholds */
             thresholds?: components["schemas"]["Threshold"][];
             data_file?: components["schemas"]["DataFile"] | null;
+            /** Guided Post Bindings */
+            guided_post_bindings?: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            } | null;
+            /** Guided Post Revision */
+            guided_post_revision?: string | null;
             /** Success Criteria */
             success_criteria?: components["schemas"]["SuccessCriterion"][];
             /** Test Intent */
@@ -3597,6 +3763,8 @@ export interface components {
             headers?: {
                 [key: string]: string;
             } | null;
+            /** Expected Plan Revision */
+            expected_plan_revision?: string | null;
         };
         /** ProjectBody */
         ProjectBody: {
@@ -3702,6 +3870,8 @@ export interface components {
              * @default
              */
             release_label?: string;
+            /** Expected Plan Revision */
+            expected_plan_revision?: string | null;
         };
         /** Sample */
         Sample: {
@@ -7454,6 +7624,7 @@ export interface operations {
             query?: {
                 limit?: number;
                 project_id?: string | null;
+                include_active?: boolean;
             };
             header?: never;
             path?: never;
@@ -7461,7 +7632,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description `runs`. */
+            /** @description `runs` and optional `active_runs`. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7654,6 +7825,185 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    suggest_guided_post_notes_api_guided_post_notes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuidedNotesBody"];
+            };
+        };
+        responses: {
+            /** @description Optional suggested settings and one clarification question. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    guided_post_columns_api_guided_post_columns_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_guided_post_columns_api_guided_post_columns_post"];
+            };
+        };
+        responses: {
+            /** @description `fields` and `row_count`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    describe_import_api_describe_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_describe_import_api_describe_import_post"];
+            };
+        };
+        responses: {
+            /** @description A target and supported requests. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    describe_sample_api_projects__project_id__describe_sample_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_describe_sample_api_projects__project_id__describe_sample_post"];
+            };
+        };
+        responses: {
+            /** @description Status, elapsed milliseconds, masked request and response previews, and response field names. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    guided_post_api_projects__project_id__guided_post_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_guided_post_api_projects__project_id__guided_post_post"];
+            };
+        };
+        responses: {
+            /** @description `plan_id` and `evaluation`. */
             200: {
                 headers: {
                     [name: string]: unknown;

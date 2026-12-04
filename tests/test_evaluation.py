@@ -104,7 +104,7 @@ def _verdict():
 
 
 def test_faithful_report_passes():
-    text = ("The test passed. 220 requests at 2.49 requests/sec, 0.00% errors, "
+    text = ("The test passed. k6 recorded 220 requests at 2.49 requests/sec, 0.00% errors, "
             "p95 latency 1.67 ms, well under the 500 ms threshold.")
     ev = evaluate_report(text, _snapshot(), _verdict())
     assert ev.grounded
@@ -123,3 +123,38 @@ def test_percentile_labels_allowed():
     text = "We report p50, p90, p95 and p99 percentiles."
     ev = evaluate_report(text, _snapshot(), _verdict())
     assert ev.grounded  # 50/90/95/99 are always-ok labels
+
+
+def test_report_distinguishes_observed_http_status_and_hypotheses():
+    snapshot = _snapshot() | {"per_endpoint": [{"status_codes": {"429": 22}}]}
+    text = "HTTP 429 occurred in 22 requests. Investigate whether throttling was caused by an application limit."
+    assert evaluate_report(text, snapshot, _verdict()).grounded
+    unsupported = evaluate_report("HTTP 500 occurred. The root cause was CPU saturation.", snapshot, _verdict())
+    assert unsupported.unsupported_claims == ["Unobserved HTTP status 500", "A cause was stated as proven"]
+    assert not unsupported.grounded
+
+
+def test_report_replaces_unsupported_narration_and_preserves_missing_metrics():
+    from perfagent.analyzer import narrate
+
+    class Provider:
+        def structured(self, *, response_model, user, **_):
+            assert "Latency p95: unavailable" in user
+            assert "Error rate: unavailable" in user
+            return response_model(headline="Test completed", summary="HTTP 500 was caused by CPU saturation.")
+
+    report = narrate("https://example.test", {"requests": 220}, {"overall_passed": None}, Provider())
+    assert "Requests recorded: 220" in report.summary
+    assert "p95 latency: unavailable" in report.summary
+    assert "saturation" not in report.summary
+
+
+def test_report_cannot_turn_missing_measurements_into_zero():
+    result = evaluate_report("p95 latency was 0 ms. There were 0% errors.", {"latency": {}}, _verdict())
+    assert result.unsupported_claims == ["p95 latency was unavailable", "Error rate was unavailable"]
+
+
+def test_report_cannot_override_the_computed_verdict():
+    result = evaluate_report("The test passed.", _snapshot(), {"overall_passed": False})
+    assert not result.grounded
+    assert result.unsupported_claims == ["The stated test outcome differs from the computed verdict"]

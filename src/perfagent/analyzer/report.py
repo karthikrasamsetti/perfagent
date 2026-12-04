@@ -308,8 +308,6 @@ def render_report_html(
         )
 
     throughput = cell(evidence["metrics"]["rps"])
-    if evidence["metrics"]["target_rps"] is not None:
-        throughput += " / " + cell(evidence["metrics"]["target_rps"])
     planned_rate = execution.get("planned_iteration_rate")
     rate_note = ""
     if not execution.get("script_edited") and planned_rate is not None:

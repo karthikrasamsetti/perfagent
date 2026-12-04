@@ -1,4 +1,5 @@
 import { Icon } from '../components/Icon'
+import { DashboardActiveRuns } from '../components/DashboardActiveRuns'
 import { TestDecisions } from '../components/TestDecisions'
 import { useState, type CSSProperties } from 'react'
 import { initializeDisabled } from '../components/initializeDisabled'
@@ -22,6 +23,7 @@ return <>
   </div>
   <button className="btn ghost sm" id="openRunComparison" type="button" onClick={() => openRunComparison()}>Compare runs</button>
 </header>
+<DashboardActiveRuns />
 <div className="dashboard-audience">
   <AudienceTabs />
   <div className="field sr-only">

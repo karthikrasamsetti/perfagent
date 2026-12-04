@@ -54,19 +54,21 @@ def _verdict_word(passed) -> str:
     return "INCONCLUSIVE"
 
 
+def _measured(value, unit: str = "", *, percent: bool = False) -> str:
+    if value is None:
+        return "unavailable"
+    return f"{value:.2%}" if percent else f"{value}{unit}"
+
+
 def _facts_block(target: str, snapshot: dict, verdict: dict) -> str:
-    lat = snapshot.get("latency", {})
+    lat = snapshot.get("latency") or {}
     lines = [
         f"Target: {target}",
-        f"Total requests: {snapshot.get('requests', 0)}",
-        f"Failed requests: {snapshot.get('failed', 'unavailable')}",
-        f"Error rate: {snapshot.get('error_rate', 0) * 100:.2f}%",
-        f"Throughput: {snapshot.get('rps', 0)} requests/sec",
-        f"Latency avg: {lat.get('avg_ms', 0)} ms",
-        f"Latency p50: {lat.get('p50_ms', 0)} ms",
-        f"Latency p95: {lat.get('p95_ms', 0)} ms",
-        f"Latency p99: {lat.get('p99_ms', 0)} ms",
-        f"Latency max: {lat.get('max_ms', 0)} ms",
+        f"Total requests: {_measured(snapshot.get('requests'))}",
+        f"Failed requests: {_measured(snapshot.get('failed'))}",
+        f"Error rate: {_measured(snapshot.get('error_rate'), percent=True)}",
+        f"Throughput: {_measured(snapshot.get('rps'), ' requests/sec')}",
+        *(f"Latency {label}: {_measured(lat.get(label + '_ms'), ' ms')}" for label in ("avg", "p50", "p95", "p99", "max")),
         "",
         f"Overall verdict: {_verdict_word(verdict.get('overall_passed'))}",
         "Threshold checks:",
@@ -103,10 +105,10 @@ def _facts_block(target: str, snapshot: dict, verdict: dict) -> str:
 
 def _fallback_narrative(target: str, snapshot: dict, verdict: dict) -> Narrative:
     passed = verdict.get("overall_passed")
-    lat = snapshot.get("latency", {})
-    reqs = snapshot.get("requests", 0)
-    err = snapshot.get("error_rate", 0) * 100
-    p95 = lat.get("p95_ms", 0)
+    lat = snapshot.get("latency") or {}
+    reqs = _measured(snapshot.get("requests"))
+    err = _measured(snapshot.get("error_rate"), percent=True)
+    p95 = _measured(lat.get("p95_ms"), " ms")
 
     if passed is True:
         headline = f"The test PASSED: {target} met all performance thresholds."
@@ -115,10 +117,7 @@ def _fallback_narrative(target: str, snapshot: dict, verdict: dict) -> Narrative
     else:
         headline = f"The test ran against {target}; no thresholds were evaluable."
 
-    summary = (
-        f"The system handled {reqs} requests with a {err:.2f}% error rate and a "
-        f"95th-percentile latency of {p95} ms. "
-    )
+    summary = (f"Requests recorded: {reqs}. Error rate: {err}. p95 latency: {p95}. ")
     if snapshot.get("traffic_objective"):
         summary += snapshot["traffic_objective"] + " "
     checks = verdict.get("checks", [])
@@ -175,8 +174,14 @@ def narrate(
         + facts
     )
     try:
-        return provider.structured(response_model=Narrative, system=_SYSTEM, user=user)
+        narrative = provider.structured(response_model=Narrative, system=_SYSTEM, user=user)
     except Exception:  # noqa: BLE001
         if not fallback_on_error:
             raise
         return _fallback_narrative(target, snapshot, verdict)
+    from perfagent.evaluation import evaluate_report
+
+    text = " ".join([narrative.headline, narrative.summary, *narrative.observations, *narrative.recommendations])
+    if not evaluate_report(text, snapshot, verdict).grounded:
+        return _fallback_narrative(target, snapshot, verdict)
+    return narrative

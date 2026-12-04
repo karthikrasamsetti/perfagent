@@ -11,7 +11,7 @@ const runs=[
  {run_id:'other-project-run',plan_id:'plan-d',project_id:'project-b',created_at:'2026-11-19T12:00:00',target:'https://payment.test',verdict:'pass',p95_ms:100,requests:100,test_name:'Hidden payment test'}];
 const chartSnapshot=require('../frontend/src/design/runChartFixture.json').snapshot;
 const report={run_id:'original-a',plan_id:'plan-a',script_id:'script-a',target:'https://example.test',execution:{test_name:'Product browsing',script_name:'products.js',endpoint_summary:'GET /products'},verdict:{overall_passed:true,checks:[{metric:'p95_ms',step:'Product search',op:'<',target:130,actual:110,passed:true},{metric:'p95_ms',op:'<=',target:150,actual:120,passed:true}]},narrative:{headline:'The run met its k6 thresholds',summary:'Product browsing sustained its request target. Tail latency rose during steady load and exceeded the release budget.',observations:[],recommendations:[]},snapshot:{...chartSnapshot,requests:100,error_rate:.01,rps:20,latency:{p95_ms:120,p99_ms:149,avg_ms:81}},logs:['fixture log'],
- evidence:{failure_follow_up:{endpoint:'Product search',signal:'HTTP 429',count:1,action:'Repeat with a lower arrival rate.'},requirements:[{id:'search-p95',scope:'Product search',requirement:'p95 latency',limit:'< 130 ms',measured:'110 ms',result:'Met'}],question:{intent:'peak',label:'Peak event',question:'Will we handle the planned peak?'},success_criteria_summary:'1 of 2 met · 1 not met',success_criteria:[
+ evidence:{stakeholder_summary:{headline:'Release blocked',tone:'fail',reasons:['Target met · goal 20 req/s during the 30 s steady state · measured 20.10 req/s.','“results exists” failed in 3 of 100 evaluations.']},failure_follow_up:{endpoint:'Product search',signal:'HTTP 429',count:1,action:'Repeat with a lower arrival rate.'},requirements:[{id:'search-p95',scope:'Product search',requirement:'p95 latency',limit:'< 130 ms',measured:'110 ms',result:'Met'}],question:{intent:'peak',label:'Peak event',question:'Will we handle the planned peak?'},success_criteria_summary:'1 of 2 met · 1 not met',success_criteria:[
   {text:'Product search p95 under 150 ms',result:'Met',evidence:[{id:'r1',description:'GET /products · p95 < 150 ms',measured:'120 ms',result:'Met'}]},
   {text:'Search returns <b>results</b>',result:'Not met',evidence:[{id:'r2',description:'GET /products · results exists',measured:'97% passed (3 of 100 failed)',result:'Breached'}]}],
   next_experiment:{kind:'find_headroom',title:'Find the headroom above 20 req/s',why:'Every stage up to 20 req/s met your requirements.',unit:'req/s',loads:[30,40]},
@@ -32,10 +32,10 @@ const releaseComparison={baseline:releaseSeries,candidate:candidateSeries,phases
  endpoints:[{name:'<img src=x onerror=alert(1)>',baseline_ms:100,candidate_ms:120}],
  baseline_metrics:{p95_ms:100,rps:20,error_percent:0},candidate_metrics:{p95_ms:120,rps:21,error_percent:0}};
 let savedReleasePolicy, fixtureRunStarts=0;
-const profiles={},slaProfiles=[],workspaceDrafts=new Map();let lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],pending=new Map();let sequence=0;
+const profiles={},slaProfiles=[],workspaceDrafts=new Map();let guidedMultipart,guidedName='Guided sample',describeSamples=0,describeSampleFailure=false,lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],pending=new Map();let sequence=0;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 let showScriptHistoryFixture=false;
-let dashboardRequests=0, dashboardDelay=0;
+let dashboardRequests=0, dashboardDelay=0, homeRunStage=null;
 let githubConnected=true;
 let githubAppAvailable=false;
 let savedGitHubToken=false;
@@ -63,6 +63,27 @@ async function main(){
    res.end(JSON.stringify({...report,project_id:'project-a',status:'finished',execution:{...report.execution,
      source:'ci_summary',mode:'external',environment:'qa',release_label:'ci-v2',
      pipeline_url:'https://dev.azure.com/example/project/_build/results?buildId=10'}}));
+   return;
+  }
+  if(pathname==='/api/describe/import'&&req.method==='POST'){
+   res.setHeader('Content-Type','application/json');
+   res.end(JSON.stringify({target:'http://fixture.test',requests:[{method:'POST',path:'/orders',body:{reference:''}}],skipped:0}));
+   return;
+  }
+  if(pathname==='/api/projects/project-a/describe/sample'&&req.method==='POST'){
+   let raw='';for await(const chunk of req)raw+=chunk;
+   if(raw.includes('name="confirmed"')&&raw.includes('true'))describeSamples++;
+   res.setHeader('Content-Type','application/json');
+   if(describeSampleFailure){res.statusCode=502;res.end(JSON.stringify({detail:'The sample target could not be reached.'}));return;}
+   res.end(JSON.stringify({status:201,elapsed_ms:4,response_fields:['id'],
+    request_preview:{method:'POST',path:'/orders',body:{reference:'[masked]'}},response_preview:{id:'[masked]'}}));
+   return;
+  }
+  if(pathname==='/api/projects/project-a/guided-post'&&req.method==='POST'){
+   guidedMultipart='';for await(const chunk of req)guidedMultipart+=chunk;
+   guidedName=/name="test_name"\r\n\r\n([^\r\n]+)/.exec(guidedMultipart)?.[1]||guidedName;
+   res.setHeader('Content-Type','application/json');
+   res.end(JSON.stringify({plan_id:'guided-post',evaluation:{grounded:true,passed:9,total:9}}));
    return;
   }
   if(pathname==='/api/import-endpoints'&&req.method==='POST'){
@@ -134,7 +155,7 @@ async function main(){
     const step=steps.find(item=>(body.text||'').toLowerCase().includes((item.name||'').toLowerCase()));
     data={links:step&&status&&(step.assertions||[]).some(check=>check.kind==='status'&&check.value===status[1])?['check:'+step.name+':status eq '+status[1]]:[]};
   }else if(p==='/api/request-preview'){
-   data={steps:[]};
+   data={steps:body.load_model?.guided_post_bindings? [{requests:[{method:'POST',url:'http://fixture.test/orders',body:{reference:'example-uuid'}}]}]:[]};
   }else if(p==='/api/plan/named-plan/generate'){
    lastGenerateRequest=body;res.statusCode=409;data={detail:'Fixture: generation request recorded.'};
   }else if(p==='/api/transactions'){
@@ -187,16 +208,30 @@ async function main(){
   else if(p==='/api/plans/plan-a/github-actions/42/import')data={run_id:'saved-a',project_id:'project-a'};
   else if(p.startsWith('/api/plans/')){
    const planId=p.split('/')[3],run=runs.find(r=>r.plan_id===planId);
-   if(run)data={plan_id:planId,project_id:run.project_id,target:run.target,goal:run.test_name,scripts:[],load_model:{test_name:run.test_name,target_base_url:run.target,scenarios:[{name:'Browse',weight:1,steps:[{name:'Products',method:'GET',path:'/products'}],think_time:{min_seconds:1,max_seconds:2}}],load_profile:{type:'ramp',stages:[{duration_seconds:30,target_users:3}]},thresholds:[]}};
+   if(planId==='guided-post')data={plan_id:planId,project_id:'project-a',scripts:[],load_model:{
+    test_name:guidedName,target_base_url:'http://fixture.test',guided_post_bindings:{},
+    scenarios:[{name:'Order',weight:1,steps:[{name:'Submit order',method:'POST',path:'/orders',
+      body:{reference:'${uuid}'},assertions:[{kind:'json_path',op:'exists',path:'id'}]}]}],
+    load_profile:{type:'ramp',target_request_rate:1,pre_allocated_vus:5,stages:[{duration_seconds:20,target_users:5}],
+      executor_options:{executor:'ramping-arrival-rate',rate_stages:[{duration_seconds:5,target_rate:1},{duration_seconds:10,target_rate:1},{duration_seconds:5,target_rate:0}]}},
+    thresholds:[{metric:'p95_ms',op:'<=',value:500}],
+   }};
+   else if(run)data={plan_id:planId,project_id:run.project_id,target:run.target,goal:run.test_name,scripts:[],load_model:{test_name:run.test_name,target_base_url:run.target,scenarios:[{name:'Browse',weight:1,steps:[{name:'Products',method:'GET',path:'/products'}],think_time:{min_seconds:1,max_seconds:2}}],load_profile:{type:'ramp',stages:[{duration_seconds:30,target_users:3}]},thresholds:[]}};
    else{res.statusCode=404;data={detail:'Test not found'};}
-   if(run&&planId==='plan-a'&&showScriptHistoryFixture) data.scripts=[
+   if(run&&planId==='plan-a'&&(showScriptHistoryFixture||homeRunStage)) data.scripts=[
     {script_id:'version-first',filename:'products.js',tool:'k6',source:'generated',created_at:'2026-11-17T10:00:00'},
     {script_id:'version-latest',filename:'products.js',tool:'k6',source:'edited',created_at:'2026-11-18T10:00:00'},
    ];
   }else if(p==='/api/plans')data={plans:runs.filter(r=>!url.searchParams.get('project_id')||r.project_id===url.searchParams.get('project_id')).map(r=>({plan_id:r.plan_id,test_name:r.test_name,target:r.target,script_count:1,created_at:r.created_at,latest_report:{run_id:r.run_id,verdict:r.verdict,release_status:r.plan_id==='plan-a'?'blocked':null}}))};
   else if(p==='/api/reporting/runs'||p==='/api/runs'){
-   const visible=runs.filter(r=>(!url.searchParams.get('project_id')||r.project_id===url.searchParams.get('project_id'))&&(!url.searchParams.get('plan_id')||r.plan_id===url.searchParams.get('plan_id'))&&(!url.searchParams.get('target')||r.target.includes(url.searchParams.get('target'))));
+   const active={run_id:'fixture-home-run',plan_id:'plan-a',project_id:'project-a',created_at:'2026-12-04T10:00:00Z',
+    test_name:'Local workspace lifecycle',target:'http://fixture.test',stage:homeRunStage,verdict:'pass',status:'finished',
+    requests:24,rps:3,p95_ms:2};
+   const records=homeRunStage==='ready'?[active,...runs]:runs;
+   const visible=records.filter(r=>(!url.searchParams.get('project_id')||r.project_id===url.searchParams.get('project_id'))&&(!url.searchParams.get('plan_id')||r.plan_id===url.searchParams.get('plan_id'))&&(!url.searchParams.get('target')||r.target.includes(url.searchParams.get('target'))));
    data={runs:visible.map(r=>url.searchParams.get('role')==='viewer'?{run_id:r.run_id,created_at:r.created_at,verdict:r.verdict,p95_ms:r.p95_ms,requests:r.requests,test_name:r.test_name,script_name:r.script_name,mode:r.mode}:{...r,has_report:true}),total:visible.length};
+   if(p==='/api/runs'&&url.searchParams.get('include_active')==='true'&&homeRunStage&&homeRunStage!=='ready'&&
+      (!url.searchParams.get('project_id')||url.searchParams.get('project_id')===active.project_id))data.active_runs=[active];
    if(url.searchParams.get('include_overview')==='true'){
     dashboardRequests++;
     if(dashboardDelay)await pause(dashboardDelay);
@@ -219,6 +254,9 @@ async function main(){
   else if(p==='/api/scripts/script-a/run'){fixtureRunStarts++;data={run_id:'fixture-live',status:'running'};}
   else if(p==='/api/preflight'){preflightCalls.push({method:req.method,body});data={all_ok:true,ok:1,total:1,results:[{method:'GET',path:'/products',status:200,ok:true}]};}
   else if(p==='/api/runs/saved-a'){res.statusCode=404;data={detail:'run not found'};}
+  else if(p==='/api/runs/fixture-home-run/report')data={...report,run_id:'fixture-home-run'};
+  else if(p==='/api/runs/fixture-home-run')data={run_id:'fixture-home-run',script_id:'version-latest',
+    status:homeRunStage==='ready'?'finished':homeRunStage,elapsed_s:1,snapshot:{requests:3}};
   else if(p==='/api/runs/fixture-live')data={script_id:'version-latest',status:'running',mode:'full',target:'https://shop.example.test',
    elapsed_s:32,planned_load:{duration_seconds:60,requests_per_second:20,peak_users:12,iterations_per_second:10},
    capacity:{rules:[{metric:'p95_ms',op:'<',limit:150,label:'p95 < 150 ms'}],stages:[
@@ -238,6 +276,7 @@ async function main(){
    savedReleasePolicy=body;
    data={...releaseDecision,status:'needs_evidence',reason:'This run is the approved baseline.'};
   }else if(p.endsWith('/saved-report'))data={...report,status:'finished',
+   ...(p.includes('fixture-home-run')?{run_id:'fixture-home-run',project_id:'project-a'}:{}),
    execution:{...report.execution,environment:'staging',workload_version:'fixture-v1'},
    release_readiness:savedReleasePolicy?{...releaseDecision,status:'needs_evidence',
      reason:'This run is the approved baseline.',baseline_id:'saved-a',rules:[],budgets:savedReleasePolicy.budgets}:
@@ -262,7 +301,9 @@ async function main(){
  if(!pages)throw Error('Browser debugging unavailable');
  ws=new WebSocket(pages.find(p=>p.type==='page').webSocketDebuggerUrl);await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id){const item=pending.get(m.id);pending.delete(m.id);if(item)m.error?item.reject(m.error):item.resolve(m.result);}else if(m.method==='Page.javascriptDialogOpening'){errors.push(m.params.message);void send('Page.handleJavaScriptDialog',{accept:false});}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);else if(m.method==='Runtime.consoleAPICalled'&&m.params.type==='error')errors.push(m.params.args.map(arg=>arg.value||arg.description||'').join(' '));};
- send=(method,params={})=>new Promise((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}));});
+ send=(method,params={},sessionId)=>new Promise((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params,sessionId}));});
+ // Exercise download buttons and fixture responses without writing files to the user's Downloads folder.
+ await send('Browser.setDownloadBehavior',{behavior:'deny'});
  async function evaluate(expression){const value=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(value.exceptionDetails)throw Error(value.exceptionDetails.exception?.description||value.exceptionDetails.text);return value.result.value;}
  async function check(name,expression){if(process.env.PERFAGENT_UI_TRACE)console.error(name);checks.push({name,result:await evaluate(expression)});}
  async function capture(name){
@@ -402,15 +443,22 @@ async function main(){
    await capture('demo-report');
    await check('Demo reports do not expose a signed-in workspace link', "!document.querySelector('.report-header .run-link')");
 
-   await check('Public demo downloads the sample report through the local simulation', `new Promise(resolve=>{
+   await check('Public demo downloads a named sample report through the local simulation', `new Promise(resolve=>{
      const create=URL.createObjectURL;
+     const click=HTMLAnchorElement.prototype.click;
+     let fileName;
+     HTMLAnchorElement.prototype.click=function(){
+       fileName=this.download;
+       HTMLAnchorElement.prototype.click=click;
+       return click.call(this);
+     };
      URL.createObjectURL=blob=>{
        URL.createObjectURL=create;
-       resolve(blob.text().then(html=>html.includes('Simulated performance report')));
+       resolve(blob.text().then(html=>html.includes('Simulated performance report')&&fileName.startsWith('perfagent-')&&fileName.endsWith('.html')));
        return create(blob);
      };
      document.querySelector('.report-header button').click();
-     setTimeout(()=>{URL.createObjectURL=create;resolve(false);},1200);
+     setTimeout(()=>{URL.createObjectURL=create;HTMLAnchorElement.prototype.click=click;resolve(false);},1200);
    })`);
    await check('Demo JSON export includes the saved release decision', `new Promise(resolve=>{
      const create=URL.createObjectURL;
@@ -589,6 +637,7 @@ async function main(){
  await evaluate("document.querySelector('#activeProject .btn').click();document.getElementById('newTestName').value='Named checkout';document.getElementById('newTestPurpose').value='Verify checkout';document.querySelector('#newTestForm .btn').click()");
  await check('Test is named before planning',"newTestName==='Named checkout'&&document.getElementById('modeScriptBtn').style.display==='none'");
  if(spaMode){
+   await evaluate("document.getElementById('describeAdvanced').open=true");
    await check('Describe puts requests before workload and offers a keyboard-accessible import',
      "Boolean(document.getElementById('endpoints').compareDocumentPosition(document.getElementById('draftSchedule'))&Node.DOCUMENT_POSITION_FOLLOWING)&&document.getElementById('impdz').tagName==='BUTTON'");
    await evaluate(`(()=>{
@@ -799,6 +848,33 @@ async function main(){
      renderPlanForm();
    }
  })()`);
+ if(spaMode)await check('Review traces checkout CSV values, authorization and cart reuse without exposing values', `(async()=>{
+   const journey=planModel.scenarios[0], original=journey.steps, columns=dataColumns, file=planModel.data_file;
+   try {
+     dataColumns=['email','password'];
+     planModel.data_file={filename:'practice-users.csv',fields:dataColumns};
+     const auth={Authorization:'Bearer \${token}'};
+     journey.steps=[
+       {name:'Sign in',method:'POST',path:'/auth/login',once_per_user:true,body:{email:'\${email}',password:'\${password}'},extract:[{var:'token',path:'access_token'}]},
+       {name:'Create cart',method:'POST',path:'/carts',headers:auth,extract:[{var:'cart_id',path:'id'}]},
+       {name:'Add item',method:'POST',path:'/carts/\${cart_id}/items',headers:auth},
+       {name:'Place order',method:'POST',path:'/orders',headers:auth,body:{cart_id:'\${cart_id}'},extract:[{var:'order_id',path:'id'}]},
+       {name:'Check order',method:'GET',path:'/orders/\${order_id}',headers:auth,assertions:[{kind:'json_path',path:'status',op:'exists'}]},
+     ];
+     renderPlanForm();await reviewTick();
+     const flow=document.querySelector('.review-journey-data');
+     flow.querySelector('summary').click();
+     const text=flow.textContent;
+     flow.querySelector('button').click();await reviewTick();
+     return flow.open&&text.includes('email from the data file (practice-users.csv)')&&
+       text.includes('password from the data file (practice-users.csv)')&&text.includes('Once per virtual user')&&
+       text.includes('Response selector access_token')&&text.includes('Uses token from step 1')&&text.includes('header Authorization')&&
+       text.includes('Uses cart_id from step 2')&&text.includes('body field cart_id')&&
+       text.includes('Uses order_id from step 4')&&document.getElementById('reviewStepName').value==='Sign in';
+   } finally {
+     journey.steps=original;planModel.data_file=file;dataColumns=columns;renderPlanForm();await reviewTick();
+   }
+ })()`);
  await evaluate(`window.reviewOriginal=structuredClone(planModel);
    planModel.scenarios[0].steps=[
      {name:'Log in',method:'POST',path:'/login',body:{user:'\${username}',password:'\${password}'},extract:[{var:'token',source:'json',path:'token'}],assertions:[{kind:'status',op:'eq',value:'200'}]},
@@ -982,7 +1058,7 @@ async function main(){
  await evaluate("document.getElementById('workloadName').value='Average';saveWorkloadProfile()");
  await check('Workload profile saved',"document.getElementById('savedWorkload').textContent.includes('Average')");
  if(spaMode){
- await evaluate(`document.getElementById('newTestName').value='Request rate';startNamedTest();
+ await evaluate(`document.getElementById('newTestName').value='Request rate';startNamedTest();document.getElementById('describeAdvanced').open=true;
    document.getElementById('target').value='http://fixture.test/products';
    const fileInput=document.getElementById('trafficCsv');
    fileInput.closest('details').open=true;
@@ -1009,14 +1085,16 @@ async function main(){
  checks.push({name:'Journey-rate choice submits journey starts without an HTTP target',
   result:lastPlanRequest?.target_iteration_rate===5&&lastPlanRequest?.target_request_rate===undefined});
  await check('Review shows the journey rate in iterations per second', "document.getElementById('planSummary').textContent.includes('5 iterations/s')&&document.getElementById('planSummary').textContent.includes('Constant journey rate')");
- await evaluate(`document.getElementById('newTestName').value='Capacity';startNamedTest();
+ await evaluate(`document.getElementById('newTestName').value='Capacity';startNamedTest();document.getElementById('describeAdvanced').open=true;
    document.getElementById('target').value='http://fixture.test/products';
    document.querySelector('input[name="draftTestIntentChoice"][value="breaking_point"]').click();`);
  await pause(50);
  await check('Breaking point fills a stepped workload and requirement lines', "document.querySelector('input[name=\"draftTestIntentChoice\"][value=\"breaking_point\"]').checked&&document.getElementById('draftSchedule').value==='users'&&document.getElementById('profileType').value==='stress'&&document.getElementById('draftCheckGoal').value.split('\\n').length>=2&&document.getElementById('draftCheckGoal').value.includes('p95 under 800 ms')");
  await evaluate("document.getElementById('planBtn').click()");await pause(250);
  checks.push({name:'Describe sends the test intent with its workload and requirement lines',
-  result:lastPlanRequest?.test_intent==='breaking_point'&&lastPlanRequest?.profile_type==='stress'&&lastPlanRequest?.success_criteria?.includes('Error rate below 1%')});
+  result:lastPlanRequest?.test_intent==='breaking_point'&&lastPlanRequest?.profile_type==='stress'&&lastPlanRequest?.success_criteria?.includes('Error rate below 1%'),
+  detail:{intent:lastPlanRequest?.test_intent,profile:lastPlanRequest?.profile_type,requirements:lastPlanRequest?.success_criteria,feedback:await evaluate("document.getElementById('planStatus').textContent")}});
+ if(process.env.PERFAGENT_UI_TRACE)console.error(JSON.stringify(checks.at(-1)));
  await check('Review states the question the test answers', "document.getElementById('planSummary').textContent.includes('How much load can we take before requirements break?')");
  await evaluate("goStep(1);document.getElementById('draftCheckGoal').value='Checkout returns an order ID';document.querySelector('input[name=\"draftTestIntentChoice\"][value=\"spike\"]').click()");
  await check('Choosing another intent keeps typed requirement lines', "document.getElementById('draftCheckGoal').value==='Checkout returns an order ID'&&document.getElementById('profileType').value==='spike'");
@@ -1105,10 +1183,11 @@ async function main(){
  await evaluate(`window.savedTrendRows=document.querySelector('#sdTable tbody').firstElementChild;
    document.dispatchEvent(new Event('visibilitychange'));`);
  await pause(200);
- checks.push({name:'Dashboard stays still when the browser tab regains focus',result:dashboardRequests===beforeRefresh});
+ checks.push({name:'Dashboard checks for updates when the tab becomes visible',result:dashboardRequests===beforeRefresh+1});
+ const beforeManual=dashboardRequests;
  await evaluate("document.querySelector('[aria-label=\"Refresh dashboard\"]').click()");
- for(let retries=0;retries<10&&dashboardRequests===beforeRefresh;retries++)await pause(100);
- checks.push({name:'Dashboard refreshes when requested',result:dashboardRequests===beforeRefresh+1});
+ for(let retries=0;retries<10&&dashboardRequests===beforeManual;retries++)await pause(100);
+ checks.push({name:'Dashboard refreshes when requested',result:dashboardRequests===beforeManual+1});
  await check('Unchanged manual refresh preserves dashboard rows',"window.savedTrendRows===document.querySelector('#sdTable tbody').firstElementChild&&document.getElementById('sdRefreshStatus').textContent.startsWith('Updated ')");
  }
  await check('Dashboard scoped to project',"!document.querySelector('#sdTable tbody').textContent.includes('Hidden payment test')");
@@ -1159,6 +1238,8 @@ async function main(){
  if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.getElementById('reportCapacity').scrollIntoView({block:'start'})");await capture('report-capacity');await evaluate("window.scrollTo(0,0)");}
  await check('Report leads with the question and a card per requirement, escaped', "document.getElementById('reportQuestion').textContent==='Peak event · Will we handle the planned peak?'&&!document.getElementById('reportScorecard').hidden&&document.querySelectorAll('#reportScorecardCards > li').length===2&&document.querySelector('#reportScorecardCards .req-card.fail').textContent.includes('Search returns <b>results</b>')&&!document.querySelector('#reportScorecardCards b')&&document.getElementById('reportScorecardSummary').classList.contains('fail')");
  if(spaMode){
+ await check('Report header displays the measured hold and check failures with a separate overall throughput',
+   "document.querySelector('#reportImpact li:first-child')?.textContent.includes('measured 20.10 req/s')&&document.querySelector('#reportImpact li:nth-child(2)')?.textContent.includes('failed in 3 of 100 evaluations')&&document.getElementById('kRps').textContent==='20.00 req/s'");
  await check('Release decision, comparison, and escaped endpoint are visible',
    "document.getElementById('reportReleaseDecision').textContent.includes('Blocked')&&document.querySelectorAll('#reportReleaseComparison canvas').length===1&&document.getElementById('reportReleaseComparison').textContent.includes('<img src=x')&&!document.querySelector('#reportReleaseComparison img')");
  await check('Report surfaces the endpoint regression before the comparison charts', "document.querySelector('#reportReleaseReadiness .release-evidence').textContent.includes('+20 ms') && document.querySelector('#reportReleaseReadiness .release-evidence').textContent.includes('GET /products')");
@@ -1283,7 +1364,7 @@ async function main(){
    }finally{reportContext.savedId=saved;renderReleaseReport(${JSON.stringify(report)});}
  })()`);
  }
- await check('Report has own identity',"reportContext.savedId==='saved-a'&&currentRunId===null");await send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:os.tmpdir()});await evaluate('downloadReport()');await pause(200);checks.push({name:'Download uses displayed report',result:downloads.includes('/api/runs/saved-a/report/download')});
+ await check('Report has own identity',"reportContext.savedId==='saved-a'&&currentRunId===null");await evaluate('downloadReport()');await pause(200);checks.push({name:'Download uses displayed report',result:downloads.includes('/api/runs/saved-a/report/download')});
  await check('Report menu opens the one-page client summary for the displayed report',"(()=>{let opened='';const original=window.open;window.open=(url)=>{opened=url;return null};document.getElementById('clientSummaryBtn').click();window.open=original;return opened==='/api/runs/saved-a/summary'})()");
  await evaluate('selectReportBaseline()');await check('Baseline saved',"getSelectedBaseline()==='saved-a'");await evaluate('clearSelectedBaseline()');await check('Baseline cleared','getSelectedBaseline()===null');
  await evaluate("currentScriptId='script-a';checkReadiness()");await check('Readiness checklist shown',"document.getElementById('readinessResult').textContent.includes('Before you run')");
@@ -1470,6 +1551,9 @@ async function main(){
  await evaluate(`Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async url=>{window.fixtureCopiedLink=url}}});
    document.querySelector('.report-header .run-link button').click()`);
  await check('Report copy action provides a canonical workspace link', "window.fixtureCopiedLink===location.origin+'/projects/project-a/runs/saved-a' && document.querySelector('.report-header .run-link-status').textContent==='Link copied'");
+ await evaluate(`currentPlanId='plan-b';document.querySelector('.step[data-step="2"]').click()`);await pause(250);
+ await check('Report workflow Review opens the report’s test', "currentPlanId==='plan-a'&&document.querySelector('#panel2.show')!==null");
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/runs/saved-a'});await pause(600);
 
  await check('Run again is aligned with report content', "document.getElementById('rerunBtn').getBoundingClientRect().left>document.querySelector('.report-result').getBoundingClientRect().left+8");
  await check('Report links its first investigation to an observed endpoint failure', "!document.getElementById('reportFollowUp').hidden&&document.getElementById('reportFollowUpEvidence').textContent==='Product search · HTTP 429 × 1'&&document.getElementById('reportFollowUpAction').textContent.includes('lower arrival rate')");
@@ -1503,7 +1587,7 @@ async function main(){
  await pause(150);
  await check('Review draft restores its edits after a reload', "document.getElementById('pfTestName').value==='Draft checkout'&&document.getElementById('reviewDraftStatus').textContent.startsWith('Review draft restored')&&!currentScriptId");
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/new'});await pause(600);
- await evaluate("document.getElementById('newTestName').value='Unfinished checkout';startNamedTest();document.getElementById('duration').value='42';document.querySelector('#endpoints .bodyInput').value='{';[...document.querySelectorAll('#modeManual button')].find(button=>button.textContent==='Save Describe draft').click()");
+ await evaluate("document.getElementById('newTestName').value='Unfinished checkout';startNamedTest();document.getElementById('describeAdvanced').open=true;document.getElementById('duration').value='42';document.querySelector('#endpoints .bodyInput').value='{';[...document.querySelectorAll('#modeManual button')].find(button=>button.textContent==='Save Describe draft').click()");
  await pause(150);
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests'});await pause(600);
  await evaluate("[...document.querySelectorAll('#view-history button')].find(button=>button.textContent==='Resume Describe draft').click()");
@@ -1549,7 +1633,8 @@ async function main(){
  await check('A completed GitHub run links to its saved report', "location.pathname.endsWith('/runs/saved-a') && Boolean(document.querySelector('#panel5.show'))");
  await evaluate("showView('runs')");await pause(450);
  await check('Runs page lists this project\'s CI runs with readable stages', "location.pathname.endsWith('/projects/project-a/runs')&&document.querySelector('#view-runs.show').textContent.includes('Report ready')&&document.querySelector('#view-runs.show').textContent.includes('Running')&&!document.querySelector('#view-runs.show').textContent.includes('elsewhere')");
- await check('Runs page does not repeat an imported CI report as a separate row', "[...document.querySelectorAll('#view-runs.show tbody a')].filter(link=>link.getAttribute('href').endsWith('/runs/saved-a')).length===0");
+ await check('Runs opens a completed CI report directly', "!!document.querySelector('.runs-table a[href=\"/projects/project-a/runs/saved-a\"]')");
+ await check('Runs page does not repeat an imported CI report as a separate row', "[...document.querySelectorAll('#view-runs.show tbody a')].filter(link=>link.getAttribute('href').endsWith('/runs/saved-a')).length===1");
  await check('Sidebar marks Runs as the current page', "document.querySelector('.sb-item[data-view=runs]').getAttribute('aria-current')==='page'");
  await capture('runs-list');
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/plan-a'});await pause(600);
@@ -1621,7 +1706,119 @@ async function main(){
  await capture('design-system-mobile');
  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
  }
+ if(spaMode){
+  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/new?setup=1'});
+  for(let attempt=0;attempt<60&&!(await evaluate("typeof startNamedTest==='function'&&document.getElementById('newTestName')!==null"));attempt++)await pause(100);
+  await evaluate("showNewTestForm();document.getElementById('newTestName').value='Guided sample';startNamedTest()");
+  await check('Describe opens one form with advanced controls collapsed', "document.querySelector('#modeManual .guided-post').offsetWidth>0&&!document.getElementById('describeAdvanced').open&&document.querySelector('#panel1 .modeswitch').offsetWidth===0");
+  await evaluate(`(()=>{
+    const form=document.querySelector('#modeManual .guided-post');
+    const input=form.querySelector('textarea');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'curl http://fixture.test/orders --json {}');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    [...form.querySelectorAll('button')].find(button=>button.textContent==='Read input').click();
+  })()`);await pause(300);
+  await check('Describe loads the cURL method and JSON body in the same form', "document.querySelector('.guided-code').value.includes('reference')&&document.querySelector('.guided-post input[name=path]').value==='/orders'");
+  await evaluate(`(()=>{const source=document.querySelector('select[aria-label="Source for reference"]');source.value='generated';source.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  await evaluate(`(()=>{const choice=document.querySelector('select[aria-label="Value for reference"]');choice.value='uuid';choice.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  await evaluate("[...document.querySelectorAll('.guided-post button')].find(button=>button.textContent==='Try one request').click()");
+  await check('Sample confirmation names the exact request', "document.querySelector('.describe-confirm').open&&document.querySelector('.describe-confirm').textContent.includes('POST http://fixture.test/orders')");
+  checks.push({name:'Opening the sample confirmation sends nothing',result:describeSamples===0});
+  describeSampleFailure=true;
+  await evaluate("document.querySelector('.describe-confirm .btnrow button:last-child').click()");await pause(200);
+  await check('Sample transport failure appears in the response panel', "document.querySelector('.sample-exchange-pane[aria-label=Response] [role=alert]').textContent.includes('could not be reached')");
+  describeSampleFailure=false;
+  await evaluate("[...document.querySelectorAll('.guided-post button')].find(button=>button.textContent==='Try one request').click()");
+  await evaluate("document.querySelector('.describe-confirm .btnrow button:last-child').click()");await pause(300);
+  await check('A sample offers its observed response field as a check', "document.querySelector('.describe-sample').textContent.includes('HTTP 201')&&document.querySelector('.describe-sample').textContent.includes('Require id')");
+  await check('Describe shows masked request and response side by side', `(()=>{
+    const grid=document.querySelector('.sample-exchange-grid');
+    const request=grid.querySelector('pre[aria-label="Masked request body"]');
+    const response=grid.querySelector('pre[aria-label="Masked response body"]');
+    return request.textContent.includes('reference')&&response.textContent.includes('[masked]')&&
+      response.getBoundingClientRect().left>request.getBoundingClientRect().left;
+  })()`);
+  await evaluate("document.getElementById('sampleExchangeTitle').scrollIntoView({block:'center'})");
+  if(process.env.PERFAGENT_PLANNING_SHOTS)await capture('describe-request-response');
+  checks.push({name:'Each sample confirmation sends one request',result:describeSamples===2});
+  await evaluate("[...document.querySelectorAll('.describe-sample button')].find(button=>button.textContent==='Require id').click();document.querySelector('#modeManual .guided-post').requestSubmit()");await pause(600);
+  checks.push({name:'Guided POST submits structured settings to the project draft route',result:guidedMultipart?.includes('"source":"generated"')&&guidedMultipart.includes('"value":"uuid"')});
+  await check('Guided Review shows the field source and the three load stages', "document.querySelector('#panel2.show .guided-review').textContent.includes('Unique identifier (UUID)')&&document.querySelectorAll('.guided-stages li').length===3&&getComputedStyle(document.querySelector('.review-layout')).display==='none'");
+  await check('Review shows the planned rate chart beside request sources', `(()=>{
+    const chart=document.querySelector('.guided-review .guided-rate-chart');
+    const sources=document.querySelector('.guided-review-request');
+    return chart.textContent.includes('20 s total')&&chart.getBoundingClientRect().left>sources.getBoundingClientRect().left;
+  })()`);
+  if(process.env.PERFAGENT_PLANNING_SHOTS)await capture('review-workload-and-checks');
+  await evaluate("[...document.querySelectorAll('.guided-review button')].find(button=>button.textContent==='Preview two requests').click()");await pause(300);
+  await check('Guided Review shows a request preview without starting a load run', "document.querySelector('.guided-previews pre').textContent.includes('example-uuid')&&document.querySelector('#panel2.show')!==null");
+  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await pause(200);
+  await check('Guided POST Review fits a phone', "document.documentElement.scrollWidth<=390");
+  await evaluate("document.querySelector('#panel2 .rv-actions-row button').click()");await pause(150);
+  await check('Back to Describe preserves the current test name and request', "document.querySelector('#panel1.show input[name=testName]').value==='Guided sample'&&document.querySelector('.guided-post input[name=path]').value==='/orders'");
+  await evaluate(`(()=>{
+    const form=document.querySelector('#modeManual .guided-post');
+    const input=form.elements.testName;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Guided revision');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    form.requestSubmit();
+  })()`);await pause(350);
+  checks.push({name:'Changing the name saves a revision of the same test',result:guidedName==='Guided revision'&&guidedMultipart.includes('name="draft_id"')&&guidedMultipart.includes('guided-post')});
+  await check('Review shows the revised test name', "document.querySelector('#panel2.show')&&document.getElementById('focusTestName').textContent==='Guided revision'");
+
+ }
  await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+ if(spaMode){
+  homeRunStage='running';
+  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/workspace'});await pause(750);
+  await check('Home links local k6 runs from In progress', "([...document.querySelectorAll('.home-queue-group')].find(group=>group.querySelector('h4').textContent==='In progress')?.querySelector('a[href*=fixture-home-run]')?.textContent||'').includes('Local workspace lifecycle')");
+  await check('Home includes a completed tracked CI result once', `document.querySelectorAll('.home-queue-group a[href="/projects/project-a/runs/saved-a"]').length===1`);
+  homeRunStage='ready';
+  await evaluate("document.dispatchEvent(new Event('visibilitychange'))");await pause(350);
+  await check('Home moves a finished local run to Latest results on return', `document.querySelectorAll('.home-queue-group a[href*=fixture-home-run]').length===1&&!!document.querySelector('.home-queue-group a[href="/projects/project-a/runs/fixture-home-run"]')`);
+  await evaluate("currentRunId='fixture-home-run';loadReport()");await pause(100);
+  await check('A finished report does not navigate away from Home', "document.getElementById('view-home').classList.contains('show')&&location.pathname==='/workspace'");
+  homeRunStage='running';
+  await evaluate(`(()=>{const channel=new BroadcastChannel('perfagent-workspace');
+    channel.postMessage({kind:'runs',projectId:'project-a'});channel.close()})()`);await pause(350);
+  await check('Cross-tab update signals refresh Home through the scoped API', "document.querySelector('.home-queue-group a[href*=' + CSS.escape('fixture-home-run') + ']')?.href.includes('step=4')");
+  const dashboardUrl='http://127.0.0.1:'+port+'/projects/project-a/dashboard';
+  const {targetId:otherTab}=await send('Target.createTarget',{url:dashboardUrl});
+  const {sessionId}=await send('Target.attachToTarget',{targetId:otherTab,flatten:true});
+  const checkOtherTab=async(name,expression)=>{
+    let result=false;
+    for(let attempt=0;attempt<20&&!result;attempt++){
+      const value=await send('Runtime.evaluate',{expression,returnByValue:true},sessionId);
+      result=value.result.value===true;
+      if(!result)await pause(200);
+    }
+    checks.push({name,result});
+  };
+  await send('Page.bringToFront',{},sessionId);await pause(900);
+  await checkOtherTab('Dashboard shows the same running test as Home',
+    "document.querySelector('.dashboard-active-runs a[href*=fixture-home-run]')?.closest('li').textContent.includes('Running')===true");
+  await send('Page.bringToFront');
+  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/runs'});await pause(700);
+  await check('Runs links to the same live test',
+    "document.querySelector('.runs-table a[href*=fixture-home-run]')?.getAttribute('href')==='/projects/project-a/tests/plan-a?step=4&run=fixture-home-run'");
+  await evaluate("document.querySelector('.runs-table a[href*=fixture-home-run]').click()");await pause(550);
+  await check('Opening the live link reconnects without starting another run',
+    "document.querySelector('#panel4.show')!==null&&currentRunId==='fixture-home-run'&&document.getElementById('mReqs').textContent==='3'");
+  await send('Page.bringToFront',{},sessionId);
+  homeRunStage='ready';
+  await pause(750);
+  await checkOtherTab('Dashboard moves the run from in progress to a single saved report',
+    "!document.querySelector('.dashboard-active-runs a[href*=fixture-home-run]')&&document.querySelectorAll('#sdTable [data-report-id=fixture-home-run]').length===1");
+  await send('Page.bringToFront');
+  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/runs'});await pause(700);
+  await check('Runs replaces the live link with the same saved report once',
+    "document.querySelectorAll('.runs-table a[href*=fixture-home-run]').length===1&&document.querySelector('.runs-table a[href*=fixture-home-run]').getAttribute('href')==='/projects/project-a/runs/fixture-home-run'");
+  await evaluate("document.querySelector('.runs-table a[href*=fixture-home-run]').click()");await pause(600);
+  await check('Runs opens the saved report',
+    "location.pathname==='/projects/project-a/runs/fixture-home-run'&&!!document.querySelector('#panel5.show')");
+  await send('Target.closeTarget',{targetId:otherTab});
+  homeRunStage=null;
+ }
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/guided'});await pause(1500);
  await check('Guided test opens on Connect your site with three steps',"document.getElementById('guidedConnectTitle')?.textContent==='Connect your site'&&document.querySelectorAll('.guided-steps li').length===3&&document.querySelector('.guided-steps li.is-current').textContent.includes('Connect')");
  await evaluate("document.querySelector('.guided-site input[value=production]').click()");await pause(50);

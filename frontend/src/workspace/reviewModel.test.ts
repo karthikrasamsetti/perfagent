@@ -33,6 +33,22 @@ it('treats the sign-in helper token as a known value', () => {
   expect(analyzePlan({ ...signedIn, auth: null }).findings).toHaveLength(1)
 })
 
+it('follows captures through request headers and query parameters', () => {
+  const { steps, findings } = analyzePlan({
+    scenarios: [{ steps: [
+      { headers: { Authorization: 'fixed' }, extract: [{ var: 'token', path: 'access_token' }] },
+      { headers: { Authorization: 'Bearer ${token}' }, query_params: { account: '${account_id}' } },
+    ] }],
+  }, { headers: { Authorization: 'Bearer ${token}' }, dataColumns: ['account_id'] })
+
+  expect(findings).toEqual([])
+  expect(steps[0][0].captures[0].usedIn).toEqual([2])
+  expect(steps[0][1].uses).toMatchObject([
+    { token: 'token', destination: 'header Authorization', fromStep: 1 },
+    { token: 'account_id', destination: 'query parameter account', kind: 'dataset' },
+  ])
+})
+
 it('describes repeated and waiting steps in words', () => {
   expect(repeatChip({ path: '/a' })).toBe('')
   expect(repeatChip({ path: '/a', repeat: 3 })).toBe('Sent 3 times in a row')
