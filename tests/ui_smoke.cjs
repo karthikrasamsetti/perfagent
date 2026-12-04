@@ -323,6 +323,7 @@ async function main(){
  await send('Runtime.enable');await send('Page.enable');
  await send('Emulation.setFocusEmulationEnabled',{enabled:true});
  if(spaMode)await send('Page.addScriptToEvaluateOnNewDocument',{source:`
+   try{if(!sessionStorage.getItem('summary-test'))localStorage.setItem('perfagent:review-full','1')}catch{}
    const realInterval=window.setInterval.bind(window);
    window.setInterval=(callback,delay,...args)=>{
      if(delay===30000){
@@ -1735,6 +1736,26 @@ async function main(){
   for(let attempt=0;attempt<60&&!(await evaluate("typeof startNamedTest==='function'&&document.getElementById('newTestName')!==null"));attempt++)await pause(100);
   await evaluate("showNewTestForm();document.getElementById('newTestName').value='Guided sample';startNamedTest()");
   await check('Describe opens one form with advanced controls collapsed', "document.querySelector('#modeManual .guided-post').offsetWidth>0&&!document.getElementById('describeAdvanced').open&&document.querySelector('#panel1 .modeswitch').offsetWidth===0");
+  // Describe redesign (P2): one start box, what PerfAgent found, five cards, then Review as a summary.
+  await check('Describe starts with one box for whatever the tester has, and seven purpose chips', "!!document.querySelector('#panel1 .describe-start #describeStartInput')&&document.querySelectorAll('.describe-start .ds-chip').length===7&&!document.querySelector('.ds-test')");
+  await evaluate(`(()=>{const t=document.getElementById('describeStartInput');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'Smoke test https://shop.fixture.test/products/list');t.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('describeStartRead').click()})()`);await pause(400);
+  await check('Reading a URL finds the site and request, picks a purpose from the words, and sends nothing', `(()=>{const f=document.querySelector('.ds-found').textContent;const cards=[...document.querySelectorAll('.ds-card')].map(c=>c.dataset.card).join();
+    return f.includes('shop.fixture.test')&&f.includes('Smoke')&&cards==='question,requests,data,traffic,must'&&document.querySelector('.ds-card[data-card=requests]').textContent.includes('/products/list')&&document.querySelectorAll('.ds-suggested').length>=3})()`);
+  checks.push({name:'Reading the start box sends no request to the site',result:describeSamples===0});
+  if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('.describe-start').scrollIntoView({block:'start'})");await capture('describe-start');}
+  await evaluate("document.querySelector('.ds-card[data-card=must] button').click()");await pause(50);
+  await evaluate(`(()=>{const t=document.querySelector('.ds-card[data-card=must] textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'');t.dispatchEvent(new Event('input',{bubbles:true}))})()`);await pause(50);
+  await check('The footer lists what is missing and links to it', "document.querySelector('.ds-footer').textContent.includes('Add at least one requirement')");
+  await evaluate(`(()=>{const t=document.querySelector('.ds-card[data-card=must] textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'No errors\\np95 under 2000 ms');t.dispatchEvent(new Event('input',{bubbles:true}))})()`);await pause(50);
+  lastPlanRequest=null;
+  await evaluate("document.getElementById('describeStartReview').click()");await pause(600);
+  checks.push({name:'Review test plan drafts through the plan API with the purpose, requests and requirements',result:lastPlanRequest?.test_intent==='smoke'&&lastPlanRequest.target_base_url==='https://shop.fixture.test'&&lastPlanRequest.endpoints?.[0]?.path==='/products/list'&&lastPlanRequest.success_criteria?.length===2&&lastPlanRequest.executor_options?.executor==='constant-vus'});
+  await evaluate("document.querySelector('.plan-summary-always input').click()");await pause(100);
+  await check('Review opens as a summary first, with the full editor hidden', "document.querySelector('#panel2.show')&&document.querySelector('.plan-summary').dataset.compact==='true'&&document.querySelector('.plan-summary').textContent.includes('What we send')&&getComputedStyle(document.querySelector('#panel2 .review-layout')).display==='none'");
+  if(process.env.PERFAGENT_SCREENSHOT_DIR)await capture('review-summary-first');
+  await evaluate("document.getElementById('planSummaryToggle').click()");await pause(100);
+  await check('Edit full plan opens the full editor', "document.querySelector('.plan-summary').dataset.compact==='false'&&getComputedStyle(document.querySelector('#panel2 .review-layout')).display!=='none'");
+  await evaluate("document.querySelector('.plan-summary-always input').click();goStep(1)");await pause(200);
   await evaluate(`(()=>{
     const form=document.querySelector('#modeManual .guided-post');
     const input=form.querySelector('textarea');

@@ -1,4 +1,6 @@
 import { GuidedPostForm } from "../components/describe/GuidedPostForm"
+import { DescribeStart } from "../components/describe/DescribeStart"
+import { PlanSummary } from "../components/review/PlanSummary"
 import { GuidedPostReview } from "../components/review/GuidedPostReview"
 import { ExecutionLocation } from '../components/ExecutionLocation'
 import { RunLink } from '../components/RunLink'
@@ -149,6 +151,8 @@ return <>
 </div>
 </div>
 <div role="tabpanel" aria-labelledby="modeManualBtn" id={"modeManual"}>
+{guidedAvailable && <DescribeStart />}
+{guidedAvailable && <h3 className="describe-older-title">Or use the previous forms <span className="hint">(being replaced by the page above)</span></h3>}
 {guidedAvailable && <GuidedPostForm />}
 <details id="describeAdvanced" className="describe-advanced" open={!guidedAvailable || undefined}>
 <summary>Advanced requests and workloads</summary>
@@ -485,6 +489,7 @@ return <>
     <div className="note" id="importNote" style={{display: 'none'}} />
     <ReviewFindings />
     <GuidedPostReview />
+    <PlanSummary />
     <section className="review-guide" aria-labelledby="reviewGuideTitle">
       <h3 id="reviewGuideTitle">Before you approve</h3>
       <p id="reviewDraftExplanation" hidden />
