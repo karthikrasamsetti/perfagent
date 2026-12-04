@@ -592,7 +592,7 @@ async function main(){
    await check('Usage and limits opens with this month and editable limits, without members', "document.querySelector('.members-dialog').open && document.getElementById('membersTitle').textContent==='Usage and limits' && document.querySelector('.members-usage dl').textContent.includes('550') && document.querySelectorAll('.members-limits input').length===4 && !document.querySelector('.members-dialog .pa-table') && !document.querySelector('.members-invite') && !document.querySelector('.members-sites')");
    await capture('usage-and-limits');
    await evaluate("document.querySelector('.members-dialog').close();document.querySelector('.workspace-account').open=false");await pause(150);
-   await check('Workspace Home distinguishes its sample comparison and keeps the main actions visible', "document.querySelector('.home-comparison header span').textContent==='Sample' && document.querySelector('.home-comparison footer strong').textContent==='Budget breached' && document.querySelector('.home-lead .btnrow button').textContent.includes('Create a test')");
+   await check('Workspace Home shows no sample banner and keeps the main actions visible', "!document.querySelector('.home-comparison') && !document.querySelector('.home-lead h2:not(.sr-only)') && document.querySelector('.home-lead.is-compact .btnrow button').textContent.includes('Create a test')");
    await check('Workspace sidebar loads the same mark as the favicon', "document.querySelector('.sb-top .perfagent-mark').src===document.querySelector('link[rel=icon][type*=svg]').href");
    // Shell (D1): light sidebar with the project switcher, one primary action, status bar.
    await check('Sidebar is the navy frame and holds the project switcher', "getComputedStyle(document.getElementById('sidebar')).backgroundImage.includes('linear-gradient') && document.getElementById('sidebar').contains(document.getElementById('projectPicker')) && document.querySelector('label[for=projectPicker]').textContent==='Project'");
@@ -1236,6 +1236,7 @@ async function main(){
    if(process.env.PERFAGENT_SCREENSHOT_DIR){
      await evaluate("document.getElementById('reportRunChartsSection').scrollIntoView({block:'start'})");
      await capture('report-run-charts');
+     await check('Report does not call timeline data unavailable when run charts show it, and names metrics plainly', "!document.getElementById('reportRunChartsSection').hidden && document.getElementById('reportSampleNote').textContent.includes('Run charts above') && [...document.querySelectorAll('#reportHighlights tbody td:first-child')].every(td=>!/_ms$|^error_rate$/.test(td.textContent))");
      await evaluate("window.scrollTo(0,0)");
    }
  }
@@ -1305,7 +1306,14 @@ async function main(){
      renderReport(fixture);
    }
  })()`);
- await check('Older reports disclose missing samples', "document.getElementById('reportSampleNote').textContent.includes('unavailable')");
+ await check('Older reports disclose missing samples', `(()=>{
+   const fixture=${JSON.stringify(report)};
+   fixture.saved_result_id=reportContext.savedId;
+   try {
+     renderReport({...fixture,samples:[],snapshot:{...fixture.snapshot,timeline:null}});
+     return document.getElementById('reportSampleNote').textContent.includes('unavailable');
+   } finally { renderReport(fixture); }
+ })()`);
  await check('Report shows the service metrics comparison', `(()=>{
    const fixture=${JSON.stringify(report)};
    fixture.saved_result_id=reportContext.savedId;

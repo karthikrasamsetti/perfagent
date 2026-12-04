@@ -1166,8 +1166,7 @@ function renderSummary(){
   const stageRows=stages.map((stage,index)=>'<li><span>'+esc(stageNames?.[index]||'Stage '+(index+1))+
     '</span><strong>'+esc(stage.target_users)+' VUs · '+esc(stage.duration_seconds)+' s</strong></li>').join('');
   const rules=(planModel.thresholds||[]).map(rule=>{
-    const labels={p50_ms:'p50',p90_ms:'p90',p95_ms:'p95',p99_ms:'p99',avg_ms:'Average latency',median_ms:'Median latency',
-      max_ms:'Maximum latency',error_rate:'Error rate'};
+    const labels=METRIC_LABELS;
     const value=rule.metric==='error_rate'?Number((rule.value*100).toPrecision(15))+'%':rule.value+' ms';
     return '<li><span>'+esc(labels[rule.metric]||rule.metric)+'</span><strong>'+esc(rule.op+' '+value)+'</strong></li>';
   }).join('');
@@ -2416,6 +2415,8 @@ function renderRunChartSection(prefix, snapshot, options={}){
     : 'This run recorded totals only, so time charts are unavailable.';
   renderRunCharts(document.getElementById(prefix+'RunCharts'),show?snapshot:null,options);
 }
+const METRIC_LABELS={p50_ms:'p50',p90_ms:'p90',p95_ms:'p95',p99_ms:'p99',avg_ms:'Average latency',median_ms:'Median latency',
+  max_ms:'Maximum latency',error_rate:'Error rate'};
 let inFlightRunPoll=null;
 async function pollRun(existing){
   const runId=currentRunId, timer=pollTimer;
@@ -2870,7 +2871,9 @@ function renderReport(j){
     const samples=j.samples||[];
     document.getElementById('reportSampleNote').textContent=samples.length
       ? samples.length+' recorded samples. Values summarize traffic observed up to each sample.'
-      : 'Timeline samples are unavailable for this run.';
+      : j.snapshot?.timeline?.points?.length
+        ? 'Response time, throughput and errors over time are in Run charts above.'
+        : 'Timeline samples are unavailable for this run.';
     document.getElementById('reportTimelineData').hidden=!samples.length;
     document.getElementById('reportSampleTable').innerHTML=samples.length?
       '<table><thead><tr><th scope="col">Elapsed (s)</th><th scope="col">p95 (ms)</th><th scope="col">Requests/s</th><th scope="col">Errors (%)</th><th scope="col">Dropped iterations (cumulative)</th></tr></thead><tbody>'+
@@ -5118,7 +5121,7 @@ function renderReportDetails(j){
   };
   const thresholdList=j.evidence?.thresholds||[...(j.verdict?.checks||[])].sort((a,b)=>
     (a.passed===false?0:a.passed==null?1:2)-(b.passed===false?0:b.passed==null?1:2));
-  const rules=thresholdList.map(c=>'<tr><td>'+esc(c.metric)+'</td><td>'+esc(c.target==null?'':c.op+' '+formatThreshold(c.metric,c.target))+'</td><td>'+esc(formatThreshold(c.metric,c.actual))+'</td><td>'+(c.passed===true?'Pass':c.passed===false?'Fail':'Inconclusive')+'</td></tr>').join('');
+  const rules=thresholdList.map(c=>'<tr><td>'+esc(METRIC_LABELS[c.metric]||c.metric)+'</td><td>'+esc(c.target==null?'':c.op+' '+formatThreshold(c.metric,c.target))+'</td><td>'+esc(formatThreshold(c.metric,c.actual))+'</td><td>'+(c.passed===true?'Pass':c.passed===false?'Fail':'Inconclusive')+'</td></tr>').join('');
   const measurements=[
     [lat.samples,'latency samples'], [snap.iterations,'completed iterations'], [x.script_edited?null:x.planned_iterations,'planned iterations'],
     [snap.iterations_per_second,'achieved iterations/s'], [snap.dropped_iterations,'dropped iterations'],

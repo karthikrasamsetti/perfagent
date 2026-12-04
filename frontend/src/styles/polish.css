@@ -144,3 +144,8 @@ body { background: #f3f5f9; }
 .app .home-comparison footer strong { color: var(--pa-breach-text); }
 .app .home-comparison footer span { color: var(--pa-muted); }
 .app .home-lead a.btn, .app .home-lead a.btn:hover { text-decoration: none; }
+
+/* Workspace Home: the actions only, no banner (the sample comparison is for the demo). */
+.app .home-lead.is-compact { background: none; border: 0; box-shadow: none; padding: 0; min-height: 0; display: block; }
+.app .home-lead.is-compact .home-intro { padding: 0; }
+.app .home-lead.is-compact .btnrow { margin: 0; }
