@@ -666,6 +666,8 @@ class LoadModel(BaseModel):
     load_profile: LoadProfile
     thresholds: list[Threshold] = Field(default_factory=list)
     data_file: DataFile | None = None
+    guided_post_bindings: dict[str, dict[str, str]] | None = None
+    guided_post_revision: str | None = None
     success_criteria: list[SuccessCriterion] = Field(default_factory=list, max_length=30)
     test_intent: TestIntent | None = None
     headers: dict[str, str] = Field(default_factory=dict)
@@ -680,7 +682,8 @@ class LoadModel(BaseModel):
 
     @model_serializer(mode="wrap")
     def serialize_model(self, serialize):
-        return _omit_defaults(serialize(self), self, {"request_timeout_seconds": None, "success_criteria": [], "test_intent": None, "auth": None})
+        return _omit_defaults(serialize(self), self, {"request_timeout_seconds": None, "success_criteria": [], "test_intent": None, "auth": None,
+                                                         "guided_post_bindings": None, "guided_post_revision": None})
 
     @property
     def iteration_time_unit_seconds(self) -> int:

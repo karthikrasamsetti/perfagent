@@ -82,6 +82,7 @@ def sample_generator(token: str, rng: random.Random | None = None, index: int = 
             rng.choice(string.ascii_uppercase) for _ in range(8)),
         "randomEmail": lambda: f"user_{_rand_text(8, rng)}@loadtest.test",
         "timestamp": lambda: int(time.time() * 1000) + index,
+        "utcSeconds": lambda: datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "sequential": lambda: 1_000_000 + index,
         "vu": lambda: 1,
         "iter": lambda: index,

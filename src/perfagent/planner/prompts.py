@@ -23,12 +23,19 @@ multiple journeys that all hit the same endpoint(s). A single endpoint is one jo
 (browsing is usually far more common than checkout).
 - Order the steps in each scenario the way a real user would perform them \
 (e.g. log in before checking out).
+- A value saved in one scenario is unavailable in another. Put the request that \
+produces a value before every request that uses that value in the same scenario. \
+Keep a supplied request sequence together when one request depends on another.
 - Set sensible think times between steps (seconds a real user pauses).
 - When an endpoint has an example body, use it (or a realistic variation) as the \
 step's body so POST/PUT/PATCH requests send real data.
 - Include a couple of reasonable thresholds. Error rate is a FRACTION between 0 and \
 1 — a sensible pass bound is error_rate < 0.05 (5%), never < 1 (100%, meaningless). \
 Latency thresholds are positive milliseconds (e.g. p95_ms <= 500).
+- Put workload-wide rules such as error rate and p95 in the top-level "thresholds" array. They use symbolic operators ("<", "<=", ">", ">=") and numeric values.
+  Step "assertions" only check individual responses and use named operators
+  ("eq", "ne", "contains", "gt", "lt", "exists") and string values. Leave step
+  assertions empty when the user only requested workload-wide rules.
 - Only use the endpoints provided. Do not invent paths.
 
 CORRELATION — set up authentication automatically:

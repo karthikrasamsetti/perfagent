@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { ApiError, requestJson } from '../api/client'
+import { publishWorkspaceUpdate } from '../workspace/updates'
 import { ExternalTelemetry } from '../components/ExternalTelemetry'
 import { resolveRoute } from '../routing/routes'
 import {
@@ -33,11 +34,15 @@ function RunDetail({ endpoint }: { endpoint: string }) {
     const controller = new AbortController()
     let timer: number
     let delay = 4000
+    let previous = ''
     async function refresh() {
       try {
         const next = await requestJson<ExternalRun>(endpoint, { signal: controller.signal })
         if (controller.signal.aborted) return
         setRun(next); setError(''); delay = 4000
+        const state = next.status + ':' + (next.report_id || '')
+        if (state !== previous) publishWorkspaceUpdate({ kind: 'runs', projectId: next.project_id })
+        previous = state
         if (isSettled(next)) return
       } catch (cause) {
         if (controller.signal.aborted) return

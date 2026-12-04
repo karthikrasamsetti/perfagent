@@ -5,6 +5,8 @@
  * New UI state should use React hooks and the typed API client instead.
  */
 import { ApiError, requestJson } from '../api/client'
+import { followWorkspaceUpdates, publishWorkspaceUpdate, subscribeWorkspaceUpdates } from './updates'
+import { plannedLoadArea } from './plannedLoad'
 import { resolveRoute } from '../routing/routes'
 import { maxTrafficBytes, summarizeTraffic } from './trafficSummary'
 import { renderCapacityReport } from './capacityReport'
@@ -16,14 +18,17 @@ import { TEST_INTENTS, intentQuestion, intentTemplateText, isReplaceableRequirem
 
 let projects=[],currentProject=null,editingProjectId=null,newTestName='',importAfterProject=false,savedWorkloads=[];
 let currentPlanId=null, currentScriptId=null, currentDataFileId=null, currentRunId=null, pollTimer=null;
+let dashboardUpdates, stopWorkflowUpdates;
 let planModel=null;        // the editable plan object
 let dataColumns=[];        // uploaded data file columns
 
 /* ---------- stepper ---------- */
 export function updateTestFocus(n){
-  const title=n===5 ? reportContext?.testName : (n===1 ? newTestName : planModel?.test_name || newTestName);
+  const historical=n===3&&!document.getElementById('verifyRerunNotice')?.hidden&&reportContext;
+  const title=n===5||historical ? reportContext?.testName : (n===1 ? newTestName : planModel?.test_name || newTestName);
   document.getElementById('focusTestName').textContent=title || 'Test workspace';
-  const target=n===5 ? reportContext?.target : n>1 ? planModel?.target_base_url : document.getElementById('modeManual')?.offsetWidth ? document.getElementById('target')?.value.trim() : '';
+  const target=n===5||historical ? reportContext?.target : n>1 ? planModel?.target_base_url : document.getElementById('modeManual')?.offsetWidth ?
+    (document.getElementById('describeAdvanced')?.open ? document.getElementById('target')?.value.trim() : document.getElementById('guidedPostTarget')?.value.trim()) : '';
   const focusTarget=document.getElementById('focusTarget');
   focusTarget.hidden=!target;
   focusTarget.textContent=target ? 'Target · '+target : '';
@@ -34,11 +39,41 @@ export function updateTestFocus(n){
       'Describe, review, verify, and run your workload.';
   }
 }
+function hydrateDescribe(){
+  if(!currentPlanId || planModel?.guided_post_bindings == null) return;
+  newTestName=planModel.test_name||newTestName;
+  if(describeHydratedId===currentPlanId){
+    window.dispatchEvent(new CustomEvent('perfagent:describe-name',{detail:newTestName}));
+    return;
+  }
+  const step=planModel.scenarios?.[0]?.steps?.[0], profile=planModel.load_profile;
+  if(!step || !['GET','POST'].includes(step.method)) return;
+  const rates=profile.executor_options?.rate_stages||[];
+  const fallback={
+    target:planModel.target_base_url, path:step.path, method:step.method, body:step.body||{},
+    notes:'', bindings:[], rate:profile.target_request_rate||1, users:profile.pre_allocated_vus||5,
+    ramp_up:rates[0]?.duration_seconds||5, hold:rates[1]?.duration_seconds||10, ramp_down:rates[2]?.duration_seconds||5,
+    expected_status:step.assertions?.find(check=>check.kind==='status')?.value||200,
+    response_field:step.assertions?.find(check=>check.kind==='json_path')?.path||'',
+    p95_ms:planModel.thresholds?.find(rule=>rule.metric==='p95_ms')?.value??500,
+    error_percent:(planModel.thresholds?.find(rule=>rule.metric==='error_rate')?.value??.01)*100,
+  };
+  describeHydratedId=currentPlanId;
+  document.getElementById('describeAdvanced').open=false;
+  setMode('manual');
+  window.dispatchEvent(new CustomEvent('perfagent:restore-guided-post',{
+    detail:{name:newTestName, design:savedDescribe?.design||fallback, files:savedDescribe?.files||{}},
+  }));
+}
+
 function goStep(n){
+  if(n===1)hydrateDescribe();
   const priorPanel=document.querySelector('#view-create.show .panel.show');
   const shouldMoveFocus=priorPanel&&priorPanel.id!=='panel'+n&&priorPanel.contains(document.activeElement);
   const verification=document.getElementById('preflightResult');
   if(n===3){
+    const approvalStatus=document.getElementById('verifyApprovalStatus');
+    if(approvalStatus) approvalStatus.textContent='';
     if(verification && verification.dataset.scriptId!==currentScriptId) verification.style.display='none';
     updateVerifyExecution();
     loadScriptHistory();
@@ -103,7 +138,7 @@ const MODES={
   script:['modeScript','modeScriptBtn','Already have a k6 script? Upload or paste it and go straight to validating and running it — no AI planning.'],
   git:   ['modeGit','modeGitBtn','Pull a test that PerfAgent saved to Git back as an editable plan, or pick up another k6 script from the repository.'],
 };
-function setMode(m){
+export function setMode(m){
   for(const k in MODES){
     document.getElementById(MODES[k][0]).style.display = (k===m)?'block':'none';
     const b=document.getElementById(MODES[k][1]);
@@ -111,9 +146,14 @@ function setMode(m){
     if(b.getAttribute('role')==='tab')b.tabIndex=k===m?0:-1;
   }
   document.getElementById('modeHint').textContent=MODES[m][2];
+  if(document.getElementById('panel1')?.classList.contains('show')) updateTestFocus(1);
 }
 
 function canOpenStep(n){
+  if(document.querySelector('#view-create.show #panel5.show')){
+    if(n===4) return Boolean(currentRunId&&currentRunId===reportContext?.runId);
+    if(n<=3) return Boolean(reportContext?.planId);
+  }
   return n===1||n===2&&Boolean(planModel)||n===3&&Boolean(currentScriptId)||
     n===4&&Boolean(currentRunId&&currentScriptId)||
     n===5&&Boolean(currentRunId&&reportContext?.runId===currentRunId);
@@ -145,11 +185,13 @@ async function initConversation(){
   let cfg; try{ cfg=await convApi('/config'); }catch(e){ return; }
   if(!cfg.enabled) return;                       // switched off -> the other three tabs
   document.getElementById('modeConvBtn').style.display='';
+  const shortcut=document.getElementById('describeConversation');
+  if(shortcut) shortcut.hidden=false;
   document.getElementById('convInput').addEventListener('keydown', e=>{
     if(e.key==='Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); convSend(); }
   }, {signal:workspaceEvents.signal});
   const saved=convRecall();                      // read before the empty render clears it
-  setMode('conv');
+  if(!document.getElementById('guidedPostTarget')) setMode('conv');
   convRender(null);
   convLoadHistory();
   if(saved) convOpen(saved, true);
@@ -719,6 +761,7 @@ export async function restoreWorkspaceDraft(stage,button){
       if(typeof draft.name!=='string'||!draft.name||!Array.isArray(draft.endpoints))throw Error('This Describe draft is incomplete.');
       document.getElementById('newTestName').value=draft.name;
       startNamedTest();
+      document.getElementById('describeAdvanced').open=true;
       if(currentPlanId!==null||!document.getElementById('panel1').classList.contains('show'))return;
       for(const id of describeDraftFields){
         if(typeof draft.fields?.[id]==='string')document.getElementById(id).value=draft.fields[id];
@@ -782,6 +825,59 @@ export function describeRequests(){
 export function planFromExploration(journey){ return doPlan(journey); }
 /** Draft the plan from one weighted journey per main transaction (G3), then open Review. */
 export function planFromTransactions(journeys){ return doPlan({journeys}); }
+
+let savedDescribe=null, describeHydratedId=null, savedGuidedReview=null;
+
+function reviewCheckpoint(){
+  return {model:{...planModel,headers:readHeaders()}, dataFileId:currentDataFileId, rowMode:dataRowMode};
+}
+
+async function backToDescribe(){
+  if(!currentPlanId || planModel?.guided_post_bindings == null){goStep(1);return;}
+  const planId=currentPlanId, projectId=currentProject?.project_id;
+  const current=reviewCheckpoint(), serialized=JSON.stringify(current);
+  if(serialized!==savedGuidedReview){
+    const status=document.getElementById('reviewDraftStatus');
+    try{
+      await requestJson(workspaceDraftUrl('review'),{
+        method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({payload:current}),
+      });
+      if(currentPlanId!==planId || currentProject?.project_id!==projectId) return;
+      savedGuidedReview=serialized;
+    }catch(error){status.textContent='Could not save Review changes. '+error.message;return;}
+  }
+  goStep(1);
+}
+
+export async function sampleDescribeRequest(data){
+  if(!currentProject||!newTestName) throw Error('Choose a project and name this test first.');
+  if(pollTimer||runStarting) throw Error('Finish or stop the active run before trying a request.');
+  if(currentPlanId && planModel?.guided_post_bindings != null) data.set('draft_id',currentPlanId);
+  return requestJson('/api/projects/'+encodeURIComponent(currentProject.project_id)+'/describe/sample',{method:'POST',body:data});
+}
+
+export async function draftGuidedPost(data){
+  const testName=String(data.get('test_name')||newTestName).trim();
+  if(!currentProject||!testName) throw Error('Enter a test name before saving.');
+  if(pollTimer||runStarting) throw Error('Finish or stop the active run before editing a test.');
+  const projectId=currentProject.project_id, priorPlanId=currentPlanId;
+  data.set('test_name',testName);
+  if(currentPlanId && planModel?.guided_post_bindings != null){
+    data.set('draft_id',currentPlanId);
+    if(planModel.guided_post_revision) data.set('base_revision',planModel.guided_post_revision);
+  }
+  const result=await requestJson('/api/projects/'+encodeURIComponent(projectId)+'/guided-post',{method:'POST',body:data});
+  if(currentProject?.project_id!==projectId||currentPlanId!==priorPlanId) return;
+  if(!result.unchanged) publishWorkspaceUpdate({kind:'plan',projectId,planId:result.plan_id});
+  _reviewPlanId=null;
+  await openPlan(result.plan_id);
+  if(result.unchanged) goStep(2);
+  describeHydratedId=result.plan_id;
+  document.getElementById('planMeta').textContent='Describe saved';
+  showPlanEval(result.evaluation);
+  loadPlans();
+  document.querySelector('#panel2 .review-heading h2')?.focus();
+}
 
 async function doPlan(explored){
   if(!currentProject||!newTestName){showNewTestForm();return;}
@@ -862,10 +958,9 @@ async function doPlan(explored){
     const moveFocus=document.activeElement===button;
     setWorkflowBusy(button,true);
     status.className='statusline info'; status.textContent='Inputs checked · Drafting your test plan…';
-    const r=await fetch('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    const j=await r.json(); if(!r.ok) throw new Error(j.detail||'plan failed');
+    const j=await requestJson('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     status.textContent='Draft received · Preparing Review…';
-    currentPlanId=j.plan_id; planModel=j.load_model; planRationale=(j.drafted_by==='exploration'?'Built from the requests that worked when PerfAgent tried them, in the order that worked. ':j.drafted_by==='rules'?'Drafted from your requests in the order given, without AI (no AI provider is configured). ':'')+(j.rationale||'');
+    currentPlanId=j.plan_id; planModel=j.load_model; planRationale=(j.drafted_by==='exploration'?'Built from the requests that worked when PerfAgent tried them, in the order that worked. ':j.drafted_by==='rules'?'Drafted from your requests in the order given. ':'')+(j.rationale||'');
     draftEvidence={id:currentPlanId,original:j.ai_draft,assumptions:j.assumptions||[]};
     setReviewSources(j.review_sources);
     document.getElementById('importNote').style.display='none';
@@ -1023,15 +1118,10 @@ function reviewLoadChart(profile, stages, duration, peak){
   const rampRate=options?.executor==='ramping-arrival-rate';
   const startValue=arrival||(rampRate?options.start_rate:options?.executor==='constant-vus'?peak:profile?.start_users||0);
   const levels=rampRate?options.rate_stages.map(stage=>({duration_seconds:stage.duration_seconds,target_users:stage.target_rate})):stages;
-  const maximum=arrival||Math.max(1,startValue,...levels.map(stage=>stage.target_users));
-  let elapsed=0;
-  const point=(time,level)=>time/duration*100+'% '+(100-level/maximum*100)+'%';
-  const start=point(0,startValue);
-  const targets=arrival?[point(duration,arrival)]:levels.map(stage=>{
-    elapsed+=stage.duration_seconds;
-    return point(elapsed,stage.target_users);
-  });
-  const area=['0% 100%',start,...targets,'100% 100%'].join(',');
+  const chart=plannedLoadArea(startValue,arrival?[{duration,target:arrival}]:
+    levels.map(stage=>({duration:stage.duration_seconds,target:stage.target_users})));
+  if(!chart.polygon) return '';
+  const maximum=arrival||chart.peak, area=chart.polygon;
   const unit=arrival||rampRate?(profile.target_request_rate?'req/s':'iterations/s'):'VUs';
   return '<figure class="review-load-chart" aria-label="Planned load over time">'+
     '<div class="review-load-axis" aria-hidden="true"><span>'+esc(maximum+' '+unit)+'</span><span>0</span></div>'+
@@ -1253,6 +1343,9 @@ function renderPlanForm(){
   loadWorkloadProfiles();
   document.getElementById('environment').value=planModel.environment||'';
   document.getElementById('insecureTls').checked=!!planModel.insecure_tls;
+  const tool=document.getElementById('tool');
+  tool.disabled=planModel.guided_post_bindings!=null;
+  if(tool.disabled) tool.value='k6';
   renderLoad(); renderDataCard(); renderConnCount();
   document.getElementById("pfArrival").value=planModel.load_profile.arrival_rate||"";
   document.getElementById("pfArrivalVus").value=planModel.load_profile.pre_allocated_vus||10;
@@ -1735,7 +1828,9 @@ async function doGenerate(){
     const r=await fetch(`/api/plan/${currentPlanId}/generate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const j=await r.json(); if(!r.ok) throw new Error(j.detail||'generate failed');
     setReviewSources(j.review_sources);
+    savedGuidedReview=planModel.guided_post_bindings!=null?JSON.stringify(reviewCheckpoint()):null;
     currentScriptId=j.script_id; _scriptEdited=false;
+    publishWorkspaceUpdate({kind:'plan',projectId:currentProject?.project_id,planId:currentPlanId});
     if(!j.reused) document.getElementById('preflightResult').style.display='none';
     document.getElementById('scriptOut').textContent=j.content;
     document.getElementById('dlBtn').disabled=false;
@@ -2186,6 +2281,22 @@ function currentScriptText(){
   return (ta.style.display!=='none' && scriptEditorSourceId===currentScriptId) ? ta.value : document.getElementById('scriptOut').textContent;
 }
 // Save edits as a new version of the current script.
+export async function checkCurrentApproval(){
+  if(!currentPlanId||!currentScriptId||!planModel?.guided_post_revision||
+     !document.getElementById('verifyRerunNotice')?.hidden) return;
+  const planId=currentPlanId, scriptId=currentScriptId, revision=planModel.guided_post_revision;
+  const latest=await requestJson('/api/plans/'+encodeURIComponent(planId),{cache:'no-store'});
+  if(planId!==currentPlanId||scriptId!==currentScriptId) throw Error('The selected test changed. Try again.');
+  const currentVersion=latest.scripts?.filter(script=>script.mode!=='smoke').at(-1)?.script_id;
+  if(latest.approval_pending||latest.review_draft||latest.load_model?.guided_post_revision!==revision||
+     currentVersion!==scriptId){
+    const message='This test has newer plan edits. Reopen it and approve the current plan before running.';
+    document.getElementById('verifyApprovalStatus').textContent=message;
+    throw Error(message);
+  }
+  return revision;
+}
+
 async function ensureScriptId(){
   if(!currentScriptId) return currentScriptId;
   const output=document.getElementById('scriptOut');
@@ -2257,7 +2368,8 @@ async function runScript(smoke=false){
   runStarting=true;
   try{
   if(!currentScriptId){showError('Generate or import a script before running.');return;}
-  try{ await ensureScriptId(); }catch(e){ showError(e.message); return; }
+  let expectedRevision;
+  try{ expectedRevision=await checkCurrentApproval(); await ensureScriptId(); }catch(e){ showError(e.message); return; }
   currentRunId=null;
   goStep(4);
   resetChart();
@@ -2278,11 +2390,12 @@ async function runScript(smoke=false){
   try{ const av=await (await fetch('/api/run/available')).json();
     if(!av.k6){ document.getElementById('runPill').textContent='Engine unavailable'; rs.className='statusline err'; rs.textContent=av.reason||'The load engine is not available on this platform. Ask your administrator to set PERFAGENT_K6_PATH.'; return; } }catch(e){}
   try{
-    const r=await fetch(`/api/scripts/${currentScriptId}/run`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({smoke,release_label:document.getElementById('releaseLabel').value,baseline_id:smoke?null:getSelectedBaseline()})}); const j=await r.json();
+    const r=await fetch(`/api/scripts/${currentScriptId}/run`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({smoke,expected_plan_revision:expectedRevision,release_label:document.getElementById('releaseLabel').value,baseline_id:smoke?null:getSelectedBaseline()})}); const j=await r.json();
     if(!r.ok) throw new Error(j.detail||'run failed');
     currentRunId=j.run_id; document.getElementById('runBtn').disabled=true;
     document.getElementById('stopBtn').disabled=false; pollTimer=setInterval(pollRun,500);
     publishStep(4);
+    publishWorkspaceUpdate({kind:'runs',projectId:currentProject?.project_id});
   }catch(e){
     document.getElementById('runPill').textContent='Start failed';
     rs.className='statusline err'; rs.textContent='Error: '+e.message;
@@ -2303,9 +2416,12 @@ function renderRunChartSection(prefix, snapshot, options={}){
     : 'This run recorded totals only, so time charts are unavailable.';
   renderRunCharts(document.getElementById(prefix+'RunCharts'),show?snapshot:null,options);
 }
+let inFlightRunPoll=null;
 async function pollRun(existing){
   const runId=currentRunId, timer=pollTimer;
-  if(!runId) return;
+  if(!runId||!existing&&inFlightRunPoll?.runId===runId) return;
+  const ticket={runId};
+  inFlightRunPoll=ticket;
   try{
     const j=existing||await requestJson('/api/runs/'+encodeURIComponent(runId));
     if(runId!==currentRunId||timer!==pollTimer)return;
@@ -2364,7 +2480,7 @@ async function pollRun(existing){
     else{
       clearInterval(pollTimer); pollTimer=null;
       document.getElementById('runBtn').disabled=false; document.getElementById('stopBtn').disabled=true;
-      if(j.status==='finished'){updateStatus('statusline ok','Run finished.');loadReport();}
+      if(j.status==='finished'){updateStatus('statusline ok','Run finished. Preparing report…');loadReport();}
       else if(j.status==='stopped'){updateStatus('statusline',j.message||'Run stopped.');loadReport();}
       else updateStatus('statusline err','Run error: '+(j.message||'unknown'));
     }
@@ -2374,7 +2490,7 @@ async function pollRun(existing){
     const message='Status update failed: '+e.message+' Retrying…';
     status.className='statusline err';
     if(status.textContent!==message)status.textContent=message;
-  }
+  }finally{if(inFlightRunPoll===ticket)inFlightRunPoll=null;}
 }
 async function stopRun(){
   const runId=currentRunId;
@@ -2392,11 +2508,31 @@ async function stopRun(){
 
 /* ---------- report ---------- */
 async function loadReport(){
-  if(!currentRunId) return;
+  const runId=currentRunId, projectId=currentProject?.project_id;
+  if(!runId) return;
+  const livePage=()=>runId===currentRunId&&document.querySelector('#view-create.show #panel4.show');
   try{
-    const r=await fetch(`/api/runs/${currentRunId}/report`); const j=await r.json(); if(!r.ok)throw Error(j.detail||'Report could not be loaded.');
-    renderReport(j);
-  }catch(e){showError(e.message+' Reopen the run from History to retry.');}
+    const report=await requestJson('/api/runs/'+encodeURIComponent(runId)+'/report');
+    publishWorkspaceUpdate({kind:'runs',projectId});
+    if(livePage()&&document.visibilityState==='visible'){renderReport(report);return;}
+    if(livePage()){
+      const status=document.getElementById('runStatus');
+      status.textContent='Report ready. ';
+      const link=document.createElement('a');
+      link.href=projectPath()+'/runs/'+encodeURIComponent(report.saved_result_id||runId);
+      link.textContent='Open report';
+      status.append(link);
+    }
+  }catch(error){
+    if(livePage()){
+      const status=document.getElementById('runStatus');
+      status.textContent=error.message+' ';
+      const retry=document.createElement('button');
+      retry.type='button';retry.className='btn ghost sm';retry.textContent='Retry report';
+      retry.onclick=()=>{retry.disabled=true;void loadReport();};
+      status.append(retry);
+    }
+  }
 }
 
 
@@ -2548,8 +2684,7 @@ function renderReport(j){
     setK('kRequests', s.requests==null?'Unavailable':s.requests.toLocaleString());
     const er=s.error_rate==null?null:s.error_rate*100; const erEl=document.getElementById('kErr');
     if(erEl){ erEl.textContent=er==null?'Unavailable':er.toFixed(2)+'%'; erEl.classList.toggle('bad', er>0); }
-    const targetRps=j.evidence?.metrics?.target_rps??(j.execution?.script_edited?null:j.execution?.target_request_rate);
-    setK('kRps', s.rps==null?'Unavailable':s.rps.toFixed(2)+(targetRps!=null?' / '+targetRps:'')+' req/s');
+    setK('kRps', s.rps==null?'Unavailable':s.rps.toFixed(2)+' req/s');
     const p95Rule=(j.verdict.checks||[]).find(check=>check.metric==='p95_ms'&&!check.step&&!check.journey&&check.target!=null);
     setK('kP95',lat.p95_ms==null?'Unavailable':Number(lat.p95_ms.toFixed(2))+' ms');
     const limit=document.getElementById('reportP95Limit');
@@ -2789,7 +2924,9 @@ function renderReport(j){
     const ev=j.evaluation; const el=document.getElementById('reportEval');
     if(ev){ el.style.display='flex';
       if(ev.grounded){ el.className='note ok'; el.innerHTML=`✅ Report verified — all ${ev.numbers_in_text??0} figures trace to real metrics`; }
-      else{ el.className='note warn'; el.innerHTML=`⚠ ${ev.hallucinated} figure(s) could not be verified: ${(ev.unsupported||[]).join(', ')}`; } }
+      else{ el.className='note warn'; el.textContent='Some report evidence could not be verified. '+[
+        ...(ev.unsupported||[]),...(ev.unsupported_claims||[]),
+      ].join(' · '); } }
     else el.style.display='none';
     goStep(5);
   }catch(e){showError("Could not render the complete report: "+e.message);}
@@ -2832,7 +2969,13 @@ export async function createNextExperiment(){
   }catch(error){status.textContent=error?.message||'The follow-up test could not be created.';}
   finally{button.disabled=false;}
 }
-function downloadReport(){const id=reportContext?.savedId;if(id)downloadArtifact('/api/runs/'+encodeURIComponent(id)+'/report/download','demo-report.html');else showError('Open a report before downloading.');}
+function downloadReport(){
+  const id=reportContext?.savedId;
+  if(!id){showError('Open a report before downloading.');return;}
+  const name=(reportContext.testName||'demo').toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,60).replace(/^-+|-+$/g,'')||'demo';
+  const reference=id.replace(/[^a-zA-Z0-9_-]/g,'').slice(0,12);
+  downloadArtifact('/api/runs/'+encodeURIComponent(id)+'/report/download','perfagent-'+name+'-'+reference+'.html');
+}
 
 /** Open the one-page summary written for the client (G5) in a new tab. */
 export function openClientSummary(){
@@ -3407,6 +3550,17 @@ async function compareEndpoints(a,b,host,selection){
   }
 }
 
+async function openReportStep(step){
+  const context=reportContext;
+  if(!context?.planId) return;
+  if(step===3){await rerunReport();return;}
+  try{
+    await openPlan(context.planId, null, step);
+  }catch(error){
+    if(context===reportContext) showError(error.message);
+  }
+}
+
 async function rerunReport(){
   if(!reportContext?.planId)return;
   const context=reportContext;
@@ -3420,12 +3574,22 @@ async function rerunReport(){
       return;
     }
     note.textContent='Loading the saved script…';
-    const response=await fetch('/api/scripts/'+encodeURIComponent(context.scriptId)+'/download');
+    const [response, savedPlan]=await Promise.all([
+      fetch('/api/scripts/'+encodeURIComponent(context.scriptId)+'/download'),
+      requestJson('/api/plans/'+encodeURIComponent(context.planId)),
+    ]);
     if(!response.ok)throw Error('The original script is unavailable. Open the saved test from the project workspace.');
     const content=await response.text();
     if(reportContext!==context||!document.getElementById('panel5').classList.contains('show'))return;
     currentScriptId=context.scriptId;
     currentPlanId=context.planId;
+    currentRunId=null;
+    planModel=savedPlan.load_model;
+    savedDescribe=savedPlan.describe||null;
+    describeHydratedId=null;
+    _reviewPlanId=null;
+    setReviewSources(savedPlan.review_sources);
+    renderPlanForm();renderRawFromModel();
     currentDataFileId=null;
     scriptEditorSourceId=null;
     _scriptEdited=false;
@@ -3529,6 +3693,7 @@ export async function importCiSummary(form){
   try{
     const path=artifactOnly?'/imported-results':'/ci-results';
     const result=await requestJson('/api/projects/'+encodeURIComponent(projectId)+path,{method:'POST',body:data});
+    publishWorkspaceUpdate({kind:'runs',projectId});
     if(currentProject?.project_id!==projectId||!form.closest('.view')?.classList.contains('show'))return;
     status.textContent=result.reused?'This result was already imported.':
       artifactOnly?'Result imported into a report-only test. Create a test to plan and run load.':'CI result imported.';
@@ -3667,7 +3832,7 @@ function renderProjectFramework(project,plans){
     '<li>results/</li><li>perfagent.json</li><li>README.md</li></ul></details>'+
     (chosen.includes('github')?'<p>Repository workflow · .github/workflows/perf-'+esc(folder)+'.yml</p>':'');
 }
-async function openPlan(id, saved){
+async function openPlan(id, saved, step){
   if((pollTimer||runStarting)&&id!==currentPlanId) throw Error('Finish or stop the active run before opening another test.');
   const j=saved||await requestJson('/api/plans/'+encodeURIComponent(id));
   if(j.project_id&&currentProject&&j.project_id!==currentProject.project_id) throw Error('This test belongs to another project.');
@@ -3680,8 +3845,13 @@ async function openPlan(id, saved){
   document.getElementById('editNote').style.display='none';
   document.getElementById('scriptOut').style.display='';
   document.getElementById('reviewDraftStatus').textContent='';
-  currentPlanId=id; planModel=j.load_model; planRationale=''; draftEvidence={id,original:j.ai_draft,assumptions:j.assumptions||[]}; setReviewSources(j.review_sources);
+  if(currentPlanId!==id) describeHydratedId=null;
+  savedDescribe=j.describe||null;
+  currentPlanId=id; planModel=j.review_draft?.model||j.load_model; newTestName=planModel.test_name||newTestName; planRationale=''; draftEvidence={id,original:j.ai_draft,assumptions:j.assumptions||[]}; setReviewSources(j.review_sources);
   renderPlanForm(); renderRawFromModel();
+  if(j.review_draft?.dataFileId) await attachStoredDataFile(j.review_draft.dataFileId);
+  if(j.review_draft?.rowMode){dataRowMode=j.review_draft.rowMode;renderDataCard();}
+  savedGuidedReview=planModel.guided_post_bindings!=null?JSON.stringify(reviewCheckpoint()):null;
   document.getElementById('guardrailBadge').style.display='none';
   document.getElementById('planEval').style.display='none';
   document.getElementById('planMeta').style.display='inline-flex';
@@ -3691,7 +3861,7 @@ async function openPlan(id, saved){
   // go straight to the Script / Run steps without regenerating.
   currentScriptId=null;
   const scripts=(j.scripts||[]).filter(script=>script.mode!=='smoke');
-  if(scripts.length){
+  if(scripts.length&&!j.approval_pending&&!j.review_draft){
     const latest=scripts[scripts.length-1];   // most recent
     try{
       const response=await fetch('/api/scripts/'+encodeURIComponent(latest.script_id)+'/download');
@@ -3709,22 +3879,26 @@ async function openPlan(id, saved){
     }catch(e){ /* fall back to review step */ }
   }
   // land on the Script step if a script is ready, else the Review step
-  goStep(currentScriptId ? 3 : 2);
+  goStep(step ?? (currentScriptId ? 3 : 2));
+  if(j.review_draft) document.getElementById('reviewDraftStatus').textContent='Saved Review edits restored.';
+  else if(j.approval_pending) document.getElementById('reviewDraftStatus').textContent=
+    'Describe saved. Approve this revision to generate a new script. Earlier versions are preserved.';
 }
 
 async function resumeLiveRun(runId, plan){
-  if(pollTimer&&currentRunId!==runId) throw Error('Another run is active in this workspace.');
   let run;
   try{run=await requestJson('/api/runs/'+encodeURIComponent(runId));}
   catch(error){
     if(!(error instanceof ApiError)||error.status!==404) throw error;
     const report=await requestJson('/api/runs/'+encodeURIComponent(runId)+'/saved-report');
     if(report.plan_id!==plan.plan_id) throw Error('This report belongs to another test.');
+    clearInterval(pollTimer); pollTimer=null; currentRunId=null;
     renderReport({...report,saved_result_id:runId});
     goStep(5);
     return;
   }
   if(!(plan.scripts||[]).some(script=>script.script_id===run.script_id)) throw Error('This run belongs to another test.');
+  if(currentRunId!==runId){clearInterval(pollTimer); pollTimer=null;}
   currentRunId=runId;
   goStep(4);
   resetChart();
@@ -4060,10 +4234,11 @@ async function doPreflight(){
   const el=document.getElementById('preflightResult'); el.style.display='flex'; el.className='note info';
   el.textContent='Verifying test…';
   try{
+    const expectedRevision=await checkCurrentApproval();
     await ensureScriptId();
     if(!currentScriptId) throw new Error('Generate or import a script first.');
     scriptId=currentScriptId;
-    const payload={script_id:scriptId};
+    const payload={script_id:scriptId,expected_plan_revision:expectedRevision};
     const r=await fetch('/api/preflight',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const j=await r.json(); if(!r.ok) throw new Error(j.detail||'preflight failed');
     if(scriptId!==currentScriptId || _scriptEdited || currentScriptText()!==document.getElementById('scriptOut').textContent){
@@ -4564,10 +4739,11 @@ function startNamedTest(){
   if(!currentProject)return;
   const name=document.getElementById('newTestName').value.trim();if(!name){showError('Give this test a name first.');return;}
   if(pollTimer){showError('Wait for the current run to finish before creating another test.');return;}
-  convNew();newTestName=name;currentPlanId=null;currentScriptId=null;planModel=null;currentDataFileId=null;_scriptEdited=false;
+  convNew();newTestName=name;savedDescribe=null;describeHydratedId=null;currentPlanId=null;currentScriptId=null;planModel=null;currentDataFileId=null;_scriptEdited=false;
   document.getElementById('target').value=currentProject.target_url||'';
   document.getElementById('draftP95').value='';
   document.getElementById('draftErrorRate').value='';
+  window.dispatchEvent(new CustomEvent('perfagent:reset-guided-post',{detail:{name,target:currentProject?.target_url||'', notes:document.getElementById('newTestPurpose')?.value.trim()||''}}));
   window.dispatchEvent(new Event('perfagent:reset-traffic'));
   document.getElementById('draftCheckGoal').value='';
   delete document.getElementById('draftCheckGoal').dataset.intentTemplate;
@@ -4582,8 +4758,11 @@ function startNamedTest(){
   document.getElementById('endpoints').replaceChildren();
   addEndpoint();
   document.getElementById('goal').value=document.getElementById('newTestPurpose').value.trim();
-  document.querySelector('#panel1 > .card > h2').textContent='How do you want to build '+name+'?';
-  document.querySelector('#panel1 .modeswitch').style.display='inline-flex';
+  document.querySelector('#panel1 > .card > h2').textContent='What do you want to test?';
+  const guided=Boolean(document.getElementById('guidedPostTarget'));
+  document.querySelector('#panel1 .modeswitch').style.display=guided?'none':'inline-flex';
+  document.getElementById('modeHint').hidden=guided;
+  document.getElementById('describeAdvanced').open=!guided;
   document.getElementById('modeScriptBtn').style.display='none';document.getElementById('modeGitBtn').style.display='none';
   setMode('manual');goStep(1);
 }
@@ -4804,6 +4983,7 @@ function renderReleaseReport(report){
       });
       const body=await response.json();
       if(!response.ok)throw Error(typeof body.detail==='string'?body.detail:'Check the budget values and try again.');
+      publishWorkspaceUpdate({kind:'runs',projectId:currentProject?.project_id});
       if(reportContext?.savedId===id){
         const updated=await fetch('/api/runs/'+encodeURIComponent(id)+'/saved-report');
         if(!updated.ok)throw Error('Policy saved. Reopen the report to see the current decision.');
@@ -5162,7 +5342,7 @@ h54(event){const result=(function(event){saveSla()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
 h55(event){const result=(function(event){toggleRaw()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
-h56(event){const result=(function(event){goStep(1)
+h56(event){const result=(function(event){void backToDescribe()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
 h57(event){const result=(function(event){doGenerate()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
@@ -5352,7 +5532,16 @@ export async function initialize(){
  }
  document.querySelectorAll('.step').forEach(s=>s.addEventListener('click',()=>{
   const n=+s.dataset.step;
-  if(canOpenStep(n))goStep(n);
+  if(n<4&&document.querySelector('#view-create.show #panel5.show')){void openReportStep(n);return;}
+  const describeForm=document.querySelector('#view-create.show #panel1.show .guided-post[data-edited="true"]');
+  if(describeForm&&n>1){describeForm.requestSubmit();return;}
+  if(n===3&&planModel?.guided_post_revision&&document.querySelector('#view-create.show #panel2.show')&&
+     JSON.stringify(reviewCheckpoint())!==savedGuidedReview){
+    document.getElementById('genStatus').textContent='Approve these Review changes before using Verify.';
+    return;
+  }
+  if(n===1&&document.getElementById('panel2').classList.contains('show'))void backToDescribe();
+  else if(canOpenStep(n))goStep(n);
 }, {signal:workspaceEvents.signal}));
  document.querySelector('.modeswitch[role="tablist"]')?.addEventListener('keydown',event=>{
    if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
@@ -5365,6 +5554,20 @@ export async function initialize(){
    tabs[next].click();
    tabs[next].focus();
  },{signal:workspaceEvents.signal});
+dashboardUpdates=followWorkspaceUpdates({
+  enabled:()=>Boolean(document.querySelector('#view-dashboard.show #dashboardOverview:not([hidden])')),
+  accepts:event=>event.kind==='runs'&&(!event.projectId||event.projectId===currentProject?.project_id),
+  refresh:()=>loadStakeholder(dashboardOffset,true),
+});
+stopWorkflowUpdates=subscribeWorkspaceUpdates(event=>{
+  if(event?.kind!=='plan'||event.planId!==currentPlanId||!document.querySelector('#view-create.show #panel3.show'))return;
+  void checkCurrentApproval().catch(error=>{
+    document.getElementById('verifyApprovalStatus').textContent=error.message;
+  });
+});
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible'&&pollTimer)void pollRun();
+},{signal:workspaceEvents.signal});
 applyIntegrations(null);
 (async()=>{ try{ const j=await (await fetch('/api/jenkins/settings')).json();
   if(j.allowed_hosts&&j.allowed_hosts.length) document.getElementById('jkHint').textContent+=' Allowed Jenkins hosts: '+j.allowed_hosts.join(', ')+'.'; }catch(e){} })();
@@ -5390,6 +5593,7 @@ export function dispose(){
   releaseChartRedraw=null;
  if(pollTimer)clearInterval(pollTimer);if(jk.timer)clearInterval(jk.timer);
  if(dashboardFilterTimer)clearTimeout(dashboardFilterTimer);
+ dashboardUpdates?.dispose();stopWorkflowUpdates?.();
  workspaceEvents?.abort();routeMuted=true;queuedRoute='';
  for(const [name,descriptor] of originalBindings){if(descriptor)Object.defineProperty(window,name,descriptor);else delete window[name];}
  originalBindings.clear();initialized=false;
@@ -5456,6 +5660,7 @@ export async function applyRoute(path){
           document.getElementById('newTestName').value='Checkout API';
           document.getElementById('newTestPurpose').value='Measure checkout under load';
           startNamedTest();
+          document.getElementById('describeAdvanced').open=true;
           document.getElementById('endpoints').replaceChildren();
           addEndpoint('POST','/checkout','{}');
           break;
@@ -5464,7 +5669,7 @@ export async function applyRoute(path){
         if(plan.project_id!==route.projectId)throw Error('This test belongs to another project.');
         await openPlan(route.testId,plan);
         if(route.liveRunId) await resumeLiveRun(route.liveRunId,plan);
-        else if(route.explicitStep&&(route.step===2||route.step===3&&currentScriptId||
+        else if(route.explicitStep&&(route.step===1&&plan.load_model?.guided_post_bindings!=null||route.step===2||route.step===3&&currentScriptId||
             document.documentElement.dataset.tour==='true')) goStep(route.step);
         break;
       }

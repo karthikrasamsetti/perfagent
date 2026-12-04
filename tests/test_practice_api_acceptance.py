@@ -8,6 +8,9 @@ own numbers. Runs only when a k6 binary is installed.
 
 from __future__ import annotations
 
+import json
+from html import unescape
+from pathlib import Path
 import socket
 import threading
 from time import monotonic, sleep
@@ -50,6 +53,110 @@ def shop():
     yield base
     server.should_exit = True
     thread.join(5)
+
+
+def test_guided_signup_from_describe_to_passing_and_failing_report(setup, shop):
+    client, _, _, _, _ = setup
+    assert httpx.post(shop + "/practice/reset").is_success
+    project = client.post("/api/projects", json={
+        "name": "Practice signup", "target_url": shop, "environment": "local",
+    }).json()
+    route = f"/api/projects/{project['project_id']}/guided-post"
+    design = {
+        "method": "POST", "target": shop, "path": "/auth/signup",
+        "body": {"email": "", "password": "Practice-123", "name": "Practice User"},
+        "bindings": [{"path": ["email"], "source": "generated", "value": "randomEmail"}],
+        "expected_status": 201, "response_field": "id",
+        "rate": 3, "users": 5, "ramp_up": 2, "hold": 6, "ramp_down": 2,
+        "p95_ms": 500, "error_percent": 1,
+    }
+    form = {"test_name": "Practice signup checks", "design": json.dumps(design)}
+    sample = client.post(f"/api/projects/{project['project_id']}/describe/sample", data={
+        "confirmed": True, "design": form["design"],
+    })
+    assert sample.is_success, sample.text
+    assert "id" in sample.json()["response_fields"]
+    draft = client.post(route, data=form)
+    assert draft.is_success, draft.text
+    plan_id = draft.json()["plan_id"]
+    plan_url = f"/api/plans/{plan_id}"
+
+    def run(*, verify=False):
+        generated = client.post(f"/api/plan/{plan_id}/generate", json={"tool": "k6"})
+        assert generated.is_success, generated.text
+        script_id = generated.json()["script_id"]
+        approved = client.get(plan_url).json()
+        assert not approved["approval_pending"]
+        if verify:
+            preflight = client.post("/api/preflight", json={"script_id": script_id})
+            assert preflight.is_success and preflight.json()["all_ok"], preflight.text
+        assert httpx.post(shop + "/practice/reset").is_success
+        started = client.post(f"/api/scripts/{script_id}/run", json={
+            "expected_plan_revision": approved["load_model"]["guided_post_revision"],
+        })
+        assert started.is_success, started.text
+        run_id = started.json()["run_id"]
+        scoped_runs = f"/api/runs?include_active=true&project_id={project['project_id']}"
+        live = client.get(scoped_runs).json()
+        active = next(item for item in live["active_runs"] if item["run_id"] == run_id)
+        assert active["plan_id"] == plan_id and active["stage"] in {"queued", "running"}
+        assert all(item["run_id"] != run_id for item in live["runs"])
+        deadline = monotonic() + 40
+        while monotonic() < deadline:
+            activity = client.get(scoped_runs).json()
+            if any(item["run_id"] == run_id and item["has_report"] for item in activity["runs"]):
+                break
+            sleep(0.2)
+        else:
+            pytest.fail("Practice signup did not publish a saved report.")
+        assert all(item["run_id"] != run_id for item in activity["active_runs"])
+        report_url = f"/api/runs/{run_id}/report"
+        result = client.get(report_url)
+        assert result.is_success, result.text
+        report = result.json()
+        assert report["status"] == "finished", report
+        total = report["snapshot"]["requests"]
+        assert total > 10
+        assert httpx.get(shop + "/practice/stats").json()["created"]["signups"] == total
+        assert report["evidence"]["http_statuses"] == [{"status": "201", "count": total, "percent": 100}]
+        delivery = report["evidence"]["traffic_delivery"]
+        rate = delivery["rates"][0]
+        assert rate["target"] == 3
+        assert rate["achieved"] == report["snapshot"]["steady_requests"] / 6
+        assert delivery["consistency"]["covered"] == 6
+        html = client.get(report_url + "/download")
+        assert html.is_success, html.text
+        reasons = report["evidence"]["stakeholder_summary"]["reasons"]
+        assert any("goal 3 req/s during the 6 s steady state" in reason for reason in reasons)
+        assert any("of 6 hold seconds" in reason for reason in reasons)
+        headline_section = unescape(html.text.split("<h2>What happened</h2>")[0])
+        assert all(reason in headline_section for reason in reasons)
+        return script_id, report, html.text
+
+    first_script, passing, _ = run(verify=True)
+    assert passing["verdict"]["overall_passed"] is True
+    saved = client.get(plan_url).json()["load_model"]
+    revised = client.post(route, data={
+        **form, "draft_id": plan_id, "base_revision": saved["guided_post_revision"],
+        "design": json.dumps({**design, "response_field": "missing_signup_id"}),
+    })
+    assert revised.is_success and revised.json()["plan_id"] == plan_id, revised.text
+    pending = client.get(plan_url).json()
+    assert pending["approval_pending"]
+    assert [script["script_id"] for script in pending["scripts"]] == [first_script]
+    assert client.post(f"/api/plan/{plan_id}/generate", json={"tool": "k6", "load_model": saved}).status_code == 409
+    assert client.post(f"/api/scripts/{first_script}/run", json={
+        "expected_plan_revision": pending["load_model"]["guided_post_revision"],
+    }).status_code == 409
+    new_script, failing, html = run()
+    assert first_script != new_script
+    assert failing["verdict"]["overall_passed"] is False
+    total = failing["snapshot"]["requests"]
+    reasons = failing["evidence"]["stakeholder_summary"]["reasons"]
+    assert f"0 of {total} requests had HTTP or transport failures." in reasons
+    check = next(item for item in failing["snapshot"]["checks"] if "missing_signup_id" in item["name"])
+    assert f'“{check["name"]}” failed in {total} of {total} evaluations.' in reasons
+    assert "Investigate failures" in html
 
 
 def _journey(quantity: str) -> list[dict]:
@@ -117,7 +224,7 @@ def _journey(quantity: str) -> list[dict]:
 
 
 def _run(client, engine, shop, quantity: str = "", steps: list[dict] | None = None,
-         scenarios: list[dict] | None = None, extra: dict | None = None) -> dict:
+         scenarios: list[dict] | None = None, extra: dict | None = None, *, verify: bool = False) -> dict:
     httpx.post(shop + "/practice/reset")
     accounts = httpx.get(shop + "/practice/users.csv").text
     uploaded = client.post("/api/data", files={"file": ("users.csv", accounts, "text/csv")})
@@ -160,11 +267,13 @@ def _run(client, engine, shop, quantity: str = "", steps: list[dict] | None = No
         f"/api/plan/{drafted.json()['plan_id']}/generate", json={"tool": "k6", "load_model": model}
     )
     assert generated.status_code == 200, generated.text
+    artifact = generated.json()
     if model.get("auth"):
-        artifact = generated.json()
         assert model["auth"]["client_secret"] not in artifact["content"]
+    if verify or model.get("auth"):
         verified = client.post("/api/preflight", json={"script_id": artifact["script_id"]})
         assert verified.is_success and verified.json()["all_ok"], verified.json()
+        assert verified.json()["journeys"]
         assert httpx.post(shop + "/practice/reset").is_success
     started = client.post(
         f"/api/scripts/{generated.json()['script_id']}/run", json={"release_label": "practice"}
@@ -193,7 +302,7 @@ def _endpoint(report: dict, name: str) -> dict:
 
 def test_a_full_shopping_journey_creates_real_orders(setup, shop):  # noqa: F811
     client, engine, *_ = setup
-    result = _run(client, engine, shop, "${randomInt(1,3)}")
+    result = _run(client, engine, shop, "${randomInt(1,3)}", verify=True)
     report, stats, script = result["report"], result["stats"], result["script"]
     assert report["verdict"]["overall_passed"] is True, report["verdict"]
     orders = _endpoint(report, "place order")
@@ -210,8 +319,10 @@ def test_a_full_shopping_journey_creates_real_orders(setup, shop):  # noqa: F811
     assert stats["created"]["carts"] == orders["requests"]
     assert (
         stats["responses"]["GET /orders/{order_id} 200"]
-        == _endpoint(report, "check order")["requests"]
+        == _endpoint(report, "check order")["requests"] == orders["requests"]
     )
+    final_check = next(item for item in report["snapshot"]["checks"] if item["name"] == "status exists")
+    assert final_check["passed"] == orders["requests"] and final_check["failed"] == 0
     assert not [key for key in stats["responses"] if key.split()[-1][0] in "45"], stats["responses"]
     # Each of the 5 virtual users signed in once, with its own account, and kept its
     # token for the rest of the run.
@@ -437,22 +548,8 @@ def test_imported_response_shape_in_verify_and_real_k6(setup, shop):
     import json
 
     client, engine, *_ = setup
-    schema = {
-        "type": "object",
-        "required": ["items", "total", "next_page"],
-        "properties": {
-            "items": {"type": "array", "items": {
-                "type": "object", "required": ["id"],
-                "properties": {"id": {"type": "integer"}},
-            }},
-            "total": {"type": "integer"},
-            "next_page": {"type": "integer", "nullable": True},
-        },
-    }
-    spec = {"openapi": "3.0.3", "paths": {"/products": {"get": {
-        "responses": {"200": {"content": {"application/json": {"schema": schema}}}},
-    }}}}
-    imported = client.post("/api/import-endpoints", files={"file": ("shop.json", json.dumps(spec))})
+    contract = Path(__file__).with_name("fixtures") / "practice-catalogue-contract.json"
+    imported = client.post("/api/import-endpoints", files={"file": (contract.name, contract.read_bytes())})
     assert imported.is_success, imported.text
     source = imported.json()["endpoints"][0]
     draft = client.post("/api/plan", json={
@@ -478,3 +575,74 @@ def test_imported_response_shape_in_verify_and_real_k6(setup, shop):
     assert report["verdict"]["overall_passed"] is False
     assert _endpoint(report, good["name"])["checks_failed"] == 0
     assert _endpoint(report, wrong["name"])["checks_failed"] > 0
+
+
+def test_account_catalogue_and_cart_reads_on_real_k6(setup, shop):
+    """Cover the remaining customer routes through a generated practice workload."""
+    client, engine, *_ = setup
+    steps = [
+        {
+            "name": "sign up", "method": "POST", "path": "/auth/signup", "once_per_user": True,
+            "body": {"email": "walkthrough-${vu}@practice.test", "password": "Practice-123",
+                     "name": "Walkthrough User"},
+            "assertions": [{"kind": "status", "value": "201"}],
+        },
+        {
+            "name": "sign in new account", "method": "POST", "path": "/auth/login", "once_per_user": True,
+            "body": {"email": "walkthrough-${vu}@practice.test", "password": "Practice-123"},
+            "extract": [{"var": "refresh", "source": "json", "path": "refresh_token"}],
+        },
+        {
+            "name": "refresh session", "method": "POST", "path": "/auth/refresh", "once_per_user": True,
+            "body": {"refresh_token": "${refresh}"},
+            "extract": [{"var": "token", "source": "json", "path": "access_token"}],
+        },
+        {"name": "current account", "method": "GET", "path": "/me", "headers": AUTH},
+        {
+            "name": "catalogue page", "method": "GET", "path": "/products", "query_params": {"size": "5"},
+            "extract": [{"var": "item", "source": "json", "path": "items.0.id"}],
+        },
+        {"name": "product detail", "method": "GET", "path": "/products/${item}"},
+        {"name": "search catalogue", "method": "GET", "path": "/search",
+         "headers": AUTH, "query_params": {"q": "item"}},
+        *_journey("1")[1:3],
+        {"name": "read cart", "method": "GET", "path": "/carts/${cart_id}", "headers": AUTH},
+        {"name": "shop health", "method": "GET", "path": "/health"},
+    ]
+    result = _run(client, engine, shop, steps=steps, extra={
+        "load_profile": {"start_users": 1, "stages": [{"duration_seconds": 6, "target_users": 1}]},
+    })
+    report = result["report"]
+    assert report["verdict"]["overall_passed"] is True, report["verdict"]
+    for step in steps:
+        endpoint = _endpoint(report, step["name"])
+        assert endpoint["requests"] > 0 and endpoint["failed"] == 0
+    assert result["stats"]["created"]["signups"] == result["stats"]["created"]["logins"] == 1
+
+
+def test_authenticated_search_reports_throttling_on_practice_shop(setup, shop):
+    client, engine, *_ = setup
+    login = _journey("1")[0]
+    login["body"] = {"email": "user001@practice.test", "password": "Practice-123"}
+    search = {"name": "search catalogue", "path": "/search", "headers": AUTH, "query_params": {"q": "item"}}
+    result = _run(
+        client, engine, shop,
+        scenarios=[{"name": "search", "steps": [login, search],
+                    "think_time": {"min_seconds": 0, "max_seconds": 0}}],
+        extra={
+            "test_intent": "rate_limit",
+            "load_profile": {
+                "pre_allocated_vus": 25,
+                "stages": [{"duration_seconds": 15, "target_users": 25}],
+                "executor_options": {
+                    "executor": "ramping-arrival-rate", "start_rate": 8,
+                    "rate_stages": [{"duration_seconds": 5, "target_rate": rate} for rate in (8, 35, 35)],
+                },
+            },
+        },
+    )
+    report = result["report"]
+    codes = _endpoint(report, "search catalogue")["status_codes"]
+    assert codes["200"] > 0 and codes["429"] > 0
+    assert report["evidence"]["throttling"]["count"] == codes["429"]
+    assert result["stats"]["responses"]["GET /search 429"] == codes["429"]

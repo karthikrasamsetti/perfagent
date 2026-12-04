@@ -75,7 +75,7 @@ prompt) let you confirm nothing sensitive reaches the AI before testing real end
 
 ### Scoring the planner
 
-A plan-quality evaluation set scores prompt and planner changes: 10 domain-diverse requests in `src/perfagent/evaluation/cases/`, each with expectations (captures resolved, checks on writes, think time, load matches the request, no blocking review findings, weights add up). The scorer is `evaluation/plan_set.py`, and `tests/test_plan_eval_set.py` holds the rules planner to a minimum score.
+A plan-quality evaluation set scores prompt and planner changes using 11 domain-diverse requests in `src/perfagent/evaluation/cases/`. Expectations cover captures, checks on writes, pacing, load, approval findings, and journey weights. The checkout case checks that explicit HTTP response assertions and a zero-error budget survive planning. The scorer is `evaluation/plan_set.py`, and `tests/test_plan_eval_set.py` holds the rules planner to a minimum score.
 
 ```bash
 .venv/bin/python -m perfagent.evaluation.run                  # rules-only drafting, no AI

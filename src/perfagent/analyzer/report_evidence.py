@@ -190,7 +190,7 @@ def _requirement_headline(criteria, status, verdict_passed, blocked):
     return None, None, [f"{row['result']}: “{row['text']}”" for row in open_rows[:3]]
 
 
-def stakeholder_summary(payload, criteria=None):
+def stakeholder_summary(payload, criteria=None, delivery=None):
     verdict = payload.get("verdict") or {}
     snapshot = payload.get("snapshot") or {}
     release = payload.get("release_readiness") or {}
@@ -209,18 +209,43 @@ def stakeholder_summary(payload, criteria=None):
         headline, tone = "Test result inconclusive", "na"
 
     reasons = []
+    if delivery and delivery["objective"]:
+        reasons.append(delivery["objective"])
+        hold = delivery.get("consistency")
+        if hold and hold["covered"]:
+            reasons.append(
+                f'{hold["met"]} of {hold["duration"]} hold seconds were in windows that met the target '
+                f'({hold["covered"]} s measured). Longest observed shortfall {hold["longest"]} s.'
+            )
+        elif hold:
+            reasons.append("Insufficient evidence to judge whether the target was sustained throughout the hold.")
     failed, total = snapshot.get("failed"), snapshot.get("requests")
+    failed_checks = [check for check in snapshot.get("checks") or [] if check.get("failed")]
     limited = (throttling(snapshot) or {}).get("count") or 0
     if failed and total:
         # HTTP 429 means the service rate limited the request, which is not a generic failure.
         expected = " (expected for a rate-limit test)" if (payload.get("execution") or {}).get("test_intent") == "rate_limit" else ""
-        reasons.append(f"{failed:,} of {total:,} requests failed, including {min(limited, failed):,} rate limited (HTTP 429){expected}."
-                       if limited else f"{failed:,} of {total:,} requests failed.")
+        if limited:
+            reasons.append(f"{failed:,} of {total:,} requests failed, including {min(limited, failed):,} rate limited (HTTP 429){expected}.")
+        elif failed_checks:
+            reasons.append(f"{failed:,} of {total:,} requests failed an HTTP or response validation check.")
+        else:
+            reasons.append(f"{failed:,} of {total:,} requests failed.")
     outcomes = sorted((row for row in status_breakdown(snapshot) if int(row["status"]) >= 400),
                       key=lambda row: -row["count"])
     if outcomes:
         reasons.append(" · ".join(f'HTTP {r["status"]}{" rate limited" if r["status"] == "429" else ""} × {r["count"]:,}'
                                   for r in outcomes[:3]))
+    if failed_checks:
+        endpoints = snapshot.get("per_endpoint") or []
+        if total and sum(endpoint.get("requests") or 0 for endpoint in endpoints) == total and all(
+            type(endpoint.get("failed")) is int for endpoint in endpoints
+        ):
+            http_failed = sum(endpoint["failed"] for endpoint in endpoints)
+            reasons.append(f"{http_failed:,} of {total:,} requests had HTTP or transport failures.")
+        check = max(failed_checks, key=lambda item: item["failed"])
+        evaluated = check["failed"] + (check.get("passed") or 0)
+        reasons.append(f'“{check["name"]}” failed in {check["failed"]:,} of {evaluated:,} evaluations.')
     for check in verdict.get("checks") or []:
         if check.get("passed") is False:
             metric = check["metric"]
@@ -289,7 +314,7 @@ def report_evidence(payload: dict) -> dict:
         "capacity": capacity,
         "throttling": throttling(snapshot, samples, [
             {"index": s["index"], "start_s": s["start_s"], "end_s": s["end_s"]} for s in (capacity or {}).get("stages", [])]),
-        "stakeholder_summary": stakeholder_summary(payload, criteria),
+        "stakeholder_summary": stakeholder_summary(payload, criteria, delivery),
         "question": test_question(execution),
         "thresholds": ordered,
         "passed_count": sum(check.get("passed") is True for check in checks),

@@ -1,0 +1,73 @@
+// These messages invalidate cached queries. API responses remain the source of truth.
+type Update = { kind: 'runs' | 'plan'; projectId?: string; planId?: string }
+type Listener = (update?: Update) => void
+
+const listeners = new Set<Listener>()
+let channel: BroadcastChannel | undefined
+
+export function subscribeWorkspaceUpdates(listener: Listener) {
+  if (!channel && document.documentElement.dataset.demo !== 'true' && typeof BroadcastChannel !== 'undefined') {
+    channel = new BroadcastChannel('perfagent-workspace')
+    channel.onmessage = ({ data }) => {
+      if (data?.kind === 'runs' || data?.kind === 'plan') {
+        for (const receive of listeners) receive(data)
+      }
+    }
+  }
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+    if (!listeners.size) {
+      channel?.close()
+      channel = undefined
+    }
+  }
+}
+
+export function publishWorkspaceUpdate(update: Update) {
+  for (const listener of listeners) listener(update)
+  channel?.postMessage(update)
+}
+
+export function followWorkspaceUpdates({
+  refresh, enabled, accepts = () => true, interval = 10000,
+}: {
+  refresh: () => void | Promise<void>
+  enabled: () => boolean
+  accepts?: (update: Update) => boolean
+  interval?: number
+}) {
+  let inFlight = false
+  let pending = false
+  let disposed = false
+  async function refreshVisible() {
+    if (disposed || document.visibilityState !== 'visible' || !enabled()) return
+    if (inFlight) { pending = true; return }
+    inFlight = true
+    try { await refresh() }
+    catch { /* The next update retries; each view reports its own fetch errors. */ }
+    finally {
+      inFlight = false
+      if (pending) { pending = false; void refreshVisible() }
+    }
+  }
+  const update = subscribeWorkspaceUpdates(event => {
+    if (!event || accepts(event)) void refreshVisible()
+  })
+  const refreshOnVisibility = () => { void refreshVisible() }
+  const timer = window.setInterval(refreshOnVisibility, interval)
+  window.addEventListener('online', refreshOnVisibility)
+  window.addEventListener('focus', refreshOnVisibility)
+  document.addEventListener('visibilitychange', refreshOnVisibility)
+  return {
+    refresh: refreshOnVisibility,
+    dispose() {
+      disposed = true
+      update()
+      clearInterval(timer)
+      window.removeEventListener('online', refreshOnVisibility)
+      window.removeEventListener('focus', refreshOnVisibility)
+      document.removeEventListener('visibilitychange', refreshOnVisibility)
+    },
+  }
+}

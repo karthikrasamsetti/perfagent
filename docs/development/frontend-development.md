@@ -82,7 +82,7 @@ Browser regression checks from the repository root:
 node tests/ui_smoke.cjs
 ```
 
-The harness uses real headless Microsoft Edge with fixture API responses; it does not generate target load. Set `PERFAGENT_EDGE_PATH` to the executable path for Edge or Chrome. Set `PERFAGENT_SCREENSHOT_DIR` to capture named screenshots from the fixture walkthrough. Set `PERFAGENT_UI_MODE=legacy` to run the shared checks against the preserved workspace.
+The harness uses real headless Microsoft Edge with fixture API responses. It verifies report download actions with browser file writes disabled and sends no load to a target. Set `PERFAGENT_EDGE_PATH` to the executable path for Edge or Chrome. Set `PERFAGENT_SCREENSHOT_DIR` to capture named screenshots from the fixture walkthrough. Set `PERFAGENT_UI_MODE=legacy` to run the shared checks against the preserved workspace.
 
 The React checks cover keyboard navigation between workflow stages, focus handoff, the browser accessibility tree, workflow text contrast, reduced motion, and narrow-screen layouts. In the Describe mode tabs, use the arrow keys to switch between available modes.
 

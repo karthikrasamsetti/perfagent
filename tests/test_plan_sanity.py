@@ -58,8 +58,8 @@ def test_distinct_journeys_are_kept():
     model = LoadModel(
         target_base_url="http://wrong",
         scenarios=[
-            Scenario(name="Browse", weight=0.7, steps=[Step(name="v", method="GET", path="/products")]),
-            Scenario(name="Checkout", weight=0.3, steps=[
+            Scenario(name="Browse", weight=7, steps=[Step(name="v", method="GET", path="/products")]),
+            Scenario(name="Checkout", weight=3, steps=[
                 Step(name="l", method="POST", path="/login"),
                 Step(name="p", method="POST", path="/checkout")]),
         ],
@@ -68,6 +68,7 @@ def test_distinct_journeys_are_kept():
     plan = draft_plan(_req(EndpointSpec(path="/products"), EndpointSpec(method="POST", path="/login"),
                            EndpointSpec(method="POST", path="/checkout")), _Fake(model))
     assert len(plan.load_model.scenarios) == 2   # genuinely different -> both kept
+    assert [scenario.weight for scenario in plan.load_model.scenarios] == [0.7, 0.3]
 
 
 def test_nonsensical_error_threshold_fixed():

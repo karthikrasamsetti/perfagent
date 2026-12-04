@@ -28,7 +28,8 @@ export type Journey = {
 export type Plan = {
   test_name?: string, target_base_url?: string, scenarios: Journey[],
   request_timeout_seconds?: number, load_profile?: unknown, thresholds?: unknown[], headers?: Record<string, string>,
-  data_file?: { fields?: string[] } | null,
+  data_file?: { fields?: string[], filename?: string, row_mode?: string } | null,
+  guided_post_bindings?: Record<string, { filename: string, column: string }> | null,
   success_criteria?: SuccessCriterion[],
   auth?: SignInHelper | null,
 }
@@ -171,9 +172,11 @@ export type CaptureUse = { name: string, from: string, usedIn: number[] }
 export type StepInsight = { uses: ValueUse[], captures: CaptureUse[], checks: string[] }
 
 function stepInputs(step: PlanStep, headers: [string, string][]): [string, string][] {
+  const merged = { ...Object.fromEntries(headers), ...step.headers }
   return [
     ['request path', step.path || ''],
-    ...headers.map(([name, value]): [string, string] => ['header ' + name, value]),
+    ...Object.entries(merged).map(([name, value]): [string, string] => ['header ' + name, value]),
+    ...Object.entries(step.query_params || {}).map(([name, value]): [string, string] => ['query parameter ' + name, value]),
     ...(step.body_format === 'raw'
       ? [['body text', step.raw_body || ''] as [string, string]]
       : flattenBody(step.body || {}).filter(field => typeof field.value === 'string')

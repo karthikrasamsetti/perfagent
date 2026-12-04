@@ -1,0 +1,37 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title": "Practice catalogue response contract", "version": "1.0"},
+  "servers": [{"url": "http://127.0.0.1:8010"}],
+  "paths": {
+    "/products": {
+      "get": {
+        "summary": "List practice products",
+        "responses": {
+          "200": {
+            "description": "A page of products",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["items", "total", "next_page"],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id"],
+                        "properties": {"id": {"type": "integer"}}
+                      }
+                    },
+                    "total": {"type": "integer"},
+                    "next_page": {"type": "integer", "nullable": true}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

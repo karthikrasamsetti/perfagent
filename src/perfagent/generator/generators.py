@@ -37,6 +37,7 @@ _SIMPLE = {
     "randomState": "fakeState()",
     "randomEmail": "`user_${Math.random().toString(36).slice(2,10)}@loadtest.test`",
     "timestamp": "Date.now()",
+    "utcSeconds": "new Date().toISOString().slice(0, 19) + 'Z'",
     "sequential": "(__VU * 1000000 + __ITER)",
     "vu": "__VU",
     "iter": "__ITER",
@@ -53,7 +54,7 @@ _TOKEN = re.compile(r"\$\{([^}]+)\}")
 
 # the set of names/prefixes we treat as generators (vs data columns / corr vars)
 _GENERATOR_PREFIXES = ("uuid", "randomInt", "randomEmail", "randomString",
-                       "timestamp", "sequential", "randomFrom", "vu", "iter",
+                       "timestamp", "utcSeconds", "sequential", "randomFrom", "vu", "iter",
                        "randomFullName", "randomFirstName", "randomLastName",
                        "randomCompanyName", "randomCatchPhrase", "randomCity",
                        "randomStreetAddress", "randomPhone", "randomBic",
