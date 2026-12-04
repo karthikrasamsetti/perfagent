@@ -13,7 +13,11 @@ Nothing here overrides what the user supplied: an endpoint with its own checks k
 
 from __future__ import annotations
 
+import json
+import re
+
 from perfagent.contracts.load_model import Assertion, Extract, LoadModel, Scenario, Step
+from perfagent.generator.generators import is_generator
 from perfagent.planner.spec import EndpointSpec, PlanRequest
 
 
@@ -71,6 +75,203 @@ def apply_evidence_checks(model: LoadModel, request: PlanRequest) -> None:
 def apply_evidence(model: LoadModel, request: PlanRequest) -> None:
     apply_correlations(model, request)
     apply_evidence_checks(model, request)
+    infer_captures(model, request)
+    ensure_write_checks(model)
+
+
+# ---------------------------------------------------------------- inferred captures
+# A value a request sends as ${name} must come from somewhere. When nothing supplies it
+# (no capture, data column or generator), find the earlier request that most likely
+# returns it, from names alone: a sign-in for a token, a create for its new id, a list
+# for an id to pick. A field confirmed by a sample response, the API description or the
+# tester's own check is bound as is; a guess is marked ``inferred`` and Review asks the
+# tester to confirm it before approval. Producer and consumer stay in the same journey.
+
+_VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_TOKEN_VARS = {"token", "access_token", "accesstoken", "jwt", "auth_token", "authtoken", "id_token", "bearer"}
+_SIGN_IN = re.compile(r"log-?in|sign-?in|auth|token|session", re.I)
+_TOKEN_FIELDS = ("access_token", "accessToken", "token", "jwt", "id_token", "auth_token")
+_ID_SUFFIX = re.compile(r"(?:_id|Id|_uuid|_ref|_key|_code|_number)$")
+_LIST_FIELDS = ("items", "data", "results", "content", "records")
+
+
+def _base_noun(var: str) -> str | None:
+    if not _ID_SUFFIX.search(var):
+        return None
+    base = _ID_SUFFIX.sub("", var)
+    base = re.sub(r"(?<!^)(?=[A-Z])", "_", base).lower().rsplit("_", 1)[-1]
+    return base or None
+
+
+def _forms(base: str) -> set[str]:
+    forms = {base, base + "s", base + "es"}
+    if base.endswith("y"):
+        forms.add(base[:-1] + "ies")
+    return forms
+
+
+def _segments(path: str) -> list[str]:
+    return [seg.lower() for seg in path.split("?")[0].strip("/").split("/")
+            if seg and "{" not in seg]
+
+
+def _uses(step: Step) -> list[str]:
+    text = step.path + json.dumps(step.body or {}) + (step.graphql_query or "")
+    text += "".join(step.headers.values()) if getattr(step, "headers", None) else ""
+    return _VAR.findall(text)
+
+
+def _known_fields(step: Step, endpoint: EndpointSpec | None) -> list[str]:
+    """Response fields with evidence: the API description or a sample, and json checks."""
+    fields = list(endpoint.response_fields or []) if endpoint else []
+    for check in list(step.assertions) + list((endpoint.assertions or []) if endpoint else []):
+        if check.kind == "json_path" and check.path:
+            fields.append(check.path)
+    return fields
+
+
+def _clean(field: str) -> str:
+    return field.replace("[]", "[0]")
+
+
+def _token_capture(var: str, fields: list[str]) -> Extract:
+    for name in (var, *_TOKEN_FIELDS):
+        for field in fields:
+            if field == name or field.endswith("." + name):
+                return Extract(var=var, path=_clean(field))
+    return Extract(var=var, path=var if var.lower() in {"token", "access_token", "jwt"} else "token",
+                   inferred=True)
+
+
+def _id_capture(var: str, base: str, step: Step, fields: list[str]) -> Extract:
+    forms = _forms(base)
+    names = (var, base + "Id", base + "_id", "id")
+    for field in fields:                       # exact field, top level or nested
+        last = field.split(".")[-1]
+        parent = field.split(".")[-2] if "." in field else ""
+        if last in names[:3] or (last == "id" and (not parent or parent.split("[")[0] in forms | {"data", "result"})):
+            return Extract(var=var, path=_clean(field))
+    is_list = step.method.value == "GET"
+    if is_list:
+        for field in fields:                   # a documented list of items with ids
+            head = field.split("[")[0].split(".")[0]
+            if head in forms | set(_LIST_FIELDS) and field.endswith(".id"):
+                return Extract(var=var, path=head, pick="random", item_field="id")
+        return Extract(var=var, path="", pick="random", item_field="id", inferred=True)
+    return Extract(var=var, path="id", inferred=True)
+
+
+def _producer_for(var: str, earlier: list[Step]) -> Step | None:
+    if var.lower() in _TOKEN_VARS:
+        sign_ins = [s for s in earlier if _SIGN_IN.search(s.path.split("?")[0])]
+        return next((s for s in reversed(sign_ins) if s.method.value == "POST"), sign_ins[-1] if sign_ins else None)
+    base = _base_noun(var)
+    if not base:
+        return None
+    forms = _forms(base)
+    for step in reversed(earlier):
+        if var in _uses(step):
+            continue                            # it consumes the value, so it cannot be the source
+        if forms & set(_segments(step.path)):
+            return step
+    return None
+
+
+def _keep_tester_flow(model: LoadModel, order: dict) -> None:
+    """The tester's list of requests is one flow. A draft may add lighter journeys (browse
+    only, say), but one journey must still run the whole list in the tester's order: the
+    journey with the tester's last request gets any missing ones back, in order."""
+    if len(order) < 2 or len(model.scenarios) < 2:
+        return
+    flow = sorted(order, key=order.get)
+    keys = lambda sc: [(st.method.value, st.path) for st in sc.steps]
+    if any([k for k in keys(sc) if k in order] == flow for sc in model.scenarios):
+        return
+    found = {k: st for sc in model.scenarios for st, k in zip(sc.steps, keys(sc))}
+    if any(k not in found for k in flow):
+        return                                  # the draft left a request out entirely
+    target = next((sc for sc in model.scenarios if flow[-1] in keys(sc)), None)
+    if target is None:
+        return
+    have = set(keys(target))
+    target.steps += [found[k].model_copy(deep=True) for k in flow if k not in have]
+    target.steps.sort(key=lambda st: order.get((st.method.value, st.path), len(order)))
+
+
+def _restore_tester_order(scenario: Scenario, order: dict) -> None:
+    """If a journey sends a value before the step that captures it, put its requests back
+    in the order the tester gave them (requests the tester did not list keep their place
+    after them). A journey that already works is left alone."""
+    seen: set[str] = set()
+    later = {e.var for st in scenario.steps for e in st.extract or []}
+    broken = False
+    for step in scenario.steps:
+        if any(var in later and var not in seen for var in _uses(step)):
+            broken = True
+            break
+        seen.update(e.var for e in step.extract or [])
+    if broken:
+        scenario.steps.sort(key=lambda st: order.get((st.method.value, st.path), len(order)))
+
+
+def infer_captures(model: LoadModel, request: PlanRequest) -> None:
+    """Capture each ${value} that nothing supplies, from the earlier request that returns it."""
+    endpoints = _endpoint_map(request)
+    columns = set(model.data_file.fields) if model.data_file else set()
+    order = {(ep.method.value, ep.path): i for i, ep in enumerate(request.endpoints)}
+    passes_values = any(not is_generator(var) for ep in request.endpoints
+                        for var in _VAR.findall(ep.path + json.dumps(ep.example_body or {})))
+    if passes_values:                           # a chain of requests, not independent ones
+        _keep_tester_flow(model, order)
+    for scenario in model.scenarios:
+        _restore_tester_order(scenario, order)
+        available = set(columns)
+        for index, step in enumerate(scenario.steps):
+            for var in _uses(step):
+                if var in available or is_generator(var):
+                    continue
+                producer = _producer_for(var, scenario.steps[:index])
+                if producer is None:
+                    continue                    # Review reports it as a value with no source
+                endpoint = endpoints.get((producer.method.value, producer.path))
+                fields = _known_fields(producer, endpoint)
+                capture = (_token_capture(var, fields) if var.lower() in _TOKEN_VARS
+                           else _id_capture(var, _base_noun(var) or var, producer, fields))
+                producer.extract.append(capture)
+                if (capture.pick == "value" and capture.source == "json"
+                        and not any(a.kind == "json_path" and a.path == capture.path for a in producer.assertions)):
+                    producer.assertions.append(Assertion(kind="json_path", op="exists", path=capture.path))
+                available.add(var)
+            available.update(extract.var for extract in step.extract or [])
+    _sign_in_token(model, endpoints)
+
+
+def _sign_in_token(model: LoadModel, endpoints) -> None:
+    """A sign-in followed by other requests usually returns a token they must send. Capture
+    it when nothing else carries authentication; the planner then adds the Authorization
+    header. Sites that use a session cookie instead can drop it in Review."""
+    if any(name.lower() in {"authorization", "cookie"} for name in model.headers or {}):
+        return
+    captured = {e.var.lower() for sc in model.scenarios for st in sc.steps for e in st.extract or []}
+    if captured & _TOKEN_VARS:
+        return
+    for scenario in model.scenarios:
+        for index, step in enumerate(scenario.steps[:-1]):
+            if step.method.value == "POST" and _SIGN_IN.search(step.path.split("?")[0]):
+                endpoint = endpoints.get((step.method.value, step.path))
+                capture = _token_capture("token", _known_fields(step, endpoint))
+                step.extract.append(capture)
+                if not any(a.kind == "json_path" for a in step.assertions):
+                    step.assertions.append(Assertion(kind="json_path", op="exists", path=capture.path))
+                break
+
+
+def ensure_write_checks(model: LoadModel) -> None:
+    """A write with no response check at least fails on an error status."""
+    for scenario in model.scenarios:
+        for step in scenario.steps:
+            if step.method.value in {"POST", "PUT", "PATCH", "DELETE"} and not step.assertions:
+                step.assertions.append(Assertion(kind="status", op="lt", value="400"))
 
 
 FREQUENT_JOURNEY = "Frequent requests"
@@ -120,4 +321,5 @@ def frequent_journey(request: PlanRequest, steps: list[Step], think_time) -> Sce
     )
 
 
-__all__ = ["FREQUENT_JOURNEY", "apply_correlations", "apply_evidence", "apply_evidence_checks", "frequent_journey"]
+__all__ = ["FREQUENT_JOURNEY", "apply_correlations", "apply_evidence", "apply_evidence_checks", "ensure_write_checks",
+           "frequent_journey", "infer_captures"]

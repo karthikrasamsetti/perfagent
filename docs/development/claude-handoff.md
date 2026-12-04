@@ -10,13 +10,21 @@ Updated 4 December 2026. Start from `develop` on the personal `origin` remote. U
 
 | Priority | Work | Acceptance |
 | --- | --- | --- |
-| 1 | AI request capture and ordering | Reproduce the five failures with fixtures first. Bind an earlier response only when the field and its producer have evidence. Keep producer and consumer in the same journey. Missing evidence must show a clear Review finding before approval. |
+| ~~1~~ | ~~AI request capture and ordering~~ | **Done 4 December 2026**, see below. |
 | 2 | Screen-by-screen UI review | Use one real local checkout through Describe, Review, Verify, Live Run, and Report. Ask the owner which areas feel too basic. Agree what users should see first and what can sit under Advanced before redesigning broadly. |
 | 3 | Hosted CI acceptance | Configure a dedicated runner-local GitHub workflow and an Azure demo pipeline with a scoped result publisher. Verify pass, threshold failure, cancellation, and the linked report in both providers. |
 
-The five capture cases are `ecommerce-checkout` (product ID), `travel-search-book` (flight ID), `healthcare-appointments` (clinic ID), `iot-telemetry-ingest` (device ID and step order), and `lms-enrollment-stages` (course ID). The configured OpenAI provider scored 81.3% on the first pass and 88.1% on a second pass after normalization and a dependency prompt change. All 10 weight checks and all checks for the explicit checkout case passed on the second pass. These are individual observations from a live provider. [Evaluation protocol](release-verification.md#planner-evaluation-with-a-configured-provider)
+**Item 1 result (4 December 2026, Claude Code):** a shared step after every draft (`infer_captures` in `src/perfagent/planner/evidence.py`) captures each `${value}` nothing supplies, from the earlier request that returns it (sign-in for a token, a create for its id, a list for a random item's id). Fields shown by the API description, a sample or the tester's own check are bound as they are; guesses carry `inferred: true`, Review warns (`inferred_capture`) and the step editor shows **Guessed: confirm** until the tester confirms or edits it. A journey that sends a value before capturing it returns to the tester's order; when requests pass values to each other, the journey with the last request runs the whole list. Writes with no check get `status < 400`. Scores: rules planner 80% → 100%; configured AI provider 88.1% → 100% on all 11 cases (one full run, plus checkout twice). Tests: `tests/test_inferred_captures.py`, 404 browser checks.
+
+The five capture cases were `ecommerce-checkout` (product ID), `travel-search-book` (flight ID), `healthcare-appointments` (clinic ID), `iot-telemetry-ingest` (device ID and step order), and `lms-enrollment-stages` (course ID). The configured OpenAI provider scored 81.3% on the first pass and 88.1% on a second pass after normalization and a dependency prompt change. All 10 weight checks and all checks for the explicit checkout case passed on the second pass. These are individual observations from a live provider. [Evaluation protocol](release-verification.md#planner-evaluation-with-a-configured-provider)
 
 GitHub read access worked for the saved personal repository. Its saved workflow mappings target external sites. Azure has no saved connection in the workspace. Real hosted pass, failure, and cancellation remain open. Local integration checks and real k6 pass/failure probes passed. [Hosted acceptance checklist](release-verification.md#hosted-execution-acceptance)
+
+## Screens guide
+
+A private claude.ai page with every screen, its screenshot and the clicks that open it: https://claude.ai/artifact/Rvf8epPRD1S7yqeZazrZ5A (refreshed 4 December 2026 from the browser checks; rebuild with `PERFAGENT_SCREENSHOT_DIR=<dir> node tests/ui_smoke.cjs`).
+
+**Polish noticed in the new run charts:** "At 1 users" should read "At 1 user", and the p50/p95/p99 end labels overlap when the lines are close.
 
 ## What already works
 

@@ -242,6 +242,29 @@ def review_plan(model: LoadModel) -> list[Finding]:
                     "Most teams use 1–5%.", field="thresholds"))
     findings += _step_option_findings(model)
     findings += _criteria_findings(model)
+    findings += _inferred_capture_findings(model)
+    return findings
+
+
+def _inferred_capture_findings(model: LoadModel) -> list[Finding]:
+    """Captures PerfAgent guessed from names, with no response that shows the field."""
+    findings = []
+    for si, scenario in enumerate(model.scenarios):
+        for sti, step in enumerate(scenario.steps):
+            for extract in step.extract or []:
+                if not getattr(extract, "inferred", False):
+                    continue
+                where = (f"the “{extract.item_field}” of a random item in the list it returns"
+                         if extract.pick == "random"
+                         else f"the “{extract.path}” field of its response")
+                cookie = (" If your site signs in with a session cookie instead, remove this capture."
+                          if extract.var.lower() in {"token", "access_token", "jwt"} else "")
+                findings.append(Finding(
+                    "warning", "inferred_capture",
+                    f"${{{extract.var}}} is taken from {where}. This is a guess from the names: no sample "
+                    "response or API description shows that field. Run Verify or add the API "
+                    "description to confirm it, or correct the field here." + cookie,
+                    si, sti, f"extract.{extract.var}"))
     return findings
 
 
