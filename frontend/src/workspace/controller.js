@@ -39,7 +39,39 @@ export function updateTestFocus(n){
       'Describe, review, verify, and run your workload.';
   }
 }
+/** A saved test made with the manual form: show that form with the test's own details. */
+function fillManualFromPlan(){
+  if(!planModel) return;
+  newTestName=planModel.test_name||newTestName;
+  document.getElementById('target').value=planModel.target_base_url||'';
+  document.getElementById('goal').value=planModel.goal||'';
+  const lines=(planModel.success_criteria||[]).map(item=>typeof item==='string'?item:item.text).filter(Boolean);
+  document.getElementById('draftCheckGoal').value=lines.join('\n');
+  document.getElementById('draftTestIntent').value=planModel.test_intent||'';
+  syncTestIntentChoice();
+  const seen=new Set(), rows=document.getElementById('endpoints');
+  rows.replaceChildren();
+  for(const step of (planModel.scenarios||[]).flatMap(journey=>journey.steps||[])){
+    const key=step.method+' '+step.path;
+    if(seen.has(key)) continue;
+    seen.add(key);
+    addEndpoint(step.method,step.path,step.body&&Object.keys(step.body).length?JSON.stringify(step.body):'');
+  }
+  if(!rows.children.length) addEndpoint();
+  const thresholds=planModel.thresholds||[];
+  const p95=thresholds.find(rule=>rule.metric==='p95_ms'), errors=thresholds.find(rule=>rule.metric==='error_rate');
+  document.getElementById('draftP95').value=p95?String(p95.value):'';
+  document.getElementById('draftErrorRate').value=errors?String(+(errors.value*100).toPrecision(6)):'';
+  document.querySelector('#panel1 .modeswitch').style.display='inline-flex';
+  document.getElementById('modeHint').hidden=false;
+  document.getElementById('describeAdvanced').open=true;
+  setMode('manual');
+}
+
 function hydrateDescribe(){
+  if(currentPlanId && planModel && planModel.guided_post_bindings == null && describeHydratedId!==currentPlanId){
+    describeHydratedId=currentPlanId; fillManualFromPlan(); return;
+  }
   if(!currentPlanId || planModel?.guided_post_bindings == null) return;
   newTestName=planModel.test_name||newTestName;
   if(describeHydratedId===currentPlanId){
@@ -60,6 +92,8 @@ function hydrateDescribe(){
   };
   describeHydratedId=currentPlanId;
   document.getElementById('describeAdvanced').open=false;
+  document.querySelector('#panel1 .modeswitch').style.display='inline-flex';
+  document.getElementById('modeHint').hidden=false;
   setMode('manual');
   window.dispatchEvent(new CustomEvent('perfagent:restore-guided-post',{
     detail:{name:newTestName, design:savedDescribe?.design||fallback, files:savedDescribe?.files||{}},
@@ -134,11 +168,22 @@ export function verifyExecutionPlanId(){
 /* ---------- step 1 mode toggle (chat / manual) ---------- */
 const MODES={
   conv:  ['modeConv','modeConvBtn','Talk it through with the AI. It asks for what it needs and builds the plan with you.'],
+  quick: ['modeQuick','modeQuickBtn','Paste a URL, cURL commands or notes, or drop a file. PerfAgent suggests the whole test; you change anything.'],
   manual:['modeManual','modeManualBtn','Enter the target and endpoints yourself; the AI drafts the plan from them.'],
   script:['modeScript','modeScriptBtn','Already have a k6 script? Upload or paste it and go straight to validating and running it — no AI planning.'],
   git:   ['modeGit','modeGitBtn','Pull a test that PerfAgent saved to Git back as an editable plan, or pick up another k6 script from the repository.'],
 };
-export function setMode(m){
+const DESCRIBE_MODE_KEY='perfagent:describe-mode';
+/** The Describe tab a new test opens on: the last one used (Quick start by default). */
+function preferredDescribeMode(){
+  let saved=null; try{ saved=localStorage.getItem(DESCRIBE_MODE_KEY); }catch{}
+  const usable=mode=>mode&&MODES[mode]&&document.getElementById(MODES[mode][1])?.style.display!=='none'&&!document.getElementById(MODES[mode][1])?.hidden;
+  if(['quick','manual','conv'].includes(saved)&&usable(saved)) return saved;
+  return usable('quick')?'quick':'manual';
+}
+/** Show one Describe tab. remember: the tester clicked it, so new tests open there next time. */
+export function setMode(m, remember=false){
+  if(remember&&['quick','manual','conv'].includes(m)){ try{ localStorage.setItem(DESCRIBE_MODE_KEY,m); }catch{} }
   for(const k in MODES){
     document.getElementById(MODES[k][0]).style.display = (k===m)?'block':'none';
     const b=document.getElementById(MODES[k][1]);
@@ -994,6 +1039,7 @@ export async function draftFromDescribe(fields){
   const body={...fields,project_id:currentProject.project_id,test_name:name,environment:currentProject.environment||''};
   const j=await requestJson('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   applyDraftedPlan(j);
+  describeHydratedId=j.plan_id;          // Back returns to Quick start as the tester left it
   goStep(2);
   loadPlans();
   return j;
@@ -4793,11 +4839,11 @@ function startNamedTest(){
   document.getElementById('goal').value=document.getElementById('newTestPurpose').value.trim();
   document.querySelector('#panel1 > .card > h2').textContent='What do you want to test?';
   const guided=Boolean(document.getElementById('guidedPostTarget'));
-  document.querySelector('#panel1 .modeswitch').style.display=guided?'none':'inline-flex';
-  document.getElementById('modeHint').hidden=guided;
+  document.querySelector('#panel1 .modeswitch').style.display='inline-flex';
+  document.getElementById('modeHint').hidden=false;
   document.getElementById('describeAdvanced').open=!guided;
   document.getElementById('modeScriptBtn').style.display='none';document.getElementById('modeGitBtn').style.display='none';
-  setMode('manual');goStep(1);
+  setMode(preferredDescribeMode());goStep(1);
 }
 function startProjectImport(mode){
   if(!currentProject){showError('Create or open the destination project first.');showView('projects');return;}
@@ -5289,9 +5335,9 @@ h11(event){const result=(function(event){loadAdminOverview()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
 h12(event){const result=(function(event){document.getElementById('adminToken').value='';document.getElementById('adminOverview').innerHTML=''
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
-h13(event){const result=(function(event){setMode('conv')
+h13(event){const result=(function(event){setMode('conv',true)
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
-h14(event){const result=(function(event){setMode('manual')
+h14(event){const result=(function(event){setMode('manual',true)
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
 h15(event){const result=(function(event){setMode('script')
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
@@ -5606,12 +5652,7 @@ applyIntegrations(null);
   if(j.allowed_hosts&&j.allowed_hosts.length) document.getElementById('jkHint').textContent+=' Allowed Jenkins hosts: '+j.allowed_hosts.join(', ')+'.'; }catch(e){} })();
 loadExportSettings();
 loadTools().catch(error=>showError('Load tools could not be loaded: '+error.message));
-if(!document.getElementById('endpoints').childElementCount){
-addEndpoint("GET","/products");
-addEndpoint("POST","/login",'{"user":"demo","password":"x"}');
-addEndpoint("POST","/cart",'{"product_id":1}');
-addEndpoint("POST","/checkout",'{"pay":"card"}');
-}
+if(!document.getElementById('endpoints').childElementCount) addEndpoint();   // one empty request, no sample data
 loadPlans();
 refreshUsage();
 try{ if((localStorage.getItem('perfagent.sidebarCollapsed')==='true')!==document.getElementById('sidebar').classList.contains('collapsed')) toggleSidebar(); }catch(e){}
@@ -5702,7 +5743,7 @@ export async function applyRoute(path){
         if(plan.project_id!==route.projectId)throw Error('This test belongs to another project.');
         await openPlan(route.testId,plan);
         if(route.liveRunId) await resumeLiveRun(route.liveRunId,plan);
-        else if(route.explicitStep&&(route.step===1&&plan.load_model?.guided_post_bindings!=null||route.step===2||route.step===3&&currentScriptId||
+        else if(route.explicitStep&&(route.step===1||route.step===2||route.step===3&&currentScriptId||
             document.documentElement.dataset.tour==='true')) goStep(route.step);
         break;
       }

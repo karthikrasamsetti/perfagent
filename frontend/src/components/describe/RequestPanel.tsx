@@ -140,7 +140,7 @@ export function RequestPanel({ step, index, earlierPaths, data, target, onChange
       <p className="hint">The sign-in token is added to every request after sign-in automatically. Wait until ready, repeat, how often a request runs, body types (form, file upload, XML) and the pause after it are in Review's step editor.</p>
     </div>}
 
-    <dialog ref={dialog} className="describe-confirm" aria-labelledby={'dsConfirm' + index}>
+    <dialog ref={dialog} className="ds-confirm" aria-labelledby={'dsConfirm' + index}>
       <h3 id={'dsConfirm' + index}>Send one real request to your server?</h3>
       <p className="describe-confirm-hit" role="note"><strong>This reaches the real server at {hostOf(target)}.</strong> PerfAgent sends exactly one {step.method} request{step.method === 'GET' ? '' : ', which may create or change data there'}. Nothing else is sent.</p>
       <p className="sample-route"><span className="review-method">{step.method}</span> <code>{target.replace(/\/$/, '')}{step.path}</code></p>
