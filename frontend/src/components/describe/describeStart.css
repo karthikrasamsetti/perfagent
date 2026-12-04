@@ -102,3 +102,22 @@ button.ds-step:hover, button.ds-step[aria-pressed="true"] { border-color: var(--
 .ds-explore { margin-top: 6px; border-top: 1px dashed var(--line, #e1e6ee); padding-top: 8px; }
 .ds-explore > summary { cursor: pointer; font-weight: 600; color: var(--pa-trace-text, #4a36c9); }
 .plan-summary-ask h3 { margin-top: 0; }
+/* Inside the Describe card the start page's sections are flat panels, not cards in a card. */
+.describe-start .card { box-shadow: none; border: 1px solid var(--line, #e1e6ee); border-radius: 14px; padding: 18px 20px; background: #fff; }
+.describe-start .ds-box { background: linear-gradient(180deg, #fbfaff, #fff 60%); border-color: #e3def9; }
+.ds-lead { margin-top: 0; }
+.ds-arrow { color: #9aa4b4; font-size: 12px; }
+.ds-saves { margin: 4px 0 0; font-size: 13px; color: var(--muted, #5a6676); }
+.ds-tries { margin: 8px 0 0; }
+.ds-traffic { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.ds-shape { width: 120px; height: 36px; flex: none; }
+.ds-shape rect { fill: var(--pa-trace, #5b45e0); opacity: .75; }
+.ds-must { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 3px; }
+.ds-linked, .ds-unlinked { margin-left: 8px; font-size: 12px; font-weight: 600; }
+.ds-linked { color: #0f6b3d; } .ds-unlinked { color: #8a4b06; }
+.ds-footer { box-shadow: 0 -8px 24px rgb(17 25 43 / .08); border-color: #d7dcea; }
+.ds-footer b { color: var(--ink, #172330); }
+.ds-fields tbody th { min-width: 130px; white-space: nowrap; }
+.ds-why summary { white-space: nowrap; }
+.ds-why[open] { white-space: normal; max-width: 220px; }
+.ds-field .hint { font-weight: 400; }

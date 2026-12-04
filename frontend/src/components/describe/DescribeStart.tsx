@@ -45,6 +45,21 @@ const PRESETS: Record<string, [string, number, number, string | null]> = {
 
 
 
+/** Requirement wording the planner can link to a check or pass rule (planner/criteria.py). */
+function measurable(line: string) { return /p\d\d|percentile|latency|response time|error|req\/s|requests? (a|per) second|throughput|status|429|exists|returns/i.test(line) }
+
+const SHAPES: Record<string, number[]> = { ramp: [2, 5, 8, 8, 8, 8, 5, 2], stress: [2, 3, 4, 5, 6, 7, 8, 9], spike: [2, 2, 2, 9, 9, 2, 2, 2],
+  soak: [6, 6, 6, 6, 6, 6, 6, 6], smoke: [3, 3, 3, 3], rate: [1, 3, 5, 7, 9, 9, 9, 9, 7, 3], steps: [3, 3, 3, 6, 6, 6, 9, 9, 9] }
+/** A small picture of the load over time for the chosen purpose. */
+function LoadShape({ intent }: { intent: TestIntent }) {
+  const w = TEST_INTENTS[intent].workload
+  const bars = SHAPES[w.kind === 'rate' ? 'rate' : w.kind === 'arrival-steps' ? 'steps' : w.preset === 'Smoke' ? 'smoke'
+    : ({ Average: 'ramp', Stress: 'stress', Spike: 'spike', Soak: 'soak' } as Record<string, string>)[w.preset]]
+  const bw = 120 / bars.length
+  return <svg className="ds-shape" viewBox="0 0 120 36" role="img" aria-label="Load over time">
+    {bars.map((v, i) => <rect key={i} x={i * bw + 1} y={36 - v * 3.8} width={bw - 2} height={v * 3.8} rx="1.5" />)}</svg>
+}
+
 function plural(n: number, word: string) { return n + ' ' + word + (n === 1 ? '' : 's') }
 
 export function DescribeStart() {
@@ -66,6 +81,7 @@ export function DescribeStart() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [why, setWhy] = useState('')
+  const [exploreOpen, setExploreOpen] = useState(false)
   const [openStep, setOpenStep] = useState<number | null>(null)
   const [data, setData] = useState<DataFile | null>(null)
   const [dataError, setDataError] = useState('')
@@ -135,9 +151,17 @@ export function DescribeStart() {
       if (!name) setName((TEST_INTENTS[picked].label + ' ' + (nextSteps[0]?.path.split(/[/?]/).filter(Boolean)[0] || '')).trim())
       setConfirmed(new Set())
       setFound(notes)
+      const withBody = nextSteps.findIndex(s => s.method !== 'GET' && s.body.trim())
+      setOpenStep(withBody >= 0 ? withBody : null)
     } catch (reason) { setError((reason as Error).message) }
     finally { setReading(false) }
   }
+
+  const uses = useMemo(() => steps.flatMap((step, i) => {
+    const full = withSuggested(step, steps.slice(0, i).map(s => s.path), data)
+    return Object.entries(full.sources).flatMap(([field, src]) => src.kind === 'resp' ? [`${src.name} from an earlier reply in ${step.method} ${step.path}`]
+      : src.kind === 'data' ? [`${field} from ${data?.filename ?? 'the data file'}`] : [])
+  }), [steps, data])
 
   const readiness = useMemo(() => {
     const items: { card: Card, text: string }[] = []
@@ -206,8 +230,8 @@ export function DescribeStart() {
 
   return <section className="describe-start" aria-labelledby="describeStartTitle">
     <div className="card ds-box">
-      <h3 id="describeStartTitle">Start with what you have</h3>
-      <p className="hint">Paste or drop anything below. PerfAgent reads it and suggests the whole test; nothing is sent to your site.</p>
+      <h3 id="describeStartTitle" className="sr-only">Start with what you have</h3>
+      <p className="hint ds-lead">Start with what you have. Paste or drop anything below. PerfAgent reads it and suggests the whole test; nothing is sent to your site.</p>
       <label className="ds-name">Test name <input value={name} onChange={event => setName(event.target.value)} placeholder="Suggested after reading" /></label>
       <div className={'ds-drop' + (over ? ' is-over' : '')} onDragOver={event => { event.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={onDrop}>
         <textarea id="describeStartInput" aria-label="URL, cURL commands or notes" value={text} onChange={event => setText(event.target.value)}
@@ -251,9 +275,13 @@ export function DescribeStart() {
       </div>
 
       <div className="ds-card" data-card="requests"><h4>Requests</h4>
-        <div><p className="ds-journey">{steps.length ? steps.map((s, i) => <button key={i} type="button" className="ds-step" aria-pressed={openStep === i} onClick={() => setOpenStep(openStep === i ? null : i)}
-            title="Open this request: body, data and checks"><code>{s.method}</code>{s.path || '/'}{s.checks.length > 0 && <small> · {s.checks.length} check{s.checks.length === 1 ? '' : 's'}</small>}</button>) : <span className="hint">No requests yet</span>}{suggested('requests')}</p>
-          <p className="hint">{target ? 'On ' + target + ' · click a request to set its data and checks' : 'No site address yet'}</p></div>{editButton('requests')}
+        <div><p className="ds-journey">{steps.length ? steps.map((s, i) => [i > 0 && <span key={'a' + i} className="ds-arrow" aria-hidden="true">→</span>, <button key={i} type="button" className="ds-step" aria-pressed={openStep === i} onClick={() => setOpenStep(openStep === i ? null : i)}
+            title="Open this request: body, data and checks"><code>{s.method}</code>{s.path || '/'}{s.checks.length > 0 && <small> · {s.checks.length} check{s.checks.length === 1 ? '' : 's'}</small>}</button>]) : <span className="hint">No requests yet</span>}{suggested('requests')}</p>
+          {uses.length > 0 && <p className="ds-saves">Uses {uses.join(' · ')}</p>}
+          <p className="hint">{target ? 'On ' + target + ' · click a request to set its data and checks' : 'No site address yet'}</p>
+          {steps.length > 0 && <div className="btnrow ds-tries">
+            <button type="button" className="btn ghost sm" onClick={() => setOpenStep(Math.max(0, steps.findIndex(s => s.method !== 'GET')))}>Try one request</button>
+            <button type="button" className="btn ghost sm" onClick={() => { setEditing('requests'); setExploreOpen(true) }}>Try them on my site</button></div>}</div>{editButton('requests')}
         {editing === 'requests' && <div className="ds-editor">
           <label className="ds-field">Site address <input value={target} onChange={event => setTarget(event.target.value.trim())} placeholder="https://staging.example.com" /></label>
           {steps.map((s, i) => <div key={i} className="ds-request">
@@ -263,7 +291,7 @@ export function DescribeStart() {
             {s.method !== 'GET' && <textarea aria-label={'Example JSON body of request ' + (i + 1)} value={s.body} placeholder='{"email":"user@example.test"}' onChange={event => updateStep(i, { body: event.target.value })} />}
           </div>)}
           <div className="btnrow"><button type="button" className="btn ghost sm" onClick={() => setSteps(current => [...current, newStep('GET', '/')])}>+ Add request</button></div>
-          <details className="ds-explore"><summary>Try them on my site</summary>
+          <details className="ds-explore" open={exploreOpen} onToggle={event => setExploreOpen((event.target as HTMLDetailsElement).open)}><summary>Try them on my site</summary>
             <ExplorePanel input={() => {
               let origin = ''
               try { origin = new URL(target).origin } catch { throw new Error('Enter the site address first, for example https://staging.example.com.') }
@@ -288,7 +316,7 @@ export function DescribeStart() {
       </div>
 
       <div className="ds-card" data-card="traffic"><h4>Traffic</h4>
-        <div><strong>{intent.label}:</strong> {trafficLine}{suggested('traffic')}</div>{editButton('traffic')}
+        <div className="ds-traffic"><LoadShape intent={purpose!} /><span><strong>{intent.label}:</strong> {trafficLine}{suggested('traffic')}</span></div>{editButton('traffic')}
         {editing === 'traffic' && <div className="ds-editor ds-numbers">
           {intent.workload.kind === 'rate' && <label className="ds-field">Requests per second <input type="number" min={1} value={rate} onChange={event => { setRate(event.target.valueAsNumber); setMust(intentTemplateText('peak', event.target.valueAsNumber)) }} /></label>}
           <label className="ds-field">{intent.workload.kind === 'preset' ? 'Virtual users' : 'Most virtual users'} <input type="number" min={1} value={users} onChange={event => setUsers(event.target.valueAsNumber)} /></label>
@@ -299,7 +327,8 @@ export function DescribeStart() {
       </div>
 
       <div className="ds-card" data-card="must"><h4>Must pass</h4>
-        <div>{must.split('\n').filter(line => line.trim()).map((line, i) => <div key={i}>{line}</div>)}{suggested('must')}</div>{editButton('must')}
+        <div>{suggested('must')}<ul className="ds-must">{must.split('\n').filter(line => line.trim()).map((line, i) => <li key={i}>{line}
+          {measurable(line) ? <span className="ds-linked">✓ will be measured</span> : <span className="ds-unlinked">⚠ may not be measured; Review will say</span>}</li>)}</ul></div>{editButton('must')}
         {editing === 'must' && <div className="ds-editor"><textarea aria-label="Requirements, one per line" value={must} onChange={event => setMust(event.target.value)} />
           <p className="hint">One requirement per line, in plain words. PerfAgent links each to a check or pass rule; Review shows any it cannot measure.</p></div>}
       </div>
@@ -309,10 +338,12 @@ export function DescribeStart() {
       earlierPaths={steps.slice(0, openStep).map(s => s.path)} onClose={() => setOpenStep(null)}
       onChange={next => setSteps(current => current.map((s, i) => i === openStep ? next : s))} />}
 
-    {found && <div className="ds-footer">
-      <p role="status">{readiness.length ? <>To do: {readiness.map((item, i) => <button key={i} type="button" onClick={() => setEditing(item.card)}>{item.text}</button>)}</>
-        : <>{plural(steps.length, 'request')} · {plural(must.split('\n').filter(l => l.trim()).length, 'requirement')} · ready to review</>}</p>
-      <button type="button" className="btn" id="describeStartReview" disabled={busy} onClick={() => void review()}>{busy ? 'Drafting…' : 'Review test plan'}</button>
-    </div>}
+    <div className="ds-footer">
+      <p role="status">{!found ? 'Nothing read yet. Paste or drop something above, then Read input.' : readiness.length ? <>To do: {readiness.map((item, i) => <button key={i} type="button" onClick={() => setEditing(item.card)}>{item.text}</button>)}</>
+        : <><b>{plural(steps.length, 'request')}</b> · <b>{plural(must.split('\n').filter(l => l.trim()).length, 'requirement')}</b>
+          {uses.some(u => u.includes('earlier reply')) && <> · {plural(uses.filter(u => u.includes('earlier reply')).length, 'value')} from earlier replies to confirm on your site</>}
+          {(['question', 'requests', 'traffic', 'must'] as Card[]).filter(c => !confirmed.has(c)).length > 0 && <> · {(['question', 'requests', 'traffic', 'must'] as Card[]).filter(c => !confirmed.has(c)).length} suggested</>} · ready to review</>}</p>
+      <button type="button" className="btn" id="describeStartReview" disabled={busy || !found} onClick={() => void review()}>{busy ? 'Drafting…' : 'Review test plan'}</button>
+    </div>
   </section>
 }
