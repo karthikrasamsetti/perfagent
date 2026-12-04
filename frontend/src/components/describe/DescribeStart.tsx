@@ -4,14 +4,16 @@
  * the older forms (controller.draftFromDescribe). Plan: docs/status/plan-describe-redesign.md */
 import { useMemo, useRef, useState, type DragEvent } from 'react'
 import { requestJson } from '../../api/client'
-import { currentTestName, draftFromDescribe } from '../../workspace/controller'
+import { attachDescribeDataFile, currentTestName, draftFromDescribe } from '../../workspace/controller'
+import { bodyWithSources, parseBody, RequestPanel, withSuggested, type DataFile, type Step as PanelStep } from './RequestPanel'
 import './describeStart.css'
 import {
   intentTemplateText, TEST_INTENT_ORDER, TEST_INTENTS, type TestIntent,
 } from '../../workspace/testIntents'
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
-type Step = { method: Method, path: string, body: string }
+type Step = PanelStep
+const newStep = (method: Method, path: string, body = ''): Step => ({ method, path, body, sources: {}, checks: [], headers: [], why: {} })
 type Found = { ok: boolean, text: string }
 type Imported = { target: string, requests: { method: string, path: string, body?: unknown, body_redacted?: boolean }[], skipped: number }
 type Notes = { rate?: number | string | null, question?: string }
@@ -62,6 +64,10 @@ export function DescribeStart() {
   const [confirmed, setConfirmed] = useState<Set<Card>>(new Set())
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [openStep, setOpenStep] = useState<number | null>(null)
+  const [data, setData] = useState<DataFile | null>(null)
+  const [dataError, setDataError] = useState('')
+  const dataInput = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const intent = purpose ? TEST_INTENTS[purpose] : null
 
@@ -90,8 +96,8 @@ export function DescribeStart() {
       if (file || /^(?:\$\s*)?curl(?:\.exe)?\s/.test(value)) {
         const result = await importFile(file || new File([value], 'request.curl', { type: 'text/plain' }))
         nextTarget = result.target || nextTarget
-        nextSteps = result.requests.map(r => ({ method: (METHODS.includes(r.method as Method) ? r.method : 'GET') as Method,
-          path: r.path, body: r.body == null ? '' : JSON.stringify(r.body, null, 2) }))
+        nextSteps = result.requests.map(r => newStep((METHODS.includes(r.method as Method) ? r.method : 'GET') as Method,
+          r.path, r.body == null ? '' : JSON.stringify(r.body, null, 2)))
         notes.push({ ok: true, text: `Read ${file ? file.name : 'the cURL commands'}: ${plural(nextSteps.length, 'request')}` + (result.skipped ? `, ${result.skipped} skipped` : '') })
         if (result.requests.some(r => r.body_redacted)) notes.push({ ok: false, text: 'Some body values were hidden because they looked secret. Put safe test values in before trying.' })
       }
@@ -100,7 +106,7 @@ export function DescribeStart() {
         try {
           const url = new URL(urls[0] ?? "")
           nextTarget = url.origin
-          if (!nextSteps.length) nextSteps = [{ method: 'GET', path: (url.pathname || '/') + url.search, body: '' }]
+          if (!nextSteps.length) nextSteps = [newStep('GET', (url.pathname || '/') + url.search)]
           notes.push({ ok: true, text: urls.length === 1 && value === urls[0] ? 'One address, so this starts as a one-request test' : `Found the site address ${url.host}` })
         } catch { notes.push({ ok: false, text: 'The address could not be read. Check the site address in Requests.' }) }
       }
@@ -151,15 +157,27 @@ export function DescribeStart() {
     else traffic.executor_options = { executor: 'ramping-arrival-rate', start_rate: workload.startRate,
       rate_stages: workload.stages.map(([duration_seconds, target_rate]) => ({ duration_seconds, target_rate })) }
     try {
+      attachDescribeDataFile(data)
       await draftFromDescribe({
         test_name: name.trim(), target_base_url: new URL(target).origin, test_intent: purpose,
         goal: text.trim().slice(0, 2000) || TEST_INTENTS[purpose].question,
         success_criteria: must.split('\n').map(line => line.trim()).filter(Boolean).slice(0, 30),
-        endpoints: steps.map(s => ({ method: s.method, path: s.path.trim() || '/', example_body: s.body.trim() ? JSON.parse(s.body) : null })),
+        endpoints: steps.map((step, i) => withSuggested(step, steps.slice(0, i).map(x => x.path), data)).map(s => ({ method: s.method, path: s.path.trim() || '/', example_body: s.body.trim() ? bodyWithSources(s) ?? parseBody(s.body) : null,
+          ...(s.checks.length ? { assertions: s.checks.map(c => c.kind === 'status' ? { kind: 'status', op: 'eq', value: c.value } : { kind: 'json_path', op: 'exists', path: c.path }) } : {}),
+          ...(s.headers.some(([k]) => k.trim()) ? { headers: Object.fromEntries(s.headers.filter(([k]) => k.trim())) } : {}) })),
         ...traffic,
       })
     } catch (reason) { setError((reason as Error).message) }
     finally { setBusy(false) }
+  }
+
+  async function uploadData(upload: File) {
+    setDataError('')
+    try {
+      const form = new FormData(); form.append('file', upload)
+      const result = await requestJson<Omit<DataFile, 'mode'>>('/api/data', { method: 'POST', body: form })
+      setData({ ...result, sample_rows: result.sample_rows ?? [], mode: 'random' })
+    } catch (reason) { setDataError('Could not use that file: ' + (reason as Error).message) }
   }
 
   function open(card: Card) { setConfirmed(current => new Set(current).add(card)); setEditing(current => current === card ? null : card) }
@@ -212,8 +230,9 @@ export function DescribeStart() {
       </div>
 
       <div className="ds-card" data-card="requests"><h4>Requests</h4>
-        <div><p className="ds-journey">{steps.length ? steps.map((s, i) => <span key={i} className="ds-step"><code>{s.method}</code>{s.path || '/'}</span>) : <span className="hint">No requests yet</span>}{suggested('requests')}</p>
-          <p className="hint">{target ? 'On ' + target : 'No site address yet'}</p></div>{editButton('requests')}
+        <div><p className="ds-journey">{steps.length ? steps.map((s, i) => <button key={i} type="button" className="ds-step" aria-pressed={openStep === i} onClick={() => setOpenStep(openStep === i ? null : i)}
+            title="Open this request: body, data and checks"><code>{s.method}</code>{s.path || '/'}{s.checks.length > 0 && <small> · {s.checks.length} check{s.checks.length === 1 ? '' : 's'}</small>}</button>) : <span className="hint">No requests yet</span>}{suggested('requests')}</p>
+          <p className="hint">{target ? 'On ' + target + ' · click a request to set its data and checks' : 'No site address yet'}</p></div>{editButton('requests')}
         {editing === 'requests' && <div className="ds-editor">
           <label className="ds-field">Site address <input value={target} onChange={event => setTarget(event.target.value.trim())} placeholder="https://staging.example.com" /></label>
           {steps.map((s, i) => <div key={i} className="ds-request">
@@ -222,13 +241,20 @@ export function DescribeStart() {
             <button type="button" className="iconbtn" aria-label={'Remove request ' + (i + 1)} onClick={() => setSteps(current => current.filter((_, j) => j !== i))}>×</button>
             {s.method !== 'GET' && <textarea aria-label={'Example JSON body of request ' + (i + 1)} value={s.body} placeholder='{"email":"user@example.test"}' onChange={event => updateStep(i, { body: event.target.value })} />}
           </div>)}
-          <div className="btnrow"><button type="button" className="btn ghost sm" onClick={() => setSteps(current => [...current, { method: 'GET', path: '/', body: '' }])}>+ Add request</button></div>
-          <p className="hint">Which values change, checks per request and Try one request come to this card next (P3). Until then, use the form below for a single request with data.</p>
+          <div className="btnrow"><button type="button" className="btn ghost sm" onClick={() => setSteps(current => [...current, newStep('GET', '/')])}>+ Add request</button></div>
         </div>}
       </div>
 
       <div className="ds-card" data-card="data"><h4>Test data</h4>
-        <div><span className="hint">Each virtual user sends the example values. Attach a CSV of accounts in Review under Test data.</span></div>
+        <div>{data ? <><strong>{data.filename}</strong> · {plural(data.row_count, 'row')} · columns {data.fields.join(', ')}
+          {data.row_count < users && <p className="ds-repeat">{data.row_count} rows for up to {users} users: rows will repeat.{data.mode === 'unique' ? ' “Use each row once” will run out; choose another way.' : ''}</p>}
+          <label className="ds-field ds-mode">How rows are used <select value={data.mode} onChange={event => setData({ ...data, mode: event.target.value })}>
+            <option value="random">Random rows</option><option value="sequential">Read in order</option><option value="unique">Use each row once</option></select></label></>
+          : <span className="hint">Each virtual user sends the example values. Attach a CSV of accounts so each user signs in as a different person.</span>}
+          {dataError && <p className="note err" role="alert">{dataError}</p>}</div>
+        <div className="btnrow">{data && <button type="button" className="btn ghost sm" onClick={() => setData(null)}>Remove</button>}
+          <button type="button" className="btn ghost sm" onClick={() => dataInput.current?.click()}>{data ? 'Replace' : 'Attach a CSV'}</button>
+          <input ref={dataInput} type="file" hidden accept=".csv,.tsv,.txt,.json,.jsonl" aria-label="Data file" onChange={event => { const f = event.target.files?.[0]; event.target.value = ''; if (f) void uploadData(f) }} /></div>
       </div>
 
       <div className="ds-card" data-card="traffic"><h4>Traffic</h4>
@@ -247,6 +273,10 @@ export function DescribeStart() {
           <p className="hint">One requirement per line, in plain words. PerfAgent links each to a check or pass rule; Review shows any it cannot measure.</p></div>}
       </div>
     </div>}
+
+    {found && openStep != null && steps[openStep] && <RequestPanel key={openStep} step={steps[openStep]} index={openStep} target={target} data={data}
+      earlierPaths={steps.slice(0, openStep).map(s => s.path)} onClose={() => setOpenStep(null)}
+      onChange={next => setSteps(current => current.map((s, i) => i === openStep ? next : s))} />}
 
     {found && <div className="ds-footer">
       <p role="status">{readiness.length ? <>To do: {readiness.map((item, i) => <button key={i} type="button" onClick={() => setEditing(item.card)}>{item.text}</button>)}</>

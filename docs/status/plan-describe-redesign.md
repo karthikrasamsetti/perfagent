@@ -96,9 +96,27 @@ The files involved are `components/describe/GuidedPostForm.tsx` (the dialog, `ho
 - The older forms still sit under the new page, under the heading "Or use the previous forms". P5 removes them.
 - Browser checks: 415 pass. `tests/ui_smoke.cjs` pins `perfagent:review-full` so the older Review checks see the full editor; the new checks follow "Describe redesign (P2)". The keyboard check "Keyboard can return to Describe" failed once and passed on the rerun, so it can be flaky.
 
+**P3 is done** (4 December 2026). Clicking a request in the Requests card opens `components/describe/RequestPanel.tsx`:
+- **Body and data:**
+  - an editable body, plus a field table where each field has a source (Keep example, Data file, Generate, Earlier reply);
+  - a "Why this?" reason for each suggestion;
+  - a warning with a **Generate it instead** fix when a value that must be unique is left as the example;
+  - a preview of what users 1 to 3 send.
+- **Checks:** **Try one request**, with the same clear confirmation as P1. Clicking a field in the reply adds an `exists` check; there are AI suggestions and Expect-status buttons.
+- **More:** headers for the request.
+
+The Test data card attaches a CSV through `/api/data` and shows its columns, row count and a warning when there are fewer rows than users. It offers the row mode; `attachDescribeDataFile` hands the file to Review.
+
+On drafting, `withSuggested` and `bodyWithSources` write each source into the body as a plan token: `${column}`, `${randomEmail}`, `${randomInt(1,3)}` or `${product_id}`. The planner's `infer_captures` adds the capture for an earlier-reply value, and the k6 renderer turns the tokens into real values. Browser checks: 422 pass.
+
+**P3 limits:**
+- Try one request in the panel covers GET and POST only.
+- Data-file and earlier-reply values use the example value for that single try.
+- Wait-until, repeat, how often a request runs, and body types stay in Review's step editor.
+
 ## Next steps for the next agent
 
-**P3: request panel.** In `DescribeStart`, clicking a request in the Requests card opens a panel with three tabs (mockup v3, layouts A+C and checks 2).
+**P3: request panel (done; kept for reference).** In `DescribeStart`, clicking a request in the Requests card opens a panel with three tabs (mockup v3, layouts A+C and checks 2).
 
 - **Body and data:**
   - Flatten the example body as `bodyFields()` does in `GuidedPostForm.tsx`.

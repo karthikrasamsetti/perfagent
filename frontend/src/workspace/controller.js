@@ -999,6 +999,13 @@ export async function draftFromDescribe(fields){
   return j;
 }
 
+/** Use the data file attached on the new Describe page for the plan it drafts (or none). */
+export function attachDescribeDataFile(file){
+  if(!file){ return; }
+  currentDataFileId=file.data_file_id; dataColumns=file.fields||[]; dataRowMode=file.mode||'random';
+  dataFileInfo={filename:file.filename,row_count:file.row_count,sample_rows:file.sample_rows||[]};
+}
+
 /** The test name chosen when the test was created, for the new Describe page. */
 export function currentTestName(){ return newTestName||''; }
 
