@@ -31,6 +31,10 @@ export function bodyFields(value: unknown, path: Leaf['path'] = []): Leaf[] {
   return [{ path, value }]
 }
 
+export function hostOf(target: string) {
+  try { return new URL(target).host } catch { return target.replace(/^https?:\/\//, '').split('/')[0] || 'the target' }
+}
+
 export function fieldLabel(path: Leaf['path']) {
   return path.map((part, index) => typeof part === 'number' ? '[' + part + ']' : (index ? '.' : '') + part).join('')
 }
@@ -252,6 +256,21 @@ export function GuidedPostForm() {
     finally { setSuggesting(false) }
   }
 
+  const [aiChecks, setAiChecks] = useState<string[] | null>(null)
+  async function suggestFromSample() {
+    if (!sample?.response_preview) return
+    setSampleError('')
+    setSuggesting(true)
+    try {
+      const result = await requestJson<{ checks: { kind: string, path?: string }[] }>('/api/suggest-checks', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sample_response: JSON.stringify(sample.response_preview) }),
+      })
+      setAiChecks([...new Set(result.checks.filter(check => check.kind === 'json_path' && check.path).map(check => check.path!))])
+    } catch (reason) { setSampleError((reason as Error).message) }
+    finally { setSuggesting(false) }
+  }
+
   function requestData(formElement: HTMLFormElement) {
     if (method === 'POST' && !parsed) throw new Error('Enter a JSON object for the request body.')
     const form = new FormData(formElement)
@@ -295,6 +314,7 @@ export function GuidedPostForm() {
     if (!payload || probing) return
     payload.set('confirmed', 'true')
     setSample(null)
+    setAiChecks(null)
     setError('')
     setProbing(true)
     try { setSample(await sampleDescribeRequest(payload) as Sample) }
@@ -418,7 +438,8 @@ export function GuidedPostForm() {
       expectedStatus={traffic.expected_status} responseField={responseField}
       disabled={busy || uploading || probing || importing} onTry={prepareSample}
       onStatus={status => { markEdited(); setTraffic(current => ({ ...current, expected_status: String(status) })) }}
-      onField={field => { markEdited(); setResponseField(field) }} />
+      onField={field => { markEdited(); setResponseField(field) }}
+      onSuggest={() => void suggestFromSample()} suggesting={suggesting} aiChecks={aiChecks} host={hostOf(target)} />
 
     <fieldset disabled={busy || probing}>
       <legend>What should pass?</legend>
@@ -462,15 +483,25 @@ export function GuidedPostForm() {
     {error && <p className="note err" role="alert">{error}</p>}
     <dialog ref={confirmation} className="describe-confirm" aria-labelledby="describeSampleTitle"
       onCancel={() => { pendingSample.current = null }}>
-      <h3 id="describeSampleTitle">Send one request?</h3>
-      <p><strong>{method}</strong> {target.replace(/\/$/, '')}{path}</p>
-      {method === 'POST' && <>
-        <p>This request may create or change data at this test target. Field values are masked here.</p>
-        <ul>{fields.map(({ path }) => <li key={JSON.stringify(path)}><code>{fieldLabel(path)}</code> · masked</li>)}</ul>
+      <h3 id="describeSampleTitle">Send one real request to your server?</h3>
+      <p className="describe-confirm-hit" role="note"><strong>This reaches the real server at {hostOf(target)}.</strong>{' '}
+        PerfAgent sends exactly one {method} request{method === 'GET' ? '' : ', which may create or change data there'}. Nothing else is sent.</p>
+      <p className="sample-route"><span className="review-method">{method}</span> <code>{target.replace(/\/$/, '')}{path}</code></p>
+      {method !== 'GET' && fields.length > 0 && <>
+        <h4>What will be sent</h4>
+        <table className="describe-confirm-fields"><thead><tr><th scope="col">Field</th><th scope="col">Value</th></tr></thead>
+          <tbody>{fields.map(({ path }) => {
+            const binding = bindings[JSON.stringify(path)]
+            const source = !binding ? 'Example value' : binding.source === 'generated'
+              ? GENERATOR_LABELS[binding.value as keyof typeof GENERATOR_LABELS] || 'Generated value'
+              : (datasets[binding.source]?.filename || 'Data file') + ': ' + binding.value
+            return <tr key={JSON.stringify(path)}><th scope="row"><code>{fieldLabel(path)}</code></th><td>{source} <span className="hint">(masked)</span></td></tr>
+          })}</tbody></table>
       </>}
+      <p className="hint">Values stay masked here and in the reply.</p>
       <div className="btnrow">
         <button type="button" className="btn ghost" autoFocus onClick={() => { pendingSample.current = null; confirmation.current?.close() }}>Cancel</button>
-        <button type="button" className="btn" onClick={() => void sendSample()}>Send one request</button>
+        <button type="button" className="btn" onClick={() => void sendSample()}>Send one request to {hostOf(target)}</button>
       </div>
     </dialog>
     <div className="btnrow"><button type="submit" className="btn" disabled={busy || uploading || probing || importing}>{busy ? 'Checking inputs…' : 'Review test plan'}</button></div>

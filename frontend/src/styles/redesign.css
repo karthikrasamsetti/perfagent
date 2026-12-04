@@ -547,6 +547,13 @@
 .describe-confirm { max-width: min(calc(100% - 2rem), 32rem); color: var(--ink); background: var(--card); }
 .describe-confirm p { overflow-wrap: anywhere; }
 .describe-confirm::backdrop { background: rgb(20 28 44 / .55); }
+.describe-confirm-hit { margin: .5rem 0; padding: .65rem .8rem; border-radius: 10px; background: #fdf3e4; border-left: 4px solid #b26a12; color: #5c3404; }
+.describe-confirm h4 { margin: .9rem 0 .35rem; font-size: 13.5px; }
+.describe-confirm-fields { width: 100%; border-collapse: collapse; font-size: 13px; }
+.describe-confirm-fields th, .describe-confirm-fields td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.describe-confirm-fields thead th { color: var(--muted, #5a6676); font-weight: 600; }
+.sample-ai-checks { margin-top: .75rem; padding-top: .75rem; border-top: 1px dashed var(--line); }
+.sample-ai-checks .pill { margin-left: 4px; font-size: 11px; }
 @media (max-width: 600px) {
   .describe-request-fields { grid-template-columns: minmax(0, 1fr); }
 }

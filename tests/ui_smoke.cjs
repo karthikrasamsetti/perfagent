@@ -32,7 +32,7 @@ const releaseComparison={baseline:releaseSeries,candidate:candidateSeries,phases
  endpoints:[{name:'<img src=x onerror=alert(1)>',baseline_ms:100,candidate_ms:120}],
  baseline_metrics:{p95_ms:100,rps:20,error_percent:0},candidate_metrics:{p95_ms:120,rps:21,error_percent:0}};
 let savedReleasePolicy, fixtureRunStarts=0;
-const profiles={},slaProfiles=[],workspaceDrafts=new Map();let guidedMultipart,guidedName='Guided sample',describeSamples=0,describeSampleFailure=false,lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],pending=new Map();let sequence=0;
+const profiles={},slaProfiles=[],workspaceDrafts=new Map();let guidedMultipart,guidedName='Guided sample',describeSamples=0,describeSampleFailure=false,lastSuggestChecks=null,lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],pending=new Map();let sequence=0;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 let showScriptHistoryFixture=false;
 let dashboardRequests=0, dashboardDelay=0, homeRunStage=null;
@@ -68,6 +68,13 @@ async function main(){
   if(pathname==='/api/describe/import'&&req.method==='POST'){
    res.setHeader('Content-Type','application/json');
    res.end(JSON.stringify({target:'http://fixture.test',requests:[{method:'POST',path:'/orders',body:{reference:''}}],skipped:0}));
+   return;
+  }
+  if(pathname==='/api/suggest-checks'&&req.method==='POST'){
+   let raw='';for await(const chunk of req)raw+=chunk;
+   lastSuggestChecks=JSON.parse(raw||'{}');
+   res.setHeader('Content-Type','application/json');
+   res.end(JSON.stringify({checks:[{kind:'json_path',path:'id',op:'exists'},{kind:'json_path',path:'status',op:'exists'}],notes:'',guardrail:{}}));
    return;
   }
   if(pathname==='/api/projects/project-a/describe/sample'&&req.method==='POST'){
@@ -1740,6 +1747,8 @@ async function main(){
   await evaluate(`(()=>{const choice=document.querySelector('select[aria-label="Value for reference"]');choice.value='uuid';choice.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   await evaluate("[...document.querySelectorAll('.guided-post button')].find(button=>button.textContent==='Try one request').click()");
   await check('Sample confirmation names the exact request', "document.querySelector('.describe-confirm').open&&document.querySelector('.describe-confirm').textContent.includes('POST http://fixture.test/orders')");
+  await check('Sample confirmation says it reaches the real server and lists each value source, masked', "(()=>{const d=document.querySelector('.describe-confirm');return d.querySelector('.describe-confirm-hit').textContent.includes('real server at fixture.test')&&d.textContent.includes('may create or change data')&&d.querySelector('.describe-confirm-fields').textContent.includes('reference')&&d.querySelector('.describe-confirm-fields').textContent.includes('(masked)')&&d.querySelector('.btnrow button:last-child').textContent==='Send one request to fixture.test'})()");
+  if(process.env.PERFAGENT_SCREENSHOT_DIR)await capture('describe-send-confirm');
   checks.push({name:'Opening the sample confirmation sends nothing',result:describeSamples===0});
   describeSampleFailure=true;
   await evaluate("document.querySelector('.describe-confirm .btnrow button:last-child').click()");await pause(200);
@@ -1748,6 +1757,15 @@ async function main(){
   await evaluate("[...document.querySelectorAll('.guided-post button')].find(button=>button.textContent==='Try one request').click()");
   await evaluate("document.querySelector('.describe-confirm .btnrow button:last-child').click()");await pause(300);
   await check('A sample offers its observed response field as a check', "document.querySelector('.describe-sample').textContent.includes('HTTP 201')&&document.querySelector('.describe-sample').textContent.includes('Require id')");
+  await evaluate("[...document.querySelectorAll('.sample-ai-checks button')].find(b=>b.textContent.includes('Suggest more checks with AI')).click()");await pause(300);
+  checks.push({name:'AI sees only the masked reply',result:String(lastSuggestChecks?.sample_response||'').includes('[masked]')});
+  await check('AI suggests more checks and one click uses one', `(async()=>{
+    const offered=[...document.querySelectorAll('[aria-label="Checks suggested by AI"] button')];
+    const status=offered.find(b=>b.textContent.includes('Require status'));
+    if(!status)return 'no AI suggestion';status.click();await new Promise(r=>setTimeout(r,80));
+    return offered.length===2&&document.querySelector('[aria-label="Checks suggested by AI"] button[data-selected=true]')?.textContent.includes('status');
+  })()`);
+  if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.getElementById('sampleExchangeTitle').scrollIntoView({block:'start'})");await capture('describe-sample-ai-checks');}
   await check('Describe shows masked request and response side by side', `(()=>{
     const grid=document.querySelector('.sample-exchange-grid');
     const request=grid.querySelector('pre[aria-label="Masked request body"]');
