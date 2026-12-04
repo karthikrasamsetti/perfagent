@@ -177,6 +177,27 @@ def _producer_for(var: str, earlier: list[Step]) -> Step | None:
     return None
 
 
+def _keep_tester_flow(model: LoadModel, order: dict) -> None:
+    """The tester's list of requests is one flow. A draft may add lighter journeys (browse
+    only, say), but one journey must still run the whole list in the tester's order: the
+    journey with the tester's last request gets any missing ones back, in order."""
+    if len(order) < 2 or len(model.scenarios) < 2:
+        return
+    flow = sorted(order, key=order.get)
+    keys = lambda sc: [(st.method.value, st.path) for st in sc.steps]
+    if any([k for k in keys(sc) if k in order] == flow for sc in model.scenarios):
+        return
+    found = {k: st for sc in model.scenarios for st, k in zip(sc.steps, keys(sc))}
+    if any(k not in found for k in flow):
+        return                                  # the draft left a request out entirely
+    target = next((sc for sc in model.scenarios if flow[-1] in keys(sc)), None)
+    if target is None:
+        return
+    have = set(keys(target))
+    target.steps += [found[k].model_copy(deep=True) for k in flow if k not in have]
+    target.steps.sort(key=lambda st: order.get((st.method.value, st.path), len(order)))
+
+
 def _restore_tester_order(scenario: Scenario, order: dict) -> None:
     """If a journey sends a value before the step that captures it, put its requests back
     in the order the tester gave them (requests the tester did not list keep their place
@@ -198,6 +219,7 @@ def infer_captures(model: LoadModel, request: PlanRequest) -> None:
     endpoints = _endpoint_map(request)
     columns = set(model.data_file.fields) if model.data_file else set()
     order = {(ep.method.value, ep.path): i for i, ep in enumerate(request.endpoints)}
+    _keep_tester_flow(model, order)
     for scenario in model.scenarios:
         _restore_tester_order(scenario, order)
         available = set(columns)

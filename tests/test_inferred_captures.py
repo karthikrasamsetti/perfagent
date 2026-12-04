@@ -104,3 +104,26 @@ def test_writes_always_get_a_response_check():
     request = _request([{"method": "POST", "path": "/appointments", "example_body": {"a": 1}}])
     step = draft_plan_without_ai(request).load_model.scenarios[0].steps[0]
     assert [(a.kind, a.op, a.value) for a in step.assertions] == [("status", "lt", "400")]
+
+
+def test_a_split_draft_still_runs_the_whole_flow_in_one_journey():
+    """The AI split checkout into Browse and Checkout and left the product page out of
+    Checkout; the Checkout journey gets it back, in the tester's order."""
+    from perfagent.contracts.load_model import Scenario
+    request = _request([
+        {"method": "GET", "path": "/products"},
+        {"method": "GET", "path": "/products/${product_id}"},
+        {"method": "POST", "path": "/cart", "example_body": {"sku": "${product_id}"}},
+        {"method": "POST", "path": "/checkout", "example_body": {"cart_id": "${cart_id}"}},
+    ])
+    model = draft_plan_without_ai(request).load_model
+    full = model.scenarios[0]
+    browse = Scenario(name="Browse", weight=0.8, think_time=full.think_time,
+                      steps=[s.model_copy(deep=True) for s in full.steps[:2]])
+    buy = Scenario(name="Checkout", weight=0.2, think_time=full.think_time,
+                   steps=[full.steps[i].model_copy(deep=True) for i in (0, 2, 3)])
+    model.scenarios = [browse, buy]
+    infer_captures(model, request)
+    assert [s.path for s in model.scenarios[1].steps] == [
+        "/products", "/products/${product_id}", "/cart", "/checkout"]
+    assert [s.path for s in model.scenarios[0].steps] == ["/products", "/products/${product_id}"]
