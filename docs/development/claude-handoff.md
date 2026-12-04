@@ -6,6 +6,10 @@ Updated 4 December 2026. Start from `develop` on the personal `origin` remote. U
 
 > Read `docs/development/claude-handoff.md` first. Check the current branch and working tree. Start with the five failing request-capture cases from the AI evaluation. Make one focused change and verify it locally. Keep the tester's explicit endpoint order, checks, and workload. If a required response field is unknown, show that in Review and ask for evidence. We will review screenshots before broad UI changes. Keep the session small and update this handoff before switching tasks. Keep hosted load on approved fixtures and ask before pushing to the company remote.
 
+## Current work (4 December 2026)
+
+**The Describe page redesign is in progress:** P1 and P2 are done; P3 to P5 come next. Its plan, progress and exact next steps are in [plan-describe-redesign.md](../status/plan-describe-redesign.md). Start there.
+
 ## Where to pick up
 
 | Priority | Work | Acceptance |
