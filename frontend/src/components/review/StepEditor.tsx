@@ -307,9 +307,13 @@ function CheckRow({ check, onChange, onRemove }: { check: Assertion, onChange: (
   </div>
 }
 
-function CaptureRow({ capture, onChange, onRemove }: { capture: Capture, onChange: (mutate: (capture: Capture) => void) => void, onRemove: () => void }) {
+function CaptureRow({ capture, onChange: change, onRemove }: { capture: Capture, onChange: (mutate: (capture: Capture) => void) => void, onRemove: () => void }) {
   const source = CAPTURE_SOURCES.find(item => item[0] === (capture.source || 'json')) || CAPTURE_SOURCES[0]
-  return <div className="review-edit-row">
+  // Any edit by the tester confirms a capture PerfAgent guessed from names.
+  const onChange = (mutate: (capture: Capture) => void) => change(current => { mutate(current); delete current.inferred })
+  return <div className={'review-edit-row' + (capture.inferred ? ' is-guess' : '')}>
+    {capture.inferred && <button type="button" className="review-guess" onClick={() => onChange(() => {})}
+      title="PerfAgent guessed this field from the names. Confirm it if it is right, or correct it.">Guessed: confirm</button>}
     <span className="muted">Save</span>
     <input aria-label="Saved value name" placeholder="order_id" value={capture.var} aria-invalid={!validName(capture.var) || undefined}
       onChange={event => onChange(current => { current.var = event.target.value.trim() })} />

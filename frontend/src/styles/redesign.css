@@ -330,6 +330,9 @@
 .review-edit-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; padding: 6px 8px; border-radius: 8px; background: #f4f6fa; }
 .review-edit-row select, .review-edit-row input { width: auto; flex: 1 1 110px; min-width: 0; margin: 0; padding: 5px 8px; font-size: 12.5px; }
 .review-edit-row > select:first-child { flex: 0 1 auto; }
+.review-edit-row.is-guess { background: #fbf1e3; box-shadow: inset 3px 0 0 #b26a12; }
+.review-guess { flex: 0 0 auto; border: 1px solid #d9a25a; background: #fff; color: #734208; border-radius: 999px; padding: 2px 10px; font: 600 12px inherit; cursor: pointer; }
+.review-guess:hover, .review-guess:focus-visible { background: #734208; color: #fff; outline: none; }
 .review-edit-row .muted { font-size: 12px; }
 .review-row-error { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--red); }
 .review-inline { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

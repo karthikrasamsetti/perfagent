@@ -5,7 +5,7 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 export type Assertion = { kind: string, op?: string, path?: string, value?: string }
 export type BodyFormat = 'json' | 'form' | 'multipart' | 'raw'
 export type FilePart = { field: string, filename: string, content_type: string, content: string, encoding?: 'text' | 'base64' }
-export type Capture = { var: string, source?: string, path?: string, pick?: 'value' | 'random', item_field?: string }
+export type Capture = { var: string, source?: string, path?: string, pick?: 'value' | 'random', item_field?: string, inferred?: boolean }
 /** Send a step again until a condition on its response holds (a check-like condition). */
 export type WaitUntil = Assertion & { max_attempts?: number, interval_seconds?: number }
 /** OAuth2 client-credentials sign-in helper for the whole test. */

@@ -77,9 +77,15 @@ class Extract(BaseModel):
                     "Empty saves the whole item.",
     )
 
+    inferred: bool = Field(
+        default=False,
+        description="True when PerfAgent guessed this capture from names alone, with no sample "
+                    "response or API description to confirm the field. Review asks to confirm it.",
+    )
+
     @model_serializer(mode="wrap")
     def serialize_extract(self, serialize):
-        return _omit_defaults(serialize(self), self, {"pick": "value", "item_field": ""})
+        return _omit_defaults(serialize(self), self, {"pick": "value", "item_field": "", "inferred": False})
 
     @model_validator(mode="after")
     def check_pick(self) -> Extract:

@@ -886,6 +886,14 @@ async function main(){
  await pause(100);
  await evaluate("document.getElementById('reviewRequestsTitle').scrollIntoView({block:'start'})");
  await capture('review-step-editor');
+ if(spaMode)await check('A guessed capture is marked and one click confirms it', `(async()=>{
+   planModel.scenarios[0].steps[1].extract[0].inferred=true;renderPlanForm();await reviewTick();
+   document.getElementById('review-step-0:1').click();await reviewTick();
+   const chip=document.querySelector('.review-edit-row.is-guess .review-guess');
+   if(!chip||chip.textContent!=='Guessed: confirm')return 'no chip';
+   chip.click();await reviewTick();
+   return !document.querySelector('.review-guess')&&!('inferred' in planModel.scenarios[0].steps[1].extract[0]);
+ })()`);
  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await pause(150);
  await check('Step editor stacks under the outline and fits a narrow screen', "document.documentElement.scrollWidth<=390&&document.querySelector('.review-step-editor').getBoundingClientRect().top>=document.querySelector('.review-outline').getBoundingClientRect().bottom-1");
