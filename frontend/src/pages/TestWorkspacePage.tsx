@@ -20,9 +20,6 @@ import { ApprovalBlocked, ReviewFindings, ReviewJourneys } from '../components/r
 import { SignInHelper } from '../components/review/SignInHelper'
 
 export function TestWorkspacePage() {
-/** The older Describe forms stay in the page (the workspace controller still reads their
- * fields) but are shown only when perfagent:legacy-describe is set, for their checks. */
-function legacyDescribe() { try { return localStorage.getItem('perfagent:legacy-describe') === '1' } catch { return false } }
 const guidedAvailable = document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed'
 
 const localDrafts = document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed'
@@ -59,6 +56,9 @@ return <>
 {"What do you want to test?"}
 </h2>
 <div className={"modeswitch"} role={"tablist"} aria-label={"How to start"}>
+<button className={"modebtn"} role={"tab"} aria-controls="modeQuick" id={"modeQuickBtn"} onClick={() => setMode('quick', true)} hidden={!guidedAvailable}>
+{"Quick start"}
+</button>
 <button className={"modebtn"} role={"tab"} aria-controls="modeConv" id={"modeConvBtn"} onClick={handlers.h13} style={{"display": "none"} as CSSProperties}>
 {"Conversation"}
 </button>
@@ -153,9 +153,11 @@ return <>
 </aside>
 </div>
 </div>
-<div role="tabpanel" aria-labelledby="modeManualBtn" id={"modeManual"}>
+<div role="tabpanel" aria-labelledby="modeQuickBtn" id={"modeQuick"} style={{"display": "none"} as CSSProperties}>
 {guidedAvailable && <DescribeStart />}
-<div className="describe-older" hidden={guidedAvailable && !legacyDescribe()}>
+</div>
+<div role="tabpanel" aria-labelledby="modeManualBtn" id={"modeManual"}>
+<div className="describe-older">
 {guidedAvailable && <GuidedPostForm />}
 <details id="describeAdvanced" className="describe-advanced" open={!guidedAvailable || undefined}>
 <summary>Advanced requests and workloads</summary>

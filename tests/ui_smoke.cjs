@@ -324,7 +324,7 @@ async function main(){
  await send('Emulation.setFocusEmulationEnabled',{enabled:true});
  if(spaMode)await send('Page.addScriptToEvaluateOnNewDocument',{source:`
    try{if(!sessionStorage.getItem('summary-test'))localStorage.setItem('perfagent:review-full','1')}catch{}
-   try{localStorage.setItem('perfagent:legacy-describe','1')}catch{}
+   try{if(!sessionStorage.getItem('describe-mode-test'))localStorage.setItem('perfagent:describe-mode','manual')}catch{}
    const realInterval=window.setInterval.bind(window);
    window.setInterval=(callback,delay,...args)=>{
      if(delay===30000){
@@ -1736,9 +1736,14 @@ async function main(){
   await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/new?setup=1'});
   for(let attempt=0;attempt<60&&!(await evaluate("typeof startNamedTest==='function'&&document.getElementById('newTestName')!==null"));attempt++)await pause(100);
   await evaluate("showNewTestForm();document.getElementById('newTestName').value='Guided sample';startNamedTest()");
-  await check('Describe opens one form with advanced controls collapsed', "document.querySelector('#modeManual .guided-post').offsetWidth>0&&!document.getElementById('describeAdvanced').open&&document.querySelector('#panel1 .modeswitch').offsetWidth===0");
+  await check('Describe offers Quick start, Manual form and Conversation tabs', "getComputedStyle(document.querySelector('#panel1 .modeswitch')).display!=='none'&&!document.getElementById('modeQuickBtn').hidden&&getComputedStyle(document.getElementById('modeManualBtn')).display!=='none'");
+  await evaluate("document.getElementById('modeQuickBtn').click()");
+  await check('Quick start shows the new page and is remembered for the next test', "getComputedStyle(document.getElementById('modeQuick')).display==='block'&&localStorage.getItem('perfagent:describe-mode')==='quick'");
+  await evaluate("setMode('manual')");
+  await check('Describe opens one form with advanced controls collapsed', "document.querySelector('#modeManual .guided-post').offsetWidth>0&&!document.getElementById('describeAdvanced').open&&document.querySelector('#panel1 .modeswitch').offsetWidth>0");
   // Describe redesign (P2): one start box, what PerfAgent found, five cards, then Review as a summary.
   if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('.describe-older').style.display='none';window.scrollTo(0,0)");await capture('describe-new-top');await evaluate("document.querySelector('.describe-older').style.display=''");}
+  await evaluate("setMode('quick')");
   await check('The new page keeps the test name given at New test', "document.querySelector('.ds-name input').value==='Guided sample'");
   await check('Describe starts with one box for whatever the tester has, and seven purpose chips', "!!document.querySelector('#panel1 .describe-start #describeStartInput')&&document.querySelectorAll('.describe-start .ds-chip').length===7&&!document.querySelector('.ds-test')");
   await evaluate(`(()=>{const t=document.getElementById('describeStartInput');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'Smoke test https://shop.fixture.test/products/list');t.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('describeStartRead').click()})()`);await pause(400);
@@ -1788,11 +1793,16 @@ async function main(){
   await evaluate("document.getElementById('planSummaryToggle').click()");await pause(100);
   await check('Edit full plan opens the full editor', "document.querySelector('.plan-summary').dataset.compact==='false'&&getComputedStyle(document.querySelector('#panel2 .review-layout')).display!=='none'");
   await evaluate("document.querySelector('.plan-summary-always input').click();goStep(1)");await pause(200);
+  await evaluate("window.dispatchEvent(new CustomEvent('perfagent:reset-guided-post',{detail:{name:'Guided sample',target:'https://shop.fixture.test',notes:''}}))");await pause(100);
+  await check('A fresh page shows no sample data, only the box and templates', "!document.querySelector('.ds-found')&&document.getElementById('describeStartInput').value===''&&document.querySelectorAll('.ds-templates button').length===3");
   await evaluate("[...document.querySelectorAll('.ds-templates button')].find(b=>b.textContent==='E-commerce checkout').click()");await pause(100);
-  await check('A template fills the requests, purpose and a reminder to change the address', "document.querySelectorAll('.ds-card[data-card=requests] .ds-step').length===4&&document.querySelector('.ds-chip[aria-pressed=true]').textContent==='Planned peak'&&document.querySelector('.ds-found').textContent.includes('Change the site address')");
+  await check('A template fills the requests, purpose and a reminder to change the address', "document.querySelectorAll('.ds-card[data-card=requests] .ds-step').length===4&&document.querySelector('.ds-chip[aria-pressed=true]').textContent==='Planned peak'&&document.querySelector('.ds-found').textContent.includes('E-commerce checkout')");
   await evaluate("document.querySelector('.ds-card[data-card=traffic] > button').click()");await pause(50);
   await check('Traffic shows how many virtual users the rate needs and whether this machine can run it', "document.querySelector('.ds-machine').textContent.includes('needs about')");
   await evaluate("document.querySelector('.ds-card[data-card=traffic] > button').click()");
+  await evaluate(`(()=>{const t=document.getElementById('describeStartInput');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'https://typed.fixture.test/catalogue');t.dispatchEvent(new Event('input',{bubbles:true}))})()`);await pause(1100);
+  await check('A URL is read as it is typed, without clicking Read input', "document.querySelector('.ds-card[data-card=requests]').textContent.includes('/catalogue')&&document.querySelector('.ds-found').textContent.includes('One address')");
+  await evaluate("setMode('manual')");
   await evaluate(`(()=>{
     const form=document.querySelector('#modeManual .guided-post');
     const input=form.querySelector('textarea');

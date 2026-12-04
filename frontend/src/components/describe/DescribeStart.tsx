@@ -24,11 +24,6 @@ type Card = 'question' | 'requests' | 'data' | 'traffic' | 'must'
 
 const METHODS: Method[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
 const FILE_KINDS = ['OpenAPI', 'Postman', 'HAR', 'JMeter', 'cURL']
-const EXAMPLES: [string, string][] = [
-  ['Sale notes', 'Our sale starts Friday at https://shop.example.test. Checkout must handle 50 requests a second with p95 under 800 ms and fewer than 1% errors.'],
-  ['cURL command', "curl 'https://shop.example.test/api/products?page=1'"],
-  ['Just a URL', 'https://shop.example.test/products'],
-]
 /** Ready-made starting points: [label, site, purpose, requests]. */
 const TEMPLATES: [string, string, TestIntent, [Method, string, string][]][] = [
   ['Login API', 'https://staging.example.com', 'release', [['POST', '/auth/login', '{\n  "email": "user001@example.test",\n  "password": "Practice-123"\n}'], ['GET', '/me', '']]],
@@ -88,6 +83,14 @@ export function DescribeStart() {
   const dataInput = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const intent = purpose ? TEST_INTENTS[purpose] : null
+  const readRef = useRef<() => Promise<void>>(async () => {})
+  const lastRead = useRef('')
+  useEffect(() => {
+    const value = text.trim()
+    if (value === lastRead.current || !/^(?:(?:\$\s*)?curl(?:\.exe)?\s.+|https?:\/\/\S+)$/s.test(value)) return
+    const timer = window.setTimeout(() => { if (lastRead.current !== value) void readRef.current() }, 700)
+    return () => window.clearTimeout(timer)
+  }, [text])
 
   // A new test starts from what was entered at New test: its name, the project's site and
   // the purpose written there (put in the box; reading it is still the tester's click).
@@ -119,6 +122,8 @@ export function DescribeStart() {
   async function read() {
     const value = text.trim()
     if (!value && !file) { setError('Paste a URL, cURL commands or notes, or drop a file first.'); return }
+    if (reading) return
+    lastRead.current = value
     setError('')
     setReading(true)
     const notes: Found[] = []
@@ -175,6 +180,8 @@ export function DescribeStart() {
     return Object.entries(full.sources).flatMap(([field, src]) => src.kind === 'resp' ? [`${src.name} from an earlier reply in ${step.method} ${step.path}`]
       : src.kind === 'data' ? [`${field} from ${data?.filename ?? 'the data file'}`] : [])
   }), [steps, data])
+
+  readRef.current = read
 
   const readiness = useMemo(() => {
     const items: { card: Card, text: string }[] = []
@@ -245,10 +252,10 @@ export function DescribeStart() {
     <div className="card ds-box">
       <h3 id="describeStartTitle" className="sr-only">Start with what you have</h3>
       <p className="hint ds-lead">Start with what you have. Paste or drop anything below. PerfAgent reads it and suggests the whole test; nothing is sent to your site.</p>
-      <label className="ds-name">Test name <input value={name} onChange={event => setName(event.target.value)} placeholder="Suggested after reading" /></label>
+      <label className="ds-name">Test name <input value={name} onChange={event => setName(event.target.value)} placeholder="Test name" /></label>
       <div className={'ds-drop' + (over ? ' is-over' : '')} onDragOver={event => { event.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={onDrop}>
         <textarea id="describeStartInput" aria-label="URL, cURL commands or notes" value={text} onChange={event => setText(event.target.value)}
-          placeholder={'Paste a URL, cURL commands, or describe the test in your words.\ne.g. Our sale starts Friday. Checkout must handle 50 requests a second with p95 under 800 ms.'} />
+          placeholder="Paste a URL, cURL commands or notes, or drop a file" />
         <div className="ds-files">
           {file ? <span className="ds-file">{file.name} <button type="button" aria-label={'Remove ' + file.name} onClick={() => setFile(null)}>×</button></span>
             : <span>Or drop a file: {FILE_KINDS.map(kind => <span key={kind} className="ds-kind">{kind}</span>)}</span>}
@@ -263,12 +270,14 @@ export function DescribeStart() {
         </div>
         <button type="button" className="btn" id="describeStartRead" onClick={() => void read()} disabled={reading}>{reading ? 'Reading…' : 'Read input'}</button>
       </div>
-      <p className="ds-examples">Try an example: {EXAMPLES.map(([label, value]) => <button key={label} type="button" onClick={() => { setText(value); setFile(null) }}>{label}</button>)}
-        <span className="ds-templates">Or start from a template: {TEMPLATES.map(([label, site, id, reqs]) => <button key={label} type="button" onClick={() => {
-          setTarget(site); setSteps(reqs.map(([m, p, b]) => newStep(m, p, b))); applyPurpose(id); setWhy('From the “' + label + '” template.')
+      <p className="hint ds-auto">A URL or cURL command is read as you type. Notes are read when you click Read input (they go to your AI provider).</p>
+      <div hidden>
+      </div>
+      {!found && <p className="ds-examples"><span className="ds-templates">Or start from a template: {TEMPLATES.map(([label, , id, reqs]) => <button key={label} type="button" onClick={() => {
+          setSteps(reqs.map(([m, p, b]) => newStep(m, p, b))); applyPurpose(id); setWhy('From the “' + label + '” template.')
           if (!name) setName(label); setConfirmed(new Set()); setOpenStep(null)
-          setFound([{ ok: true, text: `Started from the “${label}” template: ${plural(reqs.length, 'request')}` }, { ok: false, text: 'Change the site address to your own test or staging copy.' }])
-        }}>{label}</button>)}</span></p>
+          setFound([{ ok: true, text: `Started from the “${label}” template: ${plural(reqs.length, 'request')}` }, ...(target ? [] : [{ ok: false, text: 'Add your site address in Requests.' }])])
+        }}>{label}</button>)}</span></p>}
       {error && <p className="note err" role="alert">{error}</p>}
     </div>
 
@@ -296,7 +305,7 @@ export function DescribeStart() {
             <button type="button" className="btn ghost sm" onClick={() => setOpenStep(Math.max(0, steps.findIndex(s => s.method !== 'GET')))}>Try one request</button>
             <button type="button" className="btn ghost sm" onClick={() => { setEditing('requests'); setExploreOpen(true) }}>Try them on my site</button></div>}</div>{editButton('requests')}
         {editing === 'requests' && <div className="ds-editor">
-          <label className="ds-field">Site address <input value={target} onChange={event => setTarget(event.target.value.trim())} placeholder="https://staging.example.com" /></label>
+          <label className="ds-field">Site address <input value={target} onChange={event => setTarget(event.target.value.trim())} placeholder="https://your-site" /></label>
           {steps.map((s, i) => <div key={i} className="ds-request">
             <select aria-label={'Method of request ' + (i + 1)} value={s.method} onChange={event => updateStep(i, { method: event.target.value as Method })}>{METHODS.map(m => <option key={m}>{m}</option>)}</select>
             <input aria-label={'Path of request ' + (i + 1)} value={s.path} onChange={event => updateStep(i, { path: event.target.value })} />

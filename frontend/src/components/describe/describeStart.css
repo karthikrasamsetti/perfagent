@@ -121,3 +121,6 @@ button.ds-step:hover, button.ds-step[aria-pressed="true"] { border-color: var(--
 .ds-why summary { white-space: nowrap; }
 .ds-why[open] { white-space: normal; max-width: 220px; }
 .ds-field .hint { font-weight: 400; }
+.ds-confirm { border: 1px solid var(--line, #e1e6ee); border-radius: 12px; padding: 1rem; max-width: min(calc(100% - 2rem), 32rem); color: var(--ink, #172330); background: var(--card, #fff); }
+.ds-confirm p { overflow-wrap: anywhere; }
+.ds-confirm::backdrop { background: rgb(20 28 44 / .55); }

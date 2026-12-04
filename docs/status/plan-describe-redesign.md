@@ -145,6 +145,15 @@ Checks: 423 browser checks and 71 frontend tests pass.
 
 **Not built:** "Copy a past test" (P4.6). The Tests library already opens a past test to edit; a one-click copy is still to do.
 
+**Owner review fixes (5 December 2026):**
+- Describe has tabs again: **Quick start** (the new page), **Conversation** (when AI chat is on) and **Manual form** (the complete older form, single request and advanced).
+  - A new test opens on the tab the tester last clicked; Quick start is the default.
+  - Opening a saved test shows the form it was made with, filled with its details. The manual-form refill is `fillManualFromPlan` in `controller.js`, and `?step=1` now works for every test.
+- The sample requests the workspace used to put into the manual form at start-up are gone.
+- The new page no longer shows sample text: the example links are gone, and the templates appear only before reading and use the project's own site.
+- A URL or cURL command is read as it is typed. Notes still wait for **Read input**, because they go to AI.
+- The `perfagent:legacy-describe` flag is gone; the Chrome suite selects the Manual form through `perfagent:describe-mode`.
+
 ## Next steps for the next agent
 
 **P3: request panel (done; kept for reference).** In `DescribeStart`, clicking a request in the Requests card opens a panel with three tabs (mockup v3, layouts A+C and checks 2).
