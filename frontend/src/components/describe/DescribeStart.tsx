@@ -7,6 +7,8 @@ import { requestJson } from '../../api/client'
 import { attachDescribeDataFile, currentTestName, draftFromDescribe } from '../../workspace/controller'
 import { bodyWithSources, parseBody, RequestPanel, withSuggested, type DataFile, type Step as PanelStep } from './RequestPanel'
 import './describeStart.css'
+import { machineHint, purposeFromWords } from './describeRules'
+export { machineHint, purposeFromWords } from './describeRules'
 import {
   intentTemplateText, TEST_INTENT_ORDER, TEST_INTENTS, type TestIntent,
 } from '../../workspace/testIntents'
@@ -26,23 +28,21 @@ const EXAMPLES: [string, string][] = [
   ['cURL command', "curl 'https://shop.example.test/api/products?page=1'"],
   ['Just a URL', 'https://shop.example.test/products'],
 ]
+/** Ready-made starting points: [label, site, purpose, requests]. */
+const TEMPLATES: [string, string, TestIntent, [Method, string, string][]][] = [
+  ['Login API', 'https://staging.example.com', 'release', [['POST', '/auth/login', '{\n  "email": "user001@example.test",\n  "password": "Practice-123"\n}'], ['GET', '/me', '']]],
+  ['E-commerce checkout', 'https://staging.example.com', 'peak', [['POST', '/auth/login', '{\n  "email": "user001@example.test",\n  "password": "Practice-123"\n}'],
+    ['GET', '/products', ''], ['POST', '/cart/items', '{\n  "product_id": 1,\n  "quantity": 1\n}'], ['POST', '/orders', '{\n  "cart_id": "c_1",\n  "idempotency_key": "k-1"\n}']]],
+  ['Public page smoke', 'https://www.example.com', 'smoke', [['GET', '/', '']]],
+]
+
 /** Starting workloads, the same as Describe's presets: [profile, users, seconds, executor]. */
 const PRESETS: Record<string, [string, number, number, string | null]> = {
   Smoke: ['ramp', 1, 10, 'constant-vus'], Average: ['ramp', 10, 60, null], Stress: ['stress', 20, 120, null],
   Spike: ['spike', 20, 60, null], Soak: ['soak', 5, 600, null],
 }
 
-/** The test purpose the words point to, or null when they do not say. */
-export function purposeFromWords(text: string): TestIntent | null {
-  const t = text.toLowerCase()
-  if (/\b429\b|throttl|rate.?limit/.test(t)) return 'rate_limit'
-  if (/spike|burst|flash sale|all at once/.test(t)) return 'spike'
-  if (/hours|overnight|soak|endurance|leak/.test(t)) return 'endurance'
-  if (/break|capacity|headroom|how much load|limit of/.test(t)) return 'breaking_point'
-  if (/\bsale\b|peak|launch|black friday|campaign|event|season/.test(t)) return 'peak'
-  if (/smoke|works at all|sanity/.test(t)) return 'smoke'
-  return null
-}
+
 
 function plural(n: number, word: string) { return n + ' ' + word + (n === 1 ? '' : 's') }
 
@@ -64,6 +64,7 @@ export function DescribeStart() {
   const [confirmed, setConfirmed] = useState<Set<Card>>(new Set())
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [why, setWhy] = useState('')
   const [openStep, setOpenStep] = useState<number | null>(null)
   const [data, setData] = useState<DataFile | null>(null)
   const [dataError, setDataError] = useState('')
@@ -91,7 +92,7 @@ export function DescribeStart() {
     setError('')
     setReading(true)
     const notes: Found[] = []
-    let nextTarget = target, nextSteps: Step[] = steps, nextRate = rate
+    let nextTarget = target, nextSteps: Step[] = [], nextRate = rate
     try {
       if (file || /^(?:\$\s*)?curl(?:\.exe)?\s/.test(value)) {
         const result = await importFile(file || new File([value], 'request.curl', { type: 'text/plain' }))
@@ -120,8 +121,12 @@ export function DescribeStart() {
           else notes.push({ ok: true, text: 'Read your notes' })
         } catch (reason) { notes.push({ ok: false, text: 'Your notes could not be read with AI (' + (reason as Error).message + '). The rest was read without it.' }) }
       }
-      const picked = purpose || purposeFromWords(value) || (nextSteps.length === 1 && !prose ? 'smoke' : 'release')
+      const fromWords = purposeFromWords(value)
+      const picked = purpose || fromWords || (nextSteps.length === 1 && !prose ? 'smoke' : 'release')
+      setWhy(purpose ? 'Chosen by you.' : fromWords ? 'Your words point to it: ' + (value.match(/\b(429|throttl\w*|rate.?limit|spike|burst|flash sale|hours|overnight|soak|endurance|leak|break\w*|capacity|headroom|sale|peak|launch|campaign|event|season|smoke|sanity)\b/i)?.[0] ?? 'the wording') + '.'
+        : nextSteps.length === 1 && !prose ? 'A single address is best checked first with one user.' : 'A release check at normal traffic is the usual starting point; pick another if it fits better.')
       if (!purpose) notes.push({ ok: true, text: `Picked “${TEST_INTENTS[picked].label}”` + (purposeFromWords(value) ? ' from your words' : ' as a starting point') })
+      if (!nextSteps.length) nextSteps = steps
       if (!nextSteps.length) notes.push({ ok: false, text: 'No requests yet. Add them in Requests, or drop an API description.' })
       if (!nextTarget) notes.push({ ok: false, text: 'No site address yet. Add it in Requests.' })
       setTarget(nextTarget); setSteps(nextSteps); setRate(nextRate)
@@ -211,7 +216,12 @@ export function DescribeStart() {
         </div>
         <button type="button" className="btn" id="describeStartRead" onClick={() => void read()} disabled={reading}>{reading ? 'Reading…' : 'Read input'}</button>
       </div>
-      <p className="ds-examples">Try an example: {EXAMPLES.map(([label, value]) => <button key={label} type="button" onClick={() => { setText(value); setFile(null) }}>{label}</button>)}</p>
+      <p className="ds-examples">Try an example: {EXAMPLES.map(([label, value]) => <button key={label} type="button" onClick={() => { setText(value); setFile(null) }}>{label}</button>)}
+        <span className="ds-templates">Or start from a template: {TEMPLATES.map(([label, site, id, reqs]) => <button key={label} type="button" onClick={() => {
+          setTarget(site); setSteps(reqs.map(([m, p, b]) => newStep(m, p, b))); applyPurpose(id); setWhy('From the “' + label + '” template.')
+          if (!name) setName(label); setConfirmed(new Set()); setOpenStep(null)
+          setFound([{ ok: true, text: `Started from the “${label}” template: ${plural(reqs.length, 'request')}` }, { ok: false, text: 'Change the site address to your own test or staging copy.' }])
+        }}>{label}</button>)}</span></p>
       {error && <p className="note err" role="alert">{error}</p>}
     </div>
 
@@ -224,7 +234,8 @@ export function DescribeStart() {
       <div className="ds-test-head"><h3 id="describeTestTitle">Your test</h3><p className="hint">Suggested values are marked. Change anything; nothing is sent until you try it.</p></div>
 
       <div className="ds-card" data-card="question"><h4>Question</h4>
-        <div><strong>{intent.question}</strong>{suggested('question')}<p className="hint">{intent.reportAnswers}</p></div>{editButton('question')}
+        <div><strong>{intent.question}</strong>{suggested('question')}<p className="hint">{intent.reportAnswers}</p>
+          {why && <details className="ds-why"><summary>Why this?</summary>{why}</details>}</div>{editButton('question')}
         {editing === 'question' && <div className="ds-editor ds-options">{TEST_INTENT_ORDER.map(id => <button key={id} type="button" className="ds-option" aria-pressed={purpose === id}
           onClick={() => applyPurpose(id)}><b>{TEST_INTENTS[id].label}</b>{TEST_INTENTS[id].question}</button>)}</div>}
       </div>
@@ -263,6 +274,7 @@ export function DescribeStart() {
           {intent.workload.kind === 'rate' && <label className="ds-field">Requests per second <input type="number" min={1} value={rate} onChange={event => { setRate(event.target.valueAsNumber); setMust(intentTemplateText('peak', event.target.valueAsNumber)) }} /></label>}
           <label className="ds-field">{intent.workload.kind === 'preset' ? 'Virtual users' : 'Most virtual users'} <input type="number" min={1} value={users} onChange={event => setUsers(event.target.valueAsNumber)} /></label>
           {intent.workload.kind !== 'arrival-steps' && <label className="ds-field">Duration (seconds) <input type="number" min={1} value={seconds} onChange={event => setSeconds(event.target.valueAsNumber)} /></label>}
+          <p className="hint ds-machine">{machineHint(intent.workload.kind === 'rate' ? rate : null, users)}</p>
           <p className="hint">Exact stages, the k6 executor and traffic from a log stay in Review under Load and pass rules.</p>
         </div>}
       </div>

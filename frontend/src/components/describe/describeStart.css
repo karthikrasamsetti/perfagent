@@ -97,3 +97,5 @@ button.ds-step:hover, button.ds-step[aria-pressed="true"] { border-color: var(--
 .ds-check-list button { border: 0; background: none; color: #9c2522; cursor: pointer; width: auto; }
 .ds-header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 32px; gap: 6px; margin-bottom: 6px; }
 @media (max-width: 760px) { .ds-data-grid, .ds-checks { grid-template-columns: minmax(0, 1fr); } }
+.ds-templates { display: inline-block; margin-left: 10px; }
+.ds-machine { color: var(--ink, #172330); }
