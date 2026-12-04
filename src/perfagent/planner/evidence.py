@@ -219,7 +219,10 @@ def infer_captures(model: LoadModel, request: PlanRequest) -> None:
     endpoints = _endpoint_map(request)
     columns = set(model.data_file.fields) if model.data_file else set()
     order = {(ep.method.value, ep.path): i for i, ep in enumerate(request.endpoints)}
-    _keep_tester_flow(model, order)
+    passes_values = any(not is_generator(var) for ep in request.endpoints
+                        for var in _VAR.findall(ep.path + json.dumps(ep.example_body or {})))
+    if passes_values:                           # a chain of requests, not independent ones
+        _keep_tester_flow(model, order)
     for scenario in model.scenarios:
         _restore_tester_order(scenario, order)
         available = set(columns)
