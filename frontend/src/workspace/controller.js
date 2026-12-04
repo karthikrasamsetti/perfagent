@@ -960,6 +960,18 @@ async function doPlan(explored){
     status.className='statusline info'; status.textContent='Inputs checked · Drafting your test plan…';
     const j=await requestJson('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     status.textContent='Draft received · Preparing Review…';
+    applyDraftedPlan(j);
+    status.textContent='';
+    goStep(2);
+    if(moveFocus&&document.activeElement===document.body) document.querySelector('.step.active')?.focus({preventScroll:true});
+    loadPlans();
+    return '';
+  }catch(e){ status.className='statusline err'; status.textContent=e.message; return e.message||'The plan could not be drafted.'; }
+  finally{ setWorkflowBusy(button,false); }
+}
+
+/** Load a drafted plan into Review (shared by the Describe forms). */
+function applyDraftedPlan(j){
     currentPlanId=j.plan_id; planModel=j.load_model; planRationale=(j.drafted_by==='exploration'?'Built from the requests that worked when PerfAgent tried them, in the order that worked. ':j.drafted_by==='rules'?'Drafted from your requests in the order given. ':'')+(j.rationale||'');
     draftEvidence={id:currentPlanId,original:j.ai_draft,assumptions:j.assumptions||[]};
     setReviewSources(j.review_sources);
@@ -969,15 +981,26 @@ async function doPlan(explored){
     showGuardrail(j.guardrail); showPlanEval(j.evaluation); showUsage(j.usage); refreshUsage();
     document.getElementById('planMeta').style.display='inline-flex';
     document.getElementById('planMeta').textContent=j.drafted_by==='exploration'?'built by exploring the API':'drafted by '+j.provider;
-    status.textContent='';
     document.getElementById('reviewDraftStatus').textContent='';
-    goStep(2);
-    if(moveFocus&&document.activeElement===document.body) document.querySelector('.step.active')?.focus({preventScroll:true});
-    loadPlans();
-    return '';
-  }catch(e){ status.className='statusline err'; status.textContent=e.message; return e.message||'The plan could not be drafted.'; }
-  finally{ setWorkflowBusy(button,false); }
 }
+
+/** Draft a test plan from the new Describe page, then open Review. Throws a readable message. */
+export async function draftFromDescribe(fields){
+  if(!currentProject) throw new Error('Choose a project first.');
+  const name=String(fields.test_name||newTestName||'').trim();
+  if(!name) throw new Error('Enter a test name.');
+  if(pollTimer||runStarting) throw new Error('Finish or stop the active run before drafting a test.');
+  newTestName=name;
+  const body={...fields,project_id:currentProject.project_id,test_name:name,environment:currentProject.environment||''};
+  const j=await requestJson('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  applyDraftedPlan(j);
+  goStep(2);
+  loadPlans();
+  return j;
+}
+
+/** The test name chosen when the test was created, for the new Describe page. */
+export function currentTestName(){ return newTestName||''; }
 
 function showGuardrail(g){
   const b=document.getElementById('guardrailBadge'); b.style.display='inline-flex';
