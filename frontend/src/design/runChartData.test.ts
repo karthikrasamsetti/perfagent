@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import fixture from './runChartFixture.json'
 import {
   checksSummary, dataSummary, errorTotals, errorsSummary, fmtNum, fmtTime, histogramSummary, integerTicks, latencySummary,
-  linePath, nearestIndex, niceMax, sortedChecks, sparkLabel, throughputPairs, throughputSummary, timeTicks,
+  linePath, nearestIndex, spreadLabels, niceMax, sortedChecks, sparkLabel, throughputPairs, throughputSummary, timeTicks,
   type CheckResult, type LatencyHistogram, type TimelinePoint,
 } from './runChartData'
 
@@ -53,4 +53,13 @@ it('formats axes and paths', () => {
   expect(linePath([[0, 1], null, [2, 3], [4, 5]])).toBe('M0.0 1.0 M2.0 3.0 L4.0 5.0')
   expect(nearestIndex(points, 4.4)).toBe(4)
   expect(sparkLabel('Search', [1, null, 3])).toBe('Search: p95 over time from 1 to 3 ms, highest 3 ms')
+})
+
+
+it('spreads crowded line labels apart and keeps them centred on their lines', () => {
+  const placed = spreadLabels([100, 101, 103])
+  expect(placed[1] - placed[0]).toBeGreaterThanOrEqual(15)
+  expect(placed[2] - placed[1]).toBeGreaterThanOrEqual(15)
+  expect((placed[0] + placed[1] + placed[2]) / 3).toBeCloseTo((100 + 101 + 103) / 3)
+  expect(spreadLabels([10, 60])).toEqual([10, 60])
 })

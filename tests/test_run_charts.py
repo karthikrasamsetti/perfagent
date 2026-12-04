@@ -85,3 +85,12 @@ def test_axis_helpers():
     assert all(float(t).is_integer() for t in integer_ticks(47))
     assert sparkline([None, 3]) == '<span class="rc-t">-</span>'
     assert 'aria-label="p95"' in sparkline([1, None, 3], label="p95")
+
+
+def test_line_labels_never_overlap():
+    import re
+    from perfagent.analyzer.run_charts import LABEL_GAP, _direct_labels
+    out = _direct_labels([("p50", 100.0, "#1"), ("p95", 101.0, "#2"), ("p99", 103.0, "#3")], 500)
+    ys = [float(y) for y in re.findall(r'y="([\d.]+)"', out)]
+    assert all(b - a >= LABEL_GAP - 0.01 for a, b in zip(ys, ys[1:]))
+    assert abs(sum(ys) / 3 - (104 + 105 + 107) / 3) < 0.1  # rounded to 0.1 px

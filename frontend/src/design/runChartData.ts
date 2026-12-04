@@ -152,8 +152,9 @@ export function throughputSummary(points: TimelinePoint[]): string {
   const keys = [...groups.keys()]
   const low = Math.min(...keys), high = Math.max(...keys)
   const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
-  return `Each dot is one ${fmtTime(points[0].seconds ?? 1)} interval. At ${fmtNum(low)} users the run averaged `
-    + `${fmtNum(mean(groups.get(low)!))} req/s; at ${fmtNum(high)} users, ${fmtNum(mean(groups.get(high)!))} req/s.`
+  const users = (n: number) => `${fmtNum(n)} ${n === 1 ? 'user' : 'users'}`
+  return `Each dot is one ${fmtTime(points[0].seconds ?? 1)} interval. At ${users(low)} the run averaged `
+    + `${fmtNum(mean(groups.get(low)!))} req/s; at ${users(high)}, ${fmtNum(mean(groups.get(high)!))} req/s.`
 }
 
 export function errorsSummary(points: TimelinePoint[]): string {
@@ -208,4 +209,15 @@ export function sparkLabel(name: string, values: (number | null)[]): string {
   return known.length >= 2
     ? `${name}: p95 over time from ${fmtNum(known[0])} to ${fmtNum(known[known.length - 1])} ms, highest ${fmtNum(Math.max(...known))} ms`
     : `${name}: not enough intervals for a trend`
+}
+
+
+/** Positions for right-edge line labels (sorted top to bottom): at least `gap` px apart,
+ * and centred on the lines they name so a crowded group does not drift downwards. */
+export function spreadLabels(ys: number[], gap = 15): number[] {
+  const placed: number[] = []
+  for (const y of ys) placed.push(placed.length ? Math.max(y, placed[placed.length - 1] + gap) : y)
+  if (!placed.length) return placed
+  const shift = ys.reduce((a, b) => a + b, 0) / ys.length - placed.reduce((a, b) => a + b, 0) / placed.length
+  return placed.map(y => y + shift)
 }

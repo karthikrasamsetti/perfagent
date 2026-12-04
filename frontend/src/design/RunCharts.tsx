@@ -1,6 +1,6 @@
 import { useId, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { useWidth } from './Trace'
-import {
+import { spreadLabels,
   ERROR_CLASSES, checksSummary, dataRates, dataSummary, errorCodes, errorStack, errorTotals, errorsSummary, finite,
   fmtNum, fmtTime, byteUnit, histogramSummary, integerTicks, latencySummary, linePath, mid, nearestIndex, sortedChecks,
   span, sparkLabel, throughputPairs, throughputSummary, timeTicks, valueTicks,
@@ -133,13 +133,10 @@ function PhaseLines({ phases, scale, bottom }: { phases?: RunPhase[] | null; sca
 
 /** Right-edge labels for lines, nudged apart so they never overlap. */
 function DirectLabels({ entries, x }: { entries: { label: string; y: number; className: string }[]; x: number }) {
-  const placed: number[] = []
-  return <g aria-hidden="true">{[...entries].sort((a, b) => a.y - b.y).map(e => {
-    let y = e.y
-    if (placed.length && y - placed[placed.length - 1] < 12) y = placed[placed.length - 1] + 12
-    placed.push(y)
-    return <text key={e.label} x={x + 6} y={y + 4} className={`pa-rc-direct ${e.className}`}>{e.label}</text>
-  })}</g>
+  const ordered = [...entries].sort((a, b) => a.y - b.y)
+  const placed = spreadLabels(ordered.map(e => e.y))
+  return <g aria-hidden="true">{ordered.map((e, i) =>
+    <text key={e.label} x={x + 6} y={placed[i] + 4} className={`pa-rc-direct ${e.className}`}>{e.label}</text>)}</g>
 }
 
 function Crosshair({ x, top, bottom }: { x: number; top: number; bottom: number }) {
