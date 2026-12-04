@@ -59,3 +59,41 @@
 .plan-summary-findings.is-blocking { color: #9c2522; }
 .plan-summary-always { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted, #5a6676); width: auto; }
 .plan-summary-always input { width: auto; margin: 0; }
+button.ds-step { cursor: pointer; font: inherit; font-size: 13px; color: inherit; width: auto; }
+button.ds-step:hover, button.ds-step[aria-pressed="true"] { border-color: var(--pa-trace, #5b45e0); box-shadow: 0 0 0 2px #efecfe; }
+.ds-card > .btnrow { margin: 0; }
+.ds-mode { max-width: 260px; margin-top: 6px; }
+.ds-repeat { margin: 6px 0 0; font-size: 12.5px; color: #8a4b06; background: #fdf3e4; border-radius: 8px; padding: 5px 8px; }
+.ds-repeat button { border: 0; background: none; color: var(--pa-trace-text, #4a36c9); text-decoration: underline; cursor: pointer; padding: 0; width: auto; font-size: 12.5px; }
+.ds-panel-head { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; }
+.ds-panel-head h3 { margin: 0; font-size: 18px; } .ds-panel-head code { color: var(--pa-trace-text, #4a36c9); }
+.ds-panel-head .btnrow { margin: 0; }
+.ds-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line, #e1e6ee); margin: 12px 0 14px; flex-wrap: wrap; }
+.ds-tabs button { border: 0; background: none; padding: 8px 12px; font-weight: 600; color: var(--muted, #5a6676); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; width: auto; border-radius: 0; }
+.ds-tabs button[aria-selected="true"] { color: var(--pa-trace-text, #4a36c9); border-color: var(--pa-trace, #5b45e0); }
+.ds-label { font-size: 12.5px; font-weight: 600; color: var(--muted, #5a6676); margin: 0 0 6px; }
+.ds-data-grid { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.4fr); gap: 16px; }
+.ds-data-grid textarea { min-height: 170px; font: 13px/1.5 var(--mono, ui-monospace, monospace); }
+.ds-fields { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.ds-fields th, .ds-fields td { text-align: left; padding: 6px; border-bottom: 1px solid var(--line, #e1e6ee); vertical-align: top; }
+.ds-fields thead th { font-size: 12px; color: var(--muted, #5a6676); }
+.ds-fields tr.is-warn { background: #fffaf2; }
+.ds-why { font-size: 12px; color: var(--muted, #5a6676); font-weight: 400; margin-top: 2px; }
+.ds-why summary { cursor: pointer; color: var(--pa-trace-text, #4a36c9); }
+.ds-source { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.ds-source select, .ds-source input { width: auto; max-width: 100%; margin: 0; padding: 4px 7px; font-size: 13px; }
+.ds-source .ds-num { width: 64px; }
+.ds-prev { font: 12px var(--mono, ui-monospace, monospace); color: var(--muted, #5a6676); overflow-wrap: anywhere; }
+.ds-users { margin-top: 14px; }
+.ds-users table { border-collapse: collapse; font-size: 12.5px; min-width: 100%; }
+.ds-users th, .ds-users td { padding: 6px 8px; border-bottom: 1px solid var(--line, #e1e6ee); text-align: left; white-space: nowrap; }
+.ds-users td { font-family: var(--mono, ui-monospace, monospace); }
+.ds-checks { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.ds-reply pre { max-height: 260px; overflow: auto; font-size: 12.5px; }
+.ds-field-chip { border: 1px solid #ebc78f; background: #fdf5e8; color: #7a4a05; border-radius: 7px; padding: 2px 9px; font: 12.5px var(--mono, ui-monospace, monospace); cursor: pointer; width: auto; }
+.ds-field-chip[aria-pressed="true"] { background: #e6f4ec; border-color: #9fd0b8; color: #0f6b3d; }
+.ds-check-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.ds-check-list li { display: flex; justify-content: space-between; gap: 8px; border: 1px solid var(--line, #e1e6ee); border-radius: 9px; padding: 6px 10px; font-size: 13.5px; background: #fff; }
+.ds-check-list button { border: 0; background: none; color: #9c2522; cursor: pointer; width: auto; }
+.ds-header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 32px; gap: 6px; margin-bottom: 6px; }
+@media (max-width: 760px) { .ds-data-grid, .ds-checks { grid-template-columns: minmax(0, 1fr); } }

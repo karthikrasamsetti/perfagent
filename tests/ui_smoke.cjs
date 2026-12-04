@@ -1747,9 +1747,35 @@ async function main(){
   await evaluate(`(()=>{const t=document.querySelector('.ds-card[data-card=must] textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'');t.dispatchEvent(new Event('input',{bubbles:true}))})()`);await pause(50);
   await check('The footer lists what is missing and links to it', "document.querySelector('.ds-footer').textContent.includes('Add at least one requirement')");
   await evaluate(`(()=>{const t=document.querySelector('.ds-card[data-card=must] textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'No errors\\np95 under 2000 ms');t.dispatchEvent(new Event('input',{bubbles:true}))})()`);await pause(50);
+  // P3: a POST request with a body opens a panel: value sources, per-user preview, checks from a real reply.
+  await evaluate("document.querySelector('.ds-card[data-card=requests] > button').click()");await pause(50);
+  await evaluate("[...document.querySelectorAll('.ds-card[data-card=requests] .btn')].find(b=>b.textContent.includes('Add request')).click()");await pause(50);
+  await evaluate(`(()=>{const setv=(el,v,proto)=>{Object.getOwnPropertyDescriptor(proto.prototype,'value').set.call(el,v);el.dispatchEvent(new Event(proto===HTMLSelectElement?'change':'input',{bubbles:true}))};
+    setv(document.querySelector('select[aria-label="Method of request 2"]'),'POST',HTMLSelectElement);})()`);await pause(50);
+  await evaluate(`(()=>{const setv=(el,v,proto)=>{Object.getOwnPropertyDescriptor(proto.prototype,'value').set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}))};
+    setv(document.querySelector('input[aria-label="Path of request 2"]'),'/orders',HTMLInputElement);
+    setv(document.querySelector('textarea[aria-label="Example JSON body of request 2"]'),'{"email":"a@b.test","quantity":1,"product_id":5}',HTMLTextAreaElement);})()`);await pause(50);
+  await evaluate("[...document.querySelectorAll('.ds-card[data-card=requests] .ds-step')][1].click()");await pause(100);
+  await check('A request opens a panel where PerfAgent suggests where each value comes from, with a reason', `(()=>{const rows=[...document.querySelectorAll('.ds-fields tbody tr')];const src=p=>document.querySelector('select[aria-label="Where '+p+' comes from"]').value;
+    return rows.length===3&&src('email')==='gen'&&document.querySelector('select[aria-label="Generator for email"]').value==='randomEmail'&&src('quantity')==='gen'&&src('product_id')==='resp'&&rows[2].querySelector('.ds-why').textContent.includes('/products/list')&&document.querySelectorAll('.ds-users tbody tr').length===3})()`);
+  if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('.ds-panel').scrollIntoView({block:'start'})");await capture('describe-request-panel');}
+  await evaluate(`(()=>{const el=document.querySelector('select[aria-label="Where email comes from"]');el.value='keep';el.dispatchEvent(new Event('change',{bubbles:true}))})()`);await pause(50);
+  await check('A value that must be unique left as the example is flagged, with a one-click fix', "document.querySelector('.ds-fields tr.is-warn .ds-repeat')?.textContent.includes('reject repeats')");
+  await evaluate("document.querySelector('.ds-repeat button').click()");await pause(50);
+  await check('Generate it instead switches the value to a generated email', "!document.querySelector('.ds-fields tr.is-warn')&&document.querySelector('select[aria-label=\"Generator for email\"]').value==='randomEmail'");
+  await evaluate("[...document.querySelectorAll('.ds-tabs button')].find(b=>b.textContent.startsWith('Checks')).click()");await pause(50);
+  await evaluate("[...document.querySelectorAll('.ds-panel-head button')].find(b=>b.textContent==='Try one request').click()");await pause(50);
+  await check('Try one request in the panel asks first and says it reaches the real server', "document.querySelector('.ds-panel dialog').open&&document.querySelector('.ds-panel dialog').textContent.includes('real server at shop.fixture.test')");
+  await evaluate("document.querySelector('.ds-panel dialog .btnrow button:last-child').click()");await pause(300);
+  await evaluate("document.querySelector('.ds-reply .ds-field-chip').click()");await pause(50);
+  await check('Clicking a field in the reply adds a check', "[...document.querySelectorAll('.ds-check-list li')].some(li=>li.textContent.includes('id exists'))");
+  await evaluate("[...document.querySelectorAll('.ds-panel-head button')].find(b=>b.textContent==='Close').click()");await pause(50);
+  checks.push({name:'Closing the panel keeps the request settings',result:await evaluate("document.querySelector('.ds-card[data-card=requests]').textContent.includes('1 check')")});
+  describeSamples=0;
   lastPlanRequest=null;
   await evaluate("document.getElementById('describeStartReview').click()");await pause(600);
   checks.push({name:'Review test plan drafts through the plan API with the purpose, requests and requirements',result:lastPlanRequest?.test_intent==='smoke'&&lastPlanRequest.target_base_url==='https://shop.fixture.test'&&lastPlanRequest.endpoints?.[0]?.path==='/products/list'&&lastPlanRequest.success_criteria?.length===2&&lastPlanRequest.executor_options?.executor==='constant-vus'});
+  checks.push({name:'Each value source is sent as a plan token and clicked checks become assertions',result:(()=>{const e=lastPlanRequest?.endpoints?.[1];return e?.method==='POST'&&e.example_body?.email==='${randomEmail}'&&e.example_body?.quantity==='${randomInt(1,3)}'&&e.example_body?.product_id==='${product_id}'&&e.assertions?.some(a=>a.kind==='json_path'&&a.path==='id')})()});
   await evaluate("document.querySelector('.plan-summary-always input').click()");await pause(100);
   await check('Review opens as a summary first, with the full editor hidden', "document.querySelector('#panel2.show')&&document.querySelector('.plan-summary').dataset.compact==='true'&&document.querySelector('.plan-summary').textContent.includes('What we send')&&getComputedStyle(document.querySelector('#panel2 .review-layout')).display==='none'");
   if(process.env.PERFAGENT_SCREENSHOT_DIR)await capture('review-summary-first');
