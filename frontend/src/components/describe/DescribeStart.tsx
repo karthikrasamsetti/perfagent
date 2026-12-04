@@ -2,7 +2,7 @@
  * a short list of what PerfAgent found, and the test as five editable cards. Reading the
  * input sends nothing to the site. "Review test plan" drafts through the same plan API as
  * the older forms (controller.draftFromDescribe). Plan: docs/status/plan-describe-redesign.md */
-import { useMemo, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { requestJson } from '../../api/client'
 import { attachDescribeDataFile, currentTestName, draftFromDescribe } from '../../workspace/controller'
 import { ExplorePanel } from './ExplorePanel'
@@ -89,6 +89,19 @@ export function DescribeStart() {
   const fileInput = useRef<HTMLInputElement>(null)
   const intent = purpose ? TEST_INTENTS[purpose] : null
 
+  // A new test starts from what was entered at New test: its name, the project's site and
+  // the purpose written there (put in the box; reading it is still the tester's click).
+  useEffect(() => {
+    const reset = (event: Event) => {
+      const detail = (event as CustomEvent<{ name?: string, target?: string, notes?: string }>).detail || {}
+      setName(detail.name || currentTestName()); setTarget(detail.target || ''); setText(detail.notes || '')
+      setFile(null); setPurpose(purposeFromWords(detail.notes || '')); setFound(null); setSteps([]); setMust(''); setData(null)
+      setEditing(null); setOpenStep(null); setConfirmed(new Set()); setError(''); setWhy('')
+    }
+    window.addEventListener('perfagent:reset-guided-post', reset)
+    return () => window.removeEventListener('perfagent:reset-guided-post', reset)
+  }, [])
+
   function applyPurpose(next: TestIntent, rateValue = rate) {
     setPurpose(next)
     const workload = TEST_INTENTS[next].workload
@@ -152,7 +165,7 @@ export function DescribeStart() {
       setConfirmed(new Set())
       setFound(notes)
       const withBody = nextSteps.findIndex(s => s.method !== 'GET' && s.body.trim())
-      setOpenStep(withBody >= 0 ? withBody : null)
+      setOpenStep(withBody >= 0 ? withBody : nextSteps.length ? 0 : null)
     } catch (reason) { setError((reason as Error).message) }
     finally { setReading(false) }
   }
