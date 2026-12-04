@@ -34,7 +34,7 @@ Run the guarded AI CLI against the built-in synthetic dataset. Keep the provider
 uv run python -m perfagent.evaluation.run --planner ai --json /tmp/perfagent-planner-evaluation.json
 ```
 
-On 4 December 2026, the configured OpenAI provider scored 81.3% across 11 cases. After traffic-weight normalization and a prompt change about request dependencies, a second run scored 88.1%. All 10 cases with a weight check passed it. The explicit checkout contract passed every check in both runs. Five cases still had gaps in their inferred response captures. These are individual observations from a live provider and scores can vary between runs.
+On 4 December 2026, the configured OpenAI provider scored 81.3% across 11 cases. After traffic-weight normalization and a prompt change about request dependencies, a second run scored 88.1%. All 10 cases with a weight check passed it. The explicit checkout contract passed every check in both runs. Five cases still had gaps in their inferred response captures. After the capture-inference step (4 December 2026), the rules planner scored 100% and the configured provider scored 100% on all 11 cases in one full run. These are individual observations from a live provider and scores can vary between runs.
 
 ## Gate an existing release report
 
