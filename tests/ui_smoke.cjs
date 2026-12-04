@@ -886,9 +886,9 @@ async function main(){
  await pause(100);
  await evaluate("document.getElementById('reviewRequestsTitle').scrollIntoView({block:'start'})");
  await capture('review-step-editor');
+ if(spaMode){await evaluate(`(async()=>{planModel.scenarios[0].steps[1].extract[0].inferred=true;renderPlanForm();await reviewTick();
+   document.getElementById('review-step-0:1').click();await reviewTick();document.querySelector('.review-guess')?.scrollIntoView({block:'center'});})()`);await capture('review-guessed-capture');}
  if(spaMode)await check('A guessed capture is marked and one click confirms it', `(async()=>{
-   planModel.scenarios[0].steps[1].extract[0].inferred=true;renderPlanForm();await reviewTick();
-   document.getElementById('review-step-0:1').click();await reviewTick();
    const chip=document.querySelector('.review-edit-row.is-guess .review-guess');
    if(!chip||chip.textContent!=='Guessed: confirm')return 'no chip';
    chip.click();await reviewTick();
@@ -1408,6 +1408,7 @@ async function main(){
        document.getElementById('liveChartReading').textContent.includes('120 ms');
    })()`);
    if(spaMode)await check('Live run updates measured interval charts', "!document.getElementById('liveRunChartsSection').hidden && document.querySelector('#liveRunCharts [data-chart=latency]') && document.querySelector('#liveRunCharts [data-chart=data]')!==null");
+   if(spaMode){await evaluate("document.getElementById('liveRunChartsSection').scrollIntoView({block:'start'})");await capture('live-run-charts');}
    await check('Live run draws the trace so far and keeps a slot for the stage still to run', "(()=>{const host=document.getElementById('liveTrace');return !host.hidden&&host.querySelectorAll('.pa-trace-dot').length===2&&host.querySelectorAll('.pa-trace-grid text').length>=8&&host.querySelector('figcaption').textContent.includes('1 of 3 stages still to run')&&host.querySelector('.pa-trace-title').textContent.includes('so far')})()");
    await evaluate("window.scrollTo(0,0);currentRunId=null");
    await capture('live-run-redesign');
