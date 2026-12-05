@@ -50,11 +50,15 @@ function firstRow(text: string): Record<string, string> {
 }
 
 async function findOrCreateProject(origin: string): Promise<string> {
-  const listed = await requestJson<{ projects?: { project_id: string; target_url?: string }[] } | { project_id: string; target_url?: string }[]>('/api/projects')
+  // Guided tests get their own project per site, so they never land in a tester's project
+  // that happens to use the same address.
+  type Listed = { project_id: string; name?: string; target_url?: string }
+  const listed = await requestJson<{ projects?: Listed[] } | Listed[]>('/api/projects')
   const projects = Array.isArray(listed) ? listed : listed.projects || []
-  const existing = projects.find(project => (project.target_url || '').replace(/\/$/, '') === origin)
+  const name = 'Guided · ' + new URL(origin).host
+  const existing = projects.find(project => project.name === name && (project.target_url || '').replace(/\/$/, '') === origin)
   if (existing) return existing.project_id
-  const created = await requestJson<{ project_id: string }>('/api/projects', json({ name: new URL(origin).host, target_url: origin }))
+  const created = await requestJson<{ project_id: string }>('/api/projects', json({ name, target_url: origin }))
   return created.project_id
 }
 
@@ -203,7 +207,7 @@ function ProposalStep({ connection, proposal, onBack, onStarted }: {
     else if (exploration.journey) body.explored_journey = exploration.journey
     let planned = duration
     if (question === 'smoke') {
-      Object.assign(body, { max_users: 2, duration_seconds: 60 }); planned = 60
+      Object.assign(body, { max_users: Math.max(2, journeys.length), duration_seconds: 60 }); planned = 60   // at least one user per journey
     } else if (question === 'peak' && rate && journeys.length) {
       // Journeys started per second: what traffic logs measure, and fair to multi-step journeys.
       Object.assign(body, { max_users: Math.max(users, rate * 20), duration_seconds: duration, target_iteration_rate: rate })

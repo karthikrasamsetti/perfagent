@@ -60,6 +60,12 @@ function fillManualFromPlan(){
   if(!rows.children.length) addEndpoint();
   const thresholds=planModel.thresholds||[];
   const p95=thresholds.find(rule=>rule.metric==='p95_ms'), errors=thresholds.find(rule=>rule.metric==='error_rate');
+  const stages=planModel.load_profile?.stages||[];
+  const peak=Math.max(0,...stages.map(stage=>stage.target_users||0)), total=stages.reduce((sum,stage)=>sum+(stage.duration_seconds||0),0);
+  if(peak) document.getElementById('maxUsers').value=String(peak);
+  if(total) document.getElementById('duration').value=String(total);
+  updateDescribeWorkload();
+  window.dispatchEvent(new CustomEvent('perfagent:reset-guided-post',{detail:{name:newTestName,target:planModel.target_base_url||'',notes:planModel.goal||''}}));
   document.getElementById('draftP95').value=p95?String(p95.value):'';
   document.getElementById('draftErrorRate').value=errors?String(+(errors.value*100).toPrecision(6)):'';
   document.querySelector('#panel1 .modeswitch').style.display='inline-flex';
@@ -69,6 +75,16 @@ function fillManualFromPlan(){
 }
 
 function hydrateDescribe(){
+  let quick=null;
+  try{ quick=currentPlanId?JSON.parse(localStorage.getItem('perfagent:quick:'+currentPlanId)||'null'):null; }catch{}
+  if(quick && describeHydratedId!==currentPlanId){
+    describeHydratedId=currentPlanId; newTestName=planModel?.test_name||newTestName;
+    document.querySelector('#panel1 .modeswitch').style.display='inline-flex';
+    document.getElementById('modeHint').hidden=false;
+    setMode('quick');
+    window.dispatchEvent(new CustomEvent('perfagent:restore-quick',{detail:quick}));
+    return;
+  }
   if(currentPlanId && planModel && planModel.guided_post_bindings == null && describeHydratedId!==currentPlanId){
     describeHydratedId=currentPlanId; fillManualFromPlan(); return;
   }
@@ -1030,7 +1046,8 @@ function applyDraftedPlan(j){
 }
 
 /** Draft a test plan from the new Describe page, then open Review. Throws a readable message. */
-export async function draftFromDescribe(fields){
+/** @param {Record<string, unknown>} fields @param {any} [dataFile] @param {any} [quickState] */
+export async function draftFromDescribe(fields, dataFile=undefined, quickState=undefined){
   if(!currentProject) throw new Error('Choose a project first.');
   const name=String(fields.test_name||newTestName||'').trim();
   if(!name) throw new Error('Enter a test name.');
@@ -1039,6 +1056,13 @@ export async function draftFromDescribe(fields){
   const body={...fields,project_id:currentProject.project_id,test_name:name,environment:currentProject.environment||''};
   const j=await requestJson('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   applyDraftedPlan(j);
+  if(dataFile){
+    currentDataFileId=dataFile.data_file_id; dataColumns=dataFile.fields||[]; dataRowMode=dataFile.mode||'random';
+    dataFileInfo={filename:dataFile.filename,row_count:dataFile.row_count,sample_rows:dataFile.sample_rows||[]};
+    planModel.data_file={data_file_id:dataFile.data_file_id,filename:dataFile.filename,fields:dataFile.fields,row_count:dataFile.row_count||0,row_mode:dataRowMode};
+    renderPlanForm();
+  }
+  if(quickState){ try{ localStorage.setItem('perfagent:quick:'+j.plan_id,JSON.stringify(quickState)); }catch{} }
   describeHydratedId=j.plan_id;          // Back returns to Quick start as the tester left it
   goStep(2);
   loadPlans();
@@ -1303,6 +1327,8 @@ let localReviewFindings=[], serverReviewFindings=null, reviewFindings=[], review
 function setReviewFindings(findings){
   reviewFindings=sortFindings(findings);
   reviewBlocking=reviewFindings.filter(item=>item.severity==='error').length;
+  const status=document.getElementById('genStatus');
+  if(!reviewBlocking&&status?.textContent.startsWith('Fix the problems marked Must fix')){status.textContent='';status.className='statusline';}
   publishPlan();
 }
 function publishPlan(){
@@ -1354,18 +1380,21 @@ function scheduleServerReview(){
     if(!planModel)return;
     try{
       const result=await requestJson('/api/plan-review',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({load_model:planModel})});
+        body:JSON.stringify({load_model:{...planModel,headers:readHeaders()},data_columns:currentDataFileId?(dataColumns||[]):[]})});
       if(sequence!==reviewRequestSeq||!Array.isArray(result?.findings))return;
       approvalRequirements=result.requirements||[];
       approvalCatalog=result.catalog||[];
       serverReviewFindings=result.findings;
       setReviewFindings(serverReviewFindings);
-    }catch{
+    }catch(error){
       if(sequence!==reviewRequestSeq)return;
       approvalRequirements=[];
       approvalCatalog=[];
       serverReviewFindings=null;
-      setReviewFindings(localReviewFindings);
+      // A plan the server cannot read must not look ready: say why, as a Must fix.
+      const rejected=error instanceof ApiError&&error.status===422;
+      setReviewFindings(localReviewFindings.concat(rejected?[{severity:'error',code:'plan_rejected',
+        message:'The server cannot accept this plan yet: '+(error.message||'a value is not valid')+'. Fix the value it names.'}]:[]));
     }
   },250);
 }
@@ -1527,6 +1556,7 @@ async function updateLoad(){
   const duration=parseInt(document.getElementById('pfDuration').value,10);
   const status=document.getElementById('genStatus');
   if(!(users>0) || !(duration>0)){ status.className='statusline err'; status.textContent='Peak users and duration must be whole numbers above 0.'; return; }
+  if(status.textContent==='Peak users and duration must be whole numbers above 0.'){ status.textContent=''; status.className='statusline'; }
   const options=planModel.load_profile.executor_options;
   if(options){
     if(options.executor==='shared-iterations'&&users>options.iterations){
@@ -2468,7 +2498,7 @@ async function runScript(smoke=false){
     const r=await fetch(`/api/scripts/${currentScriptId}/run`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({smoke,expected_plan_revision:expectedRevision,release_label:document.getElementById('releaseLabel').value,baseline_id:smoke?null:getSelectedBaseline()})}); const j=await r.json();
     if(!r.ok) throw new Error(j.detail||'run failed');
     currentRunId=j.run_id; document.getElementById('runBtn').disabled=true;
-    document.getElementById('stopBtn').disabled=false; pollTimer=setInterval(pollRun,500);
+    document.getElementById('stopBtn').disabled=false; document.getElementById('stopBtn').hidden=false; pollTimer=setInterval(pollRun,500);
     publishStep(4);
     publishWorkspaceUpdate({kind:'runs',projectId:currentProject?.project_id});
   }catch(e){
@@ -2556,7 +2586,7 @@ async function pollRun(existing){
     else if(j.status==='running')updateStatus('statusline',document.getElementById('stopBtn').disabled&&pollTimer?'Stopping run…':'Collecting measurements…');
     else{
       clearInterval(pollTimer); pollTimer=null;
-      document.getElementById('runBtn').disabled=false; document.getElementById('stopBtn').disabled=true;
+      document.getElementById('runBtn').disabled=false; document.getElementById('stopBtn').disabled=true; document.getElementById('stopBtn').hidden=true;
       if(j.status==='finished'){updateStatus('statusline ok','Run finished. Preparing report…');loadReport();}
       else if(j.status==='stopped'){updateStatus('statusline',j.message||'Run stopped.');loadReport();}
       else updateStatus('statusline err','Run error: '+(j.message||'unknown'));
@@ -3124,7 +3154,7 @@ async function loadTraces(background=false){
     loading.body.innerHTML=realTraces.map(t=>{
       const stCol=t.status==='error'?'#b4342b':'#0f7a5f';
       const stepCol=sc[t.step]||'#6b7280';
-      return `<tr><td>${new Date(t.created_at).toLocaleString()}</td>`+
+      return `<tr><td>${new Date(asUtc(t.created_at)).toLocaleString()}</td>`+
         `<td><b style="color:${stepCol}">${esc(t.step)}</b></td>`+
         `<td>${esc(t.model||'')}</td>`+
         `<td>${(t.total_tokens||0).toLocaleString()} <span class="muted">(${t.prompt_tokens||0}+${t.completion_tokens||0})</span></td>`+
@@ -3153,7 +3183,7 @@ async function loadAudit(background=false){
       const alertLink=e.report_project_id && e.action==='release.budget_breached'
         ? ' <a href="/projects/'+encodeURIComponent(e.report_project_id)+'/runs/'+encodeURIComponent(e.entity_id)+'">Open report</a>' : '';
       const tok = e.tokens ? (e.tokens.toLocaleString()+' tok'+(e.cost_usd?(' · $'+e.cost_usd.toFixed(4)):'')) : '';
-      return `<tr><td>${new Date(e.created_at).toLocaleString()}</td>`+
+      return `<tr><td>${new Date(asUtc(e.created_at)).toLocaleString()}</td>`+
              `<td><b style="color:${c}" title="${esc(e.action)}">${esc(auditLabel(e.action))}</b></td>`+
              `<td>${esc(e.target||'')}</td><td>${esc(e.summary||'')}${alertLink}</td>`+
              `<td style="color:var(--muted);white-space:nowrap">${tok}</td></tr>`;
@@ -3178,7 +3208,7 @@ const SD_COLS=[
 ];
 function sdFmt(k,v){
   if(v===null||v===undefined) return '';
-  if(k==='created_at') return new Date(v).toLocaleString();
+  if(k==='created_at') return new Date(asUtc(v)).toLocaleString();
   if(k==='error_rate') return (v*100).toFixed(2)+'%';
   if(k.endsWith('_ms')) return (+v).toFixed(2)+' ms';
   if(k==='rps') return (+v).toFixed(2)+'/s';
@@ -3241,9 +3271,9 @@ function renderDashboardHistoryCharts(overview, role){
     open.disabled=!run?.run_id||run.has_report===false;
     open.onclick=()=>openSavedReport(run.run_id);
     const values=[['p50_ms','p50'],['p95_ms','p95'],['p99_ms','p99'],['rps','Throughput'],['target_rps','Target'],['error_rate','Errors']];
-    note.textContent=run?[run.t?new Date(run.t).toLocaleString():null,...values.map(([key,label])=>
+    note.textContent=run?[run.t?new Date(asUtc(run.t)).toLocaleString():null,...values.map(([key,label])=>
       run[key]==null?null:label+' '+sdFmt(key==='target_rps'?'rps':key,run[key]))].filter(Boolean).join(' · '):'';
-    picker.setAttribute('aria-valuetext',run?.t?new Date(run.t).toLocaleString():'No runs');
+    picker.setAttribute('aria-valuetext',run?.t?new Date(asUtc(run.t)).toLocaleString():'No runs');
     for(const [id,metrics] of [
       ['sdLatency',[['p50_ms','#0f6e56'],['p95_ms','#5545bb'],['p99_ms','#9a6412'],
         ...(sharedLimit?[['p95_limit','#575d68']]:[])]],
@@ -3290,7 +3320,7 @@ export function refreshDashboardTrend(){
     ? points.length+' of '+count+' recent runs with measurements'+(first&&last?' · '+first+' to '+last:'')
     : 'No measurements are available for this metric in the selected history.';
   document.getElementById('sdTrendData').innerHTML=points.length?'<table><thead><tr><th scope="col">Run date</th><th scope="col">'+esc(label)+' ('+esc(unit)+')</th><th scope="col">Report</th></tr></thead><tbody>'+
-    points.map(({run,y})=>'<tr><td>'+esc(run.t?new Date(run.t).toLocaleString():'Unavailable')+'</td><td>'+esc(Number(y.toFixed(2)))+'</td><td>'+
+    points.map(({run,y})=>'<tr><td>'+esc(run.t?new Date(asUtc(run.t)).toLocaleString():'Unavailable')+'</td><td>'+esc(Number(y.toFixed(2)))+'</td><td>'+
       (run.has_report===false||!run.run_id?'Unavailable':'<button class="btn ghost sm" data-trend-run="'+esc(run.run_id)+'">Open report</button>')+'</td></tr>').join('')+
     '</tbody></table>':'<p class="hint">No trend data available.</p>';
   document.querySelectorAll('[data-trend-run]').forEach(button=>{
@@ -3983,11 +4013,14 @@ async function resumeLiveRun(runId, plan){
   resetChart();
   const active=['starting','preparing','running'].includes(run.status);
   document.getElementById('stopBtn').disabled=!active;
+  document.getElementById('stopBtn').hidden=!active;
   document.getElementById('runBtn').disabled=active||!currentScriptId;
   if(active&&!pollTimer) pollTimer=setInterval(pollRun,500);
   await pollRun(run);
 }
 
+/** Server times without a zone are UTC; read them as UTC so local times are right. */
+function asUtc(value){ return typeof value==='string'&&/T\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(value)?value+'Z':value; }
 let scriptHistoryRequest=0;
 function loadScriptHistory(){
   const panel=document.getElementById('scriptVersionHistory');
@@ -4015,7 +4048,7 @@ function loadScriptHistory(){
         const url='/api/scripts/'+encodeURIComponent(script.script_id)+'/download';
         const kind={generated:'Generated',edited:'Edited',imported:'Imported',saved:'Saved'}[script.source]||'Saved';
         const label=smoke?'Smoke run artifact':'Version '+(entries.length-index)+(script.script_id===latest?' · Latest':'');
-        const date=script.created_at?new Date(script.created_at).toLocaleString():'Date unavailable';
+        const date=script.created_at?new Date(asUtc(script.created_at)).toLocaleString():'Date unavailable';
         return '<li><div><strong>'+esc(label)+'</strong><span>'+esc([script.filename,kind,date].join(' · '))+
           '</span></div><div class="btnrow"><button type="button" class="btn ghost sm" data-preview-script="'+esc(url)+
           '">View script</button><a class="btn ghost sm" href="'+esc(url)+'" download>Download</a></div></li>';
@@ -4768,7 +4801,11 @@ export function openProjectSettings(){
 }
 function editProject(project=null){
   editingProjectId=project?.project_id||null;showView('projects');
-  if(project)markNavigation('settings');
+  if(project){
+    markNavigation('settings');
+    document.getElementById('viewTitle').textContent='Project settings';
+    document.getElementById('viewSub').textContent=project.name+' · site, environment, Git and CI settings, presets';
+  }
   document.getElementById('view-projects').classList.toggle('project-settings-view',Boolean(project));
   document.getElementById('projectForm').style.display='block';
   const title=document.getElementById('projectFormTitle');
@@ -4817,6 +4854,7 @@ function startNamedTest(){
   document.getElementById('verifyRerunNotice').hidden=true;
   if(!currentProject)return;
   const name=document.getElementById('newTestName').value.trim();if(!name){showError('Give this test a name first.');return;}
+  if(document.getElementById('appNoticeText').textContent==='Give this test a name first.') document.getElementById('appNotice').style.display='none';
   if(pollTimer){showError('Wait for the current run to finish before creating another test.');return;}
   convNew();newTestName=name;savedDescribe=null;describeHydratedId=null;currentPlanId=null;currentScriptId=null;planModel=null;currentDataFileId=null;_scriptEdited=false;
   document.getElementById('target').value=currentProject.target_url||'';

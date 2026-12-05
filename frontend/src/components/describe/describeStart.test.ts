@@ -26,3 +26,16 @@ it('suggests sources with a reason and writes them as plan tokens', () => {
   const step: Step = { method: 'POST', path: '/orders', body: '{"email":"a@b.test","n":{"quantity":1},"note":"hi"}', sources: {}, checks: [], headers: [], why: {} }
   expect(bodyWithSources(withSuggested(step, [], null))).toEqual({ email: '${randomEmail}', n: { quantity: '${randomInt(1,3)}' }, note: 'hi' })
 })
+
+it('reads pass rules from plain requirement lines', async () => {
+  const { thresholdsFrom } = await import('./describeRules')
+  expect(thresholdsFrom('p95 under 800 ms\nError rate below 1%')).toEqual([
+    { metric: 'p95_ms', op: '<', value: 800 }, { metric: 'error_rate', op: '<', value: 0.01 }])
+  expect(thresholdsFrom('No errors\np99 below 2 s')).toEqual([{ metric: 'error_rate', op: '<=', value: 0 }, { metric: 'p99_ms', op: '<', value: 2000 }])
+  expect(thresholdsFrom('Checkout returns an order ID')).toEqual([])
+})
+
+it('keeps sign-in accounts instead of generating random ones', () => {
+  expect(suggestSource('email', 'a@b.test', 'POST', [], null, '/auth/login')[0]).toEqual({ kind: 'keep' })
+  expect(suggestSource('email', 'a@b.test', 'POST', [], null, '/auth/signup')[0]).toEqual({ kind: 'gen', gen: 'randomEmail' })
+})

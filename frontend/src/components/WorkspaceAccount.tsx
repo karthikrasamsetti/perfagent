@@ -43,7 +43,7 @@ export function WorkspaceAccount() {
     return () => controller.abort()
   }, [demo])
 
-  return (
+  return (<>
     <details className="workspace-account" onBlur={event => {
       if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
     }} onKeyDown={event => {
@@ -64,10 +64,12 @@ export function WorkspaceAccount() {
         </div>
         {orgName && <p className="workspace-account-org">Organization: <strong>{orgName}</strong> ({me?.organization?.role})</p>}
         {joinMessage && <p className="note warn" role="alert">{joinMessage}</p>}
-        {(mode === 'managed' || mode === 'local') && me?.organization && <button type="button" className="btn ghost sm" onClick={() => setMembersOpen(true)}>{mode === 'local' ? 'Usage and limits' : 'Organization settings'}</button>}
+        {(mode === 'managed' || mode === 'local') && me?.organization && <button type="button" className="btn ghost sm" onClick={event => { (event.currentTarget.closest('details') as HTMLDetailsElement).open = false; setMembersOpen(true) }}>{mode === 'local' ? 'Usage and limits' : 'Organization settings'}</button>}
         <a href={demo ? '/demo' : '/'}>{demo ? 'Restart demo' : 'PerfAgent home'}</a>
       </div>
-      {(mode === 'managed' || mode === 'local') && <MembersDialog open={membersOpen} onClose={() => setMembersOpen(false)} />}
     </details>
+    {/* Outside the menu: Escape in the dialog must close the dialog, not hide it inside a closed menu. */}
+    {(mode === 'managed' || mode === 'local') && <MembersDialog open={membersOpen} onClose={() => setMembersOpen(false)} />}
+    </>
   )
 }

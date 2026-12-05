@@ -1077,12 +1077,19 @@ class LoadProfileBody(BaseModel):
 
 class PlanReviewBody(BaseModel):
     load_model: LoadModel
+    # Columns of a data file attached in Review but not yet saved into the plan; their
+    # ${column} values count as supplied, as they will once Approve attaches the file.
+    data_columns: list[str] = Field(default_factory=list, max_length=200)
 
 
 @app.post("/api/plan-review", **doc("POST", "/api/plan-review"))
 def plan_review(body: PlanReviewBody) -> dict:
     """Findings for a plan being edited; the same checks run again on approve."""
-    findings = review_plan(body.load_model)
+    model = body.load_model
+    if body.data_columns and model.data_file is None:
+        from perfagent.contracts.load_model import DataFile
+        model = model.model_copy(update={"data_file": DataFile(filename="attached", fields=body.data_columns)})
+    findings = review_plan(model)
     return {"findings": [finding.to_dict() for finding in findings],
             "requirements": approved_requirements(body.load_model),
             "catalog": requirement_catalog(body.load_model), "errors": len(blocking(findings))}

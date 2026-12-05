@@ -563,3 +563,14 @@ def test_current_verify_and_start_reject_a_stale_plan_revision(client):
     assert resaved.status_code == 200
     assert client.post("/api/preflight", json={"script_id": script, "expected_plan_revision": revision}).status_code == 409
     assert client.post(f"/api/scripts/{script}/run", json={"expected_plan_revision": revision}).status_code == 409
+
+
+def test_plan_review_counts_attached_data_columns(client):
+    """A file attached in Review but not yet saved into the plan supplies its ${column} values."""
+    model = {"target_base_url": "https://shop.example.test", "load_profile": {"stages": [{"duration_seconds": 10, "target_users": 1}]},
+             "scenarios": [{"name": "Sign in", "weight": 1, "steps": [{"name": "Login", "method": "POST", "path": "/login",
+                            "body": {"email": "${email}"}, "assertions": [{"kind": "status", "op": "eq", "value": "200"}]}]}]}
+    without = client.post("/api/plan-review", json={"load_model": model}).json()
+    assert without["errors"] >= 1
+    attached = client.post("/api/plan-review", json={"load_model": model, "data_columns": ["email", "password"]}).json()
+    assert attached["errors"] == 0, attached["findings"]

@@ -4,11 +4,11 @@
  * the older forms (controller.draftFromDescribe). Plan: docs/status/plan-describe-redesign.md */
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { requestJson } from '../../api/client'
-import { attachDescribeDataFile, currentTestName, draftFromDescribe } from '../../workspace/controller'
+import { currentTestName, draftFromDescribe } from '../../workspace/controller'
 import { ExplorePanel } from './ExplorePanel'
 import { bodyWithSources, parseBody, RequestPanel, withSuggested, type DataFile, type Step as PanelStep } from './RequestPanel'
 import './describeStart.css'
-import { machineHint, purposeFromWords } from './describeRules'
+import { machineHint, purposeFromWords, thresholdsFrom } from './describeRules'
 export { machineHint, purposeFromWords } from './describeRules'
 import {
   intentTemplateText, TEST_INTENT_ORDER, TEST_INTENTS, type TestIntent,
@@ -41,7 +41,17 @@ const PRESETS: Record<string, [string, number, number, string | null]> = {
 
 
 /** Requirement wording the planner can link to a check or pass rule (planner/criteria.py). */
-function measurable(line: string) { return /p\d\d|percentile|latency|response time|error|req\/s|requests? (a|per) second|throughput|status|429|exists|returns/i.test(line) }
+function measurable(line: string, hasRate: boolean) {
+  if (/req\/s|requests? (a|per) second|throughput|sustains?/i.test(line)) return hasRate   // only against a rate target
+  return /p\d\d|percentile|latency|response time|error|status|429|exists|returns/i.test(line)
+}
+
+/** "/products?page=2" → path "/products" and query { page: "2" } (the API keeps them apart). */
+function splitPath(raw: string): { path: string, query_params?: Record<string, string> } {
+  const [path, query] = (raw.trim() || '/').split('?', 2)
+  const params = Object.fromEntries(new URLSearchParams(query || ''))
+  return Object.keys(params).length ? { path: path || '/', query_params: params } : { path: path || '/' }
+}
 
 const SHAPES: Record<string, number[]> = { ramp: [2, 5, 8, 8, 8, 8, 5, 2], stress: [2, 3, 4, 5, 6, 7, 8, 9], spike: [2, 2, 2, 9, 9, 2, 2, 2],
   soak: [6, 6, 6, 6, 6, 6, 6, 6], smoke: [3, 3, 3, 3], rate: [1, 3, 5, 7, 9, 9, 9, 9, 7, 3], steps: [3, 3, 3, 6, 6, 6, 9, 9, 9] }
@@ -77,6 +87,8 @@ export function DescribeStart() {
   const [busy, setBusy] = useState(false)
   const [why, setWhy] = useState('')
   const [exploreOpen, setExploreOpen] = useState(false)
+  const [readSeq, setReadSeq] = useState(0)
+  const [setupNotes, setSetupNotes] = useState('')
   const [openStep, setOpenStep] = useState<number | null>(null)
   const [data, setData] = useState<DataFile | null>(null)
   const [dataError, setDataError] = useState('')
@@ -97,12 +109,23 @@ export function DescribeStart() {
   useEffect(() => {
     const reset = (event: Event) => {
       const detail = (event as CustomEvent<{ name?: string, target?: string, notes?: string }>).detail || {}
-      setName(detail.name || currentTestName()); setTarget(detail.target || ''); setText(detail.notes || '')
+      setName(detail.name || currentTestName()); setTarget(detail.target || ''); setText(detail.notes || ''); setSetupNotes(detail.notes || '')
       setFile(null); setPurpose(purposeFromWords(detail.notes || '')); setFound(null); setSteps([]); setMust(''); setData(null)
       setEditing(null); setOpenStep(null); setConfirmed(new Set()); setError(''); setWhy('')
     }
+    // Reopening a test made here brings back what the tester left (saved when it was drafted).
+    const restore = (event: Event) => {
+      const q = (event as CustomEvent<Record<string, unknown>>).detail || {}
+      setName(String(q.name || currentTestName())); setTarget(String(q.target || '')); setText(''); setFile(null)
+      setPurpose((q.purpose as TestIntent) || null); setSteps((q.steps as Step[]) || []); setMust(String(q.must || ''))
+      setRate(Number(q.rate) || 50); setUsers(Number(q.users) || 1); setSeconds(Number(q.seconds) || 10)
+      setData((q.data as DataFile) || null); setSetupNotes(String(q.setupNotes || '')); setWhy(String(q.why || ''))
+      setFound([{ ok: true, text: 'Opened as you left it when you drafted this test.' }]); setConfirmed(new Set(['question', 'requests', 'traffic', 'must'] as Card[]))
+      setOpenStep(null); setEditing(null); setError('')
+    }
     window.addEventListener('perfagent:reset-guided-post', reset)
-    return () => window.removeEventListener('perfagent:reset-guided-post', reset)
+    window.addEventListener('perfagent:restore-quick', restore)
+    return () => { window.removeEventListener('perfagent:reset-guided-post', reset); window.removeEventListener('perfagent:restore-quick', restore) }
   }, [])
 
   function applyPurpose(next: TestIntent, rateValue = rate) {
@@ -127,7 +150,7 @@ export function DescribeStart() {
     setError('')
     setReading(true)
     const notes: Found[] = []
-    let nextTarget = target, nextSteps: Step[] = [], nextRate = rate
+    let nextTarget = target, nextSteps: Step[] = [], nextRate = rate, nextSeconds = 0
     try {
       if (file || /^(?:\$\s*)?curl(?:\.exe)?\s/.test(value)) {
         const result = await importFile(file || new File([value], 'request.curl', { type: 'text/plain' }))
@@ -137,7 +160,7 @@ export function DescribeStart() {
         notes.push({ ok: true, text: `Read ${file ? file.name : 'the cURL commands'}: ${plural(nextSteps.length, 'request')}` + (result.skipped ? `, ${result.skipped} skipped` : '') })
         if (result.requests.some(r => r.body_redacted)) notes.push({ ok: false, text: 'Some body values were hidden because they looked secret. Put safe test values in before trying.' })
       }
-      const urls = value.match(/https?:\/\/[^\s,'"]+/g) || []
+      const urls = (value.match(/https?:\/\/[^\s,'"]+/g) || []).map(u => u.replace(/[.:;,)\]]+$/, ''))
       if (!file && urls.length && !/^(?:\$\s*)?curl/.test(value)) {
         try {
           const url = new URL(urls[0] ?? "")
@@ -151,6 +174,8 @@ export function DescribeStart() {
         try {
           const suggestion = await requestJson<Notes>('/api/guided-post/notes', {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes: value.slice(0, 4000) }) })
+          const parts = ['ramp_up', 'hold', 'ramp_down'].map(k => Number((suggestion as Record<string, unknown>)[k]) || 0)
+          if (parts.some(Boolean)) { nextSeconds = parts.reduce((a, b) => a + b, 0); notes.push({ ok: true, text: `Read your notes: about ${nextSeconds} seconds of traffic` }) }
           const suggestedRate = Number(suggestion.rate)
           if (Number.isFinite(suggestedRate) && suggestedRate > 0) { nextRate = suggestedRate; notes.push({ ok: true, text: `Read your notes: target ${suggestedRate} requests per second` }) }
           else notes.push({ ok: true, text: 'Read your notes' })
@@ -166,6 +191,8 @@ export function DescribeStart() {
       if (!nextTarget) notes.push({ ok: false, text: 'No site address yet. Add it in Requests.' })
       setTarget(nextTarget); setSteps(nextSteps); setRate(nextRate)
       applyPurpose(picked, nextRate)
+      if (nextSeconds > 0) setSeconds(nextSeconds)
+      setReadSeq(n => n + 1)
       if (!name) setName((TEST_INTENTS[picked].label + ' ' + (nextSteps[0]?.path.split(/[/?]/).filter(Boolean)[0] || '')).trim())
       setConfirmed(new Set())
       setFound(notes)
@@ -190,9 +217,12 @@ export function DescribeStart() {
     if (!steps.length) items.push({ card: 'requests', text: 'Add at least one request' })
     steps.forEach((s, i) => { if (s.body.trim()) { try { JSON.parse(s.body) } catch { items.push({ card: 'requests', text: `Request ${i + 1}: the body is not valid JSON` }) } } })
     if (intent?.workload.kind === 'rate' && !(rate > 0)) items.push({ card: 'traffic', text: 'Set the requests per second' })
+    if (!(users >= 1)) items.push({ card: 'traffic', text: 'Set at least 1 virtual user' })
+    if (intent?.workload.kind !== 'arrival-steps' && !(seconds >= 1)) items.push({ card: 'traffic', text: 'Set the duration in seconds' })
+    if (steps.some(s => /<[A-Z_]*REDACTED>/.test(s.body))) items.push({ card: 'requests', text: 'Replace hidden values (<…REDACTED>) with safe test values' })
     if (!must.trim()) items.push({ card: 'must', text: 'Add at least one requirement' })
     return items
-  }, [target, steps, rate, must, intent])
+  }, [target, steps, rate, must, intent, users, seconds])
 
   function planFields(): Record<string, unknown> {
     if (!purpose) throw new Error('Pick what the test should prove.')
@@ -207,9 +237,10 @@ export function DescribeStart() {
       rate_stages: workload.stages.map(([duration_seconds, target_rate]) => ({ duration_seconds, target_rate })) }
     return {
         test_name: name.trim(), target_base_url: new URL(target).origin, test_intent: purpose,
-        goal: text.trim().slice(0, 2000) || TEST_INTENTS[purpose].question,
+        goal: (setupNotes.trim() || (/^(?:(?:\$\s*)?curl|https?:\/\/\S+$)/.test(text.trim()) ? '' : text.trim()) || TEST_INTENTS[purpose].question).slice(0, 2000),
+        ...(thresholdsFrom(must).length ? { thresholds: thresholdsFrom(must) } : {}),
         success_criteria: must.split('\n').map(line => line.trim()).filter(Boolean).slice(0, 30),
-        endpoints: steps.map((step, i) => withSuggested(step, steps.slice(0, i).map(x => x.path), data)).map(s => ({ method: s.method, path: s.path.trim() || '/', example_body: s.body.trim() ? bodyWithSources(s) ?? parseBody(s.body) : null,
+        endpoints: steps.map((step, i) => withSuggested(step, steps.slice(0, i).map(x => x.path), data)).map(s => ({ method: s.method, ...splitPath(s.path), example_body: s.body.trim() ? bodyWithSources(s) ?? parseBody(s.body) : null,
           ...(s.checks.length ? { assertions: s.checks.map(c => c.kind === 'status' ? { kind: 'status', op: 'eq', value: c.value } : { kind: 'json_path', op: 'exists', path: c.path }) } : {}),
           ...(s.headers.some(([k]) => k.trim()) ? { headers: Object.fromEntries(s.headers.filter(([k]) => k.trim())) } : {}) })),
         ...traffic,
@@ -220,11 +251,11 @@ export function DescribeStart() {
     if (!purpose || readiness.length) { setEditing(readiness[0]?.card ?? 'question'); return readiness[0]?.text ?? 'Pick what the test should prove.' }
     setBusy(true); setError('')
     try {
-      attachDescribeDataFile(data)
       const fields = planFields()
       // A journey rate from the traffic replaces the purpose's own load settings.
       if (extra.target_iteration_rate) for (const key of ['executor_options', 'target_request_rate', 'ramp_request_rate', 'profile_type']) delete fields[key]
-      await draftFromDescribe({ ...fields, ...extra })
+      await draftFromDescribe({ ...fields, ...extra }, data,
+        { name, target, purpose, steps, must, rate, users, seconds, data, setupNotes, why })
       return ''
     } catch (reason) { setError((reason as Error).message); return (reason as Error).message }
     finally { setBusy(false) }
@@ -350,13 +381,13 @@ export function DescribeStart() {
 
       <div className="ds-card" data-card="must"><h4>Must pass</h4>
         <div>{suggested('must')}<ul className="ds-must">{must.split('\n').filter(line => line.trim()).map((line, i) => <li key={i}>{line}
-          {measurable(line) ? <span className="ds-linked">✓ will be measured</span> : <span className="ds-unlinked">⚠ may not be measured; Review will say</span>}</li>)}</ul></div>{editButton('must')}
+          {measurable(line, intent.workload.kind === 'rate') ? <span className="ds-linked">✓ will be measured</span> : <span className="ds-unlinked">⚠ may not be measured; Review will say</span>}</li>)}</ul></div>{editButton('must')}
         {editing === 'must' && <div className="ds-editor"><textarea aria-label="Requirements, one per line" value={must} onChange={event => setMust(event.target.value)} />
           <p className="hint">One requirement per line, in plain words. PerfAgent links each to a check or pass rule; Review shows any it cannot measure.</p></div>}
       </div>
     </div>}
 
-    {found && openStep != null && steps[openStep] && <RequestPanel key={openStep} step={steps[openStep]} index={openStep} target={target} data={data}
+    {found && openStep != null && steps[openStep] && <RequestPanel key={readSeq + ':' + openStep} step={steps[openStep]} index={openStep} target={target} data={data}
       earlierPaths={steps.slice(0, openStep).map(s => s.path)} onClose={() => setOpenStep(null)}
       onChange={next => setSteps(current => current.map((s, i) => i === openStep ? next : s))} />}
 

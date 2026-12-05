@@ -270,7 +270,8 @@ class Explorer:
         path = ep.path
         for param in PARAM.findall(ep.path):
             name = _param_name(ep.path, param)
-            path = path.replace("{" + param + "}", "${" + name + "}")
+            # {cart_id} and ${cart_id} both name a saved value; never turn ${x} into $${x}.
+            path = re.sub(r"(?<!\$)\{" + re.escape(param) + r"\}", "${" + name + "}", path)
         headers = dict(self.req.headers)
         if "token" in self.captured and not sign_in:
             headers["Authorization"] = "Bearer ${token}"

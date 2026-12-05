@@ -145,6 +145,14 @@ def review_plan(model: LoadModel) -> list[Finding]:
                 findings.append(Finding("warning", "body_on_get",
                                         "GET requests normally have no body; many servers ignore it.",
                                         si, sti, "body"))
+            for index, check in enumerate(step.assertions or []):
+                numeric = check.kind in {"status", "response_time"} or (check.kind == "json_path" and check.op in {"gt", "lt"})
+                if numeric and not re.fullmatch(r"-?\d+(\.\d+)?", str(check.value or "").strip()):
+                    what = {"status": "a status code such as 200", "response_time": "a number of milliseconds such as 800"}.get(check.kind, "a number")
+                    findings.append(Finding(
+                        "error", "check_not_a_number",
+                        f"Check {index + 1} needs {what}, but has “{check.value or ''}”. As written it would always fail.",
+                        si, sti, f"assertions[{index}].value"))
             if not step.assertions:
                 severity = "warning" if step.method.value in _WRITE_METHODS else "info"
                 findings.append(Finding(
@@ -235,6 +243,11 @@ def review_plan(model: LoadModel) -> list[Finding]:
                                     "No error-rate pass rule. Add one so failing requests fail the run.",
                                     field="thresholds"))
         for threshold in model.thresholds:
+            if threshold.metric == "error_rate" and not 0 <= threshold.value <= 1:
+                findings.append(Finding(
+                    "error", "error_rule_out_of_range",
+                    f"The error-rate limit is {threshold.value:.0%}; it must be between 0% and 100%.", field="thresholds"))
+                continue
             if threshold.metric == "error_rate" and threshold.op in {"<", "<="} and threshold.value > 0.2:
                 findings.append(Finding(
                     "warning", "loose_error_rule",

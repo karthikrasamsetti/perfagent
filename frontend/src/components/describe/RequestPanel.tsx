@@ -7,7 +7,7 @@ import { requestJson } from '../../api/client'
 import { sampleDescribeRequest } from '../../workspace/controller'
 import { hostOf } from './GuidedPostForm'
 import type { Sample } from './SampleExchange'
-import { GENS, leaves, parseBody, SECRET, suggestSource, TRY_GENERATORS, UNIQUE, type Check, type DataFile, type Gen, type Source, type Step } from './requestSources'
+import { GENS, leaves, parseBody, SECRET, SIGN_IN_PATH, suggestSource, TRY_GENERATORS, UNIQUE, type Check, type DataFile, type Gen, type Source, type Step } from './requestSources'
 export * from './requestSources'
 
 function preview(source: Source | undefined, value: unknown, row: number, data: DataFile | null): string {
@@ -38,10 +38,12 @@ export function RequestPanel({ step, index, earlierPaths, data, target, onChange
   const fields = body ? leaves(body) : []
   const set = (patch: Partial<Step>) => onChange({ ...step, ...patch })
   const setSource = (path: string, source: Source) => set({ sources: { ...step.sources, [path]: source }, why: { ...step.why, [path]: 'Chosen by you.' } })
-  const sourceOf = (path: string, value: unknown) => step.sources[path] ?? suggestSource(path, value, step.method, earlierPaths, data)[0]
+  const sourceOf = (path: string, value: unknown) => step.sources[path] ?? suggestSource(path, value, step.method, earlierPaths, data, step.path)[0]
   const hasCheck = (check: Check) => step.checks.some(c => JSON.stringify(c) === JSON.stringify(check))
   const toggleCheck = (check: Check) => set({ checks: hasCheck(check) ? step.checks.filter(c => JSON.stringify(c) !== JSON.stringify(check)) : [...step.checks, check] })
   const canTry = step.method === 'GET' || step.method === 'POST'
+  // Creating something usually answers 201; signing in, reading and most updates answer 200.
+  const usualStatus = step.method === 'POST' && !SIGN_IN_PATH.test(step.path) ? '201' : '200'
 
   async function send() {
     dialog.current?.close()
@@ -93,7 +95,7 @@ export function RequestPanel({ step, index, earlierPaths, data, target, onChange
             <table className="ds-fields"><thead><tr><th scope="col">Field</th><th scope="col">Comes from</th><th scope="col">User 1 sends</th></tr></thead>
               <tbody>{fields.map(([path, value]) => {
                 const source = sourceOf(path, value)
-                const why = step.why[path] ?? suggestSource(path, value, step.method, earlierPaths, data)[1]
+                const why = step.why[path] ?? suggestSource(path, value, step.method, earlierPaths, data, step.path)[1]
                 const repeat = source.kind === 'keep' && step.method !== 'GET' && UNIQUE.test(path)
                 return <tr key={path} className={repeat ? 'is-warn' : ''}>
                   <th scope="row"><code>{path}</code><details className="ds-why"><summary>Why this?</summary>{why}</details></th>
@@ -125,7 +127,7 @@ export function RequestPanel({ step, index, earlierPaths, data, target, onChange
           <button type="button" aria-label="Remove this check" onClick={() => set({ checks: step.checks.filter((_, j) => j !== i) })}>×</button></li>)}
           {!step.checks.length && <li className="hint">No checks yet. {step.method === 'GET' ? '' : 'A write with no check still fails on an error status.'}</li>}</ul>
         <div className="btnrow">{sample && !hasCheck({ kind: 'status', value: String(sample.status) }) && <button type="button" className="btn ghost sm" onClick={() => toggleCheck({ kind: 'status', value: String(sample.status) })}>Expect HTTP {sample.status}</button>}
-          <button type="button" className="btn ghost sm" onClick={() => toggleCheck({ kind: 'status', value: step.method === 'POST' ? '201' : '200' })}>Expect HTTP {step.method === 'POST' ? 201 : 200}</button></div>
+          {!sample && !hasCheck({ kind: 'status', value: usualStatus }) && <button type="button" className="btn ghost sm" onClick={() => toggleCheck({ kind: 'status', value: usualStatus })}>Expect HTTP {usualStatus}</button>}</div>
         <p className="hint">AI only suggests. Pass or fail comes from these checks and your requirements.</p>
       </div>
     </div>}
