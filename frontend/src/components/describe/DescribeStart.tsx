@@ -8,7 +8,7 @@ import { currentTestName, draftFromDescribe } from '../../workspace/controller'
 import { ExplorePanel } from './ExplorePanel'
 import { bodyWithSources, parseBody, RequestPanel, withSuggested, type DataFile, type Step as PanelStep } from './RequestPanel'
 import './describeStart.css'
-import { machineHint, purposeFromWords, thresholdsFrom } from './describeRules'
+import { machineHint, purposeFromWords, readNotes, thresholdsFrom } from './describeRules'
 export { machineHint, purposeFromWords } from './describeRules'
 import {
   intentTemplateText, TEST_INTENT_ORDER, TEST_INTENTS, type TestIntent,
@@ -107,12 +107,6 @@ export function DescribeStart() {
   // A new test starts from what was entered at New test: its name, the project's site and
   // the purpose written there (put in the box; reading it is still the tester's click).
   useEffect(() => {
-    const reset = (event: Event) => {
-      const detail = (event as CustomEvent<{ name?: string, target?: string, notes?: string }>).detail || {}
-      setName(detail.name || currentTestName()); setTarget(detail.target || ''); setText(detail.notes || ''); setSetupNotes(detail.notes || '')
-      setFile(null); setPurpose(purposeFromWords(detail.notes || '')); setFound(null); setSteps([]); setMust(''); setData(null)
-      setEditing(null); setOpenStep(null); setConfirmed(new Set()); setError(''); setWhy('')
-    }
     // Reopening a test made here brings back what the tester left (saved when it was drafted).
     const restore = (event: Event) => {
       const q = (event as CustomEvent<Record<string, unknown>>).detail || {}
@@ -120,8 +114,20 @@ export function DescribeStart() {
       setPurpose((q.purpose as TestIntent) || null); setSteps((q.steps as Step[]) || []); setMust(String(q.must || ''))
       setRate(Number(q.rate) || 50); setUsers(Number(q.users) || 1); setSeconds(Number(q.seconds) || 10)
       setData((q.data as DataFile) || null); setSetupNotes(String(q.setupNotes || '')); setWhy(String(q.why || ''))
-      setFound([{ ok: true, text: 'Opened as you left it when you drafted this test.' }]); setConfirmed(new Set(['question', 'requests', 'traffic', 'must'] as Card[]))
+      setFound([{ ok: true, text: 'Opened as you left it.' }]); setConfirmed(new Set(['question', 'requests', 'traffic', 'must'] as Card[]))
       setOpenStep(null); setEditing(null); setError('')
+      drafted.current = Boolean(q.drafted)
+    }
+    const reset = (event: Event) => {
+      const detail = (event as CustomEvent<{ name?: string, target?: string, notes?: string }>).detail || {}
+      setName(detail.name || currentTestName()); setTarget(detail.target || ''); setText(detail.notes || ''); setSetupNotes(detail.notes || '')
+      setFile(null); setPurpose(purposeFromWords(detail.notes || '')); setFound(null); setSteps([]); setMust(''); setData(null)
+      setEditing(null); setOpenStep(null); setConfirmed(new Set()); setError(''); setWhy('')
+      drafted.current = false
+      try {
+        const saved = detail.name ? localStorage.getItem('perfagent:quick:new:' + detail.name.trim().toLowerCase()) : null
+        if (saved) restore(new CustomEvent('perfagent:restore-quick', { detail: JSON.parse(saved) }))
+      } catch { /* nothing saved */ }
     }
     window.addEventListener('perfagent:reset-guided-post', reset)
     window.addEventListener('perfagent:restore-quick', restore)
@@ -150,7 +156,7 @@ export function DescribeStart() {
     setError('')
     setReading(true)
     const notes: Found[] = []
-    let nextTarget = target, nextSteps: Step[] = [], nextRate = rate, nextSeconds = 0
+    let nextTarget = target, nextSteps: Step[] = [], nextRate = rate, nextSeconds = 0, nextUsers = 0, nextMust = ''
     try {
       if (file || /^(?:\$\s*)?curl(?:\.exe)?\s/.test(value)) {
         const result = await importFile(file || new File([value], 'request.curl', { type: 'text/plain' }))
@@ -171,6 +177,11 @@ export function DescribeStart() {
       }
       const prose = !file && !/^(?:\$\s*)?curl/.test(value) && !/^https?:\/\/\S+$/.test(value) && value.length > 0
       if (prose) {
+        const local = readNotes(value)
+        if (local.steps.length && !nextSteps.length) { nextSteps = local.steps.map(([m, p]) => newStep(m, p)); notes.push({ ok: true, text: `Found ${plural(local.steps.length, 'request')} in your notes` }) }
+        if (local.users) { nextUsers = local.users; notes.push({ ok: true, text: `Read your notes: ${plural(local.users, 'virtual user')}` }) }
+        if (local.seconds) nextSeconds = local.seconds
+        if (local.must.length) nextMust = local.must.join('\n')
         try {
           const suggestion = await requestJson<Notes>('/api/guided-post/notes', {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes: value.slice(0, 4000) }) })
@@ -192,6 +203,8 @@ export function DescribeStart() {
       setTarget(nextTarget); setSteps(nextSteps); setRate(nextRate)
       applyPurpose(picked, nextRate)
       if (nextSeconds > 0) setSeconds(nextSeconds)
+      if (nextUsers > 0) setUsers(nextUsers)
+      if (nextMust) setMust(nextMust)
       setReadSeq(n => n + 1)
       if (!name) setName((TEST_INTENTS[picked].label + ' ' + (nextSteps[0]?.path.split(/[/?]/).filter(Boolean)[0] || '')).trim())
       setConfirmed(new Set())
@@ -209,6 +222,18 @@ export function DescribeStart() {
   }), [steps, data])
 
   readRef.current = read
+
+  // A new test's page survives a reload: saved in this browser until the plan is drafted.
+  const draftKey = name.trim() ? 'perfagent:quick:new:' + name.trim().toLowerCase() : ''
+  const drafted = useRef(false)   // once a plan exists, the page is not an unfinished new test
+  useEffect(() => {
+    if (!draftKey || !found || drafted.current) return
+    const timer = window.setTimeout(() => {
+      if (drafted.current) return
+      try { localStorage.setItem(draftKey, JSON.stringify({ name, target, purpose, steps, must, rate, users, seconds, data, setupNotes, why })) } catch { /* private window */ }
+    }, 400)
+    return () => window.clearTimeout(timer)
+  }, [draftKey, found, target, purpose, steps, must, rate, users, seconds, data, setupNotes, why, name])
 
   const readiness = useMemo(() => {
     const items: { card: Card, text: string }[] = []
@@ -254,8 +279,10 @@ export function DescribeStart() {
       const fields = planFields()
       // A journey rate from the traffic replaces the purpose's own load settings.
       if (extra.target_iteration_rate) for (const key of ['executor_options', 'target_request_rate', 'ramp_request_rate', 'profile_type']) delete fields[key]
+      try { if (draftKey) localStorage.removeItem(draftKey) } catch { /* private window */ }
+      drafted.current = true
       await draftFromDescribe({ ...fields, ...extra }, data,
-        { name, target, purpose, steps, must, rate, users, seconds, data, setupNotes, why })
+        { name, target, purpose, steps, must, rate, users, seconds, data, setupNotes, why, drafted: true })
       return ''
     } catch (reason) { setError((reason as Error).message); return (reason as Error).message }
     finally { setBusy(false) }
@@ -349,7 +376,8 @@ export function DescribeStart() {
               let origin = ''
               try { origin = new URL(target).origin } catch { throw new Error('Enter the site address first, for example https://staging.example.com.') }
               if (!steps.length) throw new Error('Add the requests to try first.')
-              return { target: origin, endpoints: steps.map(s => ({ method: s.method, path: s.path, example_body: parseBody(s.body) })) }
+              return { target: origin, endpoints: steps.map(s => ({ method: s.method, ...splitPath(s.path), example_body: parseBody(s.body),
+                ...(s.headers.some(([k]) => k.trim()) ? { headers: Object.fromEntries(s.headers.filter(([k]) => k.trim())) } : {}) })) }
             }} onUseJourney={journey => review({ explored_journey: journey })}
               onUseTransactions={(journeys, rate) => review({ explored_journeys: journeys, ...(rate ? { target_iteration_rate: rate, max_users: Math.max(users, rate * 2) } : {}) })} />
           </details>

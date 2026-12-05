@@ -39,3 +39,13 @@ it('keeps sign-in accounts instead of generating random ones', () => {
   expect(suggestSource('email', 'a@b.test', 'POST', [], null, '/auth/login')[0]).toEqual({ kind: 'keep' })
   expect(suggestSource('email', 'a@b.test', 'POST', [], null, '/auth/signup')[0]).toEqual({ kind: 'gen', gen: 'randomEmail' })
 })
+
+it('reads requests, users, duration and limits from notes without AI', async () => {
+  const { readNotes } = await import('./describeRules')
+  const notes = readNotes('On http://127.0.0.1:8096: GET /health, then GET /products. 2 users for 20 seconds. p95 under 300 ms and errors below 1%.')
+  expect(notes.steps).toEqual([['GET', '/health'], ['GET', '/products']])
+  expect(notes.users).toBe(2)
+  expect(notes.seconds).toBe(20)
+  expect(notes.must).toEqual(['p95 under 300 ms and errors below 1%'])
+  expect(readNotes('run it for 5 minutes').seconds).toBe(300)
+})

@@ -60,7 +60,7 @@ export function RequestPanel({ step, index, earlierPaths, data, target, onChange
         rate: 1, ramp_up: 1, hold: 1, ramp_down: 1, users: 1, p95_ms: 1000, error_percent: 1 }))
       payload.set('confirmed', 'true')
       setSample(await sampleDescribeRequest(payload) as Sample)
-    } catch (reason) { setSampleError((reason as Error).message) }
+    } catch (reason) { setSampleError((reason as Error).message.replace(/^Check the guided inputs\.\s*/i, '').replace(/^Value error,\s*/i, '')) }
     finally { setBusy(false) }
   }
   async function suggest() {

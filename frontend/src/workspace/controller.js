@@ -801,6 +801,7 @@ export async function saveWorkspaceDraft(stage,button){
     });
     if(currentProject?.project_id===projectId&&(stage==='describe'||currentPlanId===planId)){
       status.textContent='Draft saved. Restore it when you return.';
+      if(stage==='review') markReviewSaved();
     }
   }catch(error){status.textContent=error.message;}
   finally{setWorkflowBusy(button,false);}
@@ -878,7 +879,8 @@ export function describeRequests(){
   const target=document.getElementById('target').value.trim();
   let url; try{ url=new URL(target); }catch{}
   if(!url||!['http:','https:'].includes(url.protocol)) throw new Error('Enter the target URL first, for example https://staging.example.com.');
-  const endpoints=readEndpoints().map(ep=>({method:ep.method,path:ep.path,example_body:ep.example_body??null}));
+  const endpoints=readEndpoints().map(ep=>({method:ep.method,path:ep.path,example_body:ep.example_body??null,
+    ...(ep.query_params?{query_params:ep.query_params}:{}),...(ep.headers?{headers:ep.headers}:{})}));
   if(!endpoints.length) throw new Error('Add or import the requests to try first.');
   return {target:url.origin, endpoints};
 }
@@ -888,6 +890,19 @@ export function planFromExploration(journey){ return doPlan(journey); }
 export function planFromTransactions(journeys){ return doPlan({journeys}); }
 
 let savedDescribe=null, describeHydratedId=null, savedGuidedReview=null;
+
+/* Unsaved Review edits: the browser asks before a reload or close loses them. Approve and
+   "Save Review draft" count as saved. */
+let reviewBaseline=null, serverPlanStamp=null, replaceOtherEdits=false;
+function markReviewSaved(serverModel){
+  try{ reviewBaseline=planModel?JSON.stringify(reviewCheckpoint()):null; }catch{ reviewBaseline=null; }
+  if(serverModel!==undefined) serverPlanStamp=serverModel?JSON.stringify(serverModel):null;
+}
+function reviewHasUnsavedEdits(){
+  try{ if(localStorage.getItem('perfagent:no-leave-guard')==='1') return false; }catch{}
+  try{ return Boolean(planModel&&reviewBaseline!=null&&JSON.stringify(reviewCheckpoint())!==reviewBaseline); }catch{ return false; }
+}
+window.addEventListener('beforeunload',event=>{ if(reviewHasUnsavedEdits()){ event.preventDefault(); event.returnValue=''; } });
 
 function reviewCheckpoint(){
   return {model:{...planModel,headers:readHeaders()}, dataFileId:currentDataFileId, rowMode:dataRowMode};
@@ -1043,6 +1058,13 @@ function applyDraftedPlan(j){
     document.getElementById('planMeta').style.display='inline-flex';
     document.getElementById('planMeta').textContent=j.drafted_by==='exploration'?'built by exploring the API':'drafted by '+j.provider;
     document.getElementById('reviewDraftStatus').textContent='';
+    markReviewSaved();
+    refreshServerStamp(j.plan_id);
+}
+/** Remember the plan exactly as the server stores it, to notice changes made elsewhere. */
+function refreshServerStamp(planId){
+  serverPlanStamp=null;
+  requestJson('/api/plans/'+encodeURIComponent(planId)).then(remote=>{ if(currentPlanId===planId) serverPlanStamp=JSON.stringify(remote.load_model); }).catch(()=>{});
 }
 
 /** Draft a test plan from the new Describe page, then open Review. Throws a readable message. */
@@ -1918,6 +1940,16 @@ async function doGenerate(){
   setWorkflowBusy(button,true);
   status.className='statusline info'; status.textContent='Checking the plan…';
   try{
+    // Another tab (or person) may have approved changes since this plan was opened.
+    if(currentPlanId&&serverPlanStamp&&!replaceOtherEdits){
+      const remote=await requestJson('/api/plans/'+encodeURIComponent(currentPlanId)).catch(()=>null);
+      const stamp=remote?JSON.stringify(remote.load_model):null;
+      if(stamp&&stamp!==serverPlanStamp){
+        replaceOtherEdits=true;
+        throw new Error('This test was changed in another tab or by someone else since you opened it. Reload the page to see those changes, or click Approve again to replace them with yours.');
+      }
+    }
+    replaceOtherEdits=false;
     const pv=await fetchPreview().catch(error=>{throw new Error('The plan is not valid yet: '+error.message);});
     const bad=[...new Set(pv.steps.flatMap(st=>st.undefined.map(u=>u+'  ('+st.method+' '+st.path+')')))];
     if(bad.length && !confirm('These values have no source and would be sent empty:\n\n  '+bad.join('\n  ')+
@@ -1935,6 +1967,8 @@ async function doGenerate(){
     setReviewSources(j.review_sources);
     savedGuidedReview=planModel.guided_post_bindings!=null?JSON.stringify(reviewCheckpoint()):null;
     currentScriptId=j.script_id; _scriptEdited=false;
+    markReviewSaved();
+    refreshServerStamp(currentPlanId);
     publishWorkspaceUpdate({kind:'plan',projectId:currentProject?.project_id,planId:currentPlanId});
     if(!j.reused) document.getElementById('preflightResult').style.display='none';
     document.getElementById('scriptOut').textContent=j.content;
@@ -3688,9 +3722,18 @@ async function rerunReport(){
       requestJson('/api/plans/'+encodeURIComponent(context.planId)),
     ]);
     if(!response.ok)throw Error('The original script is unavailable. Open the saved test from the project workspace.');
-    const content=await response.text();
+    let content=await response.text(), scriptId=context.scriptId;
+    // A smoke run's report: running again means the real test, so use the latest full script.
+    const scripts=savedPlan.scripts||[];
+    if(scripts.find(item=>item.script_id===scriptId)?.mode==='smoke'){
+      const full=scripts.filter(item=>item.mode!=='smoke').pop();
+      if(full){
+        const fullResponse=await fetch('/api/scripts/'+encodeURIComponent(full.script_id)+'/download');
+        if(fullResponse.ok){ content=await fullResponse.text(); scriptId=full.script_id; }
+      }
+    }
     if(reportContext!==context||!document.getElementById('panel5').classList.contains('show'))return;
-    currentScriptId=context.scriptId;
+    currentScriptId=scriptId;
     currentPlanId=context.planId;
     currentRunId=null;
     planModel=savedPlan.load_model;
@@ -3989,6 +4032,7 @@ async function openPlan(id, saved, step){
   }
   // land on the Script step if a script is ready, else the Review step
   goStep(step ?? (currentScriptId ? 3 : 2));
+  markReviewSaved(j.load_model);
   if(j.review_draft) document.getElementById('reviewDraftStatus').textContent='Saved Review edits restored.';
   else if(j.approval_pending) document.getElementById('reviewDraftStatus').textContent=
     'Describe saved. Approve this revision to generate a new script. Earlier versions are preserved.';
@@ -4871,6 +4915,7 @@ function startNamedTest(){
   delete document.getElementById('draftRequestRate').dataset.trafficRate;
   document.getElementById('draftSchedule').value='users';
   for(const id of ['draftRequestRate','draftJourneyRate','draftRampUp','draftHold','draftRampDown']) document.getElementById(id).value='';
+  for(const id of ['maxUsers','duration']){ const input=document.getElementById(id); input.value=input.defaultValue; }   // not a saved test's load
   updateDescribeWorkload();
   document.getElementById('endpoints').replaceChildren();
   addEndpoint();

@@ -38,7 +38,17 @@ interface Proposal {
 interface RunState { runId: string; projectId: string; testName: string; plannedSeconds: number }
 
 const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-const problem = (error: unknown, fallback: string) => error instanceof ApiError ? error.message : error instanceof Error ? error.message : fallback
+/** Plain words for the planner's technical messages, which are written for testers. */
+function plainProblem(message: string): string {
+  if (/\$\{(token|access_token|jwt)\}.*no source/i.test(message))
+    return 'Some of these customer journeys need a signed-in account. Add a test sign-in on the first step, or choose a question that only reads public pages.'
+  if (/\$\{[^}]+\}.*no source/i.test(message))
+    return 'One of the requests needs a value PerfAgent could not find on your site. Open “Every request PerfAgent sent” to see which, or add a test sign-in on the first step.'
+  if (/Peak users must be at least the number of journeys/i.test(message))
+    return 'This needs at least one person per customer journey. Increase the number of people, or choose fewer journeys.'
+  return message.replace(/^Value error,\s*/i, '').replace(/^Check the guided inputs\.\s*/i, '')
+}
+const problem = (error: unknown, fallback: string) => plainProblem(error instanceof ApiError ? error.message : error instanceof Error ? error.message : fallback)
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
 
 /* ------------------------------------------------------------------ helpers */

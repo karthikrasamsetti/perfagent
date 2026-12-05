@@ -56,6 +56,9 @@ class ExploreEndpoint(BaseModel):
     path: str
     example_body: dict | list | None = None
     description: str = ""
+    # The tester's own query parameters and headers are sent as given and kept in the journey.
+    query_params: dict[str, str] = Field(default_factory=dict)
+    headers: dict[str, str] = Field(default_factory=dict)
 
 
 class ExploreRequest(BaseModel):
@@ -262,7 +265,10 @@ class Explorer:
                 self.not_tried.append({"method": method, "path": path, "reason": why})
                 continue
             body = json.loads(json.dumps(ep.example_body)) if ep.example_body is not None else None
-            queue.append(_Endpoint(method, path, body, _rank(method, path, has_account)))
+            endpoint = _Endpoint(method, path, body, _rank(method, path, has_account))
+            endpoint.query.update(ep.query_params)
+            endpoint.extra_headers.update(ep.headers)
+            queue.append(endpoint)
         return sorted(queue, key=lambda e: (e.rank, e.path))
 
     # ---------------------------------------------------------------- one request
