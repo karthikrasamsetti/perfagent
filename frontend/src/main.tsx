@@ -20,6 +20,7 @@ import './styles/shell.css'
 import './styles/report.css'
 import './styles/polish.css'
 import './styles/screens.css'
+import './styles/fixes.css'
 
 const PublicPage = lazy(async () => {
   const { LandingPage } = await import('./pages/LandingPage')

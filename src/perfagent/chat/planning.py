@@ -71,7 +71,7 @@ def build_plan_from_intent(
         "plan.created", entity="plan", entity_id=plan.id,
         target=plan.load_model.target_base_url,
         summary=(f"Conversation-drafted a plan with "
-                 f"{len(plan.load_model.scenarios)} scenario(s)"),
+                 f"{len(plan.load_model.scenarios)} scenario{'s' if len(plan.load_model.scenarios) != 1 else ''}"),
         tokens=usage.get("total_tokens", 0), cost_usd=usage.get("cost_usd", 0.0),
     )
 

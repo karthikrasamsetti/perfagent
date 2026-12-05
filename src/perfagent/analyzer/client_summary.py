@@ -28,7 +28,7 @@ INTENT_QUESTIONS = {
     "peak": "Can the site handle its busiest time?",
     "breaking_point": "Where does the site start to slow down?",
     "smoke": "Does everything work under a little load?",
-    "release": "Is this release fast enough to ship?",
+    "release": "Is this release ready at normal traffic?",
     "spike": "Does the site survive a sudden rush?",
     "endurance": "Does the site stay fast over a long period?",
     "rate_limit": "Does throttling start where expected?",
@@ -38,6 +38,7 @@ INTENT_QUESTIONS = {
 def plain(text: str) -> str:
     """Tester shorthand in plain words."""
     text = re.sub(r"\bAll 2 requirements\b", "Both requirements", text)
+    text = re.sub(r"(\w) sampled p95 (\d[\d.,]*) ms", r"\1, 95% of responses took \2 ms or less", text)
     text = re.sub(r"\bsampled p95 (\d[\d.,]*) ms", r"95% of responses took \1 ms or less", text)
     text = re.sub(r"\bp95 response time\b", "95% of responses", text, flags=re.I)
     text = re.sub(r"\bp95\b", "95% of responses", text)
@@ -137,7 +138,7 @@ tbody th {{ font:12px ui-monospace,"IBM Plex Mono",monospace; font-weight:400; o
 td.bad {{ color:var(--fail); font-weight:600; }}
 .outcomes {{ list-style:none; margin:0; padding:0; display:grid; gap:6px; }}
 .outcomes li {{ display:grid; grid-template-columns:96px 1fr; gap:8px; font-size:13px; }}
-.outcomes b {{ font-size:12px; border-radius:999px; padding:1px 8px; justify-self:start; align-self:start; background:var(--warn-tint); color:var(--warn); }}
+.outcomes b {{ white-space:nowrap; font-size:12px; border-radius:999px; padding:1px 8px; justify-self:start; align-self:start; background:var(--warn-tint); color:var(--warn); }}
 .outcomes .met b {{ background:var(--pass-tint); color:var(--pass); }}
 .next {{ padding:10px 12px; border-radius:10px; background:#efedfd; border-left:3px solid var(--violet); }}
 .next p {{ margin:0; }}
@@ -163,7 +164,7 @@ footer {{ margin-top:auto; padding-top:8px; border-top:1px solid var(--rule); co
 <section><h3>Requirements</h3>{f"<ul class='outcomes'>{outcomes}</ul>" if outcomes else "<p>No written requirements were set; the pass rules were applied.</p>"}</section>
 </div>
 {f"<section class='next'><h3>What to test next</h3><p><strong>{esc(plain(nxt.get('title', '')))}</strong> {esc(plain(nxt.get('why', '')))}</p></section>" if nxt.get("title") else ""}
-<footer><span>Measured with k6 by PerfAgent. Pass or fail comes from fixed rules on measured numbers, not from AI.</span><span>Run {esc(run_id[:12])}</span></footer>
+<footer><span>Measured with k6 by PerfAgent. Pass or fail comes from fixed rules on measured numbers, not from AI.</span><span title="Run {esc(run_id)}">{esc(execution.get("test_name") or "Performance test")} · {esc(when)}</span></footer>
 </main>
 <button class="print" type="button">Print or save as PDF</button>
 <script>{PRINT_SCRIPT}</script>

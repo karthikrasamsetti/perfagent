@@ -245,9 +245,9 @@ export function StepEditor({ state, si, sti, insight }: Props) {
         <div className="field">
           <label htmlFor="reviewJourneyWeight">Traffic share</label>
           {plan.scenarios.length > 1 ? <div className="review-inline">
-            <DraftInput id="reviewJourneyWeight" type="number" min="0" step="any" value={String(journey.weight ?? 1)} aria-describedby="reviewJourneyWeightHint"
+            <DraftInput id="reviewJourneyWeight" type="number" min="0.01" step="any" value={String(journey.weight ?? 1)} aria-describedby="reviewJourneyWeightHint"
               onCommit={text => { const weight = Number(text); if (Number.isFinite(weight) && weight > 0 && weight <= 1_000_000) editJourney(current => { current.weight = weight }) }} />
-            <span id="reviewJourneyWeightHint" className="muted">relative weight = {Math.round((journey.weight || 0) / totalWeight * 100)}% of journeys</span>
+            <span id="reviewJourneyWeightHint" className="muted">relative weight = {Math.round((journey.weight || 0) / totalWeight * 100)}% of journeys. Use a number above 0; to stop a journey, remove it.</span>
           </div> : <p className="hint" id="reviewJourneyWeight">100%: this is the only journey.</p>}
         </div>
       </div>
