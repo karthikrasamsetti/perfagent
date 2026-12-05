@@ -177,7 +177,12 @@ def criteria_summary(results) -> str:
 
 
 def criteria_results(execution, requirement_rows):
-    """One outcome per business statement, derived from its linked requirements."""
+    """One outcome per business statement, derived from its linked requirements.
+
+    A smoke run only checks that the journey works with one user; it does not judge the
+    requirements, so its report lists none rather than marking each "Not measured"."""
+    if execution.get("mode") == "smoke":
+        return []
     by_ref = {}
     for row in requirement_rows:
         by_ref.setdefault(row["ref"], []).append(row)

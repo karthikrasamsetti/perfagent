@@ -21,7 +21,11 @@ export function App() {
       const path = (event as CustomEvent<string>).detail
       if (path === window.location.pathname + window.location.search) return
       skip.current = path
-      navigateRef.current(path)
+      // Once a new test has a plan, its "new test" page is replaced in history, so Back
+      // returns to where the tester was before, not to an empty new-test page.
+      const fromNewTest = /\/tests\/new(?:[?/]|$)/.test(window.location.pathname)
+      const toSavedTest = /\/tests\/(?!new(?:[?/]|$))[^/?]+/.test(path)
+      navigateRef.current(path, fromNewTest && toSavedTest ? { replace: true } : undefined)
     }
     window.addEventListener('perfagent:navigate', onNavigate)
     return () => { active.current = false; startup.current = null; window.removeEventListener('perfagent:navigate', onNavigate); dispose() }

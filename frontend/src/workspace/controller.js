@@ -120,6 +120,7 @@ function hydrateDescribe(){
 
 function goStep(n){
   if(n===1)hydrateDescribe();
+  if(n===3)renderSmokeOutcome();
   const priorPanel=document.querySelector('#view-create.show .panel.show');
   const shouldMoveFocus=priorPanel&&priorPanel.id!=='panel'+n&&priorPanel.contains(document.activeElement);
   const verification=document.getElementById('preflightResult');
@@ -2808,7 +2809,28 @@ async function loadTrend(planId){
   }catch(e){_lineChart(c,[]);document.getElementById('trendNote').textContent='Trend unavailable. Reopen the report to retry.';}
 }
 
+/* The last smoke run of each test, shown in Verify's checklist. */
+const smokeOutcomes=new Map();
+function renderSmokeOutcome(){
+  const el=document.getElementById('verifySmokeResult');
+  if(!el)return;
+  const outcome=currentPlanId?smokeOutcomes.get(currentPlanId):null;
+  if(!outcome){el.style.display='none';el.textContent='';return;}
+  el.style.display='block';
+  el.className='note '+(outcome.passed?'ok':'warn');
+  el.textContent=(outcome.passed?'Smoke test passed':'Smoke test did not pass')+': '+outcome.summary+'. Its report is under Runs.';
+}
+function rememberSmoke(j){
+  if((j.execution?.mode||j.mode)!=='smoke'||!j.plan_id||j.status!=='finished')return;
+  const s=j.snapshot||{};
+  const errors=typeof s.error_rate==='number'?(Math.round(s.error_rate*10000)/100)+'% errors':null;
+  smokeOutcomes.set(j.plan_id,{passed:j.verdict?.overall_passed!==false&&!(s.error_rate>0),
+    summary:[s.requests!=null?countLabel(s.requests,'request'):null,errors].filter(Boolean).join(', ')||'finished'});
+  renderSmokeOutcome();
+}
+
 function renderReport(j){
+  rememberSmoke(j);
   const comparisonPanel=document.getElementById('reportReleaseComparison');
   if(comparisonPanel)comparisonPanel.dataset.baselineId=j.release_readiness?.baseline_id||'';
   reportContext={target:j.target||'',planId:j.plan_id||null,scriptId:j.script_id||null,runId:j.run_id||null,savedId:j.saved_result_id||j.run_id||null,testName:j.execution?.test_name||'',workloadVersion:j.execution?.workload_version||'',mode:j.execution?.mode||'full'};
@@ -4948,6 +4970,7 @@ function startNamedTest(){
   document.getElementById('draftSchedule').value='users';
   for(const id of ['draftRequestRate','draftJourneyRate','draftRampUp','draftHold','draftRampDown']) document.getElementById(id).value='';
   for(const id of ['maxUsers','duration']){ const input=document.getElementById(id); input.value=input.defaultValue; }   // not a saved test's load
+  { const shape=document.getElementById('profileType'); const initial=[...shape.options].find(option=>option.defaultSelected)||shape.options[0]; if(initial) shape.value=initial.value; }
   updateDescribeWorkload();
   document.getElementById('endpoints').replaceChildren();
   addEndpoint();

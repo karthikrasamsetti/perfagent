@@ -867,6 +867,7 @@ return <>
         <div className="verify-check-body">
           <h3>Smoke test <span className="muted">(optional)</span></h3>
           <p className="hint">Runs a short 10-second k6 workload before the full load.</p>
+          <div className="note" id="verifySmokeResult" role="status" style={{display: 'none'}} />
         </div>
         <div className="verify-check-actions">
           <button className="btn ghost sm" onClick={handlers.h59}>Run smoke test</button>
