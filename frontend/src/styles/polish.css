@@ -149,3 +149,7 @@ body { background: #f3f5f9; }
 .app .home-lead.is-compact { background: none; border: 0; box-shadow: none; padding: 0; min-height: 0; display: block; }
 .app .home-lead.is-compact .home-intro { padding: 0; }
 .app .home-lead.is-compact .btnrow { margin: 0; }
+
+/* Long test or project names wrap instead of pushing the header sideways. */
+#viewTitle, #viewSub { overflow-wrap: anywhere; min-width: 0; }
+.maintop-heading { min-width: 0; flex: 1 1 auto; }

@@ -325,6 +325,7 @@ async function main(){
  if(spaMode)await send('Page.addScriptToEvaluateOnNewDocument',{source:`
    try{if(!sessionStorage.getItem('summary-test'))localStorage.setItem('perfagent:review-full','1')}catch{}
    try{if(!sessionStorage.getItem('describe-mode-test'))localStorage.setItem('perfagent:describe-mode','manual')}catch{}
+   try{localStorage.setItem('perfagent:no-leave-guard','1')}catch{}
    const realInterval=window.setInterval.bind(window);
    window.setInterval=(callback,delay,...args)=>{
      if(delay===30000){

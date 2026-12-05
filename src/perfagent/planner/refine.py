@@ -122,10 +122,25 @@ def _contains_redaction(value) -> bool:
     return False
 
 
-def apply_refine_controls(base: LoadModel, proposed: LoadModel) -> tuple[LoadModel, list[str]]:
+def apply_refine_controls(base: LoadModel, proposed: LoadModel, instruction: str = "") -> tuple[LoadModel, list[str]]:
     """Code decides: keep what the AI may not change, and say what was corrected."""
     notes: list[str] = []
     model = proposed.model_copy(deep=True)
+    asked = instruction.lower()
+
+    # Names and per-request headers change only when the tester asked about them; the AI
+    # otherwise tends to "tidy" them (and can mangle characters such as emoji).
+    if not re.search(r"\b(re)?name|call (it|the)|title", asked):
+        model.test_name = base.test_name
+        if len(model.scenarios) == len(base.scenarios):
+            for mine, theirs in zip(model.scenarios, base.scenarios):
+                mine.name = theirs.name
+    if "header" not in asked:
+        before = {(step.method, step.path): step.headers for scenario in base.scenarios for step in scenario.steps}
+        for scenario in model.scenarios:
+            for step in scenario.steps:
+                if (step.method, step.path) in before:
+                    step.headers = dict(before[(step.method, step.path)])
 
     if _host(model.target_base_url) != _host(base.target_base_url):
         notes.append(f"The AI tried to change the target to {model.target_base_url}; "
@@ -202,7 +217,7 @@ def refine_plan(base: LoadModel, instruction: str, provider: LLMProvider) -> tup
     check_instruction(instruction, base)
     result: RefinedPlan = provider.structured(
         response_model=RefinedPlan, system=REFINE_SYSTEM_PROMPT, user=build_refine_prompt(base, instruction))
-    proposed, notes = apply_refine_controls(base, result.load_model)
+    proposed, notes = apply_refine_controls(base, result.load_model, instruction)
     return proposed, result.explanation.strip(), notes
 
 

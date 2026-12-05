@@ -19,7 +19,9 @@ function alwaysFull() { try { return localStorage.getItem(FULL_KEY) === '1' } ca
 export function loadLine(profile: Profile | undefined): string {
   if (!profile) return 'No load set'
   const stages = profile.stages ?? []
-  const seconds = (profile.executor_options?.rate_stages ?? stages).reduce((sum, s) => sum + s.duration_seconds, 0)
+  const rateStages = profile.executor_options?.rate_stages ?? []
+  const seconds = (rateStages.length ? rateStages : stages).reduce((sum, s) => sum + s.duration_seconds, 0)
+    || Number((profile.executor_options as { duration_seconds?: number } | undefined)?.duration_seconds ?? 0)
   const length = seconds >= 120 ? Math.round(seconds / 60) + ' min' : seconds + ' s'
   if (profile.target_request_rate) return `${profile.target_request_rate} requests per second · ${length}`
   if (profile.arrival_rate) return `${profile.arrival_rate} journeys per second · ${length}`
@@ -55,7 +57,7 @@ export function PlanSummary() {
       <section className="guided-review-card">
         <h3><Icon name="runs" /> What we send</h3>
         {plan.scenarios.map((journey, index) => <div key={index} className="plan-summary-journey">
-          <p className="hint">{journey.name}{plan.scenarios.length > 1 ? ` · ${Math.round((journey.weight ?? 0) * 100)}% of traffic` : ''}</p>
+          <p className="hint">{journey.name}{plan.scenarios.length > 1 ? ` · ${Math.round(100 * (journey.weight ?? 0) / (plan.scenarios.reduce((sum, j) => sum + (j.weight ?? 0), 0) || 1))}% of traffic` : ''}</p>
           <ol>{journey.steps.map((step, i) => <li key={i}><code>{step.method}</code> {step.path}
             <span className="hint">{[step.assertions?.length ? `${step.assertions.length} check${step.assertions.length === 1 ? '' : 's'}` : 'no checks',
               ...(step.extract ?? []).map(e => 'saves ' + e.var + (e.inferred ? ' (guess)' : ''))].join(' · ')}</span></li>)}</ol>

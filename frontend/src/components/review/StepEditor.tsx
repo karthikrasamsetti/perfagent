@@ -154,8 +154,8 @@ export function StepEditor({ state, si, sti, insight }: Props) {
           else if(Number.isInteger(Number(text)) && Number(text)>=1 && Number(text)<=600) model.request_timeout_seconds=Number(text)
         })}/></label>
       </details>
-      {sendsBody && <BodyType key={si + ':' + sti} si={si} sti={sti} step={step} />}
-      {step.body_format !== 'raw' && <RequestData key={si + ':' + sti} plan={plan} si={si} sti={sti} dataColumns={state.dataColumns} dataFileId={state.dataFileId} />}
+      {sendsBody && <BodyType key={'body:' + si + ':' + sti} si={si} sti={sti} step={step} />}
+      {step.body_format !== 'raw' && <RequestData key={'data:' + si + ':' + sti} plan={plan} si={si} sti={sti} dataColumns={state.dataColumns} dataFileId={state.dataFileId} />}
       {origin.body && <small className="review-source">Request body · {origin.body}</small>}
     </div>
 

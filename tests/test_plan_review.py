@@ -106,3 +106,14 @@ def test_api_drafts_without_a_provider_and_reviews_edits(tmp_path, monkeypatch):
     assert review["errors"] == 1
     approve = client.post(f"/api/plan/{body['plan_id']}/generate", json={"tool": "k6", "load_model": edited})
     assert approve.status_code == 422 and "${missing}" in approve.json()["detail"]
+
+
+def test_a_numeric_check_with_text_is_a_must_fix():
+    from perfagent.contracts.load_model import LoadModel
+    from perfagent.planner.review import review_plan
+    model = LoadModel.model_validate({"target_base_url": "https://x.test", "load_profile": {"stages": [{"duration_seconds": 10, "target_users": 1}]},
+        "scenarios": [{"name": "J", "weight": 1, "steps": [{"name": "S", "method": "GET", "path": "/",
+                       "assertions": [{"kind": "response_time", "op": "lt", "value": "abc"}, {"kind": "status", "op": "eq", "value": "200"}]}]}]})
+    codes = [(f.code, f.severity, f.field) for f in review_plan(model)]
+    assert ("check_not_a_number", "error", "assertions[0].value") in codes
+    assert not any(code == "check_not_a_number" and field == "assertions[1].value" for code, _, field in codes)

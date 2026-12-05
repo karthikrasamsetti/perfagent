@@ -38,7 +38,17 @@ interface Proposal {
 interface RunState { runId: string; projectId: string; testName: string; plannedSeconds: number }
 
 const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-const problem = (error: unknown, fallback: string) => error instanceof ApiError ? error.message : error instanceof Error ? error.message : fallback
+/** Plain words for the planner's technical messages, which are written for testers. */
+function plainProblem(message: string): string {
+  if (/\$\{(token|access_token|jwt)\}.*no source/i.test(message))
+    return 'Some of these customer journeys need a signed-in account. Add a test sign-in on the first step, or choose a question that only reads public pages.'
+  if (/\$\{[^}]+\}.*no source/i.test(message))
+    return 'One of the requests needs a value PerfAgent could not find on your site. Open “Every request PerfAgent sent” to see which, or add a test sign-in on the first step.'
+  if (/Peak users must be at least the number of journeys/i.test(message))
+    return 'This needs at least one person per customer journey. Increase the number of people, or choose fewer journeys.'
+  return message.replace(/^Value error,\s*/i, '').replace(/^Check the guided inputs\.\s*/i, '')
+}
+const problem = (error: unknown, fallback: string) => plainProblem(error instanceof ApiError ? error.message : error instanceof Error ? error.message : fallback)
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
 
 /* ------------------------------------------------------------------ helpers */
@@ -50,11 +60,15 @@ function firstRow(text: string): Record<string, string> {
 }
 
 async function findOrCreateProject(origin: string): Promise<string> {
-  const listed = await requestJson<{ projects?: { project_id: string; target_url?: string }[] } | { project_id: string; target_url?: string }[]>('/api/projects')
+  // Guided tests get their own project per site, so they never land in a tester's project
+  // that happens to use the same address.
+  type Listed = { project_id: string; name?: string; target_url?: string }
+  const listed = await requestJson<{ projects?: Listed[] } | Listed[]>('/api/projects')
   const projects = Array.isArray(listed) ? listed : listed.projects || []
-  const existing = projects.find(project => (project.target_url || '').replace(/\/$/, '') === origin)
+  const name = 'Guided · ' + new URL(origin).host
+  const existing = projects.find(project => project.name === name && (project.target_url || '').replace(/\/$/, '') === origin)
   if (existing) return existing.project_id
-  const created = await requestJson<{ project_id: string }>('/api/projects', json({ name: new URL(origin).host, target_url: origin }))
+  const created = await requestJson<{ project_id: string }>('/api/projects', json({ name, target_url: origin }))
   return created.project_id
 }
 
@@ -203,7 +217,7 @@ function ProposalStep({ connection, proposal, onBack, onStarted }: {
     else if (exploration.journey) body.explored_journey = exploration.journey
     let planned = duration
     if (question === 'smoke') {
-      Object.assign(body, { max_users: 2, duration_seconds: 60 }); planned = 60
+      Object.assign(body, { max_users: Math.max(2, journeys.length), duration_seconds: 60 }); planned = 60   // at least one user per journey
     } else if (question === 'peak' && rate && journeys.length) {
       // Journeys started per second: what traffic logs measure, and fair to multi-step journeys.
       Object.assign(body, { max_users: Math.max(users, rate * 20), duration_seconds: duration, target_iteration_rate: rate })

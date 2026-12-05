@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { requestJson } from '../../api/client'
 import { editPlan, getReviewState, useReviewState } from '../../workspace/planStore'
 import type { Plan } from '../../workspace/reviewModel'
@@ -18,7 +18,10 @@ function ProposalEditor({ id, plan, originalDraft }: { id: string, plan: Plan, o
   const [message, setMessage] = useState('')
   const [proposal, setProposal] = useState<Proposal | null>(null)
   const [original, setOriginal] = useState('')
+  const inFlight = useRef(false)   // a double click must not start a second paid AI call
   async function propose() {
+    if (inFlight.current) return
+    inFlight.current = true
     setBusy(true)
     setProposal(null)
     setMessage('')
@@ -30,8 +33,8 @@ function ProposalEditor({ id, plan, originalDraft }: { id: string, plan: Plan, o
       })
       setMessage(result.explanation)
       if (result.changes.length) setProposal(result)
-    } catch (error) { setMessage(String(error)) }
-    finally { setBusy(false) }
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false); inFlight.current = false }
   }
   async function compareDraft() {
     setBusy(true)

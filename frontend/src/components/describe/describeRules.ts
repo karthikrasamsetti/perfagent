@@ -20,3 +20,28 @@ export function machineHint(rate: number | null, users: number, cores = (typeof 
   return (rate ? `${rate} requests per second needs about ${needed} virtual users. ` : '')
     + (needed <= roomy ? `This machine (${cores} CPU cores) can usually run that.` : `That is more than this machine (${cores} CPU cores) usually runs well; use the runner machine or lower the load.`)
 }
+
+/** Pass rules from plain requirement lines, so "p95 under 800 ms" becomes p95 < 800 ms rather
+ * than the planner's default. Lines it cannot read are left to the planner's linking. */
+export function thresholdsFrom(text: string): { metric: string, op: string, value: number }[] {
+  const rules: { metric: string, op: string, value: number }[] = []
+  for (const line of text.split('\n')) {
+    const p = /\bp(50|90|95|99)\b[^\d]*(?:under|below|less than|<=?|within)\s*(\d+(?:\.\d+)?)\s*(ms|s)\b/i.exec(line)
+    if (p) rules.push({ metric: `p${p[1]}_ms`, op: '<', value: Number(p[2]) * (p[3].toLowerCase() === 's' ? 1000 : 1) })
+    const e = /\berror(?:s| rate)?\b[^\d]*(?:under|below|less than|<=?)\s*(\d+(?:\.\d+)?)\s*%/i.exec(line)
+    if (e) rules.push({ metric: 'error_rate', op: '<', value: Number(e[1]) / 100 })
+    if (/^\s*no errors\s*$/i.test(line)) rules.push({ metric: 'error_rate', op: '<=', value: 0 })
+  }
+  const seen = new Set<string>()
+  return rules.filter(r => !seen.has(r.metric) && seen.add(r.metric))
+}
+
+/** What plain notes say without AI: requests ("GET /health"), users, duration and limits. */
+export function readNotes(text: string): { steps: ['GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', string][], users: number, seconds: number, must: string[] } {
+  const steps = [...text.matchAll(/\b(GET|POST|PUT|PATCH|DELETE)\s+(\/[^\s,;)]*)/g)].map(m => [m[1], m[2].replace(/[.:]+$/, '')] as ['GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', string])
+  const users = Number(/(\d+)\s*(?:virtual\s+)?users?\b/i.exec(text)?.[1] ?? 0)
+  const time = /(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m)\b/i.exec(text)
+  const seconds = time ? Number(time[1]) * (/^m/i.test(time[2]) ? 60 : 1) : 0
+  const must = text.split(/[.\n;]/).map(line => line.trim()).filter(line => thresholdsFrom(line).length)
+  return { steps, users, seconds, must }
+}

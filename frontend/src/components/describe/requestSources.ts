@@ -26,7 +26,10 @@ export function parseBody(text: string): Record<string, unknown> | null {
 }
 
 /** A suggested source for one field, with the reason shown as "Why this?". */
-export function suggestSource(path: string, value: unknown, method: string, earlierPaths: string[], data: DataFile | null): [Source, string] {
+/** A request that signs in to an existing account (not one that creates an account). */
+export const SIGN_IN_PATH = /(log-?in|sign-?in|auth\/token|session)(?!.*(sign-?up|register))/i
+
+export function suggestSource(path: string, value: unknown, method: string, earlierPaths: string[], data: DataFile | null, path0 = ''): [Source, string] {
   const key = path.split('.').pop()!.toLowerCase()
   const column = data?.fields.find(f => f.toLowerCase() === key)
   if (column) return [{ kind: 'data', column }, `Your data file has a “${column}” column, so each user sends its own row.`]
@@ -34,6 +37,7 @@ export function suggestSource(path: string, value: unknown, method: string, earl
   if (/(_id|id)$/.test(key) && noun && earlierPaths.some(p => p.toLowerCase().includes(noun)))
     return [{ kind: 'resp', name: key }, `An earlier request (${earlierPaths.find(p => p.toLowerCase().includes(noun))}) returns ${noun} items, so the value is taken from its reply.`]
   if (/idempot|request_?id|nonce|uuid|reference/.test(key)) return [{ kind: 'gen', gen: 'uuid' }, 'Must be different on every request, so a unique ID is generated.']
+  if (/email|user(name)?|login|password/.test(key) && SIGN_IN_PATH.test(path0)) return [{ kind: 'keep' }, 'Signing in needs a real account. Attach a data file of test accounts so each user signs in as its own account.']
   if (/email/.test(key) && method !== 'GET') return [{ kind: 'gen', gen: 'randomEmail' }, 'Sites usually reject a repeated email, so each request gets a new test email.']
   if (/^(quantity|qty|count)$/.test(key)) return [{ kind: 'gen', gen: 'randomInt', a: '1', b: '3' }, 'A small varying number makes requests less identical.']
   return [{ kind: 'keep' }, typeof value === 'string' && SECRET.test(key) ? 'Sent as written. Use a data file for real accounts.' : 'Sent as written in the example.']
@@ -56,7 +60,7 @@ export function withSuggested(step: Step, earlierPaths: string[], data: DataFile
   const body = parseBody(step.body)
   if (!body) return step
   const sources = { ...step.sources }
-  for (const [path, value] of leaves(body)) if (!sources[path]) sources[path] = suggestSource(path, value, step.method, earlierPaths, data)[0]
+  for (const [path, value] of leaves(body)) if (!sources[path]) sources[path] = suggestSource(path, value, step.method, earlierPaths, data, step.path)[0]
   return { ...step, sources }
 }
 

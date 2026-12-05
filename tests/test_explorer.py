@@ -196,3 +196,9 @@ def test_exploring_twice_still_works_because_generated_values_are_fresh(shop):  
             "failed"
         ]
     assert httpx.get(shop + "/practice/stats").json()["created"]["orders"] == 2
+
+
+def test_query_and_headers_from_the_tester_are_kept(monkeypatch):
+    from perfagent.explorer import ExploreEndpoint
+    ep = ExploreEndpoint(method="GET", path="/products", query_params={"page": "2"}, headers={"X-QA": "hello"})
+    assert ep.query_params == {"page": "2"} and ep.headers == {"X-QA": "hello"}
