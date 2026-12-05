@@ -72,7 +72,7 @@ def _load(script_id: str, body: ExportBody) -> tuple[LoadModel, str, tuple[str, 
     with get_session() as s:
         script = s.get(ScriptRow, script_id)
         if script is None:
-            raise HTTPException(status_code=404, detail="script not found")
+            raise HTTPException(status_code=404, detail="This script was not found. Generate or import it again.")
         if script.tool != "k6":
             raise HTTPException(status_code=400, detail="pipeline export supports k6 scripts only")
         plan = s.get(PlanRow, script.plan_id)

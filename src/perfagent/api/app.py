@@ -93,6 +93,7 @@ from perfagent.generator import generate_script, supported_tools
 from perfagent.generator.catalog import tool_details, tool_info
 from perfagent.guardrails.redaction import redact
 from perfagent.importers import ImportError_, import_endpoints
+from perfagent.importers.k6_script import script_load
 from perfagent.logging_config import configure as _configure_logging
 from perfagent.logging_config import get_logger
 from perfagent.plan_summary import (
@@ -410,7 +411,7 @@ def delete_sla(sla_id: str) -> dict:
     with get_session() as s:
         row = s.get(SlaProfileRow, sla_id)
         if row is None:
-            raise HTTPException(status_code=404, detail="not found")
+            raise HTTPException(status_code=404, detail="This pass-rule set was not found.")
         s.delete(row)
         s.commit()
         return {"deleted": sla_id}
@@ -454,7 +455,7 @@ def get_saved_report(result_id: str) -> dict:
     with get_session() as s:
         r = s.get(RunResultRow, result_id)
         if r is None or not r.report_json:
-            raise HTTPException(status_code=404, detail="saved report not found")
+            raise HTTPException(status_code=404, detail="This saved report was not found. It may have been deleted, or the link is incomplete.")
         try:
             report = json.loads(r.report_json)
             report.setdefault("plan_id", r.plan_id)
@@ -824,7 +825,7 @@ def get_data_file(data_file_id: str) -> dict:
     with get_session() as s:
         row = s.get(DataFileRow, data_file_id)
         if row is None:
-            raise HTTPException(status_code=404, detail="data file not found")
+            raise HTTPException(status_code=404, detail="This test data file was not found. Upload it again.")
         return {
             "data_file_id": row.id,
             "filename": row.filename,
@@ -946,8 +947,8 @@ def create_plan(request: PlanRequest) -> dict:
     _u = _usage_summary(provider) if provider else {}
     audit.record("plan.created", entity="plan", entity_id=plan.id,
                  target=plan.load_model.target_base_url,
-                 summary=(f"Drafted a plan from {len(kept)} explored journey(s)" if kept
-                          else f"AI drafted a plan with {len(plan.load_model.scenarios)} scenario(s)" if provider
+                 summary=(f"Drafted a plan from {len(kept)} explored journey{'s' if len(kept) != 1 else ''}" if kept
+                          else f"AI drafted a plan with {len(plan.load_model.scenarios)} scenario{'s' if len(plan.load_model.scenarios) != 1 else ''}" if provider
                           else "Drafted from supplied requests after AI drafting failed" if used_fallback
                           else "Drafted a plan from the supplied requests (no AI provider configured)"),
                  tokens=_u.get("total_tokens", 0), cost_usd=_u.get("cost_usd", 0.0))
@@ -1140,7 +1141,7 @@ def request_preview(body: RequestPreviewBody) -> dict:
         with get_session() as s:
             data_row = s.get(DataFileRow, body.data_file_id)
             if data_row is None:
-                raise HTTPException(status_code=404, detail="data file not found")
+                raise HTTPException(status_code=404, detail="This test data file was not found. Upload it again.")
             model.data_file = _attach_data_file(model, data_row, body.data_row_mode)
             rows = _data_rows(data_row)
     elif model.data_file is not None:
@@ -1177,7 +1178,7 @@ def generate(plan_id: str, body: GenerateBody) -> dict:
         begin_name_write(s)
         row = s.query(PlanRow).filter_by(id=plan_id).with_for_update().one_or_none()
         if row is None:
-            raise HTTPException(status_code=404, detail="plan not found")
+            raise HTTPException(status_code=404, detail="This test was not found. It may have been deleted.")
         if is_imported_result_plan(row):
             raise HTTPException(409, "This test only holds an imported k6 result and has no request plan. "
                                      "Create a test to plan and run load.")
@@ -1202,7 +1203,7 @@ def generate(plan_id: str, body: GenerateBody) -> dict:
         if body.data_file_id:
             data_row = s.get(DataFileRow, body.data_file_id)
             if data_row is None:
-                raise HTTPException(status_code=404, detail="data file not found")
+                raise HTTPException(status_code=404, detail="This test data file was not found. Upload it again.")
             model.data_file = _attach_data_file(model, data_row, body.data_row_mode)
         elif body.data_row_mode and model.data_file is not None:
             model.data_file = model.data_file.model_copy(
@@ -1351,7 +1352,7 @@ def get_plan(plan_id: str) -> dict:
     with get_session() as s:
         row = s.get(PlanRow, plan_id)
         if row is None:
-            raise HTTPException(status_code=404, detail="plan not found")
+            raise HTTPException(status_code=404, detail="This test was not found. It may have been deleted.")
         model = LoadModel.model_validate_json(row.load_model_json)
         ai_draft = LoadModel.model_validate_json(row.ai_draft_json) if row.ai_draft_json else None
         scripts = _plan_script_versions(s, row)
@@ -1390,7 +1391,7 @@ def download_script(script_id: str) -> PlainTextResponse:
     with get_session() as s:
         row = s.get(ScriptRow, script_id)
         if row is None:
-            raise HTTPException(status_code=404, detail="script not found")
+            raise HTTPException(status_code=404, detail="This script was not found. Generate or import it again.")
         audit.record("script.downloaded", entity="script", entity_id=script_id,
                      summary=f"Downloaded {row.filename}")
         return PlainTextResponse(
@@ -1505,7 +1506,7 @@ def api_validate_script(script_id: str) -> dict:
     with get_session() as s:
         row = s.get(ScriptRow, script_id)
         if row is None:
-            raise HTTPException(status_code=404, detail="script not found")
+            raise HTTPException(status_code=404, detail="This script was not found. Generate or import it again.")
         data_filename, data_content = "", ""
         plan = s.get(PlanRow, row.plan_id)
         frozen = s.get(ScriptSnapshotRow, row.id)
@@ -1682,7 +1683,7 @@ def execution_readiness(script_id: str) -> dict:
     with get_session() as s:
         script = s.get(ScriptRow, script_id)
         if script is None:
-            raise HTTPException(404, "script not found")
+            raise HTTPException(404, "This script was not found. Generate or import it again.")
         saved = s.get(ScriptSnapshotRow, script_id)
         plan = s.get(PlanRow, script.plan_id)
         if saved is None and plan is None:
@@ -1719,7 +1720,11 @@ def execution_readiness(script_id: str) -> dict:
                 "verification": _latest_verification(s, script_id) if saved is not None else None,
                 "execution": {**metadata, "duration_seconds": model.load_profile.total_seconds,
                               "peak_users": model.load_profile.peak_users,
-                              "arrival_rate": model.planned_iteration_rate},
+                              "arrival_rate": model.planned_iteration_rate,
+                              # An imported or edited script sets its own load; read it from the script
+                              # instead of the placeholder plan it was stored with.
+                              **(script_load(script.content) if script.tool == "k6" and (
+                                  not metadata.get("generated") or metadata.get("script_edited")) else {})},
                 "smoke_supported": not blocked and script.tool == "k6" and bool(metadata.get("generated")) and not metadata.get("script_edited")}
 
 
@@ -1738,7 +1743,7 @@ def run_script(script_id: str, body: RunOptions | None = None) -> dict:
     with get_session() as s:
         row = s.get(ScriptRow, script_id)
         if row is None:
-            raise HTTPException(404, "script not found")
+            raise HTTPException(404, "This script was not found. Generate or import it again.")
         if row.tool != "k6":
             raise HTTPException(400, "Live execution currently supports k6 scripts only.")
         saved = s.get(ScriptSnapshotRow, row.id)
@@ -1831,7 +1836,7 @@ def run_status(run_id: str) -> dict:
     if run is None:
         checkpoint = saved_checkpoint(run_id)
         if checkpoint is None:
-            raise HTTPException(status_code=404, detail="run not found")
+            raise HTTPException(status_code=404, detail="This run was not found. It may have been deleted.")
         run = checkpoint.run
     return {
         "run_id": run.run_id,
@@ -1984,7 +1989,7 @@ def _finish_report(run_id: str) -> dict:
     if recovered:
         checkpoint = saved_checkpoint(run_id)
         if checkpoint is None:
-            raise HTTPException(status_code=404, detail="run not found")
+            raise HTTPException(status_code=404, detail="This run was not found. It may have been deleted.")
         if not checkpoint.owner_expired:
             raise HTTPException(status_code=400, detail="run has not finished yet")
         run = checkpoint.run
