@@ -39,3 +39,7 @@
 
 /* Dropdown text stops before the arrow instead of running under it. */
 select:not([multiple]) { padding-right: 28px; text-overflow: ellipsis; }
+
+/* A checkbox sits on the same line as its label (it was stretched by the global input width). */
+.review-check { display: flex; align-items: flex-start; gap: 8px; }
+.review-check input[type="checkbox"] { width: auto; flex: none; margin: 3px 0 0; }
