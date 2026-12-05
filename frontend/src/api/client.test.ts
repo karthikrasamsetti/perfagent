@@ -19,6 +19,13 @@ describe('API client', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: [{ input: 'private-token' }] }), { status: 422 })))
     await expect(requestJson('/api/projects')).rejects.toThrow('Check the form values')
   })
+  it('names the field and the problem from validation errors without echoing the value', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: [
+      { loc: ['body', 'target_url'], msg: 'Value error, Use a full HTTP or HTTPS target URL', input: 'ftp://secret-host' }] }), { status: 422 })))
+    const error = await requestJson('/api/projects').then(() => new Error('resolved'), (cause: Error) => cause)
+    expect(error.message).toBe('Target URL: Use a full HTTP or HTTPS target URL.')
+    expect(error.message).not.toContain('secret-host')
+  })
   it('handles unreadable responses and blocks external API destinations', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>bad gateway</html>', { status: 502 })))
     await expect(requestJson('/api/projects')).rejects.toBeInstanceOf(ApiError)

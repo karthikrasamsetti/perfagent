@@ -81,7 +81,7 @@ def validate_script(content: str, data_filename: str = "", data_content: str = "
         if proc.returncode == 0:
             # inspect prints the parsed config as JSON on success; confirm it parsed.
             scenarios = _scenario_count(proc.stdout)
-            extra = f" ({scenarios} scenario(s) detected)" if scenarios else ""
+            extra = f" ({scenarios} scenario{'s' if scenarios != 1 else ''} detected)" if scenarios else ""
             return {
                 "ok": True, "status": "valid",
                 "message": f"Script is valid — it parsed and its configuration is sound{extra}.",

@@ -97,6 +97,7 @@ return <>
 <input type={"date"} id={"sdTo"} onChange={handlers.h85} />
 </div>
 </div>
+<p className="field-error" id="sdDateProblem" role="alert" />
 <div className={"btnrow"}>
 <button className={"btn ghost sm"} onClick={handlers.h86}>
 {"Clear filters"}

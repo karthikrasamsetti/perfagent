@@ -203,8 +203,8 @@ export function LandingPage({ page, loginHandoff }: {
             <li><strong>You get</strong><span>Whether your site handles its busiest time, where it starts to slow down, which requests are slowest, and what to test next, in a report you can forward.</span></li>
           </ol>
           <div className="public-actions">
-            <a className="public-primary" href="/guided">Start a guided test <span aria-hidden="true">↗</span></a>
-            <Link className="public-secondary" to="/sign-up">Ask for a health check <span aria-hidden="true">↗</span></Link>
+            <a className="public-primary" href="/guided">Start a guided health check <span aria-hidden="true">↗</span></a>
+            <a className="public-secondary" href="/demo?view=report">See a sample health report <span aria-hidden="true">↗</span></a>
           </div>
         </section>
         <section className="public-budget public-width" aria-labelledby="public-budget-title">

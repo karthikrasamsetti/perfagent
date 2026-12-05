@@ -296,3 +296,62 @@ def test_managed_grants_scope_lists_and_direct_resource_access(setup, monkeypatc
     assert len(calls) == 1
     assert calls[0][0] == settings.perfagent_managed_k6_image
     assert client.post(f"/api/scripts/{script_id}/run", headers=editor).status_code == 403
+
+
+def test_delete_project_removes_its_tests_runs_and_reports(setup):
+    client, engine, _, _, _ = setup
+    doomed, kept = project(client, 'Commerce'), project(client, 'Payments')
+    script = {'filename': 'checkout.js', 'content': 'export default function(){}'}
+    first = client.post('/api/scripts/upload', json={**script, 'project_id': doomed['project_id'], 'test_name': 'Checkout'}).json()
+    other = client.post('/api/scripts/upload', json={**script, 'project_id': kept['project_id'], 'test_name': 'Pay'}).json()
+    with Session(engine) as s:
+        s.add(RunResultRow(id='doomed-run', plan_id=first['plan_id'], requests=5, verdict='pass', report_json='{}'))
+        s.add(RunResultRow(id='kept-run', plan_id=other['plan_id'], requests=5, verdict='pass', report_json='{}'))
+        s.commit()
+
+    response = client.delete('/api/projects/' + doomed['project_id'])
+    assert response.status_code == 200, response.text
+    assert response.json() == {'deleted': doomed['project_id'], 'name': 'Commerce', 'tests': 1}
+    assert [p['project_id'] for p in client.get('/api/projects').json()['projects']] == [kept['project_id']]
+    assert client.get('/api/plans/' + first['plan_id']).status_code == 404
+    assert client.get('/api/runs/doomed-run/saved-report').status_code == 404
+    assert client.get('/api/runs/kept-run/saved-report').status_code == 200
+    assert client.get('/api/plans/plan').status_code == 200  # tests outside the project stay
+    assert [p['plan_id'] for p in client.get('/api/plans?project_id=' + kept['project_id']).json()['plans']] == [other['plan_id']]
+    with Session(engine) as s:
+        assert s.get(ProjectRow, doomed['project_id']) is None
+        assert s.query(PlanRow).filter(PlanRow.project_id == doomed['project_id']).count() == 0
+    events = client.get('/api/audit').json()['events']
+    assert any(e['action'] == 'project.deleted' and 'Commerce' in e['summary'] and '1 test' in e['summary'] for e in events)
+    assert client.delete('/api/projects/' + doomed['project_id']).status_code == 404
+
+
+def test_delete_project_waits_for_a_run_in_progress(setup):
+    import time
+    from perfagent.db.models import RunCheckpointRow
+    client, engine, _, _, _ = setup
+    busy = project(client, 'Busy')
+    uploaded = client.post('/api/scripts/upload', json={'project_id': busy['project_id'], 'test_name': 'Load',
+                                                        'filename': 'load.js', 'content': 'export default function(){}'}).json()
+    with Session(engine) as s:
+        s.add(RunCheckpointRow(run_id='live', script_id=uploaded['script_id'], updated_at=time.time(), payload_json='{}'))
+        s.commit()
+    response = client.delete('/api/projects/' + busy['project_id'])
+    assert response.status_code == 409
+    assert 'in progress' in response.json()['detail']
+    assert client.get('/api/plans/' + uploaded['plan_id']).status_code == 200
+
+
+def test_readiness_reads_the_load_an_imported_script_sets(setup):
+    client, _, _, _, _ = setup
+    content = ("import http from 'k6/http';\nexport const options = { vus: 3, duration: '30s' };\n"
+               "export default function () { http.get('http://fixture.test/'); }\n")
+    uploaded = client.post('/api/scripts/upload', json={'test_name': 'Imported', 'filename': 'imported.js', 'content': content})
+    assert uploaded.status_code == 200, uploaded.text
+    execution = client.get('/api/scripts/' + uploaded.json()['script_id'] + '/readiness').json()['execution']
+    assert execution['load_source'] == 'script'
+    assert (execution['duration_seconds'], execution['peak_users']) == (30, 3)
+    silent = client.post('/api/scripts/upload', json={'test_name': 'Bare', 'filename': 'bare.js',
+                                                      'content': 'export default function(){}'}).json()
+    bare = client.get('/api/scripts/' + silent['script_id'] + '/readiness').json()['execution']
+    assert bare['load_source'] == 'script' and bare['duration_seconds'] is None and bare['peak_users'] is None
