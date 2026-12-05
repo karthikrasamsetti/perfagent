@@ -54,6 +54,7 @@ _QUERY_SCOPED = {
 _PROJECT_ROUTES = {
     ("GET", "/api/projects/{project_id}/dashboard"): ("project_id", "viewer"),
     ("PUT", "/api/projects/{project_id}"): ("project_id", "editor"),
+    ("DELETE", "/api/projects/{project_id}"): ("project_id", "editor"),
     ("GET", "/api/plans/{plan_id}"): ("plan_id", "editor"),
     ("GET", "/api/plans/{plan_id}/workloads"): ("plan_id", "viewer"),
     ("POST", "/api/plans/{plan_id}/workloads"): ("plan_id", "editor"),

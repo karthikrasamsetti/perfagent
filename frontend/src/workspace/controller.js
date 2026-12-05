@@ -15,6 +15,7 @@ import { hasRunCharts, renderRunCharts } from './runCharts'
 import { journeyRouteOptions, normalizedJourneyWeights } from './journeyWeights'
 import { analyzePlan, sortFindings } from './reviewModel'
 import { TEST_INTENTS, intentQuestion, intentTemplateText, isReplaceableRequirementText, isTestIntent } from './testIntents'
+import { workspaceTabTitle, cleanValidationLog, countLabel, dateRangeProblem, durationLabel, localDay, runOptionLabel, scriptLoadSummary, testOptionLabels } from './wording'
 
 let projects=[],currentProject=null,editingProjectId=null,newTestName='',importAfterProject=false,savedWorkloads=[];
 let currentPlanId=null, currentScriptId=null, currentDataFileId=null, currentRunId=null, pollTimer=null;
@@ -35,6 +36,7 @@ export function updateTestFocus(n){
   // The page header names the test, its project and target; no separate banner repeats it.
   if(document.getElementById('view-create')?.classList.contains('show')){
     document.getElementById('viewTitle').textContent=(title||(n===1?'New test':'Test workspace'))+(n===5?' · Report':'');
+    syncTabTitle();
     document.getElementById('viewSub').textContent=[currentProject?.name,target].filter(Boolean).join(' · ')||
       'Describe, review, verify, and run your workload.';
   }
@@ -140,7 +142,9 @@ function goStep(n){
   closeMobNav();
   const mt=(typeof VIEW_META!=='undefined')?VIEW_META.create:null;
   if(mt){ document.getElementById('viewTitle').textContent=mt[0]; document.getElementById('viewSub').textContent=mt[1]; }
+  syncTabTitle();
   if(n===5){document.getElementById('viewTitle').textContent=reportContext?.testName?reportContext.testName+' - report':'Performance report';document.getElementById('viewSub').textContent='Measured results, thresholds and workload comparisons';}
+  syncTabTitle();
   for(let i=1;i<=5;i++){
     document.getElementById('panel'+i).classList.toggle('show', i===n);
   }
@@ -2260,7 +2264,7 @@ async function gitBrowse(){
     gitScan=await gitPost('/api/git/scan', src);
     const nTests=gitScan.frameworks.reduce((a,f)=>a+f.tests.length,0);
     st.className='statusline ok';
-    st.textContent=`Commit ${gitScan.commit.slice(0,8)} on ${gitScan.branch}: ${gitScan.frameworks.length} PerfAgent framework(s), ${nTests} test(s), ${gitScan.other_scripts.length} other script(s).`
+    st.textContent=`Commit ${gitScan.commit.slice(0,8)} on ${gitScan.branch}: ${countLabel(gitScan.frameworks.length,'PerfAgent framework')}, ${countLabel(nTests,'test')}, ${countLabel(gitScan.other_scripts.length,'other script')}.`
       +(gitScan.truncated?' Large repository: only part of it was scanned.':'');
     renderGitScan();
   }catch(e){ st.className='statusline err'; st.textContent='Error: '+e.message; }
@@ -2338,7 +2342,7 @@ async function importWholeFramework(fi){
       if(await gitImport(fi,ti))imported++;else failed++;
     }
     await loadProjects();showView('history');
-    if(failed)showError('Imported '+imported+' tests; '+failed+' tests need attention. Reopen Git import to inspect them.');
+    if(failed)showError('Imported '+countLabel(imported,'test')+'; '+countLabel(failed,'test')+(failed===1?' needs':' need')+' attention. Reopen Git import to inspect them.');
   }catch(e){showError(e.message);}
 }
 async function gitViewScript(i){
@@ -2796,7 +2800,7 @@ async function loadTrend(planId){
     if(reportContext?.planId!==pid||reportContext.workloadVersion!==version)return;
     const pts=j.points||[];
     if(pts.length<2){ document.getElementById('trendNote').textContent='Run this plan again to see a trend across runs.'; }
-    else { document.getElementById('trendNote').textContent='p95 latency (amber) · error % (red) across the last '+pts.length+' runs'; }
+    else { document.getElementById('trendNote').textContent='p95 latency (amber) · error % (red) across the last '+countLabel(pts.length,'run'); }
     _lineChart(c,[
       {data:pts.map((p,i)=>({x:i,y:p.p95_ms})),         color:'#9a6412'},
       {data:pts.map((p,i)=>({x:i,y:(p.error_rate||0)*100})), color:'#b4342b'},
@@ -3238,7 +3242,7 @@ let dashboardRequest=0, dashboardRuns=[], reportContext=null, runStarting=false,
 const SD_COLS=[
   ['created_at','When'],['test_name','Test'],['script_name','Script'],['endpoint_summary','Endpoints'],['target','Target'],['verdict','Verdict'],
   ['requests','Requests'],['error_rate','Errors'],['p95_ms','p95'],['p99_ms','p99'],
-  ['avg_ms','Avg'],['rps','RPS'],['environment','Environment'],['release_label','Release'],['mode','Mode'],['run_id','Run'],
+  ['avg_ms','Avg'],['rps','RPS'],['environment','Environment'],['release_label','Release'],['mode','Mode'],
 ];
 function sdFmt(k,v){
   if(v===null||v===undefined) return '';
@@ -3348,7 +3352,7 @@ export function refreshDashboardTrend(){
   const caption=document.getElementById('sdTrendCaption');
   canvas.setAttribute('aria-label',label+' across matching runs');
   _lineChart(canvas,[{data:points,color}],{height:canvas.clientHeight});
-  const isoDate=value=>value?new Date(value).toLocaleDateString():null;
+  const isoDate=value=>value?new Date(asUtc(value)).toLocaleDateString():null;
   const first=isoDate(points[0]?.run.t), last=isoDate(points.at(-1)?.run.t);
   caption.textContent=points.length
     ? points.length+' of '+count+' recent runs with measurements'+(first&&last?' · '+first+' to '+last:'')
@@ -3448,7 +3452,11 @@ async function loadStakeholder(offset=0,background=false){
   targetField.disabled=role==='viewer';
   if(targetField.disabled) targetField.value='';
   const from=document.getElementById('sdFrom').value,to=document.getElementById('sdTo').value;
-  if(from&&to&&from>to){if(!background)showError('From date must be before the through date.');return;}
+  const dateProblem=dateRangeProblem(from,to,localDay());
+  const dateMessage=document.getElementById('sdDateProblem');
+  if(dateMessage)dateMessage.textContent=dateProblem;
+  ['sdFrom','sdTo'].forEach(id=>{if(dateProblem)document.getElementById(id).setAttribute('aria-invalid','true');else document.getElementById(id).removeAttribute('aria-invalid');});
+  if(dateProblem){document.getElementById('sdActiveScope').textContent=dateProblem;return;}
   const request=++dashboardRequest;
   dashboardPending=true;
   dashboardOffset=offset;
@@ -3483,7 +3491,7 @@ async function loadStakeholder(offset=0,background=false){
     runs=j.runs||[];
     overview=j.overview||null;
     const total=j.total??runs.length;
-    document.getElementById('sdPage').textContent=total?(offset+1)+' - '+(offset+runs.length)+' of '+total+' runs':'No matching runs';
+    document.getElementById('sdPage').textContent=total?(offset+1)+' - '+(offset+runs.length)+' of '+countLabel(total,'run'):'No matching runs';
     document.getElementById('sdPrev').disabled=offset===0;
     document.getElementById('sdNext').disabled=offset+runs.length>=total;
   }catch(e){
@@ -3520,7 +3528,7 @@ async function loadStakeholder(offset=0,background=false){
     empty.style.display='none';
     body.innerHTML = runs.map(r=>'<tr>'+cols.map(([k])=>
       '<td>'+(k==='verdict'?sdVerdict(r[k]):esc(sdFmt(k,r[k])))+'</td>').join('')+
-      '<td><button class="btn ghost sm" data-report-id="'+esc(r.run_id)+'" '+(r.has_report===false?'disabled':'')+'>Open report</button></td></tr>').join('');
+      '<td><button class="btn ghost sm" data-report-id="'+esc(r.run_id)+'" title="Run ID '+esc(r.run_id)+'" '+(r.has_report===false?'disabled':'')+'>Open report</button></td></tr>').join('');
     body.querySelectorAll('[data-report-id]').forEach(button=>{
       button.addEventListener('click',async()=>{
         button.disabled=true; button.textContent='Opening…';
@@ -3613,7 +3621,7 @@ function populateRunComparison(baseline='',candidate=''){
   baseline=baseline||comparisonRuns.find(run=>run.run_id!==candidate)?.run_id||'';
   ['sdCompareA','sdCompareB'].forEach((id,index)=>{
     const el=document.getElementById(id);
-    el.innerHTML='<option value="">Select a run</option>'+comparisonRuns.map(r=>'<option value="'+esc(r.run_id)+'">'+esc((r.test_name||r.script_name||'Test')+' | '+(r.release_label||r.mode||'full')+' | '+new Date(r.created_at).toLocaleString()+' | '+r.run_id.slice(0,8))+'</option>').join('');
+    el.innerHTML='<option value="">Select a run</option>'+comparisonRuns.map(r=>'<option value="'+esc(r.run_id)+'" title="Run ID '+esc(r.run_id)+'">'+esc(runOptionLabel(r))+'</option>').join('');
     el.value=[baseline,candidate][index];
   });
   renderRunComparison();
@@ -3633,10 +3641,10 @@ function renderRunComparison(){
   const b=comparisonRuns.find(r=>r.run_id===document.getElementById('sdCompareB').value);
   link.hidden=!a||!b||a.run_id===b.run_id;
   document.getElementById('runComparisonSwap').disabled=link.hidden;
-  if(link.hidden){host.textContent='Select two different runs to compare.';return;}
+  if(link.hidden){host.textContent=comparisonRuns.length<2?'':'Select two different runs to compare.';return;}
   link.href=comparisonPath(a.run_id,b.run_id);
   const compareCard=(run,label)=>'<section><h3>'+label+'</h3><strong>'+esc(run.test_name||run.script_name||'Saved run')+'</strong>'+
-    '<p>'+esc([run.release_label,run.environment,new Date(run.created_at).toLocaleString()].filter(Boolean).join(' · '))+'</p>'+
+    '<p>'+esc([run.release_label,run.environment,new Date(asUtc(run.created_at)).toLocaleString()].filter(Boolean).join(' · '))+'</p>'+
     sdVerdict(run.verdict)+'</section>';
   const cards='<div class="comparison-run-cards">'+compareCard(a,'Baseline')+compareCard(b,'Candidate')+'</div>';
   const reportLink=(run,label)=>run.has_report===false?'':'<a href="'+esc(projectPath()+'/runs/'+encodeURIComponent(run.run_id))+'">'+label+'</a>';
@@ -3803,7 +3811,7 @@ async function loadRuns(background=false){
     const badge=(v)=>{const m={pass:['pass','PASS'],fail:['fail','FAIL'],inconclusive:['na','INCONCLUSIVE']}[v]||['ghost',(v||'?').toUpperCase()];
       return '<span class="pill '+m[0]+'">'+m[1]+'</span>';};
     loading.body.innerHTML=(j.runs||[]).map(r=>
-      `<tr><td>${new Date(r.created_at).toLocaleString()}</td>`+
+      `<tr><td>${new Date(asUtc(r.created_at)).toLocaleString()}</td>`+
       `<td>${badge(r.verdict)}</td>`+
       `<td>${esc(r.target||'')}</td><td><b>${esc(r.test_name||r.goal||'Unnamed test')}</b><br>${esc(r.script_name||'Not recorded')}<br><span class="muted">${esc(r.mode||'full')} | ${esc(r.endpoint_summary||'')}</span></td>`+
       `<td>${(r.requests||0).toLocaleString()}</td>`+
@@ -3819,7 +3827,7 @@ async function loadRuns(background=false){
 async function openSavedReport(id){
   try{
     const r=await fetch(`/api/runs/${id}/saved-report`); const j=await r.json();
-    if(!r.ok){ alert('Could not open report: '+(j.detail||'not found')); return; }
+    if(!r.ok){ showError(j.detail||'This report could not be opened.'); return; }
     renderReport({...j,saved_result_id:id});
     goStep(5);
   }catch(e){ alert('Error opening report: '+e.message); }
@@ -3882,7 +3890,7 @@ async function loadPlans(background=false){
     return;
   }
   loading.body.innerHTML=j.plans.map(p=>
-    `<tr class="histrow"><td>${new Date(p.created_at).toLocaleString()}</td><td>${esc(p.target)}</td>
+    `<tr class="histrow"><td>${new Date(asUtc(p.created_at)).toLocaleString()}</td><td>${esc(p.target)}</td>
      <td>${esc(p.goal||'')}</td><td>${p.script_count}</td>
      <td><button class="btn ghost sm" onclick="openPlan('${p.plan_id}')">Open</button></td></tr>`).join('');
   }catch(e){
@@ -3914,8 +3922,8 @@ function renderProjectTests(plans){
     const query=search.value.trim().toLowerCase();
     const matches=plans.filter(plan=>[plan.test_name,plan.goal,plan.target]
       .some(value=>String(value||'').toLowerCase().includes(query)));
-    status.textContent=!plans.length?'No saved tests yet. Create a test or import from Git.':
-      matches.length+' of '+plans.length+' saved tests';
+    status.textContent=!plans.length?'':
+      matches.length+' of '+countLabel(plans.length,'saved test');
     body.innerHTML=matches.map(plan=>'<tr><td><strong>'+esc(plan.test_name||plan.goal||'Saved test')+
       '</strong><span class="project-test-target">'+esc(plan.target||'')+'</span>'+
       (plan.origin==='imported_result'?'<small>Imported k6 result · report only, no request plan</small>':
@@ -4289,6 +4297,7 @@ export async function assistScript(action){
   }catch(e){out.textContent=e.message;}
 }
 
+let validationFailedFor=null;
 async function doValidate(){
   const button=document.getElementById('validateBtn');
   if(button.disabled) return;
@@ -4301,21 +4310,27 @@ async function doValidate(){
     const r=await fetch(`/api/scripts/${currentScriptId}/validate`,{method:'POST'});
     const j=await r.json();
     if(!r.ok) throw new Error(j.detail||j.message||'Script validation failed');
+    const wasBlocked=validationFailedFor===currentScriptId;
+    validationFailedFor=j.ok||j.status==='k6_missing'?null:currentScriptId;
+    if(validationFailedFor){if(document.getElementById('readinessResult').style.display!=='none')checkReadiness();}
+    else if(wasBlocked&&!pollTimer){document.getElementById('runBtn').disabled=false;if(document.getElementById('readinessResult').style.display!=='none')checkReadiness();}
     if(j.ok){
       el.className='note ok';
       el.innerHTML='<b>Syntax and configuration are valid.</b> No traffic was sent.';
     } else if(j.status==='k6_missing'){
       el.className='note warn'; el.textContent=j.message;
     } else {
-      el.className='note err';
-      el.innerHTML='<b>Script failed validation.</b> Fix this before a full run:<br><pre style="margin:6px 0 0;max-height:160px;font-size:11px">'+esc(j.detail||j.message)+'</pre>';
+      el.className='note err validation-failure';el.style.display='block';
+      el.innerHTML='<p><b>Script failed validation.</b> Fix this before a full run.</p><pre class="validation-log">'+esc(cleanValidationLog(j.detail||j.message))+'</pre>';
       const help=document.createElement('button');
       help.className='btn ghost sm';help.textContent='Explain validation error';
       help.onclick=async()=>{
         help.disabled=true;
         try{
           const result=await requestJson('/api/validation/explain',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({errors:[j.detail||j.message]})});
-          help.replaceWith(document.createTextNode(result.items.map(item=>[item.explanation,item.suggested_fix].filter(Boolean).join(' ')).join(' ')));
+          const explanation=document.createElement('p');explanation.className='validation-explanation';
+          explanation.textContent=result.items.map(item=>[item.explanation,item.suggested_fix].filter(Boolean).join(' ')).join(' ');
+          help.replaceWith(explanation);
         }catch(error){help.disabled=false;help.textContent=error.message+' · Retry';}
       };
       el.append(help);
@@ -4355,6 +4370,7 @@ export async function updateVerifyExecution(){
       [execution.arrival_rate?'Preallocated VUs':'Peak VUs',generated?execution.peak_users:null],
       ['Target throughput',generated&&execution.target_request_rate?execution.target_request_rate+' req/s':null],
       ['Planned iterations',generated?execution.planned_iterations:null],
+      ['Workload set by the script',!generated&&execution.load_source==='script'?scriptLoadSummary(execution).replace(/ \(set by the script\)$/,''):null],
     ].filter(([,value])=>value!==null&&value!==undefined&&value!=='');
     summary.innerHTML=label.map(([name,value])=>'<div><dt>'+name+'</dt><dd>'+esc(value)+'</dd></div>').join('');
     summary.hidden=false;
@@ -4409,7 +4425,7 @@ async function doPreflight(){
         const requests=journey.requests.map((request,index)=>
           '<li>'+esc((request.method||'Request')+' '+(index+1)+' · '+(request.status||'No HTTP response'))+'</li>');
         const checks=journey.checks.map(check=>'<li>'+esc(check.name)+' · '+(check.ok?'Passed':'Failed')+'</li>');
-        return '<details'+(journey.ok?'':' open')+'><summary>'+esc(journey.name.replaceAll('_',' '))+' · '+
+        return '<details'+(journey.ok?'':' open')+'><summary>'+esc(journeyDisplayName(journey.name))+' · '+
           (journey.ok?'Passed':'Needs review')+'</summary>'+
           (journey.completed?'':'<p>Journey did not complete.</p>')+
           '<ul>'+requests.concat(checks).join('')+'</ul></details>';
@@ -4429,6 +4445,15 @@ async function doPreflight(){
     if(currentScriptId===scriptId) setWorkflowBusy(button,false);
     else button.removeAttribute('aria-busy');
   }
+}
+
+/** The script names journeys by a key (lower case, symbols removed); show the plan's own name. */
+function journeyDisplayName(key){
+  const scenarios=planModel?.scenarios||[];
+  // Same rule as scenario_key() in the k6 renderer: runs of non-word characters become _, trimmed, lower case.
+  const asKey=(name,index)=>{ let key=String(name||'').trim().replace(/[^\p{L}\p{N}_]+/gu,'_').replace(/^_+|_+$/g,'')||('scenario_'+index); if(/^\d/.test(key))key='_'+key; return key.toLowerCase(); };
+  const match=scenarios.find((scenario,index)=>asKey(scenario.name,index)===String(key).toLowerCase());
+  return match?match.name:String(key).replaceAll('_',' ');
 }
 
 /* ---------- live chart ---------- */
@@ -4464,6 +4489,9 @@ export function drawChart(){
   }
 }
 
+/** The browser tab names the page, like the heading. */
+function syncTabTitle(){ document.title=workspaceTabTitle(document.getElementById('viewTitle')?.textContent||''); }
+
 /* ---------- sidebar navigation ---------- */
 const VIEW_META={
   home:['Home','Plan, verify, and compare performance tests'],
@@ -4472,11 +4500,11 @@ const VIEW_META={
   create:['Test workspace','Describe, review, verify, and run your workload.'],
   dashboard:['Performance dashboard','Review workload trends, verdicts, and run comparisons.'],
   history:['Tests','Every test in this project, its latest result, and its Git framework.'],
-  monitoring:['Monitoring','Your Grafana, Datadog and other dashboards in one place'],
+  monitoring:['Monitoring','Keep your service dashboards close to your performance test results.'],
   activity:['Activity','Audit log and AI call traces'],
   'external-run':['Pipeline run','Where it ran, its progress and its report'],
   runs:['Runs','Every local and CI run in this project'],
-  integrations:['Integrations','Connect Git repositories and receive CI results'],
+  integrations:['Integrations','Choose where k6 runs and how its results reach PerfAgent.'],
 };
 export function openHomeAction(action){
   if(!currentProject){
@@ -4513,7 +4541,9 @@ function markNavigation(view){
   });
 }
 export function showView(v,comparison=false){
-  if(['dashboard','history','runs'].includes(v)&&!currentProject){showError('Open a project first.');v='projects';}
+  // A message shown before this navigation does not follow the user to the next page.
+  if(Date.now()-noticeShownAt>400)document.getElementById('appNotice').style.display='none';
+  if(['dashboard','history','runs'].includes(v)&&!currentProject){showError('Open a project first to see its '+{dashboard:'dashboard',history:'tests',runs:'runs'}[v]+'.');v='projects';}
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('show', s.id==='view-'+v));
   window.dispatchEvent(new Event('perfagent:verify-execution'));
   syncRunnerPicker();
@@ -4531,6 +4561,7 @@ export function showView(v,comparison=false){
   }
   if(!comparison){comparisonRequest++;comparisonSelection++;}
   document.getElementById('viewTitle').textContent=m[0];
+  syncTabTitle();
   document.getElementById('viewSub').textContent=m[1];
   if(v==='projects')loadProjects();
   if(v==='dashboard'){loadProjectSummary();if(!comparison){loadDashboardTests();loadStakeholder();}}
@@ -4841,13 +4872,14 @@ function selectProject(id){
 }
 export function openProjectSettings(){
   if(currentProject)editProject(currentProject);
-  else {showView('projects');document.getElementById('projectSearch')?.focus();}
+  else {showError('Open a project first to change its settings.');showView('projects');document.getElementById('projectSearch')?.focus();}
 }
 function editProject(project=null){
   editingProjectId=project?.project_id||null;showView('projects');
   if(project){
     markNavigation('settings');
     document.getElementById('viewTitle').textContent='Project settings';
+    syncTabTitle();
     document.getElementById('viewSub').textContent=project.name+' · site, environment, Git and CI settings, presets';
   }
   document.getElementById('view-projects').classList.toggle('project-settings-view',Boolean(project));
@@ -4929,7 +4961,7 @@ function startNamedTest(){
   setMode(preferredDescribeMode());goStep(1);
 }
 function startProjectImport(mode){
-  if(!currentProject){showError('Create or open the destination project first.');showView('projects');return;}
+  if(!currentProject){showError('Open a project first to import a '+(mode==='git'?'Git repository':'script')+' into it.');showView('projects');return;}
   if(pollTimer){showError('Wait for the current run to finish before importing a test.');return;}
   newTestName='';currentPlanId=null;currentScriptId=null;planModel=null;currentDataFileId=null;_scriptEdited=false;
   document.querySelector('#panel1 > .card > h2').textContent=mode==='script'?'Import an existing script':'Import or synchronize a Git framework';
@@ -4950,13 +4982,13 @@ async function loadProjectSummary(background=false){
   if(summary.dataset.projectId!==project.project_id)summary.textContent='';
   summary.dataset.projectId=project.project_id;
   try{const j=await projectApi('/api/projects/'+project.project_id+'/dashboard'),s=j.summary;
-    if(currentProject?.project_id===project.project_id)summary.textContent=project.name+' · '+s.tests+' tests · '+s.runs+' runs · '+Number(s.requests).toLocaleString()+' requests · k6 pass rate '+(s.pass_rate==null?'unavailable':s.pass_rate+'%');}
+    if(currentProject?.project_id===project.project_id)summary.textContent=project.name+' · '+countLabel(s.tests,'test')+' · '+countLabel(s.runs,'run')+' · '+Number(s.requests).toLocaleString()+' requests · k6 pass rate '+(s.pass_rate==null?'unavailable':s.pass_rate+'%');}
   catch(e){if(!background&&currentProject?.project_id===project.project_id)summary.textContent=e.message;}
 }
 async function loadAdminOverview(){
   const host=document.getElementById('adminOverview');host.textContent='Loading all-project overview…';
   try{const j=await projectApi('/api/admin/dashboard',{headers:{'X-Perfagent-Admin':document.getElementById('adminToken').value}});
-    host.innerHTML='<p>'+j.summary.tests+' tests · '+j.summary.runs+' runs · '+Number(j.summary.requests).toLocaleString()+' requests</p><div class="table-scroll"><table><thead><tr><th>Project</th><th>Tests</th><th>Runs</th><th>Requests</th><th>Pass rate</th></tr></thead><tbody>'+j.projects.map(p=>'<tr><td>'+esc(p.name)+'</td><td>'+p.tests+'</td><td>'+p.runs+'</td><td>'+p.requests+'</td><td>'+(p.pass_rate==null?'Unavailable':p.pass_rate+'%')+'</td></tr>').join('')+'</tbody></table></div>';
+    host.innerHTML='<p>'+countLabel(j.summary.tests,'test')+' · '+countLabel(j.summary.runs,'run')+' · '+Number(j.summary.requests).toLocaleString()+' requests</p><div class="table-scroll"><table><thead><tr><th>Project</th><th>Tests</th><th>Runs</th><th>Requests</th><th>Pass rate</th></tr></thead><tbody>'+j.projects.map(p=>'<tr><td>'+esc(p.name)+'</td><td>'+p.tests+'</td><td>'+p.runs+'</td><td>'+p.requests+'</td><td>'+(p.pass_rate==null?'Unavailable':p.pass_rate+'%')+'</td></tr>').join('')+'</tbody></table></div>';
   }catch(e){host.textContent=e.message;}
 }
 async function loadWorkloadProfiles(){
@@ -4986,12 +5018,16 @@ async function loadDashboardTests(){
   try{
     const response=await fetch('/api/plans?project_id='+encodeURIComponent(currentProject.project_id));if(!response.ok)throw Error('Test list could not be loaded.');
     const j=await response.json(),select=document.getElementById('sdTest'),selected=select.value;
-    select.innerHTML='<option value="">All tests</option>'+(j.plans||[]).map(p=>'<option value="'+esc(p.plan_id)+'">'+esc((p.test_name||p.goal||'Test')+' | '+p.plan_id.slice(0,8))+'</option>').join('');
+    const labels=testOptionLabels(j.plans||[]);
+    select.innerHTML='<option value="">All tests</option>'+(j.plans||[]).map((p,index)=>'<option value="'+esc(p.plan_id)+'" title="Test ID '+esc(p.plan_id)+'">'+esc(labels[index])+'</option>').join('');
     select.value=selected;
   }catch(e){showError(e.message);}
 }
+let noticeShownAt=0;
 function showError(message){
+  noticeShownAt=Date.now();
   document.getElementById('appNoticeText').textContent=message;
+  document.getElementById('appNotice').className='note err';
   document.getElementById('appNotice').style.display='flex';
 }
 function getSelectedBaseline(){try{return localStorage.getItem('perfagent.baseline')||null;}catch(e){return null;}}
@@ -5045,11 +5081,13 @@ async function checkReadiness(){
     await ensureScriptId();if(!currentScriptId)throw Error('Generate or import a script first.');
     const r=await fetch('/api/scripts/'+encodeURIComponent(currentScriptId)+'/readiness'),j=await r.json();if(!r.ok)throw Error(j.detail||'Readiness check failed.');
     const x=j.execution;
-    el.className=j.checks.every(c=>c.ok)?'note ok':'note warn';
-    el.innerHTML='<b>Before you run</b><ul>'+j.checks.map(c=>'<li>'+esc(c.name)+': '+(c.ok?'Ready':'Review')+' — '+esc(c.detail)+'</li>').join('')+'</ul><p>'+
-      (x.generated&&!x.script_edited&&x.executor?esc(x.executor)+' · ':'')+esc(x.duration_seconds)+' seconds'+
-      (x.planned_iterations!=null&&!x.script_edited?' max · '+esc(x.planned_iterations)+' planned iterations':'')+
-      ' · '+esc(x.peak_users)+(x.executor==='ramping-arrival-rate'?' preallocated VUs':' peak users')+
+    const checks=validationFailedFor&&validationFailedFor===currentScriptId?[{name:'Script syntax',ok:false,detail:'Validation failed. Fix the script, then validate it again.'},...j.checks]:j.checks;
+    el.className=checks.every(c=>c.ok)?'note ok':'note warn';
+    el.innerHTML='<b>Before you run</b><ul>'+checks.map(c=>'<li>'+esc(c.name)+': '+(c.ok?'Ready':'Review')+' — '+esc(c.detail)+'</li>').join('')+'</ul><p>'+
+      (x.load_source==='script'?esc(scriptLoadSummary(x)):
+      (x.generated&&!x.script_edited&&x.executor?esc(x.executor)+' · ':'')+esc(durationLabel(x.duration_seconds))+
+      (x.planned_iterations!=null&&!x.script_edited?' max · '+esc(countLabel(x.planned_iterations,'planned iteration')):'')+
+      ' · '+esc(x.executor==='ramping-arrival-rate'?countLabel(x.peak_users,'preallocated VU'):countLabel(x.peak_users,'peak user')))+
       (x.arrival_rate?' · '+esc(formatJourneyRate(x.arrival_rate))+' journey starts/s':'')+
       (x.target_request_rate?' · '+esc(x.target_request_rate)+' target HTTP requests/s':'')+
       '</p>';
@@ -5797,6 +5835,10 @@ export async function applyRoute(path){
         if(pollTimer)throw Error('A test is still running. Finish or stop it before switching projects.');
         selectProject(route.projectId);
       }
+    }else if(!currentProject&&document.documentElement.dataset.demo==='true'){
+      // The sample workspace opens its sample project so every page has something to show.
+      await loadProjects();
+      if(projects.length)selectProject(projects[0].project_id);
     }
     switch(route.kind){
       case 'home':showView('home');break;

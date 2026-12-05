@@ -1067,6 +1067,24 @@ def load_description(info: LoadInfo) -> str:
     return f"Uses the {info.executor} executor."
 
 
+def script_load(script: str) -> dict:
+    """The load an imported or edited k6 script sets in its own options, for Verify.
+
+    ``duration_seconds`` and ``peak_users`` are None when the script does not state them
+    (k6 then runs one user for one iteration, or the options are computed at run time)."""
+    try:
+        parsed = parse_script(script)
+    except Exception:  # noqa: BLE001 - static reading is best effort; Verify says "set by the script"
+        return {"load_source": "script", "arrival_rate": None, "duration_seconds": None, "peak_users": None,
+                "load_description": "The script sets its own duration and users."}
+    info = read_load(parsed.options, [])
+    if not info.found:
+        return {"load_source": "script", "arrival_rate": None, "duration_seconds": None, "peak_users": None,
+                "load_description": load_description(info)}
+    return {"load_source": "script", "arrival_rate": None, "duration_seconds": info.total or None, "peak_users": info.peak or None,
+            "load_description": load_description(info)}
+
+
 def _seconds_text(seconds: int) -> str:
     if seconds and seconds % 3600 == 0:
         return f"{seconds // 3600}h"

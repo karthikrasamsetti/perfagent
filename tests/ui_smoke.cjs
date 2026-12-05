@@ -114,7 +114,11 @@ async function main(){
   let body={};if(['POST','PUT'].includes(req.method)){let raw='';for await(const chunk of req)raw+=chunk;body=raw?JSON.parse(raw):{};}
   const url=new URL(req.url,'http://localhost'),p=url.pathname;let data={};
   if(p==='/api/projects'){
-   if(req.method==='POST'){data={project_id:'project-new',...body,tests:0};projects.push(data);}else data={projects};
+   if(req.method==='POST'&&body.target_url&&!/^https?:\/\/[^/]/.test(body.target_url)){res.statusCode=422;data={detail:[{type:'value_error',loc:['body','target_url'],msg:'Value error, Use a full HTTP or HTTPS target URL',input:body.target_url}]};}
+   else if(req.method==='POST'){data={project_id:'project-new',...body,tests:0};projects.push(data);}else data={projects};
+  }else if(p==='/api/projects/project-new'&&req.method==='DELETE'){
+   const index=projects.findIndex(item=>item.project_id==='project-new');
+   data={deleted:'project-new',name:projects[index]?.name,tests:0};if(index>=0)projects.splice(index,1);
   }else if(p==='/api/projects/project-a/github-connection'){
    data=savedGitHubToken
      ?{available:false,legacy:false,repository:'org/shop',method:'token',install_url:null}
@@ -258,6 +262,10 @@ async function main(){
   }else if(p==='/api/scripts/script-a/download'){
    res.setHeader('Content-Type','text/plain');res.end('// original report script');return;
   }else if(p==='/api/scripts/script-a/validate'){validationCalls.push(req.method);data={ok:true};}
+  else if(p==='/api/scripts/script-bad/validate')data={ok:false,status:'failed',detail:'time="2026-12-05T10:00:00Z" level=error msg="SyntaxError: file:///private/var/folders/ab/cd/T/tmp1234/imported.js: Unexpected token (3:4)"\nERRO[0000] ../../var/folders/x1/y2/T/perfagent-abc/imported.js:3:4 Unexpected token'};
+  else if(p==='/api/validation/explain')data={items:[{explanation:'Line 3 has a character k6 cannot read, so the script stops before it starts.',suggested_fix:'Close the bracket on line 3 and validate again.'}]};
+  else if(p==='/api/scripts/script-bad/readiness')data={checks:[{name:'Load engine',ok:true,detail:'k6 installed'},{name:'Target',ok:true,detail:'http://fixture.test'}],target:'http://fixture.test',
+    execution:{generated:false,load_source:'script',duration_seconds:30,peak_users:3,arrival_rate:null,load_description:'Keeps 3 virtual users busy for 30s.'},smoke_supported:false,verification:null};
   else if(p==='/api/scripts/script-a/run'){fixtureRunStarts++;data={run_id:'fixture-live',status:'running'};}
   else if(p==='/api/preflight'){preflightCalls.push({method:req.method,body});data={all_ok:true,ok:1,total:1,results:[{method:'GET',path:'/products',status:200,ok:true}]};}
   else if(p==='/api/runs/saved-a'){res.statusCode=404;data={detail:'run not found'};}
@@ -312,7 +320,7 @@ async function main(){
  // Exercise download buttons and fixture responses without writing files to the user's Downloads folder.
  await send('Browser.setDownloadBehavior',{behavior:'deny'});
  async function evaluate(expression){const value=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(value.exceptionDetails)throw Error(value.exceptionDetails.exception?.description||value.exceptionDetails.text);return value.result.value;}
- async function check(name,expression){if(process.env.PERFAGENT_UI_TRACE)console.error(name);checks.push({name,result:await evaluate(expression)});}
+ async function check(name,expression){if(process.env.PERFAGENT_UI_TRACE)console.error(name);const result=await evaluate(expression);if(result!==true)console.error('Check failed: '+name);checks.push({name,result});}
  async function capture(name){
    const directory=process.env.PERFAGENT_SCREENSHOT_DIR;
    if(!directory)return;
