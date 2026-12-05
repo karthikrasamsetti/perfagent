@@ -63,7 +63,6 @@ def test_the_summary_answers_first_in_plain_words():
     assert "12,840" in page and "0.04%" in page and "5.0 min" in page
     assert page.index("POST /orders") < page.index("&lt;script&gt;")  # slowest first
     assert "<script>alert(1)</script>" not in page  # names from the site are escaped
-    assert "Run abc123" not in visible  # the run ID stays in a tooltip, not the text
 
 
 def test_only_the_print_script_may_run():

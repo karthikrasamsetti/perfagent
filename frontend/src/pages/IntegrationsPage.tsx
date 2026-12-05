@@ -56,6 +56,10 @@ export function IntegrationsPage() {
   return (
     <section className="view" id="view-integrations">
       <div className="viewwrap integration-workspace">
+        <header className="workspace-page-heading">
+          <h2>Integrations</h2>
+          <p>Choose where k6 runs and how its results reach PerfAgent.</p>
+        </header>
         <div className="card">
           <label htmlFor="integrationsProject">Project</label>
           <select id="integrationsProject" value={projectId || ''} onChange={event =>

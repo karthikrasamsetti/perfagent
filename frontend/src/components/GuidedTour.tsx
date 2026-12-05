@@ -10,7 +10,7 @@ const stops = [
   { title: 'Describe', path: demoTestPath + '?step=1', target: '#target', detail: 'Enter the target URL here, then add requests and choose how to schedule traffic. You can set a user count or throughput goal.' },
   { title: 'Review plan', path: demoTestPath + '?step=2', target: '#reviewGuideTitle', detail: 'Check what needs attention, then use the section links to review requests, checks, and data before approving.' },
   { title: 'Verify', path: demoTestPath + '?step=3', target: '#verifyTrafficHeading', detail: 'Inspect the k6 script and verify the requests and checks. Use Release or commit to label a candidate for comparison.' },
-  { title: 'Run', path: demoTestPath + '?step=4', target: '#panel4 .live-primary', prefer: 'above', detail: 'This is where live measurements appear after you start a run from Verify. Watch throughput, errors, and latency here.' },
+  { title: 'Run', path: demoTestPath + '?step=4', target: '#panel4 .live-run-header h2', detail: 'This is where live measurements appear after you start a run from Verify. Watch throughput, errors, and latency here.' },
   { title: 'Report', path: demoReportPath, target: '#releaseReadinessTitle', detail: 'Compare the candidate with its baseline and check the release verdict. Scroll farther down for k6 thresholds, timelines, and endpoint results.' },
   { title: 'Dashboard', path: demoProjectPath + '/dashboard', target: '.dashboard-heading h2', detail: 'Filter historical runs by test or environment. Inspect trends and open individual reports for evidence.' },
 ]
@@ -41,30 +41,16 @@ export function GuidedTour() {
     heading.current?.focus()
   }
 
-  const touring = document.documentElement.dataset.tour === 'true'
-
   useEffect(() => {
-    if (touring) return
     try {
       if (!localStorage.getItem(preferenceKey)) open()
     } catch { /* Help remains available without storage. */ }
-    // Back from the tour can restore this page from the browser cache with the dialog still open.
-    const closeRestored = (event: PageTransitionEvent) => { if (event.persisted && dialog.current?.open) dialog.current.close() }
-    window.addEventListener('pageshow', closeRestored)
-    return () => window.removeEventListener('pageshow', closeRestored)
-  }, [touring])
+  }, [])
 
   return <>
-    <button id="guided-tour-help" className="btn ghost sm header-help" type="button" ref={trigger}
-      onClick={() => {
-        // During the tour, Help brings the tour card back into view instead of restarting it.
-        if (touring) {
-          document.querySelector('.guided-tour-highlight')?.scrollIntoView({ block: 'center', behavior: 'instant' })
-          document.getElementById('tour-title')?.focus()
-        } else open()
-      }}
-      aria-haspopup={touring ? undefined : 'dialog'} title={touring ? 'Help: show the tour step' : 'Help: take the guided tour'}><Icon name="help" /><span>Help</span><span className="tour-help-label sr-only"> and guided tour</span></button>
-    {!touring && <dialog ref={dialog} className="guided-tour" aria-labelledby="tour-title" onClose={() => {
+    <button id="guided-tour-help" className="btn ghost sm header-help" type="button" ref={trigger} onClick={open}
+      aria-haspopup="dialog" title="Help: take the guided tour"><Icon name="help" /><span>Help</span><span className="tour-help-label sr-only"> and guided tour</span></button>
+    <dialog ref={dialog} className="guided-tour" aria-labelledby="tour-title" onClose={() => {
       markSeen()
       trigger.current?.focus()
     }}>
@@ -76,12 +62,11 @@ export function GuidedTour() {
           <button type="button" className="btn sm" onClick={() => {
             markSeen()
             const start = new URL(tourPath(0, window.location.pathname + window.location.search), window.location.origin)
-            dialog.current?.close()
             window.location.assign('/demo' + start.search)
           }}>Start tour</button>
         </div>
       </div>
-    </dialog>}
+    </dialog>
   </>
 }
 
@@ -128,7 +113,7 @@ export function GuidedTourOverlay({ loading, error }: { loading: boolean; error:
       const aboveBottom = Math.min(bottom, anchor.top - gap)
       const above = { left, top: Math.max(edge, aboveBottom - height), space: Math.max(0, aboveBottom - edge) }
       const below = { left, top: Math.min(bottom, belowTop), space: Math.max(0, bottom - belowTop) }
-      const choices = 'prefer' in stop && stop.prefer === 'above' ? [above, below] : [below, above]
+      const choices = [below, above]
       const sideTop = clip(anchor.top, edge, bottom - height)
 
       if (anchor.right + gap + width <= right) {
@@ -223,10 +208,10 @@ export function GuidedTourOverlay({ loading, error }: { loading: boolean; error:
       }}>
         <button type="button" className="btn ghost sm" onClick={finish}>Skip tour</button>
         <button type="button" className="btn ghost sm" disabled={step === 0 || loading}
-          onClick={() => navigate(tourPath(step - 1, returnTo))}>Previous</button>
+          onClick={() => navigate(tourPath(step - 1, returnTo), { replace: true })}>Previous</button>
         <button type="button" className="btn sm" disabled={loading} onClick={() => {
           if (lastStep) finish()
-          else navigate(tourPath(step + 1, returnTo))
+          else navigate(tourPath(step + 1, returnTo), { replace: true })
         }}>{lastStep ? 'Done' : 'Next'}</button>
       </div>
     </div>

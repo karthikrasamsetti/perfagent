@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { requestJson } from '../api/client'
 import { environmentPresets, loadSlaProfiles, storeEnvironmentPresets } from '../workspace/controller'
-import { countLabel, environmentProblem, passRulesProblem } from '../workspace/wording'
 
 type Environment = Record<string, { target: string }>
 type Test = { plan_id: string; test_name?: string; goal?: string }
@@ -56,48 +55,17 @@ export function ProjectPresets({ projectId }: { projectId: string }) {
   function saveEnvironment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const name = environmentName.trim()
-    const problem = environmentProblem(name, target)
-    if (problem) {
-      setEnvironmentStatus(problem)
-      document.getElementById(name ? 'settingsPresetTarget' : 'settingsPresetEnvironment')?.focus()
-      return
-    }
     try {
-      const existed = name in environmentPresets()
+      const url = new URL(target.trim())
+      if (!name || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+        throw new Error('Enter a name and HTTP or HTTPS base URL without credentials, a query, or a fragment.')
+      }
       const updated = { ...environmentPresets(), [name]: { target: target.trim() } }
       storeEnvironmentPresets(updated)
       setEnvironments(updated)
-      setEnvironmentName('')
-      setTarget('')
-      setEnvironmentStatus(existed ? 'Environment ' + name + ' updated.' : 'Environment ' + name + ' saved.')
-    } catch {
-      setEnvironmentStatus('The environment could not be saved in this browser.')
-    }
-  }
-
-  function deleteEnvironment(name: string) {
-    if (!window.confirm('Delete the environment preset ' + name + '?')) return
-    try {
-      const updated = { ...environmentPresets() }
-      delete updated[name]
-      storeEnvironmentPresets(updated)
-      setEnvironments(updated)
-      if (environmentName.trim() === name) { setEnvironmentName(''); setTarget('') }
-      setEnvironmentStatus('Environment ' + name + ' deleted.')
-    } catch {
-      setEnvironmentStatus('The environment could not be deleted in this browser.')
-    }
-  }
-
-  async function deleteRules(rule: PassRules) {
-    if (!window.confirm('Delete the pass-rule set ' + rule.name + '?')) return
-    try {
-      await requestJson('/api/sla/' + encodeURIComponent(rule.id), { method: 'DELETE' })
-      setRules(previous => previous.filter(item => item.id !== rule.id))
-      setRulesStatus('Pass-rule set ' + rule.name + ' deleted.')
-      void loadSlaProfiles()
+      setEnvironmentStatus('Environment preset saved.')
     } catch (error) {
-      setRulesStatus((error as Error).message)
+      setEnvironmentStatus(error instanceof TypeError ? 'Enter a full HTTP or HTTPS URL.' : (error as Error).message)
     }
   }
 
@@ -107,11 +75,10 @@ export function ProjectPresets({ projectId }: { projectId: string }) {
     const form = event.currentTarget
     const data = new FormData(form)
     const name = String(data.get('name') || '').trim()
-    const p95 = String(data.get('p95') || '').trim()
-    const errors = String(data.get('errors') || '').trim()
-    const problem = passRulesProblem(name, p95, errors)
-    if (problem) {
-      setRulesStatus(problem)
+    const p95 = String(data.get('p95') || '')
+    const errors = String(data.get('errors') || '')
+    if (!name || (!p95 && !errors)) {
+      setRulesStatus('Enter a name and at least one pass rule.')
       return
     }
     const thresholds: Threshold[] = []
@@ -143,35 +110,30 @@ export function ProjectPresets({ projectId }: { projectId: string }) {
         <section aria-labelledby="presetEnvironmentsTitle">
           <h3 id="presetEnvironmentsTitle">Environment presets</h3>
           <p className="hint">Saved in this browser. Available in Review across local tests.</p>
-          <form onSubmit={saveEnvironment} noValidate>
+          <form onSubmit={saveEnvironment}>
             <label htmlFor="settingsPresetEnvironment">Environment name</label>
-            <input id="settingsPresetEnvironment" maxLength={100} value={environmentName} onChange={event => setEnvironmentName(event.target.value)} />
+            <input id="settingsPresetEnvironment" required maxLength={100} value={environmentName} onChange={event => setEnvironmentName(event.target.value)} />
             <label htmlFor="settingsPresetTarget">Target base URL</label>
-            <input id="settingsPresetTarget" type="url" maxLength={2048} placeholder="https://staging.example.com" value={target} onChange={event => setTarget(event.target.value)} />
+            <input id="settingsPresetTarget" type="url" required maxLength={2048} value={target} onChange={event => setTarget(event.target.value)} />
             <button className="btn ghost sm" type="submit">Save environment</button>
           </form>
           <p role="status">{environmentStatus}</p>
-          {Object.entries(environments).length ? <ul className="preset-list" aria-label="Saved environments">
+          {Object.entries(environments).length ? <ul>
             {Object.entries(environments).map(([name, entry]) => <li key={name}>
-              <span><strong>{name}</strong> · {entry.target}</span>
-              <span className="btnrow">
-                <button className="btn ghost sm" type="button" aria-label={'Edit ' + name} onClick={() => {
-                  setEnvironmentName(name)
-                  setTarget(entry.target)
-                  setEnvironmentStatus('')
-                  document.getElementById('settingsPresetEnvironment')?.focus()
-                }}>Edit</button>
-                <button className="btn ghost sm" type="button" aria-label={'Delete ' + name} onClick={() => deleteEnvironment(name)}>Delete</button>
-              </span>
+              <button className="btn ghost sm" type="button" onClick={() => {
+                setEnvironmentName(name)
+                setTarget(entry.target)
+                document.getElementById('settingsPresetEnvironment')?.focus()
+              }}>Edit {name}</button>
             </li>)}
           </ul> : <p className="hint">No environment presets saved.</p>}
         </section>
         <section aria-labelledby="presetRulesTitle">
           <h3 id="presetRulesTitle">Pass-rule sets</h3>
           <p className="hint">Shared across this PerfAgent instance. Apply a set in Review.</p>
-          <form onSubmit={saveRules} noValidate>
+          <form onSubmit={saveRules}>
             <label htmlFor="settingsRuleName">Rule set name</label>
-            <input id="settingsRuleName" name="name" maxLength={100} />
+            <input id="settingsRuleName" name="name" required maxLength={100} />
             <label htmlFor="settingsRuleP95">Maximum p95 (ms)</label>
             <input id="settingsRuleP95" name="p95" type="number" min="0.01" max="3600000" step="any" />
             <label htmlFor="settingsRuleErrors">Error rate under (%)</label>
@@ -179,10 +141,7 @@ export function ProjectPresets({ projectId }: { projectId: string }) {
             <button className="btn ghost sm" type="submit" disabled={saving}>Save pass rules</button>
           </form>
           <p role="status">{rulesStatus}</p>
-          {rules.length ? <ul className="preset-list" aria-label="Saved pass-rule sets">{rules.map(rule => <li key={rule.id}>
-            <span><strong>{rule.name}</strong> · {countLabel(rule.thresholds.length, 'rule')}</span>
-            <button className="btn ghost sm" type="button" aria-label={'Delete ' + rule.name} onClick={() => void deleteRules(rule)}>Delete</button>
-          </li>)}</ul>
+          {rules.length ? <ul>{rules.map(rule => <li key={rule.id}>{rule.name} · {rule.thresholds.length} rules</li>)}</ul>
             : !rulesStatus && <p className="hint">No pass-rule sets saved.</p>}
         </section>
         <section aria-labelledby="presetWorkloadsTitle">

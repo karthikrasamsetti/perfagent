@@ -60,6 +60,10 @@ export function MonitoringPage() {
   return (
     <section className="view" id="view-monitoring">
       <div className="viewwrap monitoring-workspace">
+        <header className="workspace-page-heading">
+          <h2>Dashboards</h2>
+          <p>Keep your service dashboards close to your performance test results.</p>
+        </header>
         {showLocalMonitoring && <LocalMonitoring />}
         <section className="card monitor-setup" aria-labelledby="monitorSetupTitle">
           <h3 id="monitorSetupTitle">Link a dashboard</h3>

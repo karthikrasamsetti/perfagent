@@ -1,6 +1,5 @@
 import { Link, useLocation } from 'react-router'
 import { ProjectPresets } from '../components/ProjectPresets'
-import { ProjectDelete } from '../components/ProjectDelete'
 import { resolveRoute } from '../routing/routes'
 import { Icon } from '../components/Icon'
 import type { CSSProperties } from 'react'
@@ -127,7 +126,6 @@ return <>
 </div>
 </div>
 {route.kind === 'settings' && route.projectId && <ProjectPresets key={route.projectId} projectId={route.projectId} />}
-{route.kind === 'settings' && route.projectId && document.documentElement.dataset.demo !== 'true' && <ProjectDelete key={'delete-' + route.projectId} projectId={route.projectId} />}
 <div id={"activeProject"} className={"card"} style={{"display": "none"} as CSSProperties}>
 <h2 id={"activeProjectName"}>
 

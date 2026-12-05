@@ -163,7 +163,7 @@ footer {{ margin-top:auto; padding-top:8px; border-top:1px solid var(--rule); co
 <section><h3>Requirements</h3>{f"<ul class='outcomes'>{outcomes}</ul>" if outcomes else "<p>No written requirements were set; the pass rules were applied.</p>"}</section>
 </div>
 {f"<section class='next'><h3>What to test next</h3><p><strong>{esc(plain(nxt.get('title', '')))}</strong> {esc(plain(nxt.get('why', '')))}</p></section>" if nxt.get("title") else ""}
-<footer><span>Measured with k6 by PerfAgent. Pass or fail comes from fixed rules on measured numbers, not from AI.</span><span title="Run {esc(run_id)}">{esc(execution.get("test_name") or "Performance test")} · {esc(when)}</span></footer>
+<footer><span>Measured with k6 by PerfAgent. Pass or fail comes from fixed rules on measured numbers, not from AI.</span><span>Run {esc(run_id[:12])}</span></footer>
 </main>
 <button class="print" type="button">Print or save as PDF</button>
 <script>{PRINT_SCRIPT}</script>

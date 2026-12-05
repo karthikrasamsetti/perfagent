@@ -18,32 +18,9 @@ export async function requestJson<T>(url: string, options: RequestInit = {}): Pr
   catch { throw new ApiError(response.status, 'The server returned an unreadable response. Please retry.') }
   if (!response.ok) {
     const detail = (data as { detail?: unknown })?.detail
-    throw new ApiError(response.status, typeof detail === 'string' ? detail
-      : validationMessage(detail) || 'The request failed. Check the form values and retry.')
+    throw new ApiError(response.status, typeof detail === 'string' ? detail : 'The request failed. Check the form values and retry.')
   }
   return data as T
-}
-
-const FIELD_NAMES: Record<string, string> = {
-  target_url: 'Target URL', repo_url: 'Repository URL', name: 'Name', description: 'Description',
-  environment: 'Environment', branch: 'Branch', framework_name: 'Framework folder', default_runner: 'Default runner', ci: 'CI',
-}
-
-/* FastAPI validation errors name the field and the problem. Only the field and the message are
-   shown: the submitted value is never echoed, because it may hold a secret. */
-export function validationMessage(detail: unknown) {
-  if (!Array.isArray(detail)) return ''
-  const lines = detail.flatMap(item => {
-    if (!item || typeof item !== 'object') return []
-    const { loc, msg } = item as { loc?: unknown; msg?: unknown }
-    if (typeof msg !== 'string' || !msg.trim()) return []
-    const key = Array.isArray(loc) ? String(loc[loc.length - 1] ?? '') : ''
-    const field = FIELD_NAMES[key] || (key && !/^\d+$/.test(key) && key !== 'body'
-      ? key.replace(/_/g, ' ').replace(/^\w/, letter => letter.toUpperCase()) : '')
-    const message = msg.replace(/^Value error,\s*/i, '').replace(/^\w/, letter => letter.toUpperCase())
-    return [(field ? field + ': ' : '') + message.replace(/\.?$/, '.')]
-  })
-  return [...new Set(lines)].join(' ')
 }
 
 const json = (body: unknown): RequestInit => ({ headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })

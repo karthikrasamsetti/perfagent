@@ -636,46 +636,6 @@ def update_project(project_id: str, body: ProjectBody):
         return project_dict(row)
 
 
-@router.delete("/api/projects/{project_id}", **doc("DELETE", "/api/projects/{project_id}"))
-def delete_project(project_id: str):
-    """Delete a project with its tests, scripts, runs and reports. The activity log keeps its history.
-
-    Every query is scoped to the current organization, so another organization's project is
-    never found (404) and never touched."""
-    from sqlalchemy import delete
-    from perfagent import audit
-    from perfagent.db.models import (ChatSessionRow, IntegrationSettingsRow, ReleasePolicyRow, RunCheckpointRow,
-                                     ScriptRow, ScriptSnapshotRow, ScriptVerificationRow)
-    with get_session() as s:
-        project = s.get(ProjectRow, project_id) if project_id else None
-        if project is None:
-            raise HTTPException(404, "Project not found")
-        name = project.name
-        plan_ids = [row.id for row in s.query(PlanRow.id).filter(PlanRow.project_id == project_id)]
-        script_ids = [row.id for row in s.query(ScriptRow.id).filter(ScriptRow.plan_id.in_(plan_ids))] if plan_ids else []
-        if script_ids and s.query(RunCheckpointRow.run_id).filter(RunCheckpointRow.script_id.in_(script_ids)).first():
-            raise HTTPException(409, "A run is still in progress in this project. Stop it or wait for it to finish, "
-                                     "then delete the project.")
-        if script_ids:
-            s.execute(delete(ScriptVerificationRow).where(ScriptVerificationRow.script_id.in_(script_ids)))
-            s.execute(delete(ScriptSnapshotRow).where(ScriptSnapshotRow.script_id.in_(script_ids)))
-        if plan_ids:
-            s.execute(delete(ReleasePolicyRow).where(ReleasePolicyRow.plan_id.in_(plan_ids)))
-            s.execute(delete(RunResultRow).where(RunResultRow.plan_id.in_(plan_ids)))
-            s.execute(delete(WorkloadRow).where(WorkloadRow.plan_id.in_(plan_ids)))
-            s.execute(delete(IntegrationSettingsRow).where(IntegrationSettingsRow.plan_id.in_(plan_ids)))
-            s.execute(delete(ScriptRow).where(ScriptRow.plan_id.in_(plan_ids)))
-            s.execute(delete(PlanRow).where(PlanRow.id.in_(plan_ids)))
-        for model in (ExternalRunRow, CiPublisherRow, WorkspaceDraftRow, ChatSessionRow):
-            s.execute(delete(model).where(model.project_id == project_id))
-        s.execute(delete(ProjectRow).where(ProjectRow.id == project_id))
-        s.commit()
-    tests = len(plan_ids)
-    audit.record("project.deleted", entity="project", entity_id=project_id,
-                 summary=f"Deleted project {name} with {tests} test{'s' if tests != 1 else ''}")
-    return {"deleted": project_id, "name": name, "tests": tests}
-
-
 @router.get("/api/projects/{project_id}/dashboard", **doc("GET", "/api/projects/{project_id}/dashboard"))
 def project_dashboard(project_id: str):
     with get_session() as s:
