@@ -538,7 +538,7 @@ async function main(){
    await evaluate("localStorage.removeItem('perfagent:guided-tour:v2')");
    await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/workspace'});
    await pause(900);
-   await check('First-visit tour opens with an accessible title', "document.querySelector('.guided-tour').open && document.querySelector('#tour-title').textContent === 'Take a tour of PerfAgent'");
+   await check('First-visit tour opens with an accessible title', "document.querySelector('.guided-tour').open && document.querySelector('#tour-intro-title').textContent === 'Take a tour of PerfAgent'");
    await evaluate("document.querySelector('.guided-tour-actions button:first-child').click()");
    await pause(100);
    await check('Skipping persists and returns focus to Help', "!document.querySelector('.guided-tour').open && document.activeElement.id === 'guided-tour-help' && localStorage.getItem('perfagent:guided-tour:v2') === 'seen'");
@@ -554,7 +554,7 @@ async function main(){
    const nextTourStop=()=>clickTourButton('last-child');
    async function clickTourButton(position){
      const point=await evaluate(`(() => {
-       const button=document.querySelector('.guided-tour-actions button:${position}');
+       const button=document.querySelector('.guided-tour-overlay .guided-tour-actions button:${position}');
        const rect=button.getBoundingClientRect();
        return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};
      })()`);
@@ -588,6 +588,12 @@ async function main(){
      await nextTourStop();
      await checkTourPlacement(title,'Desktop');
      if(title==='Review plan')await capture('guided-tour-review');
+     if(title==='Run')await check('Tour Run stop leaves the live numbers it describes in view', `(()=>{
+       const card=document.querySelector('.guided-tour-overlay').getBoundingClientRect();
+       return [...document.querySelectorAll('#panel4 .live-primary .tile')].every(tile=>{const r=tile.getBoundingClientRect();
+         return r.right<=card.left||r.left>=card.right||r.bottom<=card.top||r.top>=card.bottom;});
+     })()`);
+     if(title==='Run')await check('Help stays in the header during the tour and returns to the tour card', "(()=>{const help=document.getElementById('guided-tour-help');if(!help||!help.offsetParent)return false;help.click();return document.activeElement?.id==='tour-title'&&!document.querySelector('dialog.guided-tour[open]')})()");
    }
    const dashboardTop=await evaluate("document.querySelector('.guided-tour-overlay').getBoundingClientRect().top");
    await evaluate("window.scrollBy({top:45,behavior:'instant'})");

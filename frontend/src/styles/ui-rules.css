@@ -58,7 +58,7 @@
 /* Panels that were tinted with violet washes: a plain surface with a hairline */
 .explore-panel, .describe-start .ds-box, .app .verify-launch, .ds-drop {
   background: var(--pa-surface, #fff); }
-.ds-drop { background: #fafbfd; }
+.ds-drop { background: var(--pa-surface-2); }
 .app .intent-card:has(input:checked) { background: var(--pa-trace-tint); }
 /* Report header: the verdict colour as a flat tint, not a fade */
 .report-result .report-header:has(#verdictHero.pass) { background: var(--pa-pass-tint); }
