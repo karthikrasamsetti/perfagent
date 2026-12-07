@@ -4,11 +4,12 @@
  * the older forms (controller.draftFromDescribe). Plan: docs/status/plan-describe-redesign.md */
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { requestJson } from '../../api/client'
-import { currentTestName, draftFromDescribe } from '../../workspace/controller'
+import { currentProjectId, currentTestName, draftFromDescribe } from '../../workspace/controller'
 import { ExplorePanel } from './ExplorePanel'
 import { bodyWithSources, parseBody, RequestPanel, withSuggested, type DataFile, type Step as PanelStep } from './RequestPanel'
 import './describeStart.css'
 import { machineHint, purposeFromWords, readNotes, thresholdsFrom } from './describeRules'
+import { missingColumns, newTestDraftKey, stepFromRead, suggestTestName, withValueTokens, type LeftOut, type Need, type ReadResult } from './describeRead'
 export { machineHint, purposeFromWords } from './describeRules'
 import {
   intentTemplateText, TEST_INTENT_ORDER, TEST_INTENTS, type TestIntent,
@@ -65,6 +66,17 @@ function LoadShape({ intent }: { intent: TestIntent }) {
     {bars.map((v, i) => <rect key={i} x={i * bw + 1} y={36 - v * 3.8} width={bw - 2} height={v * 3.8} rx="1.5" />)}</svg>
 }
 
+/** What the API description said about a request, for the planner's captures and checks. */
+function evidenceFields(step: Step): Record<string, unknown> {
+  const e = step.evidence
+  if (!e) return {}
+  const out: Record<string, unknown> = {}
+  if (e.description) out.description = e.description.slice(0, 500)
+  if (e.response_fields?.length) out.response_fields = e.response_fields.slice(0, 50)
+  if (e.expected_statuses?.length) out.expected_statuses = e.expected_statuses.slice(0, 20)
+  return out
+}
+
 function plural(n: number, word: string) { return n + ' ' + word + (n === 1 ? '' : 's') }
 
 export function DescribeStart() {
@@ -92,11 +104,16 @@ export function DescribeStart() {
   const [openStep, setOpenStep] = useState<number | null>(null)
   const [data, setData] = useState<DataFile | null>(null)
   const [dataError, setDataError] = useState('')
+  const [leftOut, setLeftOut] = useState<LeftOut[]>([])
+  const [needs, setNeeds] = useState<Need[]>([])
+  const [account, setAccount] = useState({ email: '', password: '' })
+  const [projectId, setProjectId] = useState(currentProjectId())
   const dataInput = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const intent = purpose ? TEST_INTENTS[purpose] : null
   const readRef = useRef<() => Promise<void>>(async () => {})
   const lastRead = useRef('')
+  const nameAuto = useRef(false)   // the name was suggested, so a clash may pick the next free one
   useEffect(() => {
     const value = text.trim()
     if (value === lastRead.current || !/^(?:(?:\$\s*)?curl(?:\.exe)?\s.+|https?:\/\/\S+)$/s.test(value)) return
@@ -114,18 +131,22 @@ export function DescribeStart() {
       setPurpose((q.purpose as TestIntent) || null); setSteps((q.steps as Step[]) || []); setMust(String(q.must || ''))
       setRate(Number(q.rate) || 50); setUsers(Number(q.users) || 1); setSeconds(Number(q.seconds) || 10)
       setData((q.data as DataFile) || null); setSetupNotes(String(q.setupNotes || '')); setWhy(String(q.why || ''))
-      setFound([{ ok: true, text: 'Opened as you left it.' }]); setConfirmed(new Set(['question', 'requests', 'traffic', 'must'] as Card[]))
+      setText(String(q.text || '')); setLeftOut((q.leftOut as LeftOut[]) || []); setNeeds((q.needs as Need[]) || [])
+      setFound(q.found === false ? null : [{ ok: true, text: 'Opened as you left it.' }])
+      setConfirmed(new Set(['question', 'requests', 'traffic', 'must'] as Card[]))
       setOpenStep(null); setEditing(null); setError('')
       drafted.current = Boolean(q.drafted)
     }
     const reset = (event: Event) => {
-      const detail = (event as CustomEvent<{ name?: string, target?: string, notes?: string }>).detail || {}
+      const detail = (event as CustomEvent<{ name?: string, projectId?: string, target?: string, notes?: string }>).detail || {}
+      setProjectId(detail.projectId || currentProjectId()); setLeftOut([]); setNeeds([])
       setName(detail.name || currentTestName()); setTarget(detail.target || ''); setText(detail.notes || ''); setSetupNotes(detail.notes || '')
       setFile(null); setPurpose(purposeFromWords(detail.notes || '')); setFound(null); setSteps([]); setMust(''); setData(null)
       setEditing(null); setOpenStep(null); setConfirmed(new Set()); setError(''); setWhy('')
       drafted.current = false
       try {
-        const saved = detail.name ? localStorage.getItem('perfagent:quick:new:' + detail.name.trim().toLowerCase()) : null
+        const key = newTestDraftKey(detail.projectId || currentProjectId())
+        const saved = key ? localStorage.getItem(key) : null
         if (saved) restore(new CustomEvent('perfagent:restore-quick', { detail: JSON.parse(saved) }))
       } catch { /* nothing saved */ }
     }
@@ -157,8 +178,30 @@ export function DescribeStart() {
     setReading(true)
     const notes: Found[] = []
     let nextTarget = target, nextSteps: Step[] = [], nextRate = rate, nextSeconds = 0, nextUsers = 0, nextMust = ''
+    const curl = /^(?:\$\s*)?curl(?:\.exe)?\s/.test(value)
+    const loneUrl = !file && /^https?:\/\/\S+$/.test(value)
+    let handled = false
     try {
-      if (file || /^(?:\$\s*)?curl(?:\.exe)?\s/.test(value)) {
+      if (projectId && !curl && !loneUrl) {
+        // Notes, a file and the project's own site, read together on the server.
+        const form = new FormData()
+        form.set('notes', value.slice(0, 4000))
+        if (file) form.set('file', file)
+        const result = await requestJson<ReadResult>('/api/projects/' + encodeURIComponent(projectId) + '/describe/read', { method: 'POST', body: form })
+        handled = true
+        nextTarget = result.target || nextTarget
+        nextSteps = result.steps.map(stepFromRead)
+        setLeftOut(result.left_out); setNeeds(result.needs)
+        const src = result.source
+        if (src.kind === 'openapi') notes.push({ ok: true, text: (src.url ? 'Found the API description on your site' : 'Read ' + src.filename) + `: ${plural(src.operations || 0, 'operation')}` })
+        else if (file) notes.push({ ok: true, text: `Read ${file.name}: ${plural(nextSteps.length, 'request')}` })
+        else if (nextTarget) notes.push({ ok: false, text: `No API description found on ${new URL(nextTarget).host}. Add the requests in Requests, or drop an API description.` })
+        if (nextSteps.length && src.kind === 'openapi') notes.push({ ok: true, text: `Picked ${plural(nextSteps.length, 'request')} for what you described` + (result.chosen_by === 'ai' ? '' : ' (matched by words)') })
+        if (result.left_out.length) notes.push({ ok: true, text: `${result.left_out.length} left out; see Left out under Requests` })
+        if (result.needs.some(n => n.kind === 'account')) notes.push({ ok: false, text: 'Signing in needs a test account. Add one under Test data.' })
+        if (result.question) notes.push({ ok: false, text: result.question })
+      }
+      if (!handled && (file || curl)) {
         const result = await importFile(file || new File([value], 'request.curl', { type: 'text/plain' }))
         nextTarget = result.target || nextTarget
         nextSteps = result.requests.map(r => newStep((METHODS.includes(r.method as Method) ? r.method : 'GET') as Method,
@@ -167,7 +210,8 @@ export function DescribeStart() {
         if (result.requests.some(r => r.body_redacted)) notes.push({ ok: false, text: 'Some body values were hidden because they looked secret. Put safe test values in before trying.' })
       }
       const urls = (value.match(/https?:\/\/[^\s,'"]+/g) || []).map(u => u.replace(/[.:;,)\]]+$/, ''))
-      if (!file && urls.length && !/^(?:\$\s*)?curl/.test(value)) {
+      // A site address in the notes is a one-request start when the site has no API description.
+      if (!nextSteps.length && !file && urls.length && !curl) {
         try {
           const url = new URL(urls[0] ?? "")
           nextTarget = url.origin
@@ -175,7 +219,7 @@ export function DescribeStart() {
           notes.push({ ok: true, text: urls.length === 1 && value === urls[0] ? 'One address, so this starts as a one-request test' : `Found the site address ${url.host}` })
         } catch { notes.push({ ok: false, text: 'The address could not be read. Check the site address in Requests.' }) }
       }
-      const prose = !file && !/^(?:\$\s*)?curl/.test(value) && !/^https?:\/\/\S+$/.test(value) && value.length > 0
+      const prose = !curl && !/^https?:\/\/\S+$/.test(value) && value.length > 0 && (handled || !file)
       if (prose) {
         const local = readNotes(value)
         if (local.steps.length && !nextSteps.length) { nextSteps = local.steps.map(([m, p]) => newStep(m, p)); notes.push({ ok: true, text: `Found ${plural(local.steps.length, 'request')} in your notes` }) }
@@ -206,7 +250,7 @@ export function DescribeStart() {
       if (nextUsers > 0) setUsers(nextUsers)
       if (nextMust) setMust(nextMust)
       setReadSeq(n => n + 1)
-      if (!name) setName((TEST_INTENTS[picked].label + ' ' + (nextSteps[0]?.path.split(/[/?]/).filter(Boolean)[0] || '')).trim())
+      if (!name) { setName(suggestTestName(TEST_INTENTS[picked].label, nextSteps)); nameAuto.current = true }
       setConfirmed(new Set())
       setFound(notes)
       const withBody = nextSteps.findIndex(s => s.method !== 'GET' && s.body.trim())
@@ -222,21 +266,24 @@ export function DescribeStart() {
   }), [steps, data])
 
   readRef.current = read
+  // A chosen or dropped file is read straight away.
+  useEffect(() => { if (file) void readRef.current() }, [file])
 
   // A new test's page survives a reload: saved in this browser until the plan is drafted.
-  const draftKey = name.trim() ? 'perfagent:quick:new:' + name.trim().toLowerCase() : ''
+  const draftKey = newTestDraftKey(projectId)
   const drafted = useRef(false)   // once a plan exists, the page is not an unfinished new test
   useEffect(() => {
-    if (!draftKey || !found || drafted.current) return
+    if (!draftKey || drafted.current || (!found && !text.trim() && !name.trim())) return
     const timer = window.setTimeout(() => {
       if (drafted.current) return
-      try { localStorage.setItem(draftKey, JSON.stringify({ name, target, purpose, steps, must, rate, users, seconds, data, setupNotes, why })) } catch { /* private window */ }
+      try { localStorage.setItem(draftKey, JSON.stringify({ name, text, target, purpose, steps, must, rate, users, seconds, data, setupNotes, why, leftOut, needs, found: Boolean(found) })) } catch { /* private window */ }
     }, 400)
     return () => window.clearTimeout(timer)
-  }, [draftKey, found, target, purpose, steps, must, rate, users, seconds, data, setupNotes, why, name])
+  }, [draftKey, found, text, target, purpose, steps, must, rate, users, seconds, data, setupNotes, why, name, leftOut, needs])
 
   const readiness = useMemo(() => {
     const items: { card: Card, text: string }[] = []
+    if (!name.trim()) items.push({ card: 'question', text: 'Name the test' })
     if (!target) items.push({ card: 'requests', text: 'Add the site address' })
     else { try { const u = new URL(target); if (!['http:', 'https:'].includes(u.protocol)) throw Error() } catch { items.push({ card: 'requests', text: 'Fix the site address' }) } }
     if (!steps.length) items.push({ card: 'requests', text: 'Add at least one request' })
@@ -245,9 +292,10 @@ export function DescribeStart() {
     if (!(users >= 1)) items.push({ card: 'traffic', text: 'Set at least 1 virtual user' })
     if (intent?.workload.kind !== 'arrival-steps' && !(seconds >= 1)) items.push({ card: 'traffic', text: 'Set the duration in seconds' })
     if (steps.some(s => /<[A-Z_]*REDACTED>/.test(s.body))) items.push({ card: 'requests', text: 'Replace hidden values (<…REDACTED>) with safe test values' })
+    if (missingColumns(needs, data).length) items.push({ card: 'data', text: 'Add a test account for signing in' })
     if (!must.trim()) items.push({ card: 'must', text: 'Add at least one requirement' })
     return items
-  }, [target, steps, rate, must, intent, users, seconds])
+  }, [name, target, steps, rate, must, intent, users, seconds, needs, data])
 
   function planFields(): Record<string, unknown> {
     if (!purpose) throw new Error('Pick what the test should prove.')
@@ -267,7 +315,8 @@ export function DescribeStart() {
         success_criteria: must.split('\n').map(line => line.trim()).filter(Boolean).slice(0, 30),
         endpoints: steps.map((step, i) => withSuggested(step, steps.slice(0, i).map(x => x.path), data)).map(s => ({ method: s.method, ...splitPath(s.path), example_body: s.body.trim() ? bodyWithSources(s) ?? parseBody(s.body) : null,
           ...(s.checks.length ? { assertions: s.checks.map(c => c.kind === 'status' ? { kind: 'status', op: 'eq', value: c.value } : { kind: 'json_path', op: 'exists', path: c.path }) } : {}),
-          ...(s.headers.some(([k]) => k.trim()) ? { headers: Object.fromEntries(s.headers.filter(([k]) => k.trim())) } : {}) })),
+          ...(s.headers.some(([k]) => k.trim()) ? { headers: Object.fromEntries(s.headers.filter(([k]) => k.trim())) } : {}),
+          ...evidenceFields(s) })),
         ...traffic,
       }
   }
@@ -281,9 +330,21 @@ export function DescribeStart() {
       if (extra.target_iteration_rate) for (const key of ['executor_options', 'target_request_rate', 'ramp_request_rate', 'profile_type']) delete fields[key]
       try { if (draftKey) localStorage.removeItem(draftKey) } catch { /* private window */ }
       drafted.current = true
-      await draftFromDescribe({ ...fields, ...extra }, data,
-        { name, target, purpose, steps, must, rate, users, seconds, data, setupNotes, why, drafted: true })
-      return ''
+      // A suggested name that is already taken gets the next free number; a typed one is the tester's to change.
+      for (let attempt = 1; ; attempt++) {
+        const testName = attempt === 1 ? name.trim() : name.trim() + ' ' + attempt
+        try {
+          await draftFromDescribe({ ...fields, test_name: testName, ...extra }, data,
+            { name: testName, target, purpose, steps, must, rate, users, seconds, data, setupNotes, why, drafted: true })
+          if (testName !== name.trim()) setName(testName)
+          return ''
+        } catch (reason) {
+          if (!nameAuto.current || attempt >= 9 || !/already exists/i.test((reason as Error).message)) {
+            if (/already exists/i.test((reason as Error).message)) document.getElementById('describeStartName')?.focus()
+            throw reason
+          }
+        }
+      }
     } catch (reason) { setError((reason as Error).message); return (reason as Error).message }
     finally { setBusy(false) }
   }
@@ -310,7 +371,7 @@ export function DescribeStart() {
     <div className="card ds-box">
       <h3 id="describeStartTitle" className="sr-only">Start with what you have</h3>
       <p className="hint ds-lead">Start with what you have. Paste or drop anything below. PerfAgent reads it and suggests the whole test; nothing is sent to your site.</p>
-      <label className="ds-name">Test name <input value={name} onChange={event => setName(event.target.value)} placeholder="Test name" /></label>
+      <label className="ds-name">Test name <input id="describeStartName" value={name} onChange={event => { setName(event.target.value); nameAuto.current = false }} placeholder="Suggested after Read input" /></label>
       <div className={'ds-drop' + (over ? ' is-over' : '')} onDragOver={event => { event.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={onDrop}>
         <textarea id="describeStartInput" aria-label="URL, cURL commands or notes" value={text} onChange={event => setText(event.target.value)}
           placeholder="Paste a URL, cURL commands or notes, or drop a file" />
@@ -358,6 +419,15 @@ export function DescribeStart() {
         <div><p className="ds-journey">{steps.length ? steps.map((s, i) => [i > 0 && <span key={'a' + i} className="ds-arrow" aria-hidden="true">→</span>, <button key={i} type="button" className="ds-step" aria-pressed={openStep === i} onClick={() => setOpenStep(openStep === i ? null : i)}
             title="Open this request: body, data and checks"><code>{s.method}</code>{s.path || '/'}{s.checks.length > 0 && <small> · {s.checks.length} check{s.checks.length === 1 ? '' : 's'}</small>}</button>]) : <span className="hint">No requests yet</span>}{suggested('requests')}</p>
           {uses.length > 0 && <p className="ds-saves">Uses {uses.join(' · ')}</p>}
+          {steps.some(st => st.reason) && <details className="ds-why ds-reasons"><summary>Why these requests?</summary>
+            <ol>{steps.map((st, i) => <li key={i}><code>{st.method}</code> {st.path}<span>{st.reason || 'Added by you.'}</span></li>)}</ol></details>}
+          {leftOut.length > 0 && <details className="ds-left-out"><summary>Left out ({leftOut.length})</summary>
+            <ul>{leftOut.map((item, i) => <li key={item.method + item.path}><code>{item.method}</code> <span className="ds-left-path">{item.path}</span>
+              <span className="ds-left-reason">{item.reason}</span>
+              {item.reason === 'Not in your notes' && <button type="button" className="btn ghost sm" aria-label={`Add ${item.method} ${item.path}`} onClick={() => {
+                setSteps(current => [...current, { ...newStep(item.method as Method, withValueTokens(item.path)), reason: 'Added by you.' }])
+                setLeftOut(current => current.filter((_, j) => j !== i))
+              }}>Add</button>}</li>)}</ul></details>}
           <p className="hint">{target ? 'On ' + target + ' · click a request to set its data and checks' : 'No site address yet'}</p>
           {steps.length > 0 && <div className="btnrow ds-tries">
             <button type="button" className="btn ghost sm" onClick={() => setOpenStep(Math.max(0, steps.findIndex(s => s.method !== 'GET')))}>Try one request</button>
@@ -368,7 +438,7 @@ export function DescribeStart() {
             <select aria-label={'Method of request ' + (i + 1)} value={s.method} onChange={event => updateStep(i, { method: event.target.value as Method })}>{METHODS.map(m => <option key={m}>{m}</option>)}</select>
             <input aria-label={'Path of request ' + (i + 1)} value={s.path} onChange={event => updateStep(i, { path: event.target.value })} />
             <button type="button" className="iconbtn" aria-label={'Remove request ' + (i + 1)} onClick={() => setSteps(current => current.filter((_, j) => j !== i))}>×</button>
-            {s.method !== 'GET' && <textarea aria-label={'Example JSON body of request ' + (i + 1)} value={s.body} placeholder='{"email":"user@example.test"}' onChange={event => updateStep(i, { body: event.target.value })} />}
+            {s.method !== 'GET' && <textarea aria-label={'Example JSON body of request ' + (i + 1)} value={s.body} placeholder="No body" onChange={event => updateStep(i, { body: event.target.value })} />}
           </div>)}
           <div className="btnrow"><button type="button" className="btn ghost sm" onClick={() => setSteps(current => [...current, newStep('GET', '/')])}>+ Add request</button></div>
           <details className="ds-explore" open={exploreOpen} onToggle={event => setExploreOpen((event.target as HTMLDetailsElement).open)}><summary>Try them on my site</summary>
@@ -385,8 +455,22 @@ export function DescribeStart() {
       </div>
 
       <div className="ds-card" data-card="data"><h4>Test data</h4>
-        <div>{data ? <><strong>{data.filename}</strong> · {plural(data.row_count, 'row')} · columns {data.fields.join(', ')}
-          {data.row_count < users && <p className="ds-repeat">{data.row_count} rows for up to {users} users: rows will repeat.{data.mode === 'unique' ? ' “Use each row once” will run out; choose another way.' : ''}</p>}
+        <div>{missingColumns(needs, data).length > 0 && <form className="ds-account" aria-labelledby="dsAccountTitle" onSubmit={event => {
+            event.preventDefault()
+            const cell = (v: string) => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v
+            const columns = needs.find(n => n.kind === 'account')?.columns ?? ['email', 'password']
+            const values: Record<string, string> = { email: account.email, username: account.email, password: account.password }
+            const csv = columns.join(',') + '\n' + columns.map(c => cell(values[c] ?? '')).join(',') + '\n'
+            void uploadData(new File([csv], 'test-account.csv', { type: 'text/csv' })).then(() => setAccount({ email: '', password: '' }))
+          }}>
+            <p id="dsAccountTitle"><strong>Needs a test account</strong> Signing in is part of this test. Use an account made for testing, or attach a CSV with
+              {' '}{needs.flatMap(n => n.columns).join(' and ')} columns so each virtual user signs in as its own account.</p>
+            <label className="ds-field">Email <input type="email" autoComplete="off" value={account.email} onChange={event => setAccount({ ...account, email: event.target.value })} required /></label>
+            <label className="ds-field">Password <input type="password" autoComplete="new-password" value={account.password} onChange={event => setAccount({ ...account, password: event.target.value })} required /></label>
+            <button type="submit" className="btn sm">Use this account</button>
+          </form>}
+          {data ? <><strong>{data.filename}</strong> · {plural(data.row_count, 'row')} · columns {data.fields.join(', ')}
+          {data.row_count < users && <p className="ds-repeat">{plural(data.row_count, 'row')} for up to {users} users: rows will repeat.{data.mode === 'unique' ? ' “Use each row once” will run out; choose another way.' : ''}</p>}
           <label className="ds-field ds-mode">How rows are used <select value={data.mode} onChange={event => setData({ ...data, mode: event.target.value })}>
             <option value="random">Random rows</option><option value="sequential">Read in order</option><option value="unique">Use each row once</option></select></label></>
           : <span className="hint">Each virtual user sends the example values. Attach a CSV of accounts so each user signs in as a different person.</span>}

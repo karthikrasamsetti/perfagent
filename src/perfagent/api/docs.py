@@ -534,6 +534,15 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "read",
         returns="A target and supported requests.",
     ),
+    ("POST", "/api/projects/{project_id}/describe/read"): _e(
+        "Planning",
+        "Suggest a journey from notes and the site's API description",
+        "Reads the tester's notes with an optional API file. Without a file it looks for an API description "
+        "on the project's own site only (at most four read-only GETs to well-known paths). Picks, orders and wires "
+        "the requests the notes describe. Sends no test traffic.",
+        "read",
+        returns="`target`, `source`, suggested `steps`, `left_out` operations with reasons, and `needs`.",
+    ),
     ("POST", "/api/projects/{project_id}/describe/sample"): _e(
         "Planning",
         "Send one confirmed request",
