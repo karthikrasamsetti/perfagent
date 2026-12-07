@@ -47,7 +47,8 @@ frontend/dist/
 .mypy_cache/
 .coverage
 htmlcov/
-.claude/
+.claude/*
+!.claude/agents/
 *.sqlite
 *.sqlite3
 
