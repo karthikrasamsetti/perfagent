@@ -119,3 +119,7 @@ Python, FastAPI, Pydantic, SQLAlchemy and Alembic on the backend. React, TypeScr
 
 > [!WARNING]
 > Only load-test systems you own or have written permission to test. Start with small, short runs on any new target.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, branches, checks and the rules we keep, [SECURITY.md](SECURITY.md) for reporting a security problem, and [CHANGELOG.md](CHANGELOG.md) for what changed.

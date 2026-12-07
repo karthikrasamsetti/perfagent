@@ -1,0 +1,32 @@
+# Changelog
+
+Notable changes, newest first. Dates are when the work reached `develop`.
+
+## Unreleased (develop)
+
+### Added
+- **Describe redesign:**
+  - A **Quick start** tab: paste a URL, cURL or notes, or drop an OpenAPI, Postman, HAR or JMeter file.
+  - The test appears as five editable cards.
+  - Each request has a panel for where its values come from, checks from a real reply, and headers.
+  - Templates, a readiness footer and a machine-size hint.
+- **Review summary first:** Review opens as a summary, with **Edit full plan**. **Ask PerfAgent to change it** is on the summary.
+- **Clearer Try one request:** the confirmation says it reaches the real server, and AI can suggest checks from the masked reply.
+- **Advanced steps:** wait-until steps, repeats, random item from a list, OAuth client credentials with token refresh, and form, multipart and XML bodies.
+- **Run charts** in the workspace report, the live run and the HTML report.
+- **Delete project:** confirmed by name, refused during a run, recorded in Activity.
+- **API-only backend:** set `PERFAGENT_FRONTEND_URL` and the backend serves only the API.
+- **Contributor tooling:** ESLint for the frontend; ruff formatting and linting in CI; pre-commit hooks, Dependabot, issue and pull-request templates; `CONTRIBUTING.md` and `SECURITY.md`.
+
+### Changed
+- **Planner:** finds where each sent value comes from, and marks guesses for the tester to confirm. AI planner evaluation 100% (was 88%); rules planner 100% (was 80%).
+- **Python dependencies updated:** anthropic 2, openai 3.65, FastAPI 0.165, SQLAlchemy 2.1, Pydantic 2.14, pytest 9.
+- **Frontend dependencies updated:** Vite 8.4, Vitest 5.1.2.
+
+### Fixed
+- 58 of 63 bugs found by hand testing in December 2026. The worst was that a test using a CSV of accounts could not be approved. The full list is in the features workbook.
+
+## 0.4.0
+- Organizations, members, verified sites and usage limits; PostgreSQL row-level security.
+- Guided client test, one-page client summary and health-check offer.
+- Exploration of requests and main transactions from traffic logs.

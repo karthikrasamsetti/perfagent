@@ -1,0 +1,30 @@
+# Checks that run before each commit. Install once with:  uv run --with pre-commit pre-commit install
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: ["--maxkb=1024"]
+        exclude: ^(uv\.lock|frontend/package-lock\.json|src/perfagent/web/spa/|docs/briefing/)
+      - id: detect-private-key
+      - id: end-of-file-fixer
+        exclude: ^src/perfagent/web/spa/
+      - id: trailing-whitespace
+        exclude: ^(src/perfagent/web/spa/|.*\.md$)
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+  - repo: local
+    hooks:
+      - id: eslint
+        name: eslint (frontend)
+        entry: npm --prefix frontend run lint
+        language: system
+        pass_filenames: false
+        files: ^frontend/

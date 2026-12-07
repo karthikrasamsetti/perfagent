@@ -29,6 +29,10 @@ jobs:
           version: "0.11.29"
       - name: Install locked Python dependencies
         run: uv sync --locked --python 3.12
+      - name: Lint and format check
+        run: |
+          uv run --no-sync ruff check src tests
+          uv run --no-sync ruff format --check src tests
       - name: Provision checksum-verified k6
         run: |
           k6_path="$(uv run --no-sync python -c 'from perfagent.runner.k6_binary import ensure_k6; print(ensure_k6())')"
@@ -86,6 +90,10 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install locked frontend dependencies
         run: npm --prefix frontend ci
+      - name: Lint and type-check frontend
+        run: |
+          npm --prefix frontend run lint
+          npx --prefix frontend tsc --noEmit -p frontend
       - name: Test frontend
         run: npm --prefix frontend test
       - name: Build production workspace
