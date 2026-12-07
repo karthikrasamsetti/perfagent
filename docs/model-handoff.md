@@ -109,6 +109,8 @@ All five Claude feature branches are integrated into `feat/observability`. The o
 
 **External acceptance** still needs an approved target and connected test pipelines. Hosted identity, MFA and PostgreSQL tenant isolation require deployment verification. See [the planning roadmap](archive/planning-roadmap.md) and [integration walkthrough](guides/integrations.md).
 
+UI rules and agents (2026-12-07, on `develop`, not pushed): `frontend/src/styles/ui-rules.css` (loaded last) applies the unslop skill and the owner's ten design and typography rules: 4px spacing, concentric radius (6/8/12/16), neutral three-layer shadows, dark surface elevation tokens, 60:30:10 colour with violet only on the trace and live numbers, three text levels, heading line height and tracking, visible focus, one motion curve, reduced motion. All app CSS was snapped to the 4px grid; violet washes and emoji are gone. The rules are written down in `docs/development/ui-rules.md`. `landing.css` was not touched (its violet blobs remain), and full dark mode is still to do. Claude Code now has three agents in `.claude/agents/` (scout/Haiku, fixer/Opus, planner/Fable) and a `CLAUDE.md` routing note. 431 browser checks, 84 frontend tests and 986 quick backend tests pass.
+
 ## Product intent and users
 
 PerfAgent helps someone who has never written k6 describe an HTTP workload, inspect what will be sent, run it on an authorized target, and explain the result to a release stakeholder. Engineers can also bring existing scripts, datasets, repositories and CI. Keep it standalone, usable through its UI, and generic across domains. QuickPizza, commerce and checkout are only examples.
