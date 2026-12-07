@@ -641,7 +641,7 @@ function readEndpoints(){
     if(jsonPath) (ep.assertions??=[]).push({kind:'json_path',op:'exists',path:jsonPath});
     const expected=d.querySelector(".draftStatus").value;
     if(expected){if(!/^[1-5][0-9]{2}$/.test(expected))throw Error("Enter an HTTP status between 100 and 599.");(ep.assertions??=[]).push({kind:"status",op:"eq",value:expected});}
-    if(bodyRaw){ try{ep.example_body=JSON.parse(bodyRaw)}catch(e){throw new Error(`Body for ${method} ${path} isn't valid JSON: ${e.message}`)} }
+    if(bodyRaw){ try{ep.example_body=JSON.parse(bodyRaw)}catch(e){throw new Error(`Body for ${method} ${path} isn't valid JSON: ${e.message}`,{cause:e})} }
     return ep;
   }).filter(Boolean);
 }
@@ -3463,7 +3463,7 @@ async function loadStakeholder(offset=0,background=false){
   const body=document.querySelector('#sdTable tbody');
   const empty=document.getElementById('sdEmpty');
   const tiles=document.getElementById('sdTiles');
-  let runs=[], overview=null;
+  let runs, overview;
   const targetField=document.getElementById('sdTarget');
   const metadataFilters=[['environment',document.getElementById('sdEnvironment')],['release_label',document.getElementById('sdRelease')]];
   for(const [,field] of metadataFilters){
@@ -4074,7 +4074,7 @@ async function resumeLiveRun(runId, plan){
   catch(error){
     if(!(error instanceof ApiError)||error.status!==404) throw error;
     const report=await requestJson('/api/runs/'+encodeURIComponent(runId)+'/saved-report');
-    if(report.plan_id!==plan.plan_id) throw Error('This report belongs to another test.');
+    if(report.plan_id!==plan.plan_id) throw Error('This report belongs to another test.',{cause:error});
     clearInterval(pollTimer); pollTimer=null; currentRunId=null;
     renderReport({...report,saved_result_id:runId});
     goStep(5);
