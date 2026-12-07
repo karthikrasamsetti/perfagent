@@ -28,7 +28,7 @@ return <>
 </div>
 <div className={"btnrow"} style={{"marginTop": "12px"} as CSSProperties}>
 <button className={"btn"} onClick={handlers.h109} id={"dynBtn"}>
-{"✨ Add dynamic data (AI)"}
+{"Add dynamic data with AI"}
 </button>
 <span className={"muted"} style={{"margin": "0"} as CSSProperties}>
 {"AI assigns unique/random generators to the fields that should vary"}
@@ -52,7 +52,7 @@ return <>
 <div style={{"background": "#fff", "borderRadius": "14px", "width": "min(640px,92vw)", "maxHeight": "88vh", "display": "flex", "flexDirection": "column", "boxShadow": "0 10px 40px rgba(0,0,0,.25)"} as CSSProperties}>
 <div style={{"padding": "16px 20px", "borderBottom": "1px solid var(--line)", "display": "flex", "alignItems": "center", "gap": "10px"} as CSSProperties}>
 <b style={{"fontSize": "15px", "color": "var(--teal-d)"} as CSSProperties}>
-{"✨ Suggest checks from a response"}
+{"Suggest checks from a response"}
 </b>
 <div style={{"flex": "1"} as CSSProperties}>
 
@@ -70,7 +70,7 @@ return <>
 {" you got from this endpoint (run it in Postman/curl first). The AI will suggest validation checks — which elements should be present, which errors to guard against, which numbers should be positive. You review and keep the ones you want."}
 </div>
 <div className={"note info"} style={{"margin": "0 0 8px"} as CSSProperties}>
-{"🛡 The response is redacted (secrets/PII removed) before the AI sees it — only the structure is sent."}
+{"The response is redacted (secrets/PII removed) before the AI sees it — only the structure is sent."}
 </div>
 <textarea id={"suggestSample"} style={{"minHeight": "160px", "width": "100%", "fontFamily": "ui-monospace,Menlo,monospace", "fontSize": "11.5px"} as CSSProperties} placeholder={"Paste the API response here (XML or JSON)..."}>
 
@@ -83,7 +83,7 @@ return <>
 </div>
 <div className={"btnrow"} style={{"marginTop": "12px"} as CSSProperties}>
 <button className={"btn"} onClick={handlers.h113} id={"suggestBtn"}>
-{"✨ Suggest checks"}
+{"Suggest checks"}
 </button>
 </div>
 </div>

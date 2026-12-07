@@ -409,7 +409,7 @@ export function DescribeStart() {
 
       <div className="ds-card" data-card="must"><h4>Must pass</h4>
         <div>{suggested('must')}<ul className="ds-must">{must.split('\n').filter(line => line.trim()).map((line, i) => <li key={i}>{line}
-          {measurable(line, intent.workload.kind === 'rate') ? <span className="ds-linked">✓ will be measured</span> : <span className="ds-unlinked">⚠ may not be measured; Review will say</span>}</li>)}</ul></div>{editButton('must')}
+          {measurable(line, intent.workload.kind === 'rate') ? <span className="ds-linked">will be measured</span> : <span className="ds-unlinked">may not be measured; Review will say</span>}</li>)}</ul></div>{editButton('must')}
         {editing === 'must' && <div className="ds-editor"><textarea aria-label="Requirements, one per line" value={must} onChange={event => setMust(event.target.value)} />
           <p className="hint">One requirement per line, in plain words. PerfAgent links each to a check or pass rule; Review shows any it cannot measure.</p></div>}
       </div>

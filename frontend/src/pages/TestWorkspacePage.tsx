@@ -1427,7 +1427,7 @@ return <>
   <details id="reportTimelineData"><summary>View recorded samples</summary><div id="reportSampleTable" className="table-scroll" role="region" aria-label="Recorded run samples" tabIndex={0} /></details>
 <div className={"card"}>
 <div className={"rpt-section-h"}>
-{"📊 Trend across runs"}
+{"Trend across runs"}
 </div>
 <canvas id={"trendChart"} height={"150"} style={{"width": "100%", "marginTop": "10px"} as CSSProperties}>
 
@@ -1459,7 +1459,7 @@ return <>
 </div>
 <div className={"card"}>
 <div className={"rpt-section-h"}>
-{"📈 vs. previous run"}
+{"Compared with the previous run"}
 </div>
 <div id={"baseline"}>
 

@@ -5,7 +5,7 @@
   margin: 8px 0;
   max-height: 180px;
   overflow: auto;
-  padding: 8px 10px;
+  padding: 8px 8px;
   border-radius: 6px;
   background: rgba(255, 255, 255, .6);
   font-size: 11.5px;
@@ -17,23 +17,23 @@
 .note.validation-failure .btn { margin-top: 2px; }
 
 /* Project settings: saved presets can be removed one by one; deleting a project is set apart. */
-.preset-list { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.preset-list { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
 .preset-list li {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 6px 10px;
+  gap: 8px;
+  padding: 8px 8px;
   border: 1px solid var(--line);
   border-radius: 6px;
 }
 .preset-list li span { min-width: 0; overflow-wrap: anywhere; }
-.project-danger { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.project-danger { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 .project-danger h3 { margin: 0 0 4px; font-size: 15px; }
-.project-danger .hint { margin: 0 0 10px; }
+.project-danger .hint { margin: 0 0 8px; }
 
 /* Dashboard: an impossible date range is explained beside the filters. */
-#sdDateProblem { margin: 6px 0 0; color: var(--red, #b4342b); font-weight: 600; }
+#sdDateProblem { margin: 8px 0 0; color: var(--red, #b4342b); font-weight: 600; }
 #sdDateProblem:empty { display: none; }
 #sdFrom[aria-invalid="true"], #sdTo[aria-invalid="true"] { border-color: var(--red, #b4342b); }
 
@@ -42,4 +42,4 @@ select:not([multiple]) { padding-right: 28px; text-overflow: ellipsis; }
 
 /* A checkbox sits on the same line as its label (it was stretched by the global input width). */
 .review-check { display: flex; align-items: flex-start; gap: 8px; }
-.review-check input[type="checkbox"] { width: auto; flex: none; margin: 3px 0 0; }
+.review-check input[type="checkbox"] { width: auto; flex: none; margin: 4px 0 0; }

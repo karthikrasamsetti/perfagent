@@ -382,7 +382,7 @@ function convRenderDraft(v){
   el.innerHTML=h;
   const g=v.guardrail;
   if(g && g.total>0){ guard.style.display='flex';
-    guard.innerHTML='🛡 <span><b>'+g.total+' sensitive value'+(g.total!==1?'s':'')+'</b> masked before the AI saw them ('+esc(g.detail)+')</span>'; }
+    guard.innerHTML='<span><b>'+g.total+' sensitive value'+(g.total!==1?'s':'')+'</b> masked before the AI saw them ('+esc(g.detail)+')</span>'; }
   else guard.style.display='none';
   btn.innerHTML = v.plan_current ? 'Open plan in review &rarr;' : (v.plan ? 'Rebuild plan &rarr;' : 'Build plan &rarr;');
 }
@@ -520,7 +520,7 @@ function openBodyEditor(btn){
   const hint=document.getElementById('bodyModalNote');
   if(currentDataFileId && dataColumns && dataColumns.length){
     hint.style.display='flex'; hint.className='note info';
-    hint.innerHTML='📁 Data file columns available — the AI can pull real values from: '+
+    hint.innerHTML='Data file columns available — the AI can pull real values from: '+
       dataColumns.map(c=>'<code class="k">${'+esc(c)+'}</code>').join(' ');
   } else { hint.style.display='none'; }
   document.getElementById('bodyModal').style.display='flex';
@@ -1108,16 +1108,16 @@ export function currentTestName(){ return newTestName||''; }
 
 function showGuardrail(g){
   const b=document.getElementById('guardrailBadge'); b.style.display='inline-flex';
-  if(g&&g.total>0){ b.className='rv-chip ok'; b.textContent='🛡 '+g.total+' sensitive value'+(g.total!==1?'s':'')+' hidden from the AI';
+  if(g&&g.total>0){ b.className='rv-chip ok'; b.textContent=''+g.total+' sensitive value'+(g.total!==1?'s':'')+' hidden from the AI';
     b.title='Redacted before the AI saw them: '+g.detail; }
-  else { b.className='rv-chip'; b.textContent='🛡 Nothing sensitive in the inputs'; b.title='The guardrail found nothing to redact.'; }
+  else { b.className='rv-chip'; b.textContent='Nothing sensitive in the inputs'; b.title='The guardrail found nothing to redact.'; }
 }
 function showPlanEval(e){
   const el=document.getElementById('planEval'); if(!e){el.style.display='none';return;} el.style.display='inline-flex';
   if(e.grounded){ el.className='rv-chip ok'; el.textContent='Plan validation passed ('+e.passed+'/'+e.total+' checks)';
     el.title='Checks the draft against its configured inputs. Verification sends requests to the target.'; }
   else { const f=(e.checks||[]).filter(c=>!c.passed).map(c=>c.name).join(', ');
-         el.className='rv-chip warn'; el.textContent='⚠ Review needed — '+e.passed+'/'+e.total+' checks passed';
+         el.className='rv-chip warn'; el.textContent='Review needed — '+e.passed+'/'+e.total+' checks passed';
          el.title='Issues: '+(f||'see the plan'); }
 }
 
@@ -1138,7 +1138,7 @@ function showUsage(u){
     pill.style.display='inline-flex';
     const cost = u.cost_usd ? ' (~$'+u.cost_usd.toFixed(4)+')' : '';
     pill.className='rv-chip';
-    pill.textContent = '🪙 '+u.total_tokens.toLocaleString()+' tokens'+cost;
+    pill.textContent = ''+u.total_tokens.toLocaleString()+' tokens'+cost;
     pill.title = (u.prompt_tokens||0)+' in + '+(u.completion_tokens||0)+' out · '+(u.model||'');
   } else { pill.style.display='none'; }
 }
@@ -1634,7 +1634,7 @@ function renderDataCard(){
     table='<div style="margin-top:8px;font-size:12.5px">Columns: '+cols.map(c=>'<code class="k">'+esc(c)+'</code>').join(' ')+'</div>';
   }
   const tool=document.getElementById('tool').value;
-  card.innerHTML='<div class="dfile"><div class="dfile-head">📁 <b>'+esc(dataFileInfo.filename)+'</b>'+
+  card.innerHTML='<div class="dfile"><div class="dfile-head"><b>'+esc(dataFileInfo.filename)+'</b>'+
     '<span class="muted">'+(dataFileInfo.row_count||0).toLocaleString()+' rows · '+cols.length+' column'+(cols.length===1?'':'s')+'</span>'+
     '<div class="spacer"></div>'+
     '<button class="btn ghost sm" onclick="document.getElementById(\'dataFile\').click()">Replace</button>'+
@@ -1699,7 +1699,7 @@ async function previewRequests(){
            (q.body?'<pre>'+esc(s.body_format==='raw'?q.body:JSON.stringify(q.body,null,2))+'</pre>':'')+'</div>';
       });
       if(s.run_time_values.length) h+='<div class="muted" style="font-size:12px">Filled in while the test runs (from an earlier response): '+s.run_time_values.map(v=>'<code class="k">'+esc(v)+'</code>').join(' ')+'</div>';
-      if(s.undefined.length) h+='<div class="note warn" style="margin-top:6px">⚠ No source for '+s.undefined.map(v=>'<code class="k">'+esc(v)+'</code>').join(' ')+' — it would be sent empty. Pick a data-file column or another source for it.</div>';
+      if(s.undefined.length) h+='<div class="note warn" style="margin-top:6px">No source for '+s.undefined.map(v=>'<code class="k">'+esc(v)+'</code>').join(' ')+' — it would be sent empty. Pick a data-file column or another source for it.</div>';
       h+='</div>';
     });
     box.innerHTML=h+'</div>';
@@ -2278,7 +2278,7 @@ function renderGitScan(){
       <table><thead><tr><th>Test</th><th>Target</th><th>Load</th><th>Needs</th><th>Status</th><th></th></tr></thead><tbody>`;
     f.tests.forEach((t,ti)=>{
       const load=t.error?'':`${esc(t.profile)} · ${t.peak_users} users · ${t.duration_seconds}s`;
-      const needs=[...(t.required_secrets||[]).map(x=>'🔑 '+esc(x)), t.data_file?('📁 '+esc(t.data_file)+(t.data_committed?'':' (not in Git)')):''].filter(Boolean).join('<br>')||'—';
+      const needs=[...(t.required_secrets||[]).map(x=>''+esc(x)), t.data_file?(''+esc(t.data_file)+(t.data_committed?'':' (not in Git)')):''].filter(Boolean).join('<br>')||'—';
       const status=t.error?`<span class="pill fail">invalid</span>`:(t.edited_in_git?`<span class="pill na" title="loadtest.js was changed by hand in Git">edited in Git</span>`:`<span class="pill pass">ok</span>`);
       const action=t.error?`<span class="muted">${esc(t.error)}</span>`:`<button class="btn ghost sm" onclick="gitImportStart(${fi},${ti})">Import</button>`;
       h+=`<tr class="histrow"><td><b>${esc(t.test)}</b></td><td>${esc(t.target_base_url||'')}</td><td>${load}</td><td>${needs}</td><td>${status}</td><td>${action}</td></tr>
@@ -3065,7 +3065,7 @@ function renderReport(j){
                  `<td style="color:${col};font-weight:600">${d.direction==='n/a'?'':pct+' '+arrow}</td></tr>`;
         }).join('');
         const banner = bl.regressed
-          ? '<div class="note warn" style="margin:0 0 8px">⚠ '+esc(bl.headline)+'</div>'
+          ? '<div class="note warn" style="margin:0 0 8px">'+esc(bl.headline)+'</div>'
           : '<div class="note ok" style="margin:0 0 8px">✅ '+esc(bl.headline)+'</div>';
         blEl.innerHTML=banner+
           '<table><thead><tr><th>Metric</th><th>Previous</th><th>Current</th><th>Change</th></tr></thead><tbody>'+rows+'</tbody></table>';
