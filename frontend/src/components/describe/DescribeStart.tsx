@@ -373,7 +373,7 @@ export function DescribeStart() {
           <div className="btnrow"><button type="button" className="btn ghost sm" onClick={() => setSteps(current => [...current, newStep('GET', '/')])}>+ Add request</button></div>
           <details className="ds-explore" open={exploreOpen} onToggle={event => setExploreOpen((event.target as HTMLDetailsElement).open)}><summary>Try them on my site</summary>
             <ExplorePanel input={() => {
-              let origin = ''
+              let origin: string
               try { origin = new URL(target).origin } catch { throw new Error('Enter the site address first, for example https://staging.example.com.') }
               if (!steps.length) throw new Error('Add the requests to try first.')
               return { target: origin, endpoints: steps.map(s => ({ method: s.method, ...splitPath(s.path), example_body: parseBody(s.body),
