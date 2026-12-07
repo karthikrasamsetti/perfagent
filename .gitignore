@@ -50,3 +50,6 @@ htmlcov/
 .claude/
 *.sqlite
 *.sqlite3
+
+# Local practice-shop exports
+practice-shop.json
