@@ -21,7 +21,7 @@
 .app .sb-context select:focus-visible { outline: 3px solid var(--pa-trace); outline-offset: 1px; }
 
 .app .sb-new { padding: 0 16px 8px; }
-.app .sb-item.sb-new-test { background: var(--pa-trace); color: #fff; border: 0; justify-content: center; font-weight: 500; }
+.app .sb-item.sb-new-test { background: var(--pa-action); color: #fff; border: 0; justify-content: center; font-weight: 500; }
 .app .sb-item.sb-new-test .sb-ic { color: #fff; }
 .app .sb-item.sb-new-test:hover { background: var(--pa-trace-text); color: #fff; }
 
@@ -37,7 +37,7 @@
 .app .sb-item.active { background: var(--pa-trace-tint); color: var(--pa-trace-text); font-weight: 500;
   box-shadow: inset 3px 0 0 var(--pa-trace); border: 0; }
 .app .sb-item.active .sb-ic { color: var(--pa-trace); }
-.app .sb-item.sb-new-test.active { background: var(--pa-trace); color: #fff; box-shadow: 0 0 0 2px var(--pa-surface), 0 0 0 4px var(--pa-trace); }
+.app .sb-item.sb-new-test.active { background: var(--pa-action); color: #fff; box-shadow: 0 0 0 2px var(--pa-surface), 0 0 0 4px var(--pa-trace); }
 .app .sb-item.sb-new-test.active .sb-ic { color: #fff; }
 .app .sidebar button:focus-visible { outline: 3px solid var(--pa-trace); outline-offset: 1px; }
 
@@ -86,7 +86,7 @@
 .app .stepper .step .num { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
   background: var(--pa-surface); color: var(--pa-muted); box-shadow: inset 0 0 0 1.5px var(--pa-rule); font: 600 13px var(--pa-font-sans); margin-top: 2px; }
 .app .stepper .step.done .num { background: var(--pa-pass); box-shadow: none; }
-.app .stepper .step.active .num { background: var(--pa-trace); color: #fff; box-shadow: none; }
+.app .stepper .step.active .num { background: var(--pa-action); color: #fff; box-shadow: none; }
 .app .stepper .step .lbl { font: 500 15px/1.3 var(--pa-font-sans); color: var(--pa-ink); }
 .app .stepper .step .sub { font: 400 13px/1.3 var(--pa-font-sans); color: var(--pa-muted); }
 .app .stepper .step.done, .app .stepper .step.active { background: transparent; box-shadow: none; border: 0; }

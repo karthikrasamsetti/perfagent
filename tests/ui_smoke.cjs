@@ -320,8 +320,25 @@ async function main(){
  // Exercise download buttons and fixture responses without writing files to the user's Downloads folder.
  await send('Browser.setDownloadBehavior',{behavior:'deny'});
  async function evaluate(expression){const value=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(value.exceptionDetails)throw Error(value.exceptionDetails.exception?.description||value.exceptionDetails.text);return value.result.value;}
- async function check(name,expression){if(process.env.PERFAGENT_UI_TRACE)console.error(name);const result=await evaluate(expression);if(result!==true)console.error('Check failed: '+name);checks.push({name,result});}
+ async function check(name,expression){if(process.env.PERFAGENT_UI_TRACE)console.error(name);const result=await evaluate(expression);if(result!==true)console.error('Check failed: '+name);if(result!==true&&process.env.PERFAGENT_UI_DEBUG)console.error(JSON.stringify(await evaluate(process.env.PERFAGENT_UI_DEBUG)));checks.push({name,result});}
+ // Design review only: full-page shots in light and dark, then optionally stop (PERFAGENT_UI_STOP=<screen>).
+ async function designShots(name,fullPage=true){
+   const directory=process.env.PERFAGENT_DESIGN_SHOTS;
+   if(!directory)return false;
+   fs.mkdirSync(directory,{recursive:true});
+   for(const theme of ['light','dark']){
+     await evaluate("document.documentElement.dataset.theme='"+theme+"';window.dispatchEvent(new Event('perfagent:theme'))");await pause(400);
+     const metrics=await send('Page.getLayoutMetrics');
+     const height=Math.ceil(Math.max(metrics.cssContentSize.height,1000));
+     const shot=fullPage?await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width:1440,height,scale:1}})
+       :await send('Page.captureScreenshot',{format:'png'});
+     fs.writeFileSync(path.join(directory,name+'-'+theme+'.png'),Buffer.from(shot.data,'base64'));
+   }
+   await evaluate("document.documentElement.dataset.theme='light';window.dispatchEvent(new Event('perfagent:theme'))");
+   return process.env.PERFAGENT_UI_STOP===name;
+ }
  async function capture(name){
+   if(process.env.PERFAGENT_DESIGN_ALL)await designShots(name,false);
    const directory=process.env.PERFAGENT_SCREENSHOT_DIR;
    if(!directory)return;
    await pause(180);
@@ -329,8 +346,11 @@ async function main(){
    fs.writeFileSync(path.join(directory,name+'.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
  }
  await send('Runtime.enable');await send('Page.enable');
+ // Checks run in the light theme whatever the machine's appearance; dark mode has its own checks.
+ await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'}]});
  await send('Emulation.setFocusEmulationEnabled',{enabled:true});
  if(spaMode)await send('Page.addScriptToEvaluateOnNewDocument',{source:`
+   try{if(!sessionStorage.getItem('theme-test'))localStorage.setItem('perfagent:theme','light')}catch{}
    try{if(!sessionStorage.getItem('summary-test'))localStorage.setItem('perfagent:review-full','1')}catch{}
    try{if(!sessionStorage.getItem('describe-mode-test'))localStorage.setItem('perfagent:describe-mode','manual')}catch{}
    try{localStorage.setItem('perfagent:no-leave-guard','1')}catch{}
@@ -1156,7 +1176,7 @@ async function main(){
    await check('Script history preview uses dark text on its light surface', `(()=>{
      const style=getComputedStyle(document.getElementById('scriptVersionPreview'));
      return style.color===getComputedStyle(document.querySelector('.script-versions strong')).color
-       && style.backgroundColor==='rgb(245, 243, 250)';
+       && style.backgroundColor==='rgb(247, 248, 251)';
    })()`);
    showScriptHistoryFixture=false;
    await evaluate("showView('history')");await pause(150);
@@ -1188,6 +1208,7 @@ async function main(){
  if(spaMode) await check('Dashboard totals come from saved history', "document.getElementById('sdTiles').textContent.includes('450Total requests')&&document.getElementById('sdFilterNote').textContent.includes('all matching saved runs')");
  if(spaMode){
  await capture('release-dashboard');
+ if(await designShots('dashboard'))return;
  if(process.env.PERFAGENT_SCREENSHOT_DIR){
    await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
    await capture('release-dashboard-mobile');
@@ -1204,6 +1225,22 @@ async function main(){
  await check('Baseline regression displays measured change and both reports', "!document.getElementById('sdRegression').hidden&&document.getElementById('sdRegression').textContent.includes('100 ms → 140 ms')&&document.querySelectorAll('#sdRegression button').length===2");
  await check('Trend has a keyboard-accessible data table', "document.querySelectorAll('#sdTrendData tbody tr').length===3&&document.querySelector('#sdTrendData button')!==null");
  await check('Dashboard shows all four historical charts', "document.querySelectorAll('.dashboard-chart-grid figure').length===4&&document.querySelector('#sdOutcomes button').getAttribute('aria-label').includes('1 fail')");
+ if(spaMode){
+  await evaluate("document.getElementById('themeToggle').click()");await pause(250);
+  await check('Header switch turns on the dark theme and remembers it',"document.documentElement.dataset.theme==='dark'&&localStorage.getItem('perfagent:theme')==='dark'&&getComputedStyle(document.body).backgroundColor==='rgb(13, 17, 25)'");
+  await check('Dark theme keeps primary actions and text readable', `(()=>{
+    const lum=c=>c.match(/[\\d.]+/g).slice(0,3).map(Number).map(n=>n/255).map(n=>n<=0.04045?n/12.92:((n+0.055)/1.055)**2.4).reduce((t,n,i)=>t+n*[0.2126,0.7152,0.0722][i],0);
+    const ratio=(a,b)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+    const button=getComputedStyle(document.getElementById('openRunComparison'));
+    const primary=getComputedStyle(document.querySelector('.sb-new-test'));
+    const panel=getComputedStyle(document.querySelector('#view-dashboard .dashboard-panel'));
+    const title=getComputedStyle(document.querySelector('#view-dashboard .dashboard-panel h3'));
+    return ratio(primary.color,primary.backgroundColor)>=4.5&&ratio(button.color,button.backgroundColor)>=4.5&&ratio(title.color,panel.backgroundColor)>=7;
+  })()`);
+  await evaluate("document.querySelector('.workspace-account').open=true;document.querySelector('.workspace-appearance input[value=light]').click()");await pause(250);
+  await check('Account menu returns to the light theme',"document.documentElement.dataset.theme==='light'&&localStorage.getItem('perfagent:theme')==='light'&&document.querySelector('.workspace-appearance label.is-selected').textContent==='Light'");
+  await evaluate("document.querySelector('.workspace-account').open=false");
+ }
  await check('Dashboard selected run has a report action', "!document.getElementById('sdInspectReport').disabled&&Boolean(document.getElementById('sdInspectRunNote').textContent)");
  const beforeRefresh=dashboardRequests;
  await evaluate(`window.savedTrendRows=document.querySelector('#sdTable tbody').firstElementChild;
@@ -1798,6 +1835,7 @@ async function main(){
   await evaluate("document.querySelector('.plan-summary-always input').click()");await pause(100);
   await check('The Review summary offers Ask PerfAgent to change it', "!!document.querySelector('.plan-summary-ask textarea, .plan-summary-ask input')");
   await check('Review opens as a summary first, with the full editor hidden', "document.querySelector('#panel2.show')&&document.querySelector('.plan-summary').dataset.compact==='true'&&document.querySelector('.plan-summary').textContent.includes('What we send')&&getComputedStyle(document.querySelector('#panel2 .review-layout')).display==='none'");
+  await check('Review summary shows the planned-load diagram with its gradient', "(()=>{const plot=document.querySelector('.plan-summary-load .review-load-plot > div');return Boolean(plot)&&getComputedStyle(plot).backgroundImage.includes('linear-gradient')&&!!document.querySelector('.plan-summary-load figcaption')})()");
   if(process.env.PERFAGENT_SCREENSHOT_DIR)await capture('review-summary-first');
   await evaluate("document.getElementById('planSummaryToggle').click()");await pause(100);
   await check('Edit full plan opens the full editor', "document.querySelector('.plan-summary').dataset.compact==='false'&&getComputedStyle(document.querySelector('#panel2 .review-layout')).display!=='none'");

@@ -34,6 +34,25 @@ Based on the unslop skill by Damir Sokolovsky (@heydamir), CC BY 4.0.
 
 Numbers use tabular figures so columns and live values do not jump.
 
+## Themes
+
+The workspace has **System** (the default), **Light** and **Dark**. People switch with the sun/moon button in the header or under **Appearance** in the account menu; the choice is kept in this browser (`perfagent:theme`). Public pages (landing, sign-in) stay light.
+
+Dark is designed, not inverted:
+
+- **Layers:** the navy frame becomes the deepest layer (`--pa-frame #080b12`), the page sits above it (`--pa-paper #0d1119`), and cards step lighter (`--pa-surface`, `-2`, `-3`). Lighter means closer.
+- **Depth:** a 1px top edge highlight does the work a shadow does on paper.
+- **Accent:** lines and marks use a brighter violet (`--pa-trace #8b7cf7`); filled buttons use a deeper one (`--pa-action #6656ec`) so white text stays at AA.
+- **Status:** pass, breach, caution and info have their own dark tints and text colours, each AA on its tint.
+- **The night detail:** chart areas carry a faint 24px graticule, like an instrument screen. Nowhere else.
+
+How to keep it working:
+
+- Use tokens, never raw colours. Surfaces: `--pa-surface`, `--pa-surface-2`, `--pa-surface-3`; lines: `--pa-rule`, `--pa-rule-soft`; text: `--pa-ink`, `--pa-text-2`, `--pa-text-3`; status: `--pa-<status>`, `-tint`, `-text`, `-ring`.
+- A filled button with white text uses `--pa-action`, not `--pa-trace`.
+- Canvas charts cannot read CSS: pass a token name (`'--pa-chart-p95'`) as the colour and the chart resolves it; charts redraw on the `perfagent:theme` event.
+- Tokens live in `frontend/src/styles/themes.css`; the browser checks run in light and include dark-theme checks.
+
 ## Details
 
 - **No decoration without meaning:** no gradient washes, no emoji in the UI, no shimmer on loading placeholders.
@@ -41,8 +60,20 @@ Numbers use tabular figures so columns and live values do not jump.
 - **Motion:** one curve (`--pa-ease`), 150 ms, on colour and shadow only. `prefers-reduced-motion` turns it off.
 - **Words:** plain, sentence case, and say what happens next (see CONTRIBUTING).
 
+## Dashboard layout
+
+The answer first, then the numbers, then the evidence:
+
+1. A bar with the project, freshness and **Compare runs**; audience tabs; **Filters** as a popover.
+2. The release decision, with the verdict colour as a 3px top rule (no washes) and the two deciding numbers beside it.
+3. One ruled strip of four measurements.
+4. A main column (decision by test, the performance trend with its dashed requirement line, comparable runs as four readouts in one panel) and a side column with what is running and what needs attention.
+5. Recent runs.
+
 ## Checking a UI change
 
 1. `npm --prefix frontend run lint`, type check and `npm --prefix frontend test`.
 2. `npm --prefix frontend run build`, then `node tests/ui_smoke.cjs`.
-3. Look at the screenshots of the screens you touched before committing.
+3. Look at the screenshots of the screens you touched before committing, in both themes:
+   `PERFAGENT_DESIGN_SHOTS=<folder> PERFAGENT_DESIGN_ALL=1 node tests/ui_smoke.cjs` saves a light and a dark copy of every captured screen.
+   `PERFAGENT_UI_STOP=dashboard` stops after the dashboard's full-page shots.

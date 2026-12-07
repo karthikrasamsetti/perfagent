@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { Icon } from '../Icon'
 import { useReviewState } from '../../workspace/planStore'
 import { PlanAssistant } from './PlanAssistant'
+import { planLoadShape } from '../../workspace/plannedLoad'
 import '../describe/describeStart.css'
 
 const FULL_KEY = 'perfagent:review-full'
@@ -66,6 +67,7 @@ export function PlanSummary() {
       <section className="guided-review-card">
         <h3><Icon name="pulse" /> How we apply load</h3>
         <p className="guided-run-totals"><strong>{loadLine(plan.load_profile as Profile)}</strong></p>
+        <PlanLoadShape profile={plan.load_profile as Parameters<typeof planLoadShape>[0]} />
         {plan.data_file && <p className="hint">Test data: {plan.data_file.filename}</p>}
       </section>
       <section className="guided-review-card">
@@ -82,4 +84,15 @@ export function PlanSummary() {
     </section>}
     <label className="plan-summary-always"><input type="checkbox" checked={remember} onChange={event => setAlways(event.target.checked)} /> Always open the full plan</label>
   </section>
+}
+
+/** The same planned-load diagram the full editor shows in "What will run". */
+function PlanLoadShape({ profile }: { profile: Parameters<typeof planLoadShape>[0] }) {
+  const shape = planLoadShape(profile)
+  if (!shape) return null
+  return <figure className="review-load-chart plan-summary-load" aria-label="Planned load over time">
+    <div className="review-load-axis" aria-hidden="true"><span>{shape.maximum} {shape.unit}</span><span>0</span></div>
+    <div className="review-load-plot" aria-hidden="true"><div style={{ clipPath: `polygon(${shape.polygon})` }} /></div>
+    <figcaption><span>0 s</span><span>{shape.duration} s</span></figcaption>
+  </figure>
 }

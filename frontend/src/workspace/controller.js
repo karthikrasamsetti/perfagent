@@ -1172,7 +1172,7 @@ async function runSuggestChecks(){
     res.innerHTML='<div class="mini">Suggested checks — untick any you don\'t want</div>'+
       _suggested.map((c,i)=>{
         const label=checkLabel(c);
-        return `<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 8px;background:#f7faf8;border-radius:8px;margin-bottom:4px;cursor:pointer">`+
+        return `<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 8px;background:var(--pa-surface-2);border-radius:8px;margin-bottom:4px;cursor:pointer">`+
           `<input type="checkbox" checked data-ci="${i}" style="margin-top:3px"/>`+
           `<div><div style="font-size:12.5px"><b>${esc(label)}</b></div>`+
           (c.reason?`<div class="muted" style="font-size:11px">${esc(c.reason)}</div>`:'')+`</div></label>`;
@@ -2683,6 +2683,11 @@ async function loadReport(){
 
 
 /* ---------- report charts: time-series + trend ---------- */
+// Canvas cannot read CSS variables, so a colour given as '--token' is resolved from the current theme.
+function tc(value){
+  if(typeof value!=='string'||!value.startsWith('--')) return value;
+  return getComputedStyle(document.documentElement).getPropertyValue(value).trim()||'#5b45e0';
+}
 function _lineChart(canvas, series, opts={}){
   const c=canvas; if(!c) return;
   const dpr=window.devicePixelRatio||1; const W=c.clientWidth||600, H=opts.height||150;
@@ -2690,22 +2695,23 @@ function _lineChart(canvas, series, opts={}){
   const pad=30;
   const valid=p=>p.y!=null&&Number.isFinite(Number(p.y));
   const points=series.flatMap(s=>s.data.filter(valid));
-  if(!points.length){ x.fillStyle='#5f6876'; x.font='11px system-ui'; x.fillText('No measurements recorded',10,20); return; }
+  if(!points.length){ x.fillStyle=tc('--pa-text-2'); x.font='12px IBM Plex Sans, system-ui'; x.fillText('No measurements recorded',10,20); return; }
   const allY=points.map(p=>p.y), allX=points.map(p=>p.x);
-  const maxY=Math.max(...allY)||1;
+  const limit=Number.isFinite(opts.limit?.value)?opts.limit:null;
+  const maxY=Math.max(...allY,limit?limit.value*1.15:0)||1;
   const [minX,maxX]=opts.domain||[Math.min(...allX),Math.max(...allX)];
   const sx=v=>pad+((v-minX)/((maxX-minX)||1))*(W-pad*1.4);
   const sy=v=>H-pad-(v/maxY)*(H-pad*1.5);
-  x.font='11px Geist Variable, system-ui';
+  x.font='11px IBM Plex Sans, system-ui';
   for(let index=0;index<=3;index++){
     const value=maxY*index/3, y=sy(value);
-    x.strokeStyle='#e5e9f1'; x.lineWidth=1; x.beginPath(); x.moveTo(pad,y); x.lineTo(W-6,y); x.stroke();
-    x.fillStyle='#566174'; x.textAlign='right';
+    x.strokeStyle=tc('--pa-rule-soft'); x.lineWidth=1; x.beginPath(); x.moveTo(pad,y); x.lineTo(W-6,y); x.stroke();
+    x.fillStyle=tc('--pa-text-3'); x.textAlign='right';
     x.fillText(new Intl.NumberFormat(undefined,{notation:'compact',maximumSignificantDigits:2}).format(value),pad-5,y+3);
     x.textAlign='left';
   }
   if(opts.domain){
-    x.save(); x.setLineDash([4,3]); x.strokeStyle='#9586bb';
+    x.save(); x.setLineDash([4,3]); x.strokeStyle=tc('--pa-text-3');
     for(const boundary of opts.boundaries||[]){
       if(boundary<=minX||boundary>=maxX) continue;
       x.beginPath(); x.moveTo(sx(boundary),8); x.lineTo(sx(boundary),H-pad); x.stroke();
@@ -2715,17 +2721,25 @@ function _lineChart(canvas, series, opts={}){
     x.fillText(labels[0],pad,H-10);
     x.textAlign='right'; x.fillText(labels[1],W-6,H-10); x.textAlign='left';
     if(Number.isFinite(opts.selected)){
-      x.strokeStyle='#777185'; x.beginPath(); x.moveTo(sx(opts.selected),8); x.lineTo(sx(opts.selected),H-pad); x.stroke();
+      x.strokeStyle=tc('--pa-text-3'); x.beginPath(); x.moveTo(sx(opts.selected),8); x.lineTo(sx(opts.selected),H-pad); x.stroke();
     }
     if(Number.isFinite(opts.droppedAt)){
-      x.strokeStyle='#a32d2d'; x.lineWidth=2;
+      x.strokeStyle=tc('--pa-breach'); x.lineWidth=2;
       x.beginPath(); x.moveTo(sx(opts.droppedAt),8); x.lineTo(sx(opts.droppedAt),H-pad); x.stroke();
     }
+  }
+  if(limit){
+    const y=sy(limit.value);
+    x.save(); x.setLineDash([6,4]); x.strokeStyle=tc('--pa-text-2'); x.lineWidth=1.25;
+    x.beginPath(); x.moveTo(pad,y); x.lineTo(W-6,y); x.stroke(); x.restore();
+    x.font='600 11px IBM Plex Sans, system-ui'; x.fillStyle=tc('--pa-ink'); x.textAlign='left';
+    x.fillText(limit.label,pad+6,y-6);
+    x.font='11px IBM Plex Sans, system-ui';
   }
   series.forEach(s=>{
     if(s.data.length<1) return;
     x.setLineDash(s.dash||[]);
-    x.beginPath(); x.strokeStyle=s.color; x.lineWidth=2;
+    x.beginPath(); x.strokeStyle=tc(s.color); x.lineWidth=2;
     let drawing=false;
     s.data.forEach(p=>{
       if(!valid(p)){drawing=false;return;}
@@ -2734,13 +2748,15 @@ function _lineChart(canvas, series, opts={}){
     x.stroke();
     x.setLineDash([]);
     // dots for trend (few points)
-    x.fillStyle=s.color;
+    x.fillStyle=tc(s.color);
     s.data.filter(p=>valid(p)&&(s.data.length<=12||p.x===opts.selected)).forEach(p=>{
       x.beginPath(); x.arc(sx(p.x),sy(p.y),2.5,0,7); x.fill();
     });
   });
 }
+let lastTsChart=null, lastTrendPlan=null;
 function drawTsChart(samples, phases=[], dropped=null){
+  lastTsChart=[samples,phases,dropped];
   const panel=document.getElementById('reportTimelineCharts');
   if(panel){
     const timeline=samples.filter(sample=>Number.isFinite(sample.t)).sort((a,b)=>a.t-b.t);
@@ -2768,9 +2784,9 @@ function drawTsChart(samples, phases=[], dropped=null){
         ' · Dropped iterations '+(sample.dropped_iterations??'Unavailable');
       input.setAttribute('aria-valuetext',sample.t+' seconds');
       for(const [id,key,color] of [
-        ['reportLoadChart','rps','#0f7a5f'],
-        ['reportLatencyChart','p95','#6250bd'],
-        ['reportErrorsChart','err','#b4342b'],
+        ['reportLoadChart','rps','--pa-chart-sent'],
+        ['reportLatencyChart','p95','--pa-chart-p95'],
+        ['reportErrorsChart','err','--pa-breach'],
       ]){
         _lineChart(document.getElementById(id),[{data:timeline.map(item=>({x:item.t,y:item[key]})),color}],
           {domain,selected:sample.t,boundaries,droppedAt:dropped?.elapsed_s});
@@ -2784,12 +2800,13 @@ function drawTsChart(samples, phases=[], dropped=null){
   const chartData=samples||[];
   if(!chartData.length){_lineChart(c,[]);return;}
   _lineChart(c,[
-    {data:chartData.map(d=>({x:d.t,y:d.rps})),  color:'#0f7a5f'},
-    {data:chartData.map(d=>({x:d.t,y:d.p95})),  color:'#9a6412'},
-    {data:chartData.map(d=>({x:d.t,y:d.err||0})),color:'#b4342b'},
+    {data:chartData.map(d=>({x:d.t,y:d.rps})),  color:'--pa-chart-sent'},
+    {data:chartData.map(d=>({x:d.t,y:d.p95})),  color:'--pa-chart-p95'},
+    {data:chartData.map(d=>({x:d.t,y:d.err||0})),color:'--pa-breach'},
   ]);
 }
 async function loadTrend(planId){
+  lastTrendPlan=planId;
   const c=document.getElementById('trendChart'); if(!c) return;
   try{
     const pid=planId||'';
@@ -2803,8 +2820,8 @@ async function loadTrend(planId){
     if(pts.length<2){ document.getElementById('trendNote').textContent='Run this plan again to see a trend across runs.'; }
     else { document.getElementById('trendNote').textContent='p95 latency (amber) · error % (red) across the last '+countLabel(pts.length,'run'); }
     _lineChart(c,[
-      {data:pts.map((p,i)=>({x:i,y:p.p95_ms})),         color:'#9a6412'},
-      {data:pts.map((p,i)=>({x:i,y:(p.error_rate||0)*100})), color:'#b4342b'},
+      {data:pts.map((p,i)=>({x:i,y:p.p95_ms})),         color:'--pa-chart-p95'},
+      {data:pts.map((p,i)=>({x:i,y:(p.error_rate||0)*100})), color:'--pa-breach'},
     ]);
   }catch(e){_lineChart(c,[]);document.getElementById('trendNote').textContent='Trend unavailable. Reopen the report to retry.';}
 }
@@ -2940,7 +2957,7 @@ function renderReport(j){
         chk.map(c=>{
           const ok=c.failed===0;
           return `<tr><td>${esc(c.name)}</td><td>${c.passed}/${c.total}</td>`+
-            `<td style="color:${ok?'#0f7a5f':'#b4342b'};font-weight:600">${ok?'✓ pass':'✗ fail'}</td></tr>`;
+            `<td style="color:${ok?'var(--pa-pass-text)':'var(--pa-breach-text)'};font-weight:600">${ok?'✓ pass':'✗ fail'}</td></tr>`;
         }).join('')+'</tbody></table>';
     } else if(cc){ cc.style.display='none'; }
 
@@ -3059,7 +3076,7 @@ function renderReport(j){
           const word={better:'better',worse:'worse',same:'same','n/a':''}[d.direction]||'';
           const glyph = d.direction==='same'||d.direction==='n/a' ? '=' : (up?'↑':'↓');
           const arrow = word ? (glyph+' '+word) : '';
-          const col={better:'#085041',worse:'#b4342b',same:'#6b7280','n/a':'#6b7280'}[d.direction];
+          const col={better:'var(--pa-pass-text)',worse:'var(--pa-breach-text)',same:'var(--pa-muted)','n/a':'var(--pa-muted)'}[d.direction];
           const pct=(d.pct_change>0?'+':'')+(d.pct_change*100).toFixed(0)+'%';
           return `<tr><td>${esc(d.label)}</td><td>${esc(d.previous_fmt)}</td><td>${esc(d.current_fmt)}</td>`+
                  `<td style="color:${col};font-weight:600">${d.direction==='n/a'?'':pct+' '+arrow}</td></tr>`;
@@ -3208,12 +3225,12 @@ async function loadTraces(background=false){
   if(!loading)return;
   try{
     const response=await fetch('/api/traces?limit=100'); if(!response.ok)throw Error('Request failed ('+response.status+')'); const j=await response.json();
-    const sc={plan:'#534ab7',chat:'#2563a8',dynamize:'#9a6412',narrate:'#0f7a5f'};
+    const sc={plan:'var(--pa-trace-text)',chat:'var(--pa-info-text)',dynamize:'var(--pa-caution-text)',narrate:'var(--pa-pass-text)'};
     const realTraces=(j.traces||[]).filter(t=>(t.total_tokens>0)||(t.model&&t.model.trim())||t.status==='error');
     if(!loading.accept(realTraces))return;
     loading.body.innerHTML=realTraces.map(t=>{
-      const stCol=t.status==='error'?'#b4342b':'#0f7a5f';
-      const stepCol=sc[t.step]||'#6b7280';
+      const stCol=t.status==='error'?'var(--pa-breach-text)':'var(--pa-pass-text)';
+      const stepCol=sc[t.step]||'var(--pa-muted)';
       return `<tr><td>${new Date(asUtc(t.created_at)).toLocaleString()}</td>`+
         `<td><b style="color:${stepCol}">${esc(t.step)}</b></td>`+
         `<td>${esc(t.model||'')}</td>`+
@@ -3235,11 +3252,11 @@ async function loadAudit(background=false){
   if(!background)refreshUsage();
   try{
     const response=await fetch('/api/audit?limit=100'); if(!response.ok)throw Error('Request failed ('+response.status+')'); const j=await response.json();
-    const colors={'plan.created':'#2563a8','plan.approved':'#9a6412','script.generated':'#0f6e56',
-      'script.downloaded':'#6b7280','run.started':'#9a6412','run.finished':'#0f6e56'};
+    const colors={'plan.created':'var(--pa-info-text)','plan.approved':'var(--pa-caution-text)','script.generated':'var(--pa-pass-text)',
+      'script.downloaded':'var(--pa-muted)','run.started':'var(--pa-caution-text)','run.finished':'var(--pa-pass-text)'};
     if(!loading.accept(j.events||[]))return;
     loading.body.innerHTML=(j.events||[]).map(e=>{
-      const c=e.action==='release.budget_breached'?'#b4342b':colors[e.action]||'#6b7280';
+      const c=e.action==='release.budget_breached'?'var(--pa-breach-text)':colors[e.action]||'var(--pa-muted)';
       const alertLink=e.report_project_id && e.action==='release.budget_breached'
         ? ' <a href="/projects/'+encodeURIComponent(e.report_project_id)+'/runs/'+encodeURIComponent(e.entity_id)+'">Open report</a>' : '';
       const tok = e.tokens ? (e.tokens.toLocaleString()+' tok'+(e.cost_usd?(' · $'+e.cost_usd.toFixed(4)):'')) : '';
@@ -3266,12 +3283,13 @@ const SD_COLS=[
   ['requests','Requests'],['error_rate','Errors'],['p95_ms','p95'],['p99_ms','p99'],
   ['avg_ms','Avg'],['rps','RPS'],['environment','Environment'],['release_label','Release'],['mode','Mode'],
 ];
+function msLabel(v){const n=+v;return (n<10?n.toFixed(1):Math.round(n).toLocaleString())+' ms';}
 function sdFmt(k,v){
   if(v===null||v===undefined) return '';
   if(k==='created_at') return new Date(asUtc(v)).toLocaleString();
-  if(k==='error_rate') return (v*100).toFixed(2)+'%';
-  if(k.endsWith('_ms')) return (+v).toFixed(2)+' ms';
-  if(k==='rps') return (+v).toFixed(2)+'/s';
+  if(k==='error_rate') return (v*100).toFixed(v*100<10?2:1)+'%';
+  if(k.endsWith('_ms')) return msLabel(v);
+  if(k==='rps') return (+v).toFixed(+v<10?2:1)+' req/s';
   if(k==='run_id') return String(v).slice(0,8);
   return v;
 }
@@ -3284,17 +3302,17 @@ function latestOutcomeBadge(report){
   return '<span class="pill '+cls+'">'+esc(releaseStates[release]||'Needs evidence')+'</span> <span class="muted">'+esc(k6)+'</span>';
 }
 function sdVerdict(v){
-  const m={pass:['pass','PASS'],fail:['fail','FAIL'],inconclusive:['na','INCONCLUSIVE']}[v]||['ghost',(v||'?').toUpperCase()];
+  const m={pass:['pass','Pass'],fail:['fail','Fail'],inconclusive:['na','Inconclusive']}[v]||['ghost',v?String(v).charAt(0).toUpperCase()+String(v).slice(1):'Unknown'];
   return '<span class="pill '+m[0]+'">'+esc(m[1])+'</span>';
 }
 let dashboardTrend=[], dashboardOutcomeDay='';
 const trendMetrics={
-  p50_ms:{label:'p50 latency',unit:'ms',color:'#0f6e56'},
-  p95_ms:{label:'p95 latency',unit:'ms',color:'#5545bb'},
-  p99_ms:{label:'p99 latency',unit:'ms',color:'#9a6412'},
-  error_rate:{label:'Error rate',unit:'%',color:'#b4342b'},
-  rps:{label:'Throughput',unit:'req/s',color:'#0f6e56'},
-  target_rps:{label:'Target throughput',unit:'req/s',color:'#5545bb'},
+  p50_ms:{label:'p50 latency',unit:'ms',color:'--pa-chart-p50'},
+  p95_ms:{label:'p95 latency',unit:'ms',color:'--pa-chart-p95'},
+  p99_ms:{label:'p99 latency',unit:'ms',color:'--pa-chart-p99'},
+  error_rate:{label:'Error rate',unit:'%',color:'--pa-breach'},
+  rps:{label:'Throughput',unit:'req/s',color:'--pa-chart-sent'},
+  target_rps:{label:'Target throughput',unit:'req/s',color:'--pa-chart-p95'},
 };
 
 function dashboardTrendPoints(){
@@ -3316,8 +3334,8 @@ function renderDashboardHistoryCharts(overview, role){
   const comparable=dashboardTrend.filter(row=>row.series_group===latest?.series_group);
   const p95Limit=latest?.p95_limit;
   const sharedLimit=Number.isFinite(p95Limit)&&comparable.every(row=>row.p95_limit===p95Limit);
-  document.getElementById('sdLatencyLegend').textContent=(role==='viewer'?'p95 purple':'p50 teal · p95 purple · p99 amber')+
-    (sharedLimit?' · p95 limit '+p95Limit+' ms (gray)':'');
+  document.getElementById('sdLatencyLegend').textContent=(role==='viewer'?'p95':'p50, p95 and p99, light to dark')+
+    (sharedLimit?' · dashed line: p95 requirement':'');
   document.getElementById('sdWorkloadScope').textContent=latest
     ? comparable.length+' comparable runs · '+(latest.test_name||'Latest matching workload')
     : 'No matching workload measurements.';
@@ -3335,16 +3353,16 @@ function renderDashboardHistoryCharts(overview, role){
       run[key]==null?null:label+' '+sdFmt(key==='target_rps'?'rps':key,run[key]))].filter(Boolean).join(' · '):'';
     picker.setAttribute('aria-valuetext',run?.t?new Date(asUtc(run.t)).toLocaleString():'No runs');
     for(const [id,metrics] of [
-      ['sdLatency',[['p50_ms','#0f6e56'],['p95_ms','#5545bb'],['p99_ms','#9a6412'],
-        ...(sharedLimit?[['p95_limit','#575d68']]:[])]],
-      ['sdThroughput',[['rps','#0f6e56'],['target_rps','#5545bb']]],
-      ['sdErrors',[['error_rate','#b4342b']]],
+      ['sdLatency',(role==='viewer'?[['p95_ms','--pa-chart-p95']]:[['p50_ms','--pa-chart-p50'],['p95_ms','--pa-chart-p95'],['p99_ms','--pa-chart-p99']])],
+      ['sdThroughput',[['rps','--pa-chart-sent'],['target_rps','--pa-text-3',[5,4]]]],
+      ['sdErrors',[['error_rate','--pa-breach']]],
     ]){
       const canvas=document.getElementById(id);
       canvas.closest('figure').hidden=role==='viewer'&&id!=='sdLatency';
-      _lineChart(canvas,metrics.map(([key,color])=>({
-        color,data:comparable.map((item,x)=>({x,y:item[key]==null?null:item[key]*(key==='error_rate'?100:1)})),
-      })),{domain:[0,Math.max(0,comparable.length-1)],selected:index,axisLabels:['Oldest','Latest']});
+      _lineChart(canvas,metrics.map(([key,color,dash])=>({
+        color,dash,data:comparable.map((item,x)=>({x,y:item[key]==null?null:item[key]*(key==='error_rate'?100:1)})),
+      })),{domain:[0,Math.max(0,comparable.length-1)],selected:index,axisLabels:['Oldest','Latest'],
+        limit:id==='sdLatency'&&sharedLimit?{value:p95Limit,label:'Requirement: p95 under '+msLabel(p95Limit)}:null});
     }
   };
   picker.oninput();
@@ -3373,7 +3391,10 @@ export function refreshDashboardTrend(){
   const canvas=document.getElementById('sdTrend');
   const caption=document.getElementById('sdTrendCaption');
   canvas.setAttribute('aria-label',label+' across matching runs');
-  _lineChart(canvas,[{data:points,color}],{height:canvas.clientHeight});
+  const limit=document.getElementById('sdTrendMetric').value==='p95_ms'&&points.length&&points.every(point=>point.run.p95_limit===points[0].run.p95_limit)
+    ?points[0].run.p95_limit:null;
+  _lineChart(canvas,[{data:points,color}],{height:canvas.clientHeight,
+    limit:Number.isFinite(limit)?{value:limit,label:'Requirement: under '+msLabel(limit)}:null});
   const isoDate=value=>value?new Date(asUtc(value)).toLocaleDateString():null;
   const first=isoDate(points[0]?.run.t), last=isoDate(points.at(-1)?.run.t);
   caption.textContent=points.length
@@ -3563,11 +3584,12 @@ async function loadStakeholder(offset=0,background=false){
   const total=overview?.total??0;
   const passes=overview?.passed??0;
   const worst=overview?.worst_p95_ms;
+  const tile=(value,label,note='')=>'<div class="tile"><div class="v">'+value+'</div><div class="l">'+label+'</div>'+(note?'<small>'+note+'</small>':'')+'</div>';
   tiles.innerHTML=
-    '<div class="tile"><div class="v">'+(overview?total.toLocaleString():'—')+'</div><div class="l">Matching runs</div></div>'+
-    '<div class="tile"><div class="v">'+(total?Math.round(100*passes/total)+'%':'—')+'</div><div class="l">k6 pass rate</div></div>'+
-    '<div class="tile"><div class="v">'+(overview?overview.requests.toLocaleString():'—')+'</div><div class="l">Total requests</div></div>'+
-    '<div class="tile"><div class="v">'+(worst!=null?worst.toFixed(2)+' ms':'—')+'</div><div class="l">Worst p95</div></div>';
+    tile(overview?total.toLocaleString():'—','Matching runs')+
+    tile(total?Math.round(100*passes/total)+'%':'—','k6 pass rate',total?esc(passes+' of '+total+' passed'):'')+
+    tile(overview?overview.requests.toLocaleString():'—','Total requests')+
+    tile(worst!=null?esc(msLabel(worst)):'—','Worst p95');
 
   renderDashboardAttention(overview);
   const testFilter=document.getElementById('sdTest');
@@ -4498,7 +4520,7 @@ export function drawChart(){
   canvas.setAttribute('aria-label',label+' over elapsed time');
   document.getElementById('liveChartReading').textContent=last?.y==null?
     'Waiting for a measurement.':releaseNumber(last.y,unit)+' at '+last.x+' s';
-  _lineChart(canvas,[{data,color:'#3448bb'}],{height:canvas.clientHeight,
+  _lineChart(canvas,[{data,color:'--pa-chart-p95'}],{height:canvas.clientHeight,
     domain:[data[0]?.x||0,last?.x||0]});
   if(document.getElementById('liveChartData')?.open){
     const samples=chartData.slice(-60);
@@ -4716,15 +4738,15 @@ function _donut(canvas, segs){
   const dpr=window.devicePixelRatio||1, W=c.clientWidth||300, H=140;
   c.width=W*dpr; c.height=H*dpr; const x=c.getContext('2d'); x.scale(dpr,dpr); x.clearRect(0,0,W,H);
   const total=segs.reduce((a,s)=>a+s.v,0);
-  if(!total){ x.fillStyle='#9aa'; x.font='11px system-ui'; x.fillText('no runs yet',10,20); return; }
+  if(!total){ x.fillStyle=tc('--pa-text-2'); x.font='12px IBM Plex Sans, system-ui'; x.fillText('No runs yet',10,20); return; }
   const cx=70, cy=H/2, r=48, rin=28; let ang=-Math.PI/2;
   segs.forEach(s=>{ if(!s.v) return; const a2=ang+(s.v/total)*Math.PI*2;
-    x.beginPath(); x.moveTo(cx,cy); x.arc(cx,cy,r,ang,a2); x.closePath(); x.fillStyle=s.c; x.fill(); ang=a2; });
-  x.beginPath(); x.arc(cx,cy,rin,0,Math.PI*2); x.fillStyle='#fff'; x.fill();
-  x.fillStyle='#16201c'; x.font='700 15px system-ui'; x.textAlign='center'; x.fillText(total, cx, cy+5); x.textAlign='left';
+    x.beginPath(); x.moveTo(cx,cy); x.arc(cx,cy,r,ang,a2); x.closePath(); x.fillStyle=tc(s.c); x.fill(); ang=a2; });
+  x.beginPath(); x.arc(cx,cy,rin,0,Math.PI*2); x.fillStyle=tc('--pa-surface'); x.fill();
+  x.fillStyle=tc('--pa-ink'); x.font='600 15px IBM Plex Sans, system-ui'; x.textAlign='center'; x.fillText(total, cx, cy+5); x.textAlign='left';
   let ly=20; segs.forEach(s=>{
-    x.fillStyle=s.c; x.fillRect(150, ly-9, 10, 10);
-    x.fillStyle='#16201c'; x.font='11px system-ui'; x.fillText(s.l+'  '+s.v, 166, ly); ly+=18; });
+    x.fillStyle=tc(s.c); x.fillRect(150, ly-9, 10, 10);
+    x.fillStyle=tc('--pa-ink'); x.font='11px IBM Plex Sans, system-ui'; x.fillText(s.l+'  '+s.v, 166, ly); ly+=18; });
 }
 function _bars(canvas, bars){
   const c=canvas; if(!c) return;
@@ -4732,9 +4754,9 @@ function _bars(canvas, bars){
   c.width=W*dpr; c.height=H*dpr; const x=c.getContext('2d'); x.scale(dpr,dpr); x.clearRect(0,0,W,H);
   const max=Math.max(1,...bars.map(b=>b.v)); const pad=28, bw=(W-pad*2)/bars.length*0.6, gap=(W-pad*2)/bars.length;
   bars.forEach((b,i)=>{ const h=(b.v/max)*(H-pad*1.6); const bx=pad+i*gap+(gap-bw)/2, by=H-pad-h;
-    x.fillStyle=b.c||'#0f7a5f'; x.fillRect(bx,by,bw,h);
-    x.fillStyle='#16201c'; x.font='700 11px system-ui'; x.textAlign='center'; x.fillText(b.v!=null?(+b.v).toFixed(0):'—', bx+bw/2, by-5);
-    x.fillStyle='#6a7570'; x.font='10px system-ui'; x.fillText(b.l, bx+bw/2, H-10); x.textAlign='left'; });
+    x.fillStyle=tc(b.c||'--pa-pass'); x.fillRect(bx,by,bw,h);
+    x.fillStyle=tc('--pa-ink'); x.font='600 11px IBM Plex Sans, system-ui'; x.textAlign='center'; x.fillText(b.v!=null?(+b.v).toFixed(0):'—', bx+bw/2, by-5);
+    x.fillStyle=tc('--pa-text-2'); x.font='11px IBM Plex Sans, system-ui'; x.fillText(b.l, bx+bw/2, H-10); x.textAlign='left'; });
 }
 
 function projectQuery(){return currentProject?'&project_id='+encodeURIComponent(currentProject.project_id):'';}
@@ -5224,6 +5246,14 @@ function renderReleaseReport(report){
   renderReleaseComparison(document.getElementById('reportReleaseComparison'),decision);
 }
 
+// Canvas charts hold pixels, not styles: redraw the visible ones when the theme changes.
+window.addEventListener('perfagent:theme',()=>{
+  const visible=id=>{const element=document.getElementById(id);return Boolean(element&&element.offsetParent);};
+  if(visible('sdTrend')){refreshDashboardTrend();document.getElementById('sdInspectRun')?.oninput?.();}
+  if(lastTsChart&&visible('reportTimelineCharts'))drawTsChart(...lastTsChart);
+  if(lastTrendPlan&&document.getElementById('panel5')?.offsetParent)void loadTrend(lastTrendPlan);
+  releaseChartRedraw?.();
+});
 let releaseChartRedraw;
 const releaseChartResize=new ResizeObserver(()=>releaseChartRedraw?.());
 function renderReleaseComparison(panel,decision){
@@ -5282,7 +5312,7 @@ function renderReleaseComparison(panel,decision){
     const [, , summary,unit]=metrics.find(([,option])=>option===key);
     caption.innerHTML=`<span class="comparison-baseline">Baseline ${esc(releaseNumber(comparison.baseline_metrics[summary],unit))}</span>
       <span class="comparison-candidate">Candidate ${esc(releaseNumber(comparison.candidate_metrics[summary],unit))}</span>`;
-    const series=[['baseline','#637086',[5,4]],['candidate','#324ad2',[]]].map(([run,color,dash])=>({
+    const series=[['baseline','--pa-text-3',[5,4]],['candidate','--pa-chart-p95',[]]].map(([run,color,dash])=>({
       color,dash,data:comparison[run].filter(point=>Number.isFinite(point.t)).map(point=>({x:point.t,y:point[key]})),
     }));
     const end=Math.max(0,...series.flatMap(item=>item.data.map(point=>point.x)));

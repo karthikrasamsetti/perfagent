@@ -89,5 +89,6 @@ dialog, .app dialog { box-shadow: var(--pa-elev-3); }
 .report-result .next-experiment { background: var(--pa-trace-tint); }
 .report-header:has(#verdictHero.fail) { background: var(--pa-breach-tint); }
 .app .dashboard-heading { background: var(--pa-frame, #11192b); }
-/* The planned-load shape is part of the trace (a moment), so it keeps the accent, as one solid fill */
-.review-load-plot > div { background: color-mix(in srgb, var(--pa-trace) 70%, white); }
+/* The planned-load shape keeps its gradient (owner preference): deep accent at the peak, fading to the base */
+.review-load-plot { border-bottom: 1px solid var(--pa-load-axis); background: repeating-linear-gradient(to top, transparent 0 24px, var(--pa-load-grid) 24px 25px); }
+.review-load-plot > div { background: linear-gradient(var(--pa-load-top), var(--pa-load-base)); }
