@@ -33,9 +33,9 @@
 .project-danger .hint { margin: 0 0 8px; }
 
 /* Dashboard: an impossible date range is explained beside the filters. */
-#sdDateProblem { margin: 8px 0 0; color: var(--red, #b4342b); font-weight: 600; }
+#sdDateProblem { margin: 8px 0 0; color: var(--red, var(--pa-breach)); font-weight: 600; }
 #sdDateProblem:empty { display: none; }
-#sdFrom[aria-invalid="true"], #sdTo[aria-invalid="true"] { border-color: var(--red, #b4342b); }
+#sdFrom[aria-invalid="true"], #sdTo[aria-invalid="true"] { border-color: var(--red, var(--pa-breach)); }
 
 /* Dropdown text stops before the arrow instead of running under it. */
 select:not([multiple]) { padding-right: 28px; text-overflow: ellipsis; }

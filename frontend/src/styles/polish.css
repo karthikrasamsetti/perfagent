@@ -10,8 +10,8 @@
   --shadow-sm: var(--pa-elev-1); --shadow: var(--pa-elev-2);
   --radius: 12px;
 }
-body { background: #f3f5f9; }
-.app .main { background: #f3f5f9; }
+body { background: var(--pa-surface-2); }
+.app .main { background: var(--pa-surface-2); }
 
 /* ---------- Sidebar: deep navy frame ---------- */
 .app .sidebar {
@@ -44,18 +44,18 @@ body { background: #f3f5f9; }
 .app .maintop h1 { font-size: 28px; }
 
 /* ---------- Surfaces: white, soft elevation ---------- */
-.app .card, .app .pa-panel { border-radius: 12px; border: 1px solid #e1e6ee; box-shadow: var(--pa-elev-2); }
+.app .card, .app .pa-panel { border-radius: 12px; border: 1px solid var(--pa-rule); box-shadow: var(--pa-elev-2); }
 .app .tile, .app .dash-cell { box-shadow: var(--pa-elev-1); }
 
 /* ---------- Buttons ---------- */
 .btn { box-shadow: var(--pa-glow); transition: background-color .15s, transform .15s, box-shadow .15s; }
-.btn:hover:not(:disabled) { background: #6a55ee; transform: translateY(-1px); box-shadow: 0 2px 4px rgb(65 48 184 / .35), 0 10px 24px rgb(91 69 224 / .3); }
+.btn:hover:not(:disabled) { background: var(--pa-trace); transform: translateY(-1px); box-shadow: 0 2px 4px rgb(65 48 184 / .35), 0 10px 24px rgb(91 69 224 / .3); }
 .btn.ghost { box-shadow: var(--pa-elev-1); }
 .btn.ghost:hover:not(:disabled) { transform: translateY(-1px); box-shadow: var(--pa-elev-2); }
 .pa-button-primary { box-shadow: var(--pa-glow); }
 
 /* ---------- Workflow track in its own panel ---------- */
-.app .stepper { background: var(--pa-surface); border: 1px solid #e1e6ee; border-radius: 12px; box-shadow: var(--pa-elev-1);
+.app .stepper { background: var(--pa-surface); border: 1px solid var(--pa-rule); border-radius: 12px; box-shadow: var(--pa-elev-1);
   padding: 16px 16px 12px; margin: 16px var(--workspace-padding) 0; max-width: none; width: auto; box-sizing: border-box; }
 .app .stepper .step { padding-top: 16px; }
 .app .stepper .step::before { top: 0; height: 4px; border-radius: 6px; left: 0; right: 10px; }
@@ -65,26 +65,26 @@ body { background: #f3f5f9; }
 
 /* ---------- Report: a status band and a confident mark ---------- */
 .report-result .report-header,
-.report-result .report-header:has(#verdictHero.fail) { background: linear-gradient(180deg, #fff8e9 0%, #fff 70%); border-top: 4px solid var(--pa-caution); }
-.report-result .report-header:has(#verdictHero.fail) { background: linear-gradient(180deg, #fdeeee 0%, #fff 70%); border-top-color: var(--pa-breach); }
-.report-result .report-header:has(#verdictHero.pass) { background: linear-gradient(180deg, #eaf6ef 0%, #fff 70%); border-top-color: var(--pa-pass); }
+.report-result .report-header:has(#verdictHero.fail) { background: linear-gradient(180deg, var(--pa-caution-tint) 0%, var(--pa-surface) 70%); border-top: 4px solid var(--pa-caution); }
+.report-result .report-header:has(#verdictHero.fail) { background: linear-gradient(180deg, var(--pa-breach-tint) 0%, var(--pa-surface) 70%); border-top-color: var(--pa-breach); }
+.report-result .report-header:has(#verdictHero.pass) { background: linear-gradient(180deg, var(--pa-pass-tint) 0%, var(--pa-surface) 70%); border-top-color: var(--pa-pass); }
 .report-result .rpt-hero-title { font-size: 38px; }
 .report-result .rpt-hero-title::before { width: 38px; height: 38px; font-size: 20px; color: #fff; background: var(--pa-caution);
   box-shadow: 0 4px 12px rgb(168 99 18 / .3); transform: translateY(-2px); }
 .report-result #verdictHero.fail .rpt-hero-title::before { background: var(--pa-breach); color: #fff; box-shadow: 0 4px 12px rgb(194 49 47 / .3); }
 .report-result #verdictHero.pass .rpt-hero-title::before { background: var(--pa-pass); color: #fff; box-shadow: 0 4px 12px rgb(23 128 75 / .3); }
-.report-result #reportFollowUp { background: #fff; box-shadow: var(--pa-elev-1); border-left: 4px solid var(--pa-info); }
-.report-result .report-trace { background: linear-gradient(180deg, #fafbfd, #fff); }
-.report-result .report-trace .pa-trace { background: #fff; border: 1px solid #e1e6ee; border-radius: 12px; padding: 16px 20px 16px; box-shadow: var(--pa-elev-1); }
-.report-result > #kpiGrid { background: #fafbfd; }
+.report-result #reportFollowUp { background: var(--pa-surface); box-shadow: var(--pa-elev-1); border-left: 4px solid var(--pa-info); }
+.report-result .report-trace { background: linear-gradient(180deg, var(--pa-surface-2), var(--pa-surface)); }
+.report-result .report-trace .pa-trace { background: var(--pa-surface); border: 1px solid var(--pa-rule); border-radius: 12px; padding: 16px 20px 16px; box-shadow: var(--pa-elev-1); }
+.report-result > #kpiGrid { background: var(--pa-surface-2); }
 .report-result > #kpiGrid .kpi-v { font-size: 28px; font-family: var(--pa-font-condensed); }
 .report-result .release-panel { box-shadow: var(--pa-elev-2); border-top: 4px solid var(--release-accent, var(--pa-rule)); }
 
 /* ---------- Live run: readings on a raised strip ---------- */
-.app .live-run-card .live-primary { background: #fafbfd; border: 1px solid #e1e6ee; border-radius: 12px; padding: 0 16px; box-shadow: var(--pa-elev-1); }
+.app .live-run-card .live-primary { background: var(--pa-surface-2); border: 1px solid var(--pa-rule); border-radius: 12px; padding: 0 16px; box-shadow: var(--pa-elev-1); }
 .app .live-run-card .live-primary .tile .v { font-size: 34px; }
 .app .live-run-card .run-progress { height: 8px; border-radius: 99px; }
-.app .live-run-card .run-progress > span { background: linear-gradient(90deg, #7c6aff, var(--pa-trace)); border-radius: 99px; }
+.app .live-run-card .run-progress > span { background: linear-gradient(90deg, var(--pa-trace), var(--pa-trace)); border-radius: 99px; }
 
 /* ---------- Status bar: navy, matching the sidebar ---------- */
 .statusbar { background: var(--pa-frame); border-top: 1px solid #1c2740; color: var(--pa-frame-muted); }
@@ -110,10 +110,10 @@ body { background: #f3f5f9; }
 
 /* ---------- Header actions: a help button and an account chip ---------- */
 .app .maintop-actions .header-help { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 16px 0 8px;
-  border-radius: 999px; border: 1px solid #dde3ec; background: #fff; color: var(--pa-ink); font: 500 14px var(--pa-font-sans);
+  border-radius: 999px; border: 1px solid var(--pa-rule); background: var(--pa-surface); color: var(--pa-ink); font: 500 14px var(--pa-font-sans);
   box-shadow: var(--pa-elev-1); }
 .app .maintop-actions .header-help svg { color: var(--pa-trace); }
-.app .maintop-actions .header-help:hover:not(:disabled) { background: var(--pa-trace-tint); border-color: #cfc7fb; transform: none; }
+.app .maintop-actions .header-help:hover:not(:disabled) { background: var(--pa-trace-tint); border-color: var(--pa-trace-ring); transform: none; }
 .app .workspace-account .account-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 8px 0 4px;
   border-radius: 999px; border: 1px solid #dde3ec; background: #fff; color: var(--pa-ink); font: 500 14px var(--pa-font-sans);
   box-shadow: var(--pa-elev-1); list-style: none; }
@@ -122,14 +122,14 @@ body { background: #f3f5f9; }
   border-radius: 50%; background: linear-gradient(135deg, #7c6aff, #4130b8); color: #fff; font: 600 14px var(--pa-font-sans); }
 .app .workspace-account .account-chip svg { color: var(--pa-muted); }
 .app .workspace-account[open] .account-chip { border-color: #cfc7fb; background: var(--pa-trace-tint); }
-.app .workspace-account-panel { border-radius: 12px; box-shadow: var(--pa-elev-2); border: 1px solid #e1e6ee; }
+.app .workspace-account-panel { border-radius: 12px; box-shadow: var(--pa-elev-2); border: 1px solid var(--pa-rule); }
 
 /* ---------- Home lead: a light welcome, not a dark marketing slab ---------- */
 .app .home-lead { background: radial-gradient(ellipse at 100% 0%, #e9f1ff 0%, transparent 55%),
   linear-gradient(135deg, #f5f2ff 0%, #ffffff 60%); color: var(--pa-ink); border: 1px solid #e3def9; border-radius: 16px; box-shadow: var(--pa-elev-2); }
 .app .home-lead h2 { color: var(--pa-ink); font-family: var(--pa-font-condensed); font-weight: 600; letter-spacing: -.01em; max-width: 18ch; }
 .app .home-lead p { color: var(--pa-muted); }
-.app .home-lead .btn:not(.ghost) { background: var(--pa-trace); color: #fff; border-color: var(--pa-trace); }
+.app .home-lead .btn:not(.ghost) { background: var(--pa-action); color: #fff; border-color: var(--pa-trace); }
 .app .home-lead .btn:not(.ghost):hover { background: #6a55ee; }
 .app .home-lead .btn.ghost { background: #fff; color: var(--pa-trace-text); border: 1px solid #dde3ec; }
 .app .home-lead .btn.ghost:hover { background: var(--pa-trace-tint); }

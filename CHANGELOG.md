@@ -5,6 +5,8 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 ## Unreleased (develop)
 
 ### Added
+- **Dark theme:** System, Light or Dark from the header or the account menu. A designed dark palette (layers, tuned status colours, readable actions), not an inversion; charts follow the theme.
+- **Dashboard redesign:** the release decision leads, one strip of measurements, the trend with the requirement line, comparable runs as one panel, and a side column for running work and what needs attention. Filters open as a popover.
 - **Describe redesign:**
   - A **Quick start** tab: paste a URL, cURL or notes, or drop an OpenAPI, Postman, HAR or JMeter file.
   - The test appears as five editable cards.

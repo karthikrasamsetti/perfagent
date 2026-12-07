@@ -5,6 +5,7 @@ import { Icon } from './Icon'
 import { MembersDialog } from './organization/MembersDialog'
 import { useMe } from './organization/useMe'
 import { chooseOrganization, takeInvitation } from '../workspace/organizationScope'
+import { setThemeChoice, useThemeChoice, type ThemeChoice } from '../workspace/theme'
 
 const context = {
   demo: { label: 'Demo', title: 'Sample workspace', detail: 'Requests and reports use sample data.' },
@@ -65,11 +66,30 @@ export function WorkspaceAccount() {
         {orgName && <p className="workspace-account-org">Organization: <strong>{orgName}</strong> ({me?.organization?.role})</p>}
         {joinMessage && <p className="note warn" role="alert">{joinMessage}</p>}
         {(mode === 'managed' || mode === 'local') && me?.organization && <button type="button" className="btn ghost sm" onClick={event => { (event.currentTarget.closest('details') as HTMLDetailsElement).open = false; setMembersOpen(true) }}>{mode === 'local' ? 'Usage and limits' : 'Organization settings'}</button>}
+        <Appearance />
         <a href={demo ? '/demo' : '/'}>{demo ? 'Restart demo' : 'PerfAgent home'}</a>
       </div>
     </details>
     {/* Outside the menu: Escape in the dialog must close the dialog, not hide it inside a closed menu. */}
     {(mode === 'managed' || mode === 'local') && <MembersDialog open={membersOpen} onClose={() => setMembersOpen(false)} />}
     </>
+  )
+}
+
+const appearances: [ThemeChoice, string][] = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]
+
+function Appearance() {
+  const { choice } = useThemeChoice()
+  return (
+    <fieldset className="workspace-appearance">
+      <legend>Appearance</legend>
+      <div className="segmented">
+        {appearances.map(([value, label]) =>
+          <label key={value} className={choice === value ? 'is-selected' : undefined}>
+            <input type="radio" name="workspaceAppearance" value={value} checked={choice === value}
+              onChange={() => setThemeChoice(value)} />{label}
+          </label>)}
+      </div>
+    </fieldset>
   )
 }

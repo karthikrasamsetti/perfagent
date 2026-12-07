@@ -1,0 +1,124 @@
+/* Workspace themes, loaded after ui-rules.css. See docs/development/ui-rules.md.
+
+   Light is paper under a navy frame. Dark is the same bench at night: the frame becomes the
+   deepest layer, surfaces step lighter as they come closer, and colour is kept for the trace,
+   the live numbers and pass/fail. Dark is designed, not inverted: every value below was picked
+   for a dark surface and status text meets WCAG AA on its own tint. */
+
+:root {
+  --pa-surface-2: #f7f8fb;    /* quiet raised or sunk areas inside a card */
+  --pa-surface-3: #eef1f6;    /* tracks, table heads, selected rows */
+  --pa-rule-soft: #e8ecf2;    /* dividers inside a card */
+  --pa-trace-ring: #cdc6f7; --pa-pass-ring: #a7d9bd; --pa-breach-ring: #efb5b3;
+  --pa-caution-ring: #ecc999; --pa-info-ring: #b5cdea;
+  --pa-action: var(--pa-trace); --pa-action-hover: var(--pa-trace-text); --pa-on-action: #fff;
+  --pa-input: var(--pa-surface);
+  --pa-load-top: #6250bd; --pa-load-base: #cfc2f4; --pa-load-grid: #dfd6f2; --pa-load-axis: #9586bb;
+  --pa-scrim: rgb(11 15 25 / .45);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  /* Frame and surfaces: lighter is closer */
+  --pa-frame: #080b12; --pa-frame-2: #06080e; --pa-frame-line: #1a2131; --pa-frame-text: #c3cbdb; --pa-frame-muted: #7f8aa3;
+  --pa-paper: #0d1119;
+  --pa-surface: #141a24;
+  --pa-surface-2: #19202c;
+  --pa-surface-3: #202838;
+  --pa-input: #10151e;
+  --pa-rule: #2a3344; --pa-rule-soft: #212938;
+  --pa-hairline: rgb(231 235 243 / .08);
+
+  /* Text: three levels */
+  --pa-text-1: #e7eaf1; --pa-text-2: #a6aebe; --pa-text-3: #7f889b;
+  --pa-ink: var(--pa-text-1); --pa-muted: var(--pa-text-2);
+
+  /* Accent: a brighter violet for lines and marks; a deeper one where white text sits on it */
+  --pa-trace: #8b7cf7; --pa-trace-text: #c9c1ff; --pa-trace-tint: #211d3d; --pa-trace-ring: #4a4096;
+  --pa-action: #6656ec; --pa-action-hover: #5646d8; --pa-on-action: #fff;
+
+  /* Status, tuned for dark surfaces */
+  --pa-pass: #4cc48a;    --pa-pass-text: #8ee0b5;    --pa-pass-tint: #10281c;    --pa-pass-ring: #24583d;
+  --pa-breach: #f07a78;  --pa-breach-text: #ffb3b0;  --pa-breach-tint: #321719;  --pa-breach-ring: #6e2c2e;
+  --pa-caution: #e0a75a; --pa-caution-text: #f3c98c; --pa-caution-tint: #2e2210; --pa-caution-ring: #6a4c1d;
+  --pa-info: #79aee8;    --pa-info-text: #a9cdf5;    --pa-info-tint: #11233a;    --pa-info-ring: #2b4a6f;
+
+  /* Legacy names that held fixed values */
+  --brand-dd: #b2a7ff; --brand-ring: var(--pa-trace-ring); --ok-ring: var(--pa-pass-ring);
+  --danger-ring: var(--pa-breach-ring); --warn-ring: var(--pa-caution-ring); --info-ring: var(--pa-info-ring);
+
+  /* Depth on dark: an edge highlight does the work a shadow does on paper */
+  --pa-elev-1: 0 0 0 1px rgb(255 255 255 / .02), inset 0 1px 0 rgb(255 255 255 / .04);
+  --pa-elev-2: 0 8px 24px rgb(0 0 0 / .28), inset 0 1px 0 rgb(255 255 255 / .05);
+  --pa-elev-3: 0 18px 44px rgb(0 0 0 / .5), inset 0 1px 0 rgb(255 255 255 / .07);
+  --pa-shadow-float: var(--pa-elev-3); --pa-glow: var(--pa-elev-1); --shadow-lg: var(--pa-elev-3);
+  --pa-scrim: rgb(0 0 0 / .6);
+  --pa-load-top: #9d8ffa; --pa-load-base: #2c2560; --pa-load-grid: rgb(157 143 250 / .14); --pa-load-axis: #5b4fb0;
+
+  /* Chart series (same hues as the light palette, stepped for a dark ground) */
+  --pa-chart-p50: #5f4fc4; --pa-chart-p95: #9d8ffa; --pa-chart-p99: #d6cfff;
+  --pa-chart-users: #7d8a99; --pa-chart-users-fill: #233140;
+  --pa-chart-sent: #2fae9c; --pa-chart-received: #8c7cf5;
+  --pa-chart-5xx: #e2524f; --pa-chart-4xx: #4a8fdc; --pa-chart-0: #bf8f12;
+}
+
+/* ---------- Shared: actions follow the action token in both themes ---------- */
+.app .btn:not(.ghost):not(.danger) { background: var(--pa-action); color: var(--pa-on-action); }
+.app .btn:not(.ghost):not(.danger):hover:not(:disabled) { background: var(--pa-action-hover); }
+.app input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .app select, .app textarea { background-color: var(--pa-input); color: var(--pa-ink); }
+
+/* The sidebar's New test uses the action colour so white text stays readable */
+.app .sb-item.sb-new-test { background: var(--pa-action); color: var(--pa-on-action); }
+.app .sb-item.sb-new-test:hover { background: var(--pa-action-hover); }
+
+/* ---------- Appearance controls ---------- */
+.app .maintop-actions .theme-toggle { display: inline-grid; place-items: center; inline-size: 38px; min-block-size: 38px; padding: 0; border-radius: 999px; }
+.app .maintop-actions .theme-toggle svg { color: var(--pa-trace); }
+.workspace-appearance { margin: 8px 0 4px; padding: 0; border: 0; min-inline-size: 0; }
+.workspace-appearance legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; color: var(--pa-text-2); }
+.workspace-appearance .segmented { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: var(--pa-radius-control); background: var(--pa-surface-3); }
+.workspace-appearance label { position: relative; display: grid; place-items: center; min-block-size: 32px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--pa-text-2); cursor: pointer; }
+.workspace-appearance label.is-selected { background: var(--pa-surface); color: var(--pa-ink); box-shadow: var(--pa-elev-1); }
+.workspace-appearance input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.workspace-appearance label:has(input:focus-visible) { outline: 2px solid var(--pa-trace); outline-offset: 1px; }
+
+/* ---------- Dark: places that need their own treatment ---------- */
+[data-theme="dark"] body, [data-theme="dark"] .app, [data-theme="dark"] .main { background: var(--pa-paper); color: var(--pa-ink); }
+[data-theme="dark"] .app .maintop { background: var(--pa-paper); border-bottom-color: var(--pa-rule-soft); }
+[data-theme="dark"] .app .card, [data-theme="dark"] .app .tile, [data-theme="dark"] .app .kpi,
+[data-theme="dark"] .app .pa-rc { border-color: var(--pa-rule-soft); }
+[data-theme="dark"] .app thead th { background: var(--pa-surface-2); color: var(--pa-text-2); border-color: var(--pa-rule); }
+[data-theme="dark"] .app tbody th { background: none; border-color: var(--pa-rule-soft); }
+[data-theme="dark"] .app td { border-color: var(--pa-rule-soft); }
+[data-theme="dark"] .app :is(pre, code, kbd, samp):not(.pill) { background: var(--pa-input); color: var(--pa-ink); border-color: var(--pa-rule); }
+[data-theme="dark"] .app a:not(.btn) { color: var(--pa-trace-text); }
+[data-theme="dark"] .app .hint, [data-theme="dark"] .app .muted, [data-theme="dark"] .app small, [data-theme="dark"] .app .sub { color: var(--pa-text-2); }
+[data-theme="dark"] .app .btn.ghost { background: var(--pa-surface-2); color: var(--pa-trace-text); border-color: var(--pa-rule); }
+[data-theme="dark"] .app .btn.ghost:hover:not(:disabled) { background: var(--pa-trace-tint); border-color: var(--pa-trace-ring); }
+[data-theme="dark"] .app .btn:disabled { filter: none; opacity: .45; }
+[data-theme="dark"] .app input::placeholder, [data-theme="dark"] .app textarea::placeholder { color: var(--pa-text-3); }
+[data-theme="dark"] .app input:focus, [data-theme="dark"] .app select:focus, [data-theme="dark"] .app textarea:focus { border-color: var(--pa-trace); box-shadow: 0 0 0 3px rgb(139 124 247 / .25); }
+[data-theme="dark"] .ui-skeleton { background: var(--pa-surface-3); }
+[data-theme="dark"] dialog { background: var(--pa-surface); color: var(--pa-ink); border-color: var(--pa-rule); }
+[data-theme="dark"] dialog::backdrop { background: var(--pa-scrim); }
+[data-theme="dark"] ::selection { background: rgb(139 124 247 / .35); }
+[data-theme="dark"] .app { scrollbar-color: var(--pa-rule) transparent; }
+/* Filled actions: deeper violet and red so white text stays readable, wherever the fill came from */
+[data-theme="dark"] .app .btn:not(.ghost):not(.danger):not(:disabled) { background: var(--pa-action); color: var(--pa-on-action); }
+[data-theme="dark"] .app .btn:not(.ghost):not(.danger):not(:disabled):hover { background: var(--pa-action-hover); }
+[data-theme="dark"] .app .btn.danger:not(:disabled) { background: #c2413f; color: #fff; }
+[data-theme="dark"] .app .btn.danger:not(:disabled):hover { background: #a93533; }
+[data-theme="dark"] .app .btn.danger:disabled { background: var(--pa-breach-tint); color: var(--pa-breach-text); }
+[data-theme="dark"] .app .sb-item.sb-new-test, [data-theme="dark"] .app .sb-item.sb-new-test.active { background: var(--pa-action); color: var(--pa-on-action); box-shadow: none; }
+[data-theme="dark"] .app .sb-item.sb-new-test.active { box-shadow: 0 0 0 2px var(--pa-frame), 0 0 0 4px var(--pa-trace-ring); }
+[data-theme="dark"] .app .ds-footer { box-shadow: 0 -8px 24px rgb(0 0 0 / .35); }
+/* Small code previews that sat on a white wash */
+[data-theme="dark"] .app :is(pre, .preview, .validation-log) { background-color: var(--pa-input); }
+/* Status bar and sidebar sit on the deepest layer */
+[data-theme="dark"] .app .sidebar, [data-theme="dark"] .app .statusbar { background: var(--pa-frame); border-color: var(--pa-frame-line); }
+
+/* The night detail: measurement areas carry a faint graticule, like an instrument screen */
+[data-theme="dark"] .app :is(.dashboard-trend canvas, .report-trace svg, .dashboard-chart-grid canvas) {
+  background-image: linear-gradient(rgb(255 255 255 / .025) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / .025) 1px, transparent 1px);
+  background-size: 24px 24px;
+}

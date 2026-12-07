@@ -12,7 +12,7 @@ const stops = [
   { title: 'Verify', path: demoTestPath + '?step=3', target: '#verifyTrafficHeading', detail: 'Inspect the k6 script and verify the requests and checks. Use Release or commit to label a candidate for comparison.' },
   { title: 'Run', path: demoTestPath + '?step=4', target: '#panel4 .live-run-header h2', detail: 'This is where live measurements appear after you start a run from Verify. Watch throughput, errors, and latency here.' },
   { title: 'Report', path: demoReportPath, target: '#releaseReadinessTitle', detail: 'Compare the candidate with its baseline and check the release verdict. Scroll farther down for k6 thresholds, timelines, and endpoint results.' },
-  { title: 'Dashboard', path: demoProjectPath + '/dashboard', target: '.dashboard-heading h2', detail: 'Filter historical runs by test or environment. Inspect trends and open individual reports for evidence.' },
+  { title: 'Dashboard', path: demoProjectPath + '/dashboard', target: '#view-dashboard .dashboard-audience', detail: 'Filter historical runs by test or environment. Inspect trends and open individual reports for evidence.' },
 ]
 
 export function tourStep(search: string) {

@@ -61,14 +61,14 @@ a { color: var(--brand-d); }
 input:focus, select:focus, textarea:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-ring); }
 
 /* ---------- Buttons: one strong primary per screen ---------- */
-.btn { background: var(--pa-trace); color: #fff; border: 0; box-shadow: none; border-radius: var(--pa-radius-control);
+.btn { background: var(--pa-action); color: #fff; border: 0; box-shadow: none; border-radius: var(--pa-radius-control);
   transition: background-color .12s ease; }
 .btn:hover:not(:disabled) { background: var(--pa-trace-text); filter: none; box-shadow: none; }
 .btn:active:not(:disabled) { background: var(--brand-dd); }
 .btn:disabled { filter: grayscale(.6); opacity: .55; box-shadow: none; }
 .btn.ghost { background: var(--pa-surface); color: var(--pa-trace-text); border: 1px solid var(--pa-rule); box-shadow: none; }
 .btn.ghost:hover:not(:disabled) { background: var(--pa-trace-tint); border-color: var(--brand-ring); filter: none; box-shadow: none; }
-.btn.amber { background: var(--pa-trace); color: #fff; }
+.btn.amber { background: var(--pa-action); color: #fff; }
 .btn.danger { background: var(--danger); color: #fff; border: 0; box-shadow: none; }
 .btn.danger:hover:not(:disabled) { background: var(--danger-d); filter: none; }
 .btn.danger:disabled { background: var(--danger-l); color: var(--danger-d); opacity: .7; box-shadow: none; }
@@ -93,13 +93,13 @@ input:focus, select:focus, textarea:focus { border-color: var(--brand); box-shad
 .review-finding[data-severity="info"] .finding-badge { color: var(--info-d); }
 
 /* ---------- Workflow stepper: done is green, current is brand ---------- */
-.app .stepper .step { border: 1px solid var(--line); background: #fff; transition: background-color .15s, border-color .15s, box-shadow .15s; }
-.app .stepper .step .num { background: #eef0f6; color: var(--muted); border: 0; }
+.app .stepper .step { border: 1px solid var(--line); background: var(--pa-surface); transition: background-color .15s, border-color .15s, box-shadow .15s; }
+.app .stepper .step .num { background: var(--pa-surface-3); color: var(--muted); border: 0; }
 .app .stepper .step.done { border-color: var(--ok-ring); background: var(--ok-l); }
 .app .stepper .step.done .num { background: var(--ok); color: transparent; position: relative; }
 .app .stepper .step.done .num::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-weight: 600; }
 .app .stepper .step.active { border-color: var(--brand); background: var(--brand-l); box-shadow: 0 0 0 3px var(--brand-ring); }
-.app .stepper .step.active .num { background: var(--brand-grad); color: #fff; }
+.app .stepper .step.active .num { background: var(--pa-action); color: #fff; }
 .app .stepper .step.active .lbl { color: var(--brand-dd); }
 
 /* ---------- Numbers that matter ---------- */
@@ -134,5 +134,5 @@ input:focus, select:focus, textarea:focus { border-color: var(--brand); box-shad
 }
 
 /* Live run progress uses the brand; a finished run turns green. */
-.run-progress { background: #e9e6fb; border-radius: 999px; overflow: hidden; }
+.run-progress { background: var(--pa-trace-tint); border-radius: 999px; overflow: hidden; }
 .run-progress > span { background: var(--brand-grad); border-radius: 999px; }
