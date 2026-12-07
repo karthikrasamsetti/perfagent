@@ -48,7 +48,7 @@
   cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 
 /* ---------- Status ---------- */
-.pa-status { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border-radius: 999px;
+.pa-status { display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px 4px 8px; border-radius: 999px;
   font: 500 13px/1.3 var(--pa-font-sans); white-space: nowrap; }
 .pa-status-mark { font-weight: 600; }
 .pa-status-pass { background: var(--pa-pass-tint); color: var(--pa-pass-text); }
@@ -63,7 +63,7 @@
 .pa-panel-head h3 { margin: 0; font: 600 18px/24px var(--pa-font-sans); color: var(--pa-ink); }
 
 /* ---------- Fields ---------- */
-.pa-field { display: grid; gap: 6px; }
+.pa-field { display: grid; gap: 8px; }
 .pa-field label { font: 500 14px/20px var(--pa-font-sans); color: var(--pa-ink); }
 .pa-field :is(input, select, textarea) { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--pa-rule);
   border-radius: var(--pa-radius-control); background: var(--pa-surface); color: var(--pa-ink); font: 400 15px/22px var(--pa-font-sans); }
@@ -77,7 +77,7 @@
 .pa-table { width: 100%; border-collapse: collapse; font: 400 14px/20px var(--pa-font-sans); color: var(--pa-ink); }
 .pa-table caption { text-align: left; font: 600 16px/24px var(--pa-font-sans); padding-bottom: 8px; }
 .pa-table th { text-align: left; font-weight: 500; color: var(--pa-muted); padding: 8px 12px; border-bottom: 1px solid var(--pa-ink); }
-.pa-table td { padding: 10px 12px; border-bottom: 1px solid var(--pa-rule); vertical-align: top; }
+.pa-table td { padding: 8px 12px; border-bottom: 1px solid var(--pa-rule); vertical-align: top; }
 .pa-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ---------- The measurement trace ---------- */
@@ -124,7 +124,7 @@
 .pa-ds-lead { margin: -12px 0 0; color: var(--pa-muted); max-width: 72ch; }
 .pa-ds-trace-hero { background: var(--pa-surface); border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-panel); padding: 20px 24px; }
 .pa-ds-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 24px; align-items: start; }
-.pa-ds-stack { display: grid; gap: 18px; }
+.pa-ds-stack { display: grid; gap: 16px; }
 .pa-ds-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .pa-ds-swatches { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
 .pa-ds-swatches li { display: grid; grid-template-columns: 40px 1fr; column-gap: 12px; align-items: center; }
@@ -132,7 +132,7 @@
 .pa-ds-chip { grid-row: span 3; width: 40px; height: 40px; border-radius: var(--pa-radius-control); box-shadow: inset 0 0 0 1px var(--pa-rule); }
 .pa-ds-swatches code { font: 400 12px var(--pa-font-mono); color: var(--pa-muted); }
 .pa-ds-swatches span:not(.pa-ds-chip) { font-size: 13px; color: var(--pa-muted); }
-.pa-ds-type { margin: 0; display: grid; gap: 14px; }
+.pa-ds-type { margin: 0; display: grid; gap: 16px; }
 .pa-ds-type div { display: grid; grid-template-columns: 140px 1fr; gap: 16px; align-items: baseline; }
 .pa-ds-type dt { color: var(--pa-muted); font-size: 13px; }
 .pa-ds-type dd { margin: 0; max-width: 72ch; }
@@ -148,5 +148,5 @@
 @media (max-width: 640px) {
   .pa-ds-head h1 { font-size: 30px; line-height: 34px; }
   .pa-type-answer { font-size: 26px; line-height: 30px; }
-  .pa-ds-type div, .pa-ds-requirements li { grid-template-columns: 1fr; gap: 6px; }
+  .pa-ds-type div, .pa-ds-requirements li { grid-template-columns: 1fr; gap: 8px; }
 }

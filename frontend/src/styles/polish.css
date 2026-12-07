@@ -56,9 +56,9 @@ body { background: #f3f5f9; }
 
 /* ---------- Workflow track in its own panel ---------- */
 .app .stepper { background: var(--pa-surface); border: 1px solid #e1e6ee; border-radius: 12px; box-shadow: var(--pa-elev-1);
-  padding: 14px 18px 12px; margin: 18px var(--workspace-padding) 0; max-width: none; width: auto; box-sizing: border-box; }
-.app .stepper .step { padding-top: 14px; }
-.app .stepper .step::before { top: 0; height: 4px; border-radius: 4px; left: 0; right: 10px; }
+  padding: 16px 16px 12px; margin: 16px var(--workspace-padding) 0; max-width: none; width: auto; box-sizing: border-box; }
+.app .stepper .step { padding-top: 16px; }
+.app .stepper .step::before { top: 0; height: 4px; border-radius: 6px; left: 0; right: 10px; }
 .app .stepper .step .num { width: 28px; height: 28px; font-size: 14px; }
 .app .stepper .step.active .num { box-shadow: 0 0 0 4px var(--pa-trace-tint); }
 .app .stepper .step.active .lbl { color: var(--pa-trace); }
@@ -75,13 +75,13 @@ body { background: #f3f5f9; }
 .report-result #verdictHero.pass .rpt-hero-title::before { background: var(--pa-pass); color: #fff; box-shadow: 0 4px 12px rgb(23 128 75 / .3); }
 .report-result #reportFollowUp { background: #fff; box-shadow: var(--pa-elev-1); border-left: 4px solid var(--pa-info); }
 .report-result .report-trace { background: linear-gradient(180deg, #fafbfd, #fff); }
-.report-result .report-trace .pa-trace { background: #fff; border: 1px solid #e1e6ee; border-radius: 12px; padding: 16px 20px 14px; box-shadow: var(--pa-elev-1); }
+.report-result .report-trace .pa-trace { background: #fff; border: 1px solid #e1e6ee; border-radius: 12px; padding: 16px 20px 16px; box-shadow: var(--pa-elev-1); }
 .report-result > #kpiGrid { background: #fafbfd; }
 .report-result > #kpiGrid .kpi-v { font-size: 28px; font-family: var(--pa-font-condensed); }
 .report-result .release-panel { box-shadow: var(--pa-elev-2); border-top: 4px solid var(--release-accent, var(--pa-rule)); }
 
 /* ---------- Live run: readings on a raised strip ---------- */
-.app .live-run-card .live-primary { background: #fafbfd; border: 1px solid #e1e6ee; border-radius: 12px; padding: 0 18px; box-shadow: var(--pa-elev-1); }
+.app .live-run-card .live-primary { background: #fafbfd; border: 1px solid #e1e6ee; border-radius: 12px; padding: 0 16px; box-shadow: var(--pa-elev-1); }
 .app .live-run-card .live-primary .tile .v { font-size: 34px; }
 .app .live-run-card .run-progress { height: 8px; border-radius: 99px; }
 .app .live-run-card .run-progress > span { background: linear-gradient(90deg, #7c6aff, var(--pa-trace)); border-radius: 99px; }
@@ -100,8 +100,8 @@ body { background: #f3f5f9; }
   .btn, .btn:hover:not(:disabled), .app .sb-item.sb-new-test:hover { transform: none; transition: none; }
 }
 @media (max-width: 860px) {
-  .app .stepper { padding: 4px 10px 2px; margin: 12px var(--workspace-padding) 0; box-shadow: none; }
-  .app .stepper .step { padding-top: 10px; padding-bottom: 6px; }
+  .app .stepper { padding: 4px 8px 2px; margin: 12px var(--workspace-padding) 0; box-shadow: none; }
+  .app .stepper .step { padding-top: 8px; padding-bottom: 8px; }
   .app .stepper .step .num { width: 24px; height: 24px; font-size: 13px; }
   .app .stepper .step.active .num { box-shadow: none; }
   .report-result .rpt-hero-title { font-size: 28px; }
@@ -109,12 +109,12 @@ body { background: #f3f5f9; }
 }
 
 /* ---------- Header actions: a help button and an account chip ---------- */
-.app .maintop-actions .header-help { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px 0 10px;
+.app .maintop-actions .header-help { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 16px 0 8px;
   border-radius: 999px; border: 1px solid #dde3ec; background: #fff; color: var(--pa-ink); font: 500 14px var(--pa-font-sans);
   box-shadow: var(--pa-elev-1); }
 .app .maintop-actions .header-help svg { color: var(--pa-trace); }
 .app .maintop-actions .header-help:hover:not(:disabled) { background: var(--pa-trace-tint); border-color: #cfc7fb; transform: none; }
-.app .workspace-account .account-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 10px 0 4px;
+.app .workspace-account .account-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 8px 0 4px;
   border-radius: 999px; border: 1px solid #dde3ec; background: #fff; color: var(--pa-ink); font: 500 14px var(--pa-font-sans);
   box-shadow: var(--pa-elev-1); list-style: none; }
 .app .workspace-account .account-chip::-webkit-details-marker { display: none; }
@@ -136,7 +136,7 @@ body { background: #f3f5f9; }
 .app .home-lead :is(.btn, .btn.ghost):focus-visible { outline-color: var(--pa-trace); }
 .app .home-comparison { background: #fff; border: 1px solid #e1e6ee; box-shadow: var(--pa-elev-2); color: var(--pa-ink); }
 .app .home-comparison header svg { color: var(--pa-trace); }
-.app .home-comparison header > span { color: var(--pa-muted); background: var(--pa-paper); border-radius: 999px; padding: 2px 10px; }
+.app .home-comparison header > span { color: var(--pa-muted); background: var(--pa-paper); border-radius: 999px; padding: 2px 8px; }
 .app .home-comparison dt { color: var(--pa-muted); }
 .app .home-comparison dl > div::after { background: linear-gradient(to right, #b8c3d6 67%, #edf0f5 67%); }
 .app .home-comparison dl > div:last-child::after { background: linear-gradient(to right, var(--pa-breach) 80%, #edf0f5 80%); }

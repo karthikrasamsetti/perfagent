@@ -73,7 +73,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--brand); box-shad
 .btn.danger:hover:not(:disabled) { background: var(--danger-d); filter: none; }
 .btn.danger:disabled { background: var(--danger-l); color: var(--danger-d); opacity: .7; box-shadow: none; }
 /* The action that moves the test forward on each step. */
-#planBtn, #genBtn, #runBtn, #rerunBtn { min-height: 44px; padding-inline: 22px; font-size: 15px; font-weight: 600; border-radius: var(--pa-radius-control); }
+#planBtn, #genBtn, #runBtn, #rerunBtn { min-height: 44px; padding-inline: 24px; font-size: 15px; font-weight: 600; border-radius: var(--pa-radius-control); }
 
 /* ---------- Status: pills, chips, notes, findings ---------- */
 .pill.pass, .status-chip.pass, .rv-chip.ok { background: var(--ok-l); color: var(--ok-d); }
@@ -97,7 +97,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--brand); box-shad
 .app .stepper .step .num { background: #eef0f6; color: var(--muted); border: 0; }
 .app .stepper .step.done { border-color: var(--ok-ring); background: var(--ok-l); }
 .app .stepper .step.done .num { background: var(--ok); color: transparent; position: relative; }
-.app .stepper .step.done .num::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-weight: 800; }
+.app .stepper .step.done .num::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-weight: 600; }
 .app .stepper .step.active { border-color: var(--brand); background: var(--brand-l); box-shadow: 0 0 0 3px var(--brand-ring); }
 .app .stepper .step.active .num { background: var(--brand-grad); color: #fff; }
 .app .stepper .step.active .lbl { color: var(--brand-dd); }
