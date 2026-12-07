@@ -78,4 +78,3 @@ export function bodyWithSources(step: Step): Record<string, unknown> | null {
   }
   return copy
 }
-

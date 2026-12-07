@@ -30,8 +30,18 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 
 GATEWAY_HEADERS = {"x-perfagent-gateway-secret", "x-perfagent-subject", "x-perfagent-assurance"}
-HOP_BY_HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade", "proxy-authorization",
-              "proxy-authenticate", "host", "content-length"}
+HOP_BY_HOP = {
+    "connection",
+    "keep-alive",
+    "transfer-encoding",
+    "te",
+    "trailer",
+    "upgrade",
+    "proxy-authorization",
+    "proxy-authenticate",
+    "host",
+    "content-length",
+}
 SUBJECT = re.compile(r"[A-Za-z0-9._@-]{1,64}")
 
 
@@ -61,10 +71,12 @@ def make_handler(upstream: str, secret: str, default_subject: str):
             self.end_headers()
 
         def _who(self) -> None:
-            body = (f"<!doctype html><meta charset=utf-8><title>Development gateway</title>"
-                    f"<p>Signed in as <strong>{html.escape(self._subject())}</strong> through the development gateway.</p>"
-                    f"<p>Switch: <a href='/__dev/as?subject=founder'>founder</a> · <a href='/__dev/as?subject=dana'>dana</a> · "
-                    f"<a href='/__dev/as?subject=newcomer'>newcomer</a></p>").encode()
+            body = (
+                f"<!doctype html><meta charset=utf-8><title>Development gateway</title>"
+                f"<p>Signed in as <strong>{html.escape(self._subject())}</strong> through the development gateway.</p>"
+                f"<p>Switch: <a href='/__dev/as?subject=founder'>founder</a> · <a href='/__dev/as?subject=dana'>dana</a> · "
+                f"<a href='/__dev/as?subject=newcomer'>newcomer</a></p>"
+            ).encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -79,10 +91,18 @@ def make_handler(upstream: str, secret: str, default_subject: str):
                 return self._who()
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(length) if length else None
-            headers = {k: v for k, v in self.headers.items()
-                       if k.lower() not in HOP_BY_HOP and k.lower() not in GATEWAY_HEADERS}
-            headers.update({"X-PerfAgent-Gateway-Secret": secret, "X-PerfAgent-Subject": self._subject(),
-                            "X-PerfAgent-Assurance": "mfa"})
+            headers = {
+                k: v
+                for k, v in self.headers.items()
+                if k.lower() not in HOP_BY_HOP and k.lower() not in GATEWAY_HEADERS
+            }
+            headers.update(
+                {
+                    "X-PerfAgent-Gateway-Secret": secret,
+                    "X-PerfAgent-Subject": self._subject(),
+                    "X-PerfAgent-Assurance": "mfa",
+                }
+            )
             # Keep the browser's host, as a real gateway does, so PerfAgent's same-origin checks pass.
             if self.headers.get("Host"):
                 headers["Host"] = self.headers["Host"]
@@ -118,7 +138,9 @@ def main() -> None:
     args = parser.parse_args()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(args.upstream, args.secret, args.subject))
     print(f"Development gateway on http://127.0.0.1:{args.port}/workspace -> {args.upstream} (as {args.subject})")
-    print(f"Switch person: http://127.0.0.1:{args.port}/__dev/as?subject=dana   Who am I: http://127.0.0.1:{args.port}/__dev")
+    print(
+        f"Switch person: http://127.0.0.1:{args.port}/__dev/as?subject=dana   Who am I: http://127.0.0.1:{args.port}/__dev"
+    )
     server.serve_forever()
 
 

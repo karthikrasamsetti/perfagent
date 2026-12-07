@@ -13,8 +13,10 @@ from pydantic import BaseModel
 
 from perfagent.guardrails import GuardedProvider, redact, restore
 
-
-GREEN = "\033[92m"; RED = "\033[91m"; DIM = "\033[2m"; END = "\033[0m"
+GREEN = "\033[92m"
+RED = "\033[91m"
+DIM = "\033[2m"
+END = "\033[0m"
 
 
 def check(name: str, condition: bool, detail: str = "") -> bool:
@@ -60,23 +62,33 @@ all_ok &= check("${password} survives", "${password}" in r.text, r.text)
 # ---- 4. GuardedProvider: the LLM only ever receives redacted text ----
 print("\n=== 4. End-to-end: GuardedProvider never sends secrets ===")
 
+
 class _Plan(BaseModel):
     note: str
 
+
 class _Spy:
     name = "spy"
-    def __init__(self): self.seen_system = None; self.seen_user = None
+
+    def __init__(self):
+        self.seen_system = None
+        self.seen_user = None
+
     def structured(self, *, response_model, system, user):
-        self.seen_system = system; self.seen_user = user
+        self.seen_system = system
+        self.seen_user = user
         return _Plan(note="ok")
+
 
 spy = _Spy()
 guard = GuardedProvider(spy)
 guard.structured(
     response_model=_Plan,
     system="You are a planner.",
-    user=('Test POST /login body {"email":"admin@corp.com","password":"secret123"} '
-          'at https://api.internal/login?token=abc123'),
+    user=(
+        'Test POST /login body {"email":"admin@corp.com","password":"secret123"} '
+        "at https://api.internal/login?token=abc123"
+    ),
 )
 sent = (spy.seen_system or "") + "\n" + (spy.seen_user or "")
 for secret in ["admin@corp.com", "secret123", "abc123", "api.internal"]:
@@ -87,17 +99,20 @@ print(f"        {DIM}redaction counts: {guard.last_redaction_counts}{END}")
 # ---- 5. OUTPUT scrubbing: a leaked secret in the model's reply is removed ----
 print("\n=== 5. OUTPUT scrubbing (model tries to leak a secret) ===")
 
+
 class _Report(BaseModel):
     summary: str
 
+
 class _Leaky:
     name = "leaky"
+
     def structured(self, *, response_model, system, user):
         return _Report(summary="All good. Debug key sk-LEAKED1234567890ABCDEF fyi.")
 
+
 out = GuardedProvider(_Leaky()).structured(response_model=_Report, system="s", user="u")
-all_ok &= check("leaked key scrubbed from output", "sk-LEAKED1234567890ABCDEF" not in out.summary,
-                out.summary)
+all_ok &= check("leaked key scrubbed from output", "sk-LEAKED1234567890ABCDEF" not in out.summary, out.summary)
 
 # ---- verdict ----
 print()

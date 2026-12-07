@@ -26,12 +26,11 @@ def main() -> None:
         duration_seconds=240,
         endpoints=[
             EndpointSpec(method="GET", path="/products", description="List products"),
-            EndpointSpec(method="POST", path="/login", description="Log in",
-                         example_body={"user": "demo", "password": "x"}),
-            EndpointSpec(method="POST", path="/cart", description="Add to cart",
-                         example_body={"product_id": 1}),
-            EndpointSpec(method="POST", path="/checkout", description="Place order",
-                         example_body={"pay": "card"}),
+            EndpointSpec(
+                method="POST", path="/login", description="Log in", example_body={"user": "demo", "password": "x"}
+            ),
+            EndpointSpec(method="POST", path="/cart", description="Add to cart", example_body={"product_id": 1}),
+            EndpointSpec(method="POST", path="/checkout", description="Place order", example_body={"pay": "card"}),
         ],
     )
 
@@ -43,9 +42,11 @@ def main() -> None:
 
     print(f"\nDrafted LoadModel (plan id {plan.id}):")
     print(f"  target:   {model.target_base_url}")
-    print(f"  profile:  {model.load_profile.type.value}, "
-          f"peak {model.load_profile.peak_users} users, "
-          f"{model.load_profile.total_seconds}s")
+    print(
+        f"  profile:  {model.load_profile.type.value}, "
+        f"peak {model.load_profile.peak_users} users, "
+        f"{model.load_profile.total_seconds}s"
+    )
     print("  scenarios:")
     for sc, w in zip(model.scenarios, model.normalised_weights(), strict=False):
         steps = " -> ".join(s.path for s in sc.steps)

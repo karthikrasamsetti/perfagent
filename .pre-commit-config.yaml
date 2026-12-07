@@ -1,4 +1,4 @@
-# Checks that run before each commit. Install once with:  uv run --with pre-commit pre-commit install
+# Checks that run before each commit. Install once with:  uv run pre-commit install
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
@@ -10,6 +10,7 @@ repos:
         args: ["--maxkb=1024"]
         exclude: ^(uv\.lock|frontend/package-lock\.json|src/perfagent/web/spa/|docs/briefing/)
       - id: detect-private-key
+        exclude: ^docs/guides/integrations\.md$   # a placeholder key in the setup example
       - id: end-of-file-fixer
         exclude: ^src/perfagent/web/spa/
       - id: trailing-whitespace

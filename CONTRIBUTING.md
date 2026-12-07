@@ -7,7 +7,7 @@ How we build PerfAgent: set up, branch, change, check and release. Read this onc
 ```bash
 uv sync                                   # Python 3.12 and locked dependencies into .venv
 npm --prefix frontend ci                  # frontend dependencies
-uv run --with pre-commit pre-commit install   # checks before each commit
+uv run pre-commit install                 # checks before each commit
 cp .env.example .env                      # then fill in your own values; never commit .env
 ```
 
