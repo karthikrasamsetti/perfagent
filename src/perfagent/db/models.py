@@ -286,11 +286,11 @@ class RunResultRow(TenantMixin, Base):
     target_base_url: Mapped[str] = mapped_column(String(500), default="")
     verdict: Mapped[str] = mapped_column(String(20), default="")  # pass/fail/inconclusive/none
     requests: Mapped[int] = mapped_column(default=0)
-    error_rate: Mapped[float] = mapped_column(default=0.0)
-    rps: Mapped[float] = mapped_column(default=0.0)
-    p95_ms: Mapped[float] = mapped_column(default=0.0)
-    p99_ms: Mapped[float] = mapped_column(default=0.0)
-    avg_ms: Mapped[float] = mapped_column(default=0.0)
+    error_rate: Mapped[float] = mapped_column(Float, default=0.0)
+    rps: Mapped[float] = mapped_column(Float, default=0.0)
+    p95_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    p99_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    avg_ms: Mapped[float] = mapped_column(Float, default=0.0)
     goal: Mapped[str] = mapped_column(Text, default="")  # plan goal, for the history list
     report_json: Mapped[str] = mapped_column(Text, default="")  # full saved report (verdict, diagnosis, narrative...)
 
@@ -326,7 +326,7 @@ class AuditRow(TenantMixin, Base):
     summary: Mapped[str] = mapped_column(Text, default="")
     actor: Mapped[str] = mapped_column(String(80), default="local")  # future: real user
     tokens: Mapped[int] = mapped_column(default=0)  # LLM tokens for this action
-    cost_usd: Mapped[float] = mapped_column(default=0.0)  # rough cost estimate
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)  # rough cost estimate
 
 
 class SlaProfileRow(TenantMixin, Base):
