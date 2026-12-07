@@ -318,7 +318,7 @@
   .dropzone{display:flex;align-items:center;gap:8px;border:1.5px dashed var(--teal-ring);border-radius:var(--radius-sm);
             padding:16px 16px;background:var(--teal-l);color:var(--teal-d);cursor:pointer;font-size:13px;transition:.12s}
   .dropzone:hover{background:var(--pa-pass-tint);border-color:var(--teal)}
-  .dz-icon{font-size:18px}
+  .dz-icon{display:inline-grid;color:var(--pa-trace)}
 
   .usage-chip{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.25);
               border-radius:999px;padding:8px 16px;font-size:12.5px;font-weight:600;white-space:nowrap;

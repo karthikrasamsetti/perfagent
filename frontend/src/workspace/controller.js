@@ -377,7 +377,7 @@ function convRenderDraft(v){
   }
   if(d.notes){ h+='<div class="dsec">Assumptions</div><div style="font-size:12.5px">'+esc(d.notes)+'</div>'; }
   if(d.secrets_masked){
-    h+='<div class="note warn" style="margin-top:10px">🔒 A secret value was masked before the AI saw it. Set the real value in the review step, or use a data file.</div>';
+    h+='<div class="note warn" style="margin-top:10px">A secret value was masked before the AI saw it. Set the real value in the review step, or use a data file.</div>';
   }
   el.innerHTML=h;
   const g=v.guardrail;
@@ -2304,7 +2304,7 @@ function gitImportStart(fi,ti){
   cell.innerHTML=`<div style="padding:8px 0">${secrets?'<p class="hint">This test needs secrets that were never stored in Git. Enter them now, or add them later under Custom headers.</p>'+secrets:''}
      ${t.edited_in_git?'<div class="note warn">loadtest.js was edited directly in Git. PerfAgent rebuilds the script from the plan, so those hand edits will not be imported.</div>':''}
      ${t.data_file&&!t.data_committed?`<div class="note warn">Test data '${esc(t.data_file)}' is not in Git; upload it in Step 1 before generating.</div>`:''}
-     <div class="btnrow"><button class="btn sm" onclick="gitImport(${fi},${ti})">Import as plan →</button>
+     <div class="btnrow"><button class="btn sm" onclick="gitImport(${fi},${ti})">Import as plan</button>
      <button class="btn ghost sm" onclick="this.closest('tr').style.display='none'">Cancel</button></div></div>`;
   row.style.display='';
 }
@@ -3101,10 +3101,9 @@ function renderReport(j){
         <tbody>${serviceRows}</tbody></table></div>`:'';
       dgEl.innerHTML=
         serviceTable+(dg.findings||[]).map(f=>{
-          const emoji={high:'🔴',medium:'🟠',low:'🔵',info:'🟢'}[f.severity]||'•';
-          return `<div class="finding ${f.severity}"><div class="ttl">${emoji} ${esc(f.title)} <span class="sevdot ${f.severity}">${f.severity}</span></div>`+
+          return `<div class="finding ${f.severity}"><div class="ttl">${esc(f.title)} <span class="sevdot ${f.severity}">${f.severity}</span></div>`+
                  `<div>${esc(f.detail)}</div>`+
-                 (f.recommendation?`<div class="rec"><b>→</b> ${esc(f.recommendation)}</div>`:'')+`</div>`;
+                 (f.recommendation?`<div class="rec"><b>Next step:</b> ${esc(f.recommendation)}</div>`:'')+`</div>`;
         }).join('');
     } else { dgEl.style.display='none'; }
     const ev=j.evaluation; const el=document.getElementById('reportEval');

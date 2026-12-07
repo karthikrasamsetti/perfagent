@@ -95,7 +95,7 @@ return <>
 </option>
 </select>
 <button className={"btn ghost sm"} onClick={handlers.h18}>
-{"＋ New"}
+{"New"}
 </button>
 </div>
 <div className={"conv-log"} id={"convLog"} aria-live={"polite"}>
@@ -134,7 +134,7 @@ return <>
 </div>
 <aside className={"conv-draft"}>
 <div className={"conv-draft-title"}>
-{"📝 Draft so far"}
+{"Draft so far"}
 </div>
 <div id={"convDraft"}>
 
@@ -144,7 +144,7 @@ return <>
 </div>
 <div className={"btnrow"} style={{"marginTop": "12px"} as CSSProperties}>
 <button className={"btn"} id={"convBuildBtn"} onClick={handlers.h21} ref={initializeDisabled}>
-{"Build plan →"}
+{"Build plan"}
 </button>
 </div>
 <p className={"hint"} style={{"margin": "8px 0 0"} as CSSProperties}>
@@ -378,8 +378,8 @@ return <>
 {"Your k6 script"}
 </label>
 <label className={"dropzone"} htmlFor={"exFile"}>
-<span className={"dz-icon"}>
-{"📄"}
+<span className={"dz-icon"} aria-hidden={"true"}>
+<Icon name="upload" />
 </span>
 <span id={"exFileName"}>
 {"Choose a "}
@@ -395,7 +395,7 @@ return <>
 </textarea>
 <div className={"btnrow"}>
 <button className={"btn"} onClick={handlers.h27}>
-{"Use this script →"}
+{"Use this script"}
 </button>
 <span className={"hint"} style={{"margin": "0"} as CSSProperties}>
 {"Goes straight to the Script step, ready to validate & run."}
@@ -431,7 +431,7 @@ return <>
 </p>
 <div className={"btnrow"} style={{"marginTop": "10px"} as CSSProperties}>
 <button className={"btn ghost"} id={"impBrowseBtn"} onClick={handlers.h28}>
-{"🔍 Browse repository"}
+{"Browse repository"}
 </button>
 </div>
 <div className={"statusline"} id={"impStatus"}>
@@ -468,7 +468,7 @@ return <>
 </div>
 <div className={"btnrow"} style={{"margin": "0 0 14px"} as CSSProperties}>
 <button className={"btn"} onClick={handlers.h30}>
-{"Use this script →"}
+{"Use this script"}
 </button>
 </div>
 </div>
@@ -1451,7 +1451,7 @@ return <>
 <div className={"rpt-cols"}>
 <div className={"card"}>
 <div className={"rpt-section-h"}>
-{"🔍 Diagnosis"}
+{"Diagnosis"}
 </div>
 <div id={"diagnostics"}>
 

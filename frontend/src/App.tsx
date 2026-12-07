@@ -80,7 +80,8 @@ export function App() {
         <a className="btn ghost" href="/legacy">Open the previous workspace</a></div></main>}
     <div hidden={Boolean(error)} inert={loading} className={touring ? 'guided-tour-workspace' : undefined}
       onClickCapture={event => {
-        if (!touring) return
+        // Help stays usable during a tour; it returns focus to the tour card.
+        if (!touring || (event.target as Element).closest?.('#guided-tour-help')) return
         event.preventDefault()
         event.stopPropagation()
       }}>

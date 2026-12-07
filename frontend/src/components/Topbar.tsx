@@ -16,7 +16,7 @@ export function Topbar() {
         <p className="sub" id="viewSub">Organize performance tests by application.</p>
       </div>
       <div className="maintop-actions">
-        {document.documentElement.dataset.tour !== 'true' && <GuidedTour />}
+        <GuidedTour />
         <ThemeToggle />
         <WorkspaceAccount />
       </div>
