@@ -124,6 +124,7 @@ from perfagent.db.models import (
 from perfagent.dynamize import DYNAMIZE_SYSTEM_PROMPT, DynamizedBody, build_dynamize_user_prompt
 from perfagent.evaluation import evaluate_plan, evaluate_report
 from perfagent.explorer import ExploreRequest, explore
+from perfagent.explorer import mask as explorer_mask
 from perfagent.generator import generate_script, supported_tools
 from perfagent.generator.catalog import tool_details, tool_info
 from perfagent.guardrails.redaction import redact
@@ -699,6 +700,95 @@ async def describe_import(file: UploadFile) -> dict:
     return {"target": origin, "requests": requests, "skipped": len(result.endpoints) - len(requests)}
 
 
+_URL_IN_TEXT = re.compile(r"https?://[^\s,'\"<>]+")
+
+
+@app.post("/api/projects/{project_id}/describe/read", **doc("POST", "/api/projects/{project_id}/describe/read"))
+async def describe_read(
+    project_id: str,
+    notes: str = Form(default="", max_length=4000),
+    url: str = Form(default="", max_length=2000),
+    file: UploadFile | None = None,
+) -> dict:
+    """Notes, an API description and the project's site, read together into a suggested journey."""
+    from starlette.concurrency import run_in_threadpool
+
+    from perfagent.describe.compose import compose, from_recorded
+    from perfagent.describe.discover import fetch_description, origin_of
+
+    require_local_execution()
+    with get_session() as session:
+        project_id = require_project(session, project_id)
+        project = session.get(ProjectRow, project_id)
+        saved_target = json.loads(project.settings_json).get("target_url", "") if project else ""
+    hinted = url.strip() or next(iter(_URL_IN_TEXT.findall(notes)), "").rstrip(".:;,)]")
+    try:
+        project_site = origin_of(saved_target) if saved_target else ""
+        # An address the tester typed is the test's target; discovery only ever reads the project's own site.
+        target = origin_of(hinted) if hinted else project_site
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+    source: dict = {"kind": "none"}
+    endpoints: list = []
+    base_path = ""
+    if file is not None:
+        filename, content = await _read_text_upload(
+            file, "api.json", {".json", ".yaml", ".yml", ".har", ".curl", ".txt", ".jmx"}
+        )
+        try:
+            result = import_endpoints(filename, content)
+        except (ImportError_, RecursionError):
+            raise HTTPException(422, "Could not read this file. Use OpenAPI, Postman, HAR, JMeter or cURL.") from None
+        source = {"kind": result.source, "filename": filename, "operations": len(result.endpoints)}
+        endpoints = result.endpoints
+        if result.base_url:
+            try:
+                target = target or origin_of(result.base_url)
+            except ValueError:
+                pass
+            base_path = urlsplit(result.base_url).path.rstrip("/")
+    elif target and target == (project_site or target):
+        found = await run_in_threadpool(fetch_description, target)
+        tried = ", ".join(f"{path} {status or 'no reply'}" for path, status in found.tried)
+        audit.record(
+            "describe.discovered",
+            entity="project",
+            entity_id=project_id,
+            target=target,
+            summary=("API description found at " + urlsplit(found.url).path if found.url else "No API description")
+            + f" ({tried})",
+        )
+        if found.content:
+            try:
+                result = import_endpoints("openapi.json", found.content)
+            except (ImportError_, RecursionError):
+                result = None
+            if result is not None and result.source == "openapi":
+                endpoints = result.endpoints
+                base_path = urlsplit(result.base_url).path.rstrip("/") if result.base_url else ""
+                source = {"kind": "openapi", "url": found.url, "operations": len(endpoints)}
+
+    if source["kind"] == "openapi":
+        try:
+            provider = build_provider() if notes.strip() else None
+        except ValueError:
+            provider = None
+        tracing.set_step("describe_compose")
+        composed = await run_in_threadpool(compose, endpoints, notes, provider=provider, base_path=base_path)
+    else:
+        composed = from_recorded(endpoints)
+    return {
+        "target": target,
+        "source": source,
+        "steps": composed.steps,
+        "left_out": composed.left_out,
+        "needs": composed.needs,
+        "question": composed.question,
+        "chosen_by": composed.chosen_by,
+    }
+
+
 @app.post("/api/projects/{project_id}/describe/sample", **doc("POST", "/api/projects/{project_id}/describe/sample"))
 async def describe_sample(
     project_id: str,
@@ -904,7 +994,7 @@ async def upload_data(file: UploadFile) -> dict:
         "row_count": dataset.row_count,
         "source_format": dataset.source_format,
         "warnings": dataset.warnings,
-        "sample_rows": dataset.rows[:_SAMPLE_ROWS],
+        "sample_rows": [explorer_mask(r) for r in dataset.rows[:_SAMPLE_ROWS]],
     }
 
 
@@ -932,7 +1022,7 @@ def get_data_file(data_file_id: str) -> dict:
             "fields": row.columns,
             "row_count": row.row_count,
             "source_format": row.source_format,
-            "sample_rows": _data_rows(row)[:_SAMPLE_ROWS],
+            "sample_rows": [explorer_mask(r) for r in _data_rows(row)[:_SAMPLE_ROWS]],
         }
 
 

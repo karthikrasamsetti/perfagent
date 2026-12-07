@@ -34,7 +34,7 @@ const releaseComparison={baseline:releaseSeries,candidate:candidateSeries,phases
 let savedReleasePolicy, fixtureRunStarts=0;
 const profiles={},slaProfiles=[],workspaceDrafts=new Map();let guidedMultipart,guidedName='Guided sample',describeSamples=0,describeSampleFailure=false,lastSuggestChecks=null,lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],pending=new Map();let sequence=0;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
-let showScriptHistoryFixture=false;
+let showScriptHistoryFixture=false, lastDescribeRead="";
 let dashboardRequests=0, dashboardDelay=0, homeRunStage=null;
 let githubConnected=true;
 let githubAppAvailable=false;
@@ -68,6 +68,32 @@ async function main(){
   if(pathname==='/api/describe/import'&&req.method==='POST'){
    res.setHeader('Content-Type','application/json');
    res.end(JSON.stringify({target:'http://fixture.test',requests:[{method:'POST',path:'/orders',body:{reference:''}}],skipped:0}));
+   return;
+  }
+  if(pathname==='/api/data'&&req.method==='POST'){
+   let multipart='';for await(const chunk of req)multipart+=chunk;
+   const header=/\r\n\r\n([^\r\n]+)\n/.exec(multipart)?.[1]||'email,password';
+   res.setHeader('Content-Type','application/json');
+   res.end(JSON.stringify({data_file_id:'data-account',filename:'test-account.csv',fields:header.split(','),row_count:1,sample_rows:[{email:'qa@fixture.test',password:'•••'}]}));
+   return;
+  }
+  if(/^\/api\/projects\/[^/]+\/describe\/read$/.test(pathname)&&req.method==='POST'){
+   let multipart='';for await(const chunk of req)multipart+=chunk;
+   lastDescribeRead=multipart;
+   const notes=/name="notes"\r\n\r\n([\s\S]*?)\r\n--/.exec(multipart)?.[1]||'';
+   const hasFile=/name="file"; filename=/.test(multipart);
+   const step=(method,path,body,why,headers={})=>({method,path,body,headers,why,response_fields:[],expected_statuses:[]});
+   const sale=/\bsale\b/i.test(notes)&&!hasFile;
+   res.setHeader('Content-Type','application/json');
+   res.end(JSON.stringify(sale?{target:'http://fixture.test',source:{kind:'openapi',url:'http://fixture.test/openapi.json',operations:9},
+     steps:[step('POST','/auth/login',{email:'${email}',password:'${password}'},'The other requests need a signed-in user.'),
+       step('GET','/products',null,'Your notes mention product.'),step('POST','/carts',null,'Your notes mention cart.'),
+       step('POST','/carts/${cart_id}/items',{product_id:'${product_id}',quantity:1},'Your notes mention cart.'),
+       step('POST','/orders',{cart_id:'${cart_id}'},'Your notes mention order.',{'Idempotency-Key':'${uuid}'})],
+     left_out:[{method:'POST',path:'/practice/reset',reason:'Deletes or resets data on the site'},{method:'GET',path:'/search',reason:'Not in your notes'}],
+     needs:[{kind:'account',columns:['email','password']}],question:'',chosen_by:'ai'}
+    :hasFile?{target:'http://fixture.test',source:{kind:'openapi',filename:'api.json',operations:1},steps:[step('POST','/orders',{reference:''},'In your file.')],left_out:[],needs:[],question:'',chosen_by:'file'}
+    :{target:'',source:{kind:'none'},steps:[],left_out:[],needs:[],question:'',chosen_by:'rules'}));
    return;
   }
   if(pathname==='/api/suggest-checks'&&req.method==='POST'){
@@ -1787,7 +1813,7 @@ async function main(){
  if(spaMode){
   await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/new?setup=1'});
   for(let attempt=0;attempt<60&&!(await evaluate("typeof startNamedTest==='function'&&document.getElementById('newTestName')!==null"));attempt++)await pause(100);
-  await evaluate("showNewTestForm();document.getElementById('newTestName').value='Guided sample';startNamedTest()");
+  await evaluate("localStorage.removeItem('perfagent:quick:new:project-a');showNewTestForm();document.getElementById('newTestName').value='Guided sample';startNamedTest()");
   await check('Describe offers Quick start, Manual form and Conversation tabs', "getComputedStyle(document.querySelector('#panel1 .modeswitch')).display!=='none'&&!document.getElementById('modeQuickBtn').hidden&&getComputedStyle(document.getElementById('modeManualBtn')).display!=='none'");
   await evaluate("document.getElementById('modeQuickBtn').click()");
   await check('Quick start shows the new page and is remembered for the next test', "getComputedStyle(document.getElementById('modeQuick')).display==='block'&&localStorage.getItem('perfagent:describe-mode')==='quick'");
@@ -1798,6 +1824,17 @@ async function main(){
   await evaluate("setMode('quick')");
   await check('The new page keeps the test name given at New test', "document.querySelector('.ds-name input').value==='Guided sample'");
   await check('Describe starts with one box for whatever the tester has, and seven purpose chips', "!!document.querySelector('#panel1 .describe-start #describeStartInput')&&document.querySelectorAll('.describe-start .ds-chip').length===7&&!document.querySelector('.ds-test')");
+  // Describe read (docs/status/describe-usability.md): notes alone find the site's API description and the journey.
+  await evaluate(`(()=>{const t=document.getElementById('describeStartInput');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'Check the shop holds up during a sale: people browse products, add to cart and order.');t.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('describeStartRead').click()})()`);await pause(500);
+  await check('Notes alone give the suggested journey in order, with the reason for each request', "[...document.querySelectorAll('.ds-step')].map(b=>b.textContent.replace(/ · .*/,'')).join('|')==='POST/auth/login|GET/products|POST/carts|POST/carts/${cart_id}/items|POST/orders'&&document.querySelectorAll('.ds-reasons li').length===5&&document.querySelector('.ds-found').textContent.includes('Found the API description on your site')");
+  await check('Notes and the page never show hidden-value tokens or example JSON in empty bodies', "!document.querySelector('.describe-start').textContent.includes('REDACTED')&&!document.body.innerHTML.includes('user@example.test')");
+  await check('Left out lists every skipped operation with its reason, and offers Add only for safe ones', "document.querySelector('.ds-left-out summary').textContent==='Left out (2)'&&[...document.querySelectorAll('.ds-left-out li')].map(li=>!!li.querySelector('button')).join()==='false,true'");
+  await check('Signing in asks for a test account before Review', "!!document.querySelector('.ds-account input[type=password]')&&document.querySelector('.ds-footer').textContent.includes('Add a test account for signing in')");
+  await evaluate(`(()=>{const set=(q,v)=>{const e=document.querySelector(q);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}))};set('.ds-account input[type=email]','qa@fixture.test');set('.ds-account input[type=password]','fixture-pass');document.querySelector('.ds-account button[type=submit]').click()})()`);await pause(400);
+  await check('A test account clears the account to-do without editing JSON', "!document.querySelector('.ds-account')&&!document.querySelector('.ds-footer').textContent.includes('test account')");
+  await evaluate("document.querySelector('.ds-left-out li:nth-child(2) button').click()");await pause(50);
+  await check('Add puts a left-out request at the end of the journey', "[...document.querySelectorAll('.ds-step')].pop().textContent.startsWith('GET/search')&&document.querySelector('.ds-left-out summary').textContent==='Left out (1)'");
+  await evaluate("localStorage.removeItem('perfagent:quick:new:project-a');window.dispatchEvent(new CustomEvent('perfagent:reset-guided-post',{detail:{name:'Guided sample',projectId:'project-a',target:'',notes:''}}))");await pause(100);
   await evaluate(`(()=>{const t=document.getElementById('describeStartInput');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'Smoke test https://shop.fixture.test/products/list');t.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('describeStartRead').click()})()`);await pause(400);
   await check('Reading a URL finds the site and request, picks a purpose from the words, and sends nothing', `(()=>{const f=document.querySelector('.ds-found').textContent;const cards=[...document.querySelectorAll('.ds-card')].map(c=>c.dataset.card).join();
     return f.includes('shop.fixture.test')&&f.includes('Smoke')&&cards==='question,requests,data,traffic,must'&&document.querySelector('.ds-card[data-card=requests]').textContent.includes('/products/list')&&document.querySelectorAll('.ds-suggested').length>=3})()`);

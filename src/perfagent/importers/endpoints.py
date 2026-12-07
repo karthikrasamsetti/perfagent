@@ -58,6 +58,12 @@ class ImportedEndpoint:
     files: list[dict] = field(default_factory=list)
     extract: list[dict] = field(default_factory=list)
     assertions: list[dict] = field(default_factory=list)
+    # API description details used by Describe to pick and wire a journey (OpenAPI only).
+    tags: list[str] = field(default_factory=list)
+    header_params: list[dict] = field(default_factory=list)  # {name, required, example}
+    request_types: list[str] = field(default_factory=list)  # request body media types
+    response_json: bool | None = None  # False when the success reply is a file, not JSON
+    needs_auth: bool = False
 
     def request_details(self) -> dict:
         """The optional request fields, only when an importer set them."""
@@ -288,6 +294,20 @@ def _load_spec(content: str) -> dict:
     return data
 
 
+def _success_is_json(spec: dict, op: dict) -> bool | None:
+    """None when the description does not say; False when every success reply is a non-JSON file."""
+    produces = op.get("produces", spec.get("produces"))
+    if isinstance(produces, list) and produces:
+        return any("json" in str(kind) for kind in produces)
+    kinds: list[str] = []
+    for code, reply in (op.get("responses") or {}).items():
+        if str(code).startswith("2") and isinstance(reply, dict):
+            kinds += list((reply.get("content") or {}).keys())
+    if not kinds:
+        return None
+    return any("json" in kind for kind in kinds)
+
+
 def parse_openapi(content: str) -> ImportResult:
     spec = _load_spec(content)
     res = ImportResult(source="openapi")
@@ -351,6 +371,20 @@ def parse_openapi(content: str) -> ImportResult:
                     res.warnings.append(f"{method.upper()} {path}: {error} No response shape check added.")
             elif any(schema is not None for schema in schemas):
                 res.warnings.append(f"{method.upper()} {path}: Multiple success statuses. Review the response checks.")
+            params = [
+                p for p in [*(item.get("parameters") or []), *(op.get("parameters") or [])] if isinstance(p, dict)
+            ]
+            header_params = [
+                {
+                    "name": str(p.get("name", "")),
+                    "required": bool(p.get("required")),
+                    "example": p.get("example", (p.get("schema") or {}).get("example")),
+                }
+                for p in params
+                if p.get("in") == "header" and p.get("name")
+            ]
+            request_types = list((rb.get("content") or {}).keys()) if isinstance(rb, dict) else []
+            request_types += ["multipart/form-data" for p in params if p.get("in") == "formData"][:1]
             res.endpoints.append(
                 ImportedEndpoint(
                     method=method.upper(),
@@ -360,6 +394,12 @@ def parse_openapi(content: str) -> ImportResult:
                     expected_statuses=statuses,
                     response_fields=fields,
                     assertions=assertions,
+                    tags=[str(tag) for tag in op.get("tags") or [] if isinstance(tag, str)][:5],
+                    header_params=header_params,
+                    request_types=request_types,
+                    response_json=_success_is_json(spec, op),
+                    needs_auth=bool(op.get("security", spec.get("security")))
+                    or any(h["name"].lower() == "authorization" for h in header_params),
                 )
             )
     if not res.endpoints:

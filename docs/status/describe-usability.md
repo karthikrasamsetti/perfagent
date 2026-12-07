@@ -1,6 +1,6 @@
 # Describe: usability findings and plan
 
-Status: open, top priority (owner, 2026-12-07: "Describe is still not working as expected; I am not able to use it").
+Status: Phase 1 done on `develop` (2026-12-08); Phases 2 and 3 open. Top priority (owner, 2026-12-07: "Describe is still not working as expected; I am not able to use it").
 
 ## How this was found
 
@@ -64,7 +64,7 @@ Review is then available without editing any JSON. Work is saved from the first 
 | D9 | The body placeholder is example JSON. |
 | D10 | Three overlapping tabs; Conversation still had emoji (removed on `fix/ui-gaps`). |
 
-### Phase 1: the sale scenario works end to end
+### Phase 1: the sale scenario works end to end (done 2026-12-08)
 
 **Backend**
 
@@ -133,3 +133,20 @@ Quick start becomes the only Describe page:
 - Should managed mode (verified HTTPS sites) get discovery later? Describe is hidden there today.
 - The password from the account card is stored as a test data file, like an uploaded CSV. Is that acceptable?
 - Specs above about 150 operations: ask the tester to name an area (tag) first.
+
+## Phase 1 result (2026-12-08)
+
+Real use, scratch backend with real AI and the practice shop:
+
+1. New test with no project opens the project form. Saving it returns to Describe.
+2. The notes typed before Read survive a reload.
+3. Read input finds the shop's API description (18 operations) and the AI picks sign-in, `GET /products`, `POST /carts`, `POST /carts/${cart_id}/items` and `POST /orders`. 13 operations are left out, each with a reason.
+4. The only to-do is the test account. Filling the card clears it.
+5. Review opens with `token`, `cart_id` and `product_id` captured, the Authorization header added and Approve available.
+
+Two decisions taken while building, for the owner to confirm:
+
+- An address typed in the notes is the test's target, as before. Discovery reads only the project's saved site, never another one.
+- A request on another site gets no API search: the test starts from that one request.
+
+Still open from the findings: D10 (three tabs) and the rest of D11 are Phase 3. Trying the journey before Review is Phase 2.

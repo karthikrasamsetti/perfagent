@@ -6,7 +6,13 @@ export type Gen = 'randomEmail' | 'uuid' | 'randomInt' | 'randomString' | 'times
 export type Check = { kind: 'status', value: string } | { kind: 'json_path', path: string, op: 'exists' }
 export type DataFile = { data_file_id: string, filename: string, fields: string[], row_count: number, sample_rows: Record<string, unknown>[], mode: string }
 export type Step = { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body: string,
-  sources: Record<string, Source>, checks: Check[], headers: [string, string][], why: Record<string, string> }
+  sources: Record<string, Source>, checks: Check[], headers: [string, string][], why: Record<string, string>,
+  /** Why PerfAgent suggested this request (Describe read). */
+  reason?: string,
+  /** What the API description says about the reply; passed to the planner so it can capture values. */
+  evidence?: StepEvidence }
+export type StepEvidence = { description?: string, response_fields?: string[], expected_statuses?: number[],
+  assertions?: Record<string, unknown>[], query_params?: Record<string, string> }
 
 export const GENS: [Gen, string][] = [['randomEmail', 'Random test email'], ['uuid', 'Unique ID (UUID)'], ['randomInt', 'Number between'],
   ['randomString', 'Random text'], ['timestamp', 'Current time'], ['sequential', 'Counter, unique per user'], ['randomFrom', 'One of a list']]

@@ -17,7 +17,7 @@ import { analyzePlan, sortFindings } from './reviewModel'
 import { TEST_INTENTS, intentQuestion, intentTemplateText, isReplaceableRequirementText, isTestIntent } from './testIntents'
 import { workspaceTabTitle, cleanValidationLog, countLabel, dateRangeProblem, durationLabel, localDay, runOptionLabel, scriptLoadSummary, testOptionLabels } from './wording'
 
-let projects=[],currentProject=null,editingProjectId=null,newTestName='',importAfterProject=false,savedWorkloads=[];
+let projects=[],currentProject=null,editingProjectId=null,newTestName='',importAfterProject=false,newTestAfterProject=false,savedWorkloads=[];
 let currentPlanId=null, currentScriptId=null, currentDataFileId=null, currentRunId=null, pollTimer=null;
 let dashboardUpdates, stopWorkflowUpdates;
 let planModel=null;        // the editable plan object
@@ -961,7 +961,7 @@ export async function draftGuidedPost(data){
 }
 
 async function doPlan(explored){
-  if(!currentProject||!newTestName){showNewTestForm();return;}
+  if(!currentProject){showNewTestForm();return;}
   const status=document.getElementById('planStatus');
   const button=document.getElementById('planBtn');
   if(button.disabled) return;
@@ -1105,6 +1105,7 @@ export function attachDescribeDataFile(file){
 
 /** The test name chosen when the test was created, for the new Describe page. */
 export function currentTestName(){ return newTestName||''; }
+export function currentProjectId(){ return currentProject?.project_id||''; }
 
 function showGuardrail(g){
   const b=document.getElementById('guardrailBadge'); b.style.display='inline-flex';
@@ -4956,30 +4957,43 @@ async function saveProject(){
       return;
     }
     if(importAfterProject){importAfterProject=false;startProjectImport('git');}
+    else if(newTestAfterProject&&!editingProjectId){newTestAfterProject=false;showNewTestForm();}
     else if(editingProjectId){showView('history');}
   }catch(e){status.textContent=e.message;}
 
 if(currentProject && document.getElementById('view-projects').classList.contains('show') && document.getElementById('projectForm').style.display==='none') publishRoute('/projects/' + encodeURIComponent(currentProject.project_id));
 }
-function showNewTestForm(){
-  if(!currentProject){showError('Create or open a project first.');showView('projects');return;}
-  showView('projects');document.getElementById('newTestForm').style.display='block';
-  document.getElementById('newTestName').focus();
-
-if(currentProject) publishRoute('/projects/' + encodeURIComponent(currentProject.project_id) + '/tests/new');
+/** New test opens Describe directly in the current project (the name is set there). With no
+ *  project open: one project is opened for you, several ask which one, none start one. */
+function showNewTestForm(name=''){
+  if(!currentProject&&projects.length===1) selectProject(projects[0].project_id);
+  if(!currentProject){
+    if(!projects.length){ editProject(); newTestAfterProject=true; showInfo('Create a project for your site first. New test then opens in it.'); return; }
+    showView('projects'); showInfo('Choose the project for the new test, then New test.');
+    document.querySelector('#view-projects .project-card button, #view-projects .project-card a')?.focus();
+    return;
+  }
+  document.getElementById('newTestName').value=name;
+  startNamedTest();
+}
+function showInfo(message){
+  noticeShownAt=Date.now();
+  document.getElementById('appNoticeText').textContent=message;
+  document.getElementById('appNotice').className='note info';
+  document.getElementById('appNotice').style.display='flex';
 }
 function startNamedTest(){
   document.getElementById('describeDraftStatus').textContent='';
   document.getElementById('verifyRerunNotice').hidden=true;
   if(!currentProject)return;
-  const name=document.getElementById('newTestName').value.trim();if(!name){showError('Give this test a name first.');return;}
+  const name=document.getElementById('newTestName').value.trim();   // may be empty: Describe suggests one
   if(document.getElementById('appNoticeText').textContent==='Give this test a name first.') document.getElementById('appNotice').style.display='none';
   if(pollTimer){showError('Wait for the current run to finish before creating another test.');return;}
   convNew();newTestName=name;savedDescribe=null;describeHydratedId=null;currentPlanId=null;currentScriptId=null;planModel=null;currentDataFileId=null;_scriptEdited=false;
   document.getElementById('target').value=currentProject.target_url||'';
   document.getElementById('draftP95').value='';
   document.getElementById('draftErrorRate').value='';
-  window.dispatchEvent(new CustomEvent('perfagent:reset-guided-post',{detail:{name,target:currentProject?.target_url||'', notes:document.getElementById('newTestPurpose')?.value.trim()||''}}));
+  window.dispatchEvent(new CustomEvent('perfagent:reset-guided-post',{detail:{name,projectId:currentProject.project_id,target:currentProject?.target_url||'', notes:document.getElementById('newTestPurpose')?.value.trim()||''}}));
   window.dispatchEvent(new Event('perfagent:reset-traffic'));
   document.getElementById('draftCheckGoal').value='';
   delete document.getElementById('draftCheckGoal').dataset.intentTemplate;
@@ -5487,7 +5501,7 @@ h1(event){const result=(function(event){beginFrameworkImport()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
 h2(event){const result=(function(event){saveProject()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
-h3(event){const result=(function(event){document.getElementById('projectForm').style.display='none';importAfterProject=false;
+h3(event){const result=(function(event){document.getElementById('projectForm').style.display='none';importAfterProject=false;newTestAfterProject=false;
   showView(editingProjectId?'history':'projects')
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
 h4(event){const result=(function(event){showNewTestForm()
@@ -5899,11 +5913,8 @@ export async function applyRoute(path){
       case 'project':showView('history');break;
       case 'settings':editProject(currentProject);break;
       case 'new-test':{
-        showNewTestForm();
-        if(route.setup){
-          let name='';try{name=sessionStorage.getItem('perfagent.new-test:'+route.projectId)||'';}catch{}
-          if(name){document.getElementById('newTestName').value=name;startNamedTest();}
-        }
+        let name='';try{name=sessionStorage.getItem('perfagent.new-test:'+route.projectId)||'';}catch{}
+        showNewTestForm(route.setup?name:'');
         break;
       }
       case 'test':{
