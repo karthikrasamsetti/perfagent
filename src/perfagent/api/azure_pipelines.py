@@ -37,7 +37,9 @@ class AzureConnection(BaseModel):
         if self.url:
             located = azure_urls.parse_project_url(self.url)
             if not located:
-                raise ValueError("Paste a URL from your Azure DevOps project, such as https://dev.azure.com/org/project.")
+                raise ValueError(
+                    "Paste a URL from your Azure DevOps project, such as https://dev.azure.com/org/project."
+                )
             self.organization, self.project = located
         if not self.organization or not self.project:
             raise ValueError("Enter the Azure DevOps project URL.")
@@ -72,9 +74,15 @@ def _base(connection):
 
 def _call(connection, token, method, path, body=None, *, area="/_apis/pipelines", params=None):
     try:
-        response = httpx.request(method, _base(connection) + area + path,
-                                 params={"api-version": "7.1", **(params or {})}, auth=("", token), json=body,
-                                 timeout=12, follow_redirects=False)
+        response = httpx.request(
+            method,
+            _base(connection) + area + path,
+            params={"api-version": "7.1", **(params or {})},
+            auth=("", token),
+            json=body,
+            timeout=12,
+            follow_redirects=False,
+        )
         response.raise_for_status()
         result = response.json()
         if not isinstance(result, dict):
@@ -82,11 +90,16 @@ def _call(connection, token, method, path, body=None, *, area="/_apis/pipelines"
         return result
     except httpx.HTTPStatusError as error:
         code = error.response.status_code
-        raise UpstreamError(502, f"Azure returned HTTP {code}. Check the project, pipeline and Build permissions.",
-                            upstream=429 if rate_limited(error.response) else code,
-                            retry_after=retry_after(error.response)) from error
+        raise UpstreamError(
+            502,
+            f"Azure returned HTTP {code}. Check the project, pipeline and Build permissions.",
+            upstream=429 if rate_limited(error.response) else code,
+            retry_after=retry_after(error.response),
+        ) from error
     except httpx.HTTPError as error:
-        raise UpstreamError(502, "Azure Pipelines could not be reached or returned invalid data.", upstream=None) from error
+        raise UpstreamError(
+            502, "Azure Pipelines could not be reached or returned invalid data.", upstream=None
+        ) from error
     except ValueError as error:
         # An expired or invalid PAT can produce a non-JSON sign-in page instead of an error status.
         raise HTTPException(502, "Azure Pipelines returned invalid data. Check the project URL and PAT.") from error
@@ -102,8 +115,11 @@ def _token(connection):
 
 
 def _choices(data):
-    return [{"id": item["id"], "name": item["name"]} for item in data.get("value", [])
-            if isinstance(item, dict) and type(item.get("id")) is int and isinstance(item.get("name"), str)]
+    return [
+        {"id": item["id"], "name": item["name"]}
+        for item in data.get("value", [])
+        if isinstance(item, dict) and type(item.get("id")) is int and isinstance(item.get("name"), str)
+    ]
 
 
 @router.get(PATH, **doc("GET", PATH))
@@ -154,12 +170,19 @@ def azure_branches(project_id: str, pipeline: int = Query(gt=0, le=2147483647)):
         raise HTTPException(409, "Verify the selected pipeline in Azure.")
     repository = (definition.get("configuration") or {}).get("repository") or {}
     repository_id = repository.get("id")
-    if repository.get("type") != "azureReposGit" or not isinstance(repository_id, str) \
-            or not re.fullmatch(r"[\w-]{1,64}", repository_id):
-        return {"items": [], "hint": "This pipeline does not build an Azure Repos Git repository. Enter the branch name."}
+    if (
+        repository.get("type") != "azureReposGit"
+        or not isinstance(repository_id, str)
+        or not re.fullmatch(r"[\w-]{1,64}", repository_id)
+    ):
+        return {
+            "items": [],
+            "hint": "This pipeline does not build an Azure Repos Git repository. Enter the branch name.",
+        }
     area = f"/_apis/git/repositories/{repository_id}"
-    refs = _call(connection, token, "GET", "/refs", area=area,
-                 params={"filter": "heads/", "$top": str(DISCOVERY_LIMIT)})
+    refs = _call(
+        connection, token, "GET", "/refs", area=area, params={"filter": "heads/", "$top": str(DISCOVERY_LIMIT)}
+    )
     default = ""
     try:
         default = str(_call(connection, token, "GET", "", area=area).get("defaultBranch", ""))
@@ -181,8 +204,9 @@ def azure_pools(project_id: str):
     token = _token(connection)
     hint = "PerfAgent could not list agent pools. Add Agent Pools (Read) to the PAT, or type the pool name."
     try:
-        queues = _call(connection, token, "GET", "", area="/_apis/distributedtask/queues",
-                       params={"$top": str(DISCOVERY_LIMIT)})
+        queues = _call(
+            connection, token, "GET", "", area="/_apis/distributedtask/queues", params={"$top": str(DISCOVERY_LIMIT)}
+        )
     except UpstreamError as error:
         if error.upstream in (401, 403):
             return {"items": [], "hint": hint}
@@ -193,8 +217,13 @@ def azure_pools(project_id: str):
     for queue in queues.get("value", []):
         pool = queue.get("pool") if isinstance(queue, dict) else None
         if isinstance(queue, dict) and isinstance(queue.get("name"), str) and type(queue.get("id")) is int:
-            items.append({"name": queue["name"], "id": queue["id"],
-                          "hosted": bool(pool.get("isHosted")) if isinstance(pool, dict) else False})
+            items.append(
+                {
+                    "name": queue["name"],
+                    "id": queue["id"],
+                    "hosted": bool(pool.get("isHosted")) if isinstance(pool, dict) else False,
+                }
+            )
     items.sort(key=lambda item: item["name"].casefold())
     return {"items": items[:DISCOVERY_LIMIT]}
 
@@ -202,6 +231,7 @@ def azure_pools(project_id: str):
 @router.post(PATH + "/{plan_id}/dispatch", **doc("POST", PATH + "/{plan_id}/dispatch"))
 def launch_azure(project_id: str, plan_id: str, body: AzureLaunch):
     from perfagent.api.external_runs import record_dispatch, update_run
+
     if body.test.casefold() == "all" or ".." in body.test or ".." in body.ref or body.ref.endswith("/"):
         raise HTTPException(422, "Select one committed test folder and a valid branch.")
     connection = _saved(project_id)
@@ -219,19 +249,39 @@ def launch_azure(project_id: str, plan_id: str, body: AzureLaunch):
     pipeline = _call(connection, token, "GET", f"/{body.pipeline}")
     if pipeline.get("id") != body.pipeline:
         raise HTTPException(409, "Verify the selected pipeline in Azure.")
-    config = {"provider": "Azure Pipelines", "repository": _base(connection), "workflow": str(body.pipeline),
-              "runner": body.pool, "environment": mapping["environment"], "target": mapping["target"],
-              "ref": body.ref, "test": body.test, "pipeline_url": _base(connection) + "/_build"}
+    config = {
+        "provider": "Azure Pipelines",
+        "repository": _base(connection),
+        "workflow": str(body.pipeline),
+        "runner": body.pool,
+        "environment": mapping["environment"],
+        "target": mapping["target"],
+        "ref": body.ref,
+        "test": body.test,
+        "pipeline_url": _base(connection) + "/_build",
+    }
     tracking_id = record_dispatch(plan_id, config, "")
     try:
-        run = _call(connection, token, "POST", f"/{body.pipeline}/runs", {
-            "resources": {"repositories": {"self": {"refName": "refs/heads/" + body.ref}}},
-            "templateParameters": {"test": body.test, "environment": mapping["environment"], "agentPool": body.pool},
-        })
+        run = _call(
+            connection,
+            token,
+            "POST",
+            f"/{body.pipeline}/runs",
+            {
+                "resources": {"repositories": {"self": {"refName": "refs/heads/" + body.ref}}},
+                "templateParameters": {
+                    "test": body.test,
+                    "environment": mapping["environment"],
+                    "agentPool": body.pool,
+                },
+            },
+        )
         if type(run.get("id")) is not int or run["id"] <= 0:
             raise HTTPException(502, "Azure accepted the request without a run ID. Check the pipeline.")
     except HTTPException:
-        update_run(tracking_id, phase="dispatch_error", detail="Check Azure Pipelines before starting this workload again.")
+        update_run(
+            tracking_id, phase="dispatch_error", detail="Check Azure Pipelines before starting this workload again."
+        )
         raise
     config["pipeline_url"] = _base(connection) + "/_build/results?buildId=" + str(run["id"])
     update_run(tracking_id, provider_run=str(run["id"]), configuration=config, phase="queued", next_check=time.time())
@@ -243,8 +293,9 @@ async def reconcile_azure(job):
     if not connection or _base(connection).casefold() != job["configuration"]["repository"].casefold():
         raise HTTPException(409, "Restore the Azure project connection to follow this job.")
     config = job["configuration"]
-    data = await asyncio.to_thread(_call, connection, _token(connection), "GET",
-                                   f"/{config['workflow']}/runs/{job['run_id']}")
+    data = await asyncio.to_thread(
+        _call, connection, _token(connection), "GET", f"/{config['workflow']}/runs/{job['run_id']}"
+    )
     if data.get("state") != "completed":
         return {"phase": "in_progress", "next_check": time.time() + 8, "failures": 0}
     pipeline_url = azure_urls.run_key(config["pipeline_url"]) or config["pipeline_url"]
@@ -256,8 +307,19 @@ async def reconcile_azure(job):
             if data.get("result") in {"canceled", "cancelled"}:
                 correct_interrupted_ci_row(report, data["result"])
                 session.commit()
-            return {"phase": "report_ready", "next_check": None, "failures": 0, "report_id": report_id, "conclusion": data.get("result"), "detail": ""}
+            return {
+                "phase": "report_ready",
+                "next_check": None,
+                "failures": 0,
+                "report_id": report_id,
+                "conclusion": data.get("result"),
+                "detail": "",
+            }
     failures = job["failures"] + 1
-    return {"phase": "import_failed" if failures >= 12 else "importing", "failures": failures,
-            "conclusion": data.get("result"), "next_check": None if failures >= 12 else time.time() + 10,
-            "detail": "Waiting for the Azure result publisher to send this run's k6 summary."}
+    return {
+        "phase": "import_failed" if failures >= 12 else "importing",
+        "failures": failures,
+        "conclusion": data.get("result"),
+        "next_check": None if failures >= 12 else time.time() + 10,
+        "detail": "Waiting for the Azure result publisher to send this run's k6 summary.",
+    }

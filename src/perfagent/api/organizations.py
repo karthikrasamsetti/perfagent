@@ -48,6 +48,7 @@ def _token_hash(token: str) -> str:
 
 # ---- Resolving a request to an organization ------------------------------------------
 
+
 def ensure_local_organization(session) -> OrganizationRow:
     """The built-in local organization. Migrations create it; databases built straight from
     the models (tests, tools) may not have it, so it is created when first needed."""
@@ -73,8 +74,9 @@ def resolve_membership(subject: str, requested_org: str | None, bootstrap_member
             user = UserRow(subject=subject)
             session.add(user)
             session.flush()
-        memberships = session.scalars(select(MembershipRow).where(MembershipRow.user_id == user.id)
-                                      .order_by(MembershipRow.created_at)).all()
+        memberships = session.scalars(
+            select(MembershipRow).where(MembershipRow.user_id == user.id).order_by(MembershipRow.created_at)
+        ).all()
         if not memberships and subject in bootstrap_members:
             ensure_local_organization(session)
             memberships = [MembershipRow(org_id=LOCAL_ORG_ID, user_id=user.id, role="owner")]
@@ -117,6 +119,7 @@ def _hosted(request: Request) -> str:
 
 # ---- API ----------------------------------------------------------------------------
 
+
 class OrganizationIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     slug: str = Field(min_length=3, max_length=40)
@@ -151,15 +154,20 @@ def me(request: Request) -> dict:
             view = _org_view(local, "owner")
             return {"mode": "local", "user": None, "organization": view, "organizations": [view]}
         user = session.scalar(select(UserRow).where(UserRow.subject == principal.subject))
-        rows = session.execute(select(MembershipRow, OrganizationRow)
-                               .join(OrganizationRow, OrganizationRow.id == MembershipRow.org_id)
-                               .where(MembershipRow.user_id == (user.id if user else ""))
-                               .order_by(MembershipRow.created_at)).all()
+        rows = session.execute(
+            select(MembershipRow, OrganizationRow)
+            .join(OrganizationRow, OrganizationRow.id == MembershipRow.org_id)
+            .where(MembershipRow.user_id == (user.id if user else ""))
+            .order_by(MembershipRow.created_at)
+        ).all()
         organizations = [_org_view(org, m.role) for m, org in rows]
         active = next((o for o in organizations if current and o["id"] == current["org_id"]), None)
-        return {"mode": "managed",
-                "user": {"id": user.id, "email": user.email, "name": user.name} if user else None,
-                "organization": active, "organizations": organizations}
+        return {
+            "mode": "managed",
+            "user": {"id": user.id, "email": user.email, "name": user.name} if user else None,
+            "organization": active,
+            "organizations": organizations,
+        }
 
 
 @router.post("/api/organizations", **doc("POST", "/api/organizations"))
@@ -186,18 +194,28 @@ def list_members(request: Request) -> dict:
     """Members of the current organization; admins also see open invitations."""
     current = require_role(request, "viewer")
     with unscoped(), get_session() as session:
-        rows = session.execute(select(MembershipRow, UserRow).join(UserRow, UserRow.id == MembershipRow.user_id)
-                               .where(MembershipRow.org_id == current["org_id"])
-                               .order_by(MembershipRow.created_at)).all()
-        members = [{"user_id": u.id, "email": u.email, "name": u.name, "role": m.role,
-                    "you": u.id == current["user_id"]} for m, u in rows]
+        rows = session.execute(
+            select(MembershipRow, UserRow)
+            .join(UserRow, UserRow.id == MembershipRow.user_id)
+            .where(MembershipRow.org_id == current["org_id"])
+            .order_by(MembershipRow.created_at)
+        ).all()
+        members = [
+            {"user_id": u.id, "email": u.email, "name": u.name, "role": m.role, "you": u.id == current["user_id"]}
+            for m, u in rows
+        ]
         invitations = []
         if RANK[current["role"]] >= RANK["admin"]:
             now = _naive_utc()
-            invitations = [{"id": i.id, "email": i.email, "role": i.role, "expires_at": i.expires_at.isoformat()}
-                           for i in session.scalars(select(InvitationRow).where(
-                               InvitationRow.org_id == current["org_id"], InvitationRow.accepted_at.is_(None)))
-                           if _naive_utc(i.expires_at) > now]
+            invitations = [
+                {"id": i.id, "email": i.email, "role": i.role, "expires_at": i.expires_at.isoformat()}
+                for i in session.scalars(
+                    select(InvitationRow).where(
+                        InvitationRow.org_id == current["org_id"], InvitationRow.accepted_at.is_(None)
+                    )
+                )
+                if _naive_utc(i.expires_at) > now
+            ]
         return {"members": members, "invitations": invitations}
 
 
@@ -214,17 +232,29 @@ def invite(body: InvitationIn, request: Request) -> dict:
         raise HTTPException(403, "Only an owner can invite another owner.")
     token = secrets.token_urlsafe(32)
     with unscoped(), get_session() as session:
-        row = InvitationRow(org_id=current["org_id"], email=email, role=body.role, token_hash=_token_hash(token),
-                            created_by=current["user_id"] or "",
-                            expires_at=_naive_utc() + timedelta(days=INVITATION_DAYS))
+        row = InvitationRow(
+            org_id=current["org_id"],
+            email=email,
+            role=body.role,
+            token_hash=_token_hash(token),
+            created_by=current["user_id"] or "",
+            expires_at=_naive_utc() + timedelta(days=INVITATION_DAYS),
+        )
         session.add(row)
         session.commit()
-        return {"id": row.id, "email": email, "role": body.role, "expires_at": row.expires_at.isoformat(),
-                "token": token, "accept_path": "/sign-in?invitation=" + token}
+        return {
+            "id": row.id,
+            "email": email,
+            "role": body.role,
+            "expires_at": row.expires_at.isoformat(),
+            "token": token,
+            "accept_path": "/sign-in?invitation=" + token,
+        }
 
 
-@router.delete("/api/organization/invitations/{invitation_id}",
-               **doc("DELETE", "/api/organization/invitations/{invitation_id}"))
+@router.delete(
+    "/api/organization/invitations/{invitation_id}", **doc("DELETE", "/api/organization/invitations/{invitation_id}")
+)
 def revoke_invitation(invitation_id: str, request: Request) -> dict:
     """Revoke an open invitation in the current organization."""
     current = require_role(request, "admin")
@@ -252,8 +282,9 @@ def accept_invitation(body: AcceptIn, request: Request) -> dict:
             session.flush()
         if not user.email:
             user.email = row.email
-        existing = session.scalar(select(MembershipRow).where(
-            MembershipRow.org_id == row.org_id, MembershipRow.user_id == user.id))
+        existing = session.scalar(
+            select(MembershipRow).where(MembershipRow.org_id == row.org_id, MembershipRow.user_id == user.id)
+        )
         if existing is None:
             session.add(MembershipRow(org_id=row.org_id, user_id=user.id, role=row.role))
         row.accepted_at = _naive_utc()
@@ -263,8 +294,11 @@ def accept_invitation(body: AcceptIn, request: Request) -> dict:
 
 
 def _owners(session, org_id: str) -> int:
-    return len(session.scalars(select(MembershipRow).where(
-        MembershipRow.org_id == org_id, MembershipRow.role == "owner")).all())
+    return len(
+        session.scalars(
+            select(MembershipRow).where(MembershipRow.org_id == org_id, MembershipRow.role == "owner")
+        ).all()
+    )
 
 
 @router.patch("/api/organization/members/{user_id}", **doc("PATCH", "/api/organization/members/{user_id}"))
@@ -274,8 +308,9 @@ def change_role(user_id: str, body: RoleIn, request: Request) -> dict:
     if body.role not in ROLES:
         raise HTTPException(422, "Role must be viewer, member, admin or owner.")
     with unscoped(), get_session() as session:
-        row = session.scalar(select(MembershipRow).where(
-            MembershipRow.org_id == current["org_id"], MembershipRow.user_id == user_id))
+        row = session.scalar(
+            select(MembershipRow).where(MembershipRow.org_id == current["org_id"], MembershipRow.user_id == user_id)
+        )
         if row is None:
             raise HTTPException(404, "Member not found.")
         if "owner" in (row.role, body.role) and current["role"] != "owner":
@@ -287,14 +322,14 @@ def change_role(user_id: str, body: RoleIn, request: Request) -> dict:
         return {"user_id": user_id, "role": body.role}
 
 
-@router.delete("/api/organization/members/{user_id}",
-               **doc("DELETE", "/api/organization/members/{user_id}"))
+@router.delete("/api/organization/members/{user_id}", **doc("DELETE", "/api/organization/members/{user_id}"))
 def remove_member(user_id: str, request: Request) -> dict:
     """Remove someone from the current organization. The last owner cannot be removed."""
     current = require_role(request, "admin")
     with unscoped(), get_session() as session:
-        row = session.scalar(select(MembershipRow).where(
-            MembershipRow.org_id == current["org_id"], MembershipRow.user_id == user_id))
+        row = session.scalar(
+            select(MembershipRow).where(MembershipRow.org_id == current["org_id"], MembershipRow.user_id == user_id)
+        )
         if row is None:
             raise HTTPException(404, "Member not found.")
         if row.role == "owner" and current["role"] != "owner":
@@ -315,8 +350,10 @@ _DROPPED_COLUMNS = {"token_hash"}
 def _redact(value):
     """Remove anything that looks like a secret from exported JSON values."""
     if isinstance(value, dict):
-        return {k: ("[removed]" if _SECRET_KEY.search(k) and not k.endswith(("_count", "tokens")) else _redact(v))
-                for k, v in value.items()}
+        return {
+            k: ("[removed]" if _SECRET_KEY.search(k) and not k.endswith(("_count", "tokens")) else _redact(v))
+            for k, v in value.items()
+        }
     if isinstance(value, list):
         return [_redact(item) for item in value]
     return value
@@ -338,8 +375,11 @@ def _export_value(column: str, value):
 def _tenant_tables():
     from perfagent.db.models import Base, TenantMixin
 
-    by_table = {mapper.class_.__tablename__: mapper.class_ for mapper in Base.registry.mappers
-                if issubclass(mapper.class_, TenantMixin)}
+    by_table = {
+        mapper.class_.__tablename__: mapper.class_
+        for mapper in Base.registry.mappers
+        if issubclass(mapper.class_, TenantMixin)
+    }
     # Parents before children; deletion walks this in reverse.
     return [by_table[table.name] for table in Base.metadata.sorted_tables if table.name in by_table]
 
@@ -354,14 +394,27 @@ def export_organization(request: Request):
     with get_session() as session:  # organization-scoped: only this organization's rows
         for cls in _tenant_tables():
             columns = [c for c in cls.__mapper__.columns if c.name not in _DROPPED_COLUMNS]
-            tables[cls.__tablename__] = [{c.name: _export_value(c.name, getattr(row, c.key)) for c in columns}
-                                         for row in session.scalars(select(cls))]
+            tables[cls.__tablename__] = [
+                {c.name: _export_value(c.name, getattr(row, c.key)) for c in columns}
+                for row in session.scalars(select(cls))
+            ]
     with unscoped(), get_session() as session:
         org = session.get(OrganizationRow, current["org_id"])
-        members = [{"email": u.email, "name": u.name, "role": mem.role} for mem, u in session.execute(
-            select(MembershipRow, UserRow).join(UserRow, UserRow.id == MembershipRow.user_id)
-            .where(MembershipRow.org_id == current["org_id"]))]
-    body = {"organization": {"id": org.id, "slug": org.slug, "name": org.name},
-            "exported_at": _naive_utc().isoformat() + "Z", "members": members, "tables": tables,
-            "note": "Tokens, secrets, passwords and credentials are removed from this export."}
-    return JSONResponse(body, headers={"Content-Disposition": f'attachment; filename="perfagent-{org.slug}-export.json"'})
+        members = [
+            {"email": u.email, "name": u.name, "role": mem.role}
+            for mem, u in session.execute(
+                select(MembershipRow, UserRow)
+                .join(UserRow, UserRow.id == MembershipRow.user_id)
+                .where(MembershipRow.org_id == current["org_id"])
+            )
+        ]
+    body = {
+        "organization": {"id": org.id, "slug": org.slug, "name": org.name},
+        "exported_at": _naive_utc().isoformat() + "Z",
+        "members": members,
+        "tables": tables,
+        "note": "Tokens, secrets, passwords and credentials are removed from this export.",
+    }
+    return JSONResponse(
+        body, headers={"Content-Disposition": f'attachment; filename="perfagent-{org.slug}-export.json"'}
+    )

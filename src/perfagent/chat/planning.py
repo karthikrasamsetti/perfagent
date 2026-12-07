@@ -56,23 +56,30 @@ def build_plan_from_intent(
     review_sources = draft_review_sources(request, plan.load_model)
 
     with get_session() as s:
-        s.add(PlanRow(
-            id=plan.id,
-            target_base_url=plan.load_model.target_base_url,
-            goal=request.goal,
-            load_model_json=plan.load_model.model_dump_json(),
-            review_sources_json=json.dumps(review_sources),
-            ai_draft_json=plan.load_model.model_dump_json(),
-        ))
+        s.add(
+            PlanRow(
+                id=plan.id,
+                target_base_url=plan.load_model.target_base_url,
+                goal=request.goal,
+                load_model_json=plan.load_model.model_dump_json(),
+                review_sources_json=json.dumps(review_sources),
+                ai_draft_json=plan.load_model.model_dump_json(),
+            )
+        )
         s.commit()
 
     usage = usage_summary(provider)
     audit.record(
-        "plan.created", entity="plan", entity_id=plan.id,
+        "plan.created",
+        entity="plan",
+        entity_id=plan.id,
         target=plan.load_model.target_base_url,
-        summary=(f"Conversation-drafted a plan with "
-                 f"{len(plan.load_model.scenarios)} scenario{'s' if len(plan.load_model.scenarios) != 1 else ''}"),
-        tokens=usage.get("total_tokens", 0), cost_usd=usage.get("cost_usd", 0.0),
+        summary=(
+            f"Conversation-drafted a plan with "
+            f"{len(plan.load_model.scenarios)} scenario{'s' if len(plan.load_model.scenarios) != 1 else ''}"
+        ),
+        tokens=usage.get("total_tokens", 0),
+        cost_usd=usage.get("cost_usd", 0.0),
     )
 
     return {

@@ -1,4 +1,5 @@
 """Convert k6 points and run snapshots into Prometheus metrics."""
+
 from __future__ import annotations
 
 from .metrics import MetricsSink

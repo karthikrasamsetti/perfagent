@@ -205,9 +205,7 @@ class PlanRow(TenantMixin, Base):
     # show "Changes from the AI draft". Empty for plans drafted without AI.
     ai_draft_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    scripts: Mapped[list[ScriptRow]] = relationship(
-        back_populates="plan", cascade="all, delete-orphan"
-    )
+    scripts: Mapped[list[ScriptRow]] = relationship(back_populates="plan", cascade="all, delete-orphan")
 
 
 class ScriptRow(TenantMixin, Base):
@@ -233,9 +231,9 @@ class DataFileRow(TenantMixin, Base):
     created_at: Mapped[datetime] = mapped_column(default=_now)
     filename: Mapped[str] = mapped_column(String(255))
     source_format: Mapped[str] = mapped_column(String(20), default="csv")
-    columns_csv: Mapped[str] = mapped_column(Text, default="")   # comma-joined field names
+    columns_csv: Mapped[str] = mapped_column(Text, default="")  # comma-joined field names
     row_count: Mapped[int] = mapped_column(default=0)
-    content: Mapped[str] = mapped_column(Text)                    # the raw file text
+    content: Mapped[str] = mapped_column(Text)  # the raw file text
 
     @property
     def columns(self) -> list[str]:
@@ -258,9 +256,7 @@ class ScriptVerificationRow(TenantMixin, Base):
 
     __tablename__ = "script_verifications"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
-    script_id: Mapped[str] = mapped_column(
-        ForeignKey("script_snapshots.script_id", ondelete="CASCADE"), index=True
-    )
+    script_id: Mapped[str] = mapped_column(ForeignKey("script_snapshots.script_id", ondelete="CASCADE"), index=True)
     started_at: Mapped[float] = mapped_column(Float)
     completed_at: Mapped[float] = mapped_column(Float)
     all_ok: Mapped[bool]
@@ -288,14 +284,14 @@ class RunResultRow(TenantMixin, Base):
     created_at: Mapped[datetime] = mapped_column(default=_now)
     plan_id: Mapped[str] = mapped_column(String(32), index=True)
     target_base_url: Mapped[str] = mapped_column(String(500), default="")
-    verdict: Mapped[str] = mapped_column(String(20), default="")   # pass/fail/inconclusive/none
+    verdict: Mapped[str] = mapped_column(String(20), default="")  # pass/fail/inconclusive/none
     requests: Mapped[int] = mapped_column(default=0)
-    error_rate: Mapped[float] = mapped_column(default=0.0)
-    rps: Mapped[float] = mapped_column(default=0.0)
-    p95_ms: Mapped[float] = mapped_column(default=0.0)
-    p99_ms: Mapped[float] = mapped_column(default=0.0)
-    avg_ms: Mapped[float] = mapped_column(default=0.0)
-    goal: Mapped[str] = mapped_column(Text, default="")        # plan goal, for the history list
+    error_rate: Mapped[float] = mapped_column(Float, default=0.0)
+    rps: Mapped[float] = mapped_column(Float, default=0.0)
+    p95_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    p99_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    avg_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    goal: Mapped[str] = mapped_column(Text, default="")  # plan goal, for the history list
     report_json: Mapped[str] = mapped_column(Text, default="")  # full saved report (verdict, diagnosis, narrative...)
 
 
@@ -323,14 +319,14 @@ class AuditRow(TenantMixin, Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
     created_at: Mapped[datetime] = mapped_column(default=_now, index=True)
-    action: Mapped[str] = mapped_column(String(40), index=True)   # e.g. run.started
-    entity: Mapped[str] = mapped_column(String(20), default="")   # plan|script|run|data
+    action: Mapped[str] = mapped_column(String(40), index=True)  # e.g. run.started
+    entity: Mapped[str] = mapped_column(String(20), default="")  # plan|script|run|data
     entity_id: Mapped[str] = mapped_column(String(32), default="")
     target: Mapped[str] = mapped_column(String(500), default="")
     summary: Mapped[str] = mapped_column(Text, default="")
     actor: Mapped[str] = mapped_column(String(80), default="local")  # future: real user
-    tokens: Mapped[int] = mapped_column(default=0)      # LLM tokens for this action
-    cost_usd: Mapped[float] = mapped_column(default=0.0)  # rough cost estimate
+    tokens: Mapped[int] = mapped_column(default=0)  # LLM tokens for this action
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)  # rough cost estimate
 
 
 class SlaProfileRow(TenantMixin, Base):
@@ -355,7 +351,7 @@ class TraceRow(TenantMixin, Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
     created_at: Mapped[datetime] = mapped_column(default=_now, index=True)
-    step: Mapped[str] = mapped_column(String(40), default="")   # plan | chat | dynamize | narrate
+    step: Mapped[str] = mapped_column(String(40), default="")  # plan | chat | dynamize | narrate
     model: Mapped[str] = mapped_column(String(80), default="")
     prompt_tokens: Mapped[int] = mapped_column(default=0)
     completion_tokens: Mapped[int] = mapped_column(default=0)
@@ -380,8 +376,8 @@ class IntegrationSettingsRow(TenantMixin, Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
     plan_id: Mapped[str] = mapped_column(String(32), index=True)
     updated_at: Mapped[datetime] = mapped_column(default=_now, onupdate=_now)
-    git_json: Mapped[str] = mapped_column(Text, default="{}")       # repo, branch, framework, ...
-    jenkins_json: Mapped[str] = mapped_column(Text, default="{}")   # url, user name, job, ...
+    git_json: Mapped[str] = mapped_column(Text, default="{}")  # repo, branch, framework, ...
+    jenkins_json: Mapped[str] = mapped_column(Text, default="{}")  # url, user name, job, ...
 
 
 class ChatSessionRow(TenantMixin, Base):
@@ -404,7 +400,7 @@ class ChatSessionRow(TenantMixin, Base):
     title: Mapped[str] = mapped_column(String(200), default="")
     # collecting | ready | planned
     status: Mapped[str] = mapped_column(String(20), default="collecting")
-    turns: Mapped[int] = mapped_column(default=0)                # user turns so far
+    turns: Mapped[int] = mapped_column(default=0)  # user turns so far
     plan_id: Mapped[str] = mapped_column(String(32), default="")  # last plan built from it
 
 
@@ -413,6 +409,7 @@ install_sanitiser(Base)
 
 # ---- Organization scoping (perfagent/tenancy.py) --------------------------------------
 # Registered on the Session class, so every session (the app's and tests') is scoped.
+
 
 @event.listens_for(Session, "do_orm_execute")
 def _scope_to_organization(state) -> None:
@@ -423,7 +420,8 @@ def _scope_to_organization(state) -> None:
         return  # the parent query was already scoped
     org = current_org_id()
     state.statement = state.statement.options(
-        with_loader_criteria(TenantMixin, lambda cls: cls.org_id == org, include_aliases=True))
+        with_loader_criteria(TenantMixin, lambda cls: cls.org_id == org, include_aliases=True)
+    )
 
 
 @event.listens_for(Session, "after_begin")
@@ -440,9 +438,10 @@ def _tell_postgres_the_organization(session, _transaction, connection) -> None:
         org = "" if bypass else current_org_id()
     except OrganizationRequired:
         org = ""
-    connection.execute(text("SELECT set_config('perfagent.org_id', :org, true), "
-                            "set_config('perfagent.org_bypass', :bypass, true)"),
-                       {"org": org, "bypass": "on" if bypass else "off"})
+    connection.execute(
+        text("SELECT set_config('perfagent.org_id', :org, true), set_config('perfagent.org_bypass', :bypass, true)"),
+        {"org": org, "bypass": "on" if bypass else "off"},
+    )
 
 
 @event.listens_for(Session, "before_flush")
@@ -459,6 +458,7 @@ def _stamp_organization(session, _context, _instances) -> None:
             obj.org_id = org
         elif obj.org_id != org:
             raise PermissionError("This record belongs to another organization.")
+
 
 _engine = None
 _engine_lock = threading.Lock()
@@ -488,20 +488,23 @@ def get_engine(db_url: str | None = None):
                 except Exception as e:
                     engine.dispose()
                     get_logger("perfagent.db").error(
-                        "db.unavailable", database=safe_url(url),
-                        error=f"{type(e).__name__}: {e}"[:400])
+                        "db.unavailable", database=safe_url(url), error=f"{type(e).__name__}: {e}"[:400]
+                    )
                     raise RuntimeError(
                         f"Could not open the database at {safe_url(url)}. Check "
                         f"DATABASE_URL and that the database is running and reachable. "
-                        f"({type(e).__name__})") from e
+                        f"({type(e).__name__})"
+                    ) from e
                 get_logger("perfagent.db").info(
-                    "db.ready", backend=engine.url.get_backend_name(), database=safe_url(url))
+                    "db.ready", backend=engine.url.get_backend_name(), database=safe_url(url)
+                )
                 _engine = engine
     return _engine
 
 
 def get_session() -> Session:
     return Session(get_engine())
+
 
 class RunStatus(str, enum.Enum):
     RUNNING = "running"

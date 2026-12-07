@@ -13,7 +13,7 @@ def test_regression_detected():
     assert r["regressed"] is True
     p95 = next(d for d in r["deltas"] if d["metric"] == "p95_ms")
     assert p95["direction"] == "worse"
-    assert round(p95["pct_change"], 2) == 0.50   # +50%
+    assert round(p95["pct_change"], 2) == 0.50  # +50%
 
 
 def test_improvement_not_regression():
@@ -27,14 +27,14 @@ def test_small_change_is_same():
     r = compare(cur, _PREV)
     assert r["regressed"] is False
     p95 = next(d for d in r["deltas"] if d["metric"] == "p95_ms")
-    assert p95["direction"] == "same"   # under the 5% noise floor
+    assert p95["direction"] == "same"  # under the 5% noise floor
 
 
 def test_throughput_drop_is_regression():
     cur = {"error_rate": 0.0, "p95_ms": 120, "p99_ms": 150, "avg_ms": 80, "rps": 6.0}
     r = compare(cur, _PREV)
     rps = next(d for d in r["deltas"] if d["metric"] == "rps")
-    assert rps["direction"] == "worse"   # lower rps is worse
+    assert rps["direction"] == "worse"  # lower rps is worse
 
 
 def test_no_baseline_shape():
@@ -44,17 +44,15 @@ def test_no_baseline_shape():
 
 
 def test_metrics_from_snapshot():
-    snap = {"requests": 100, "error_rate": 0.01, "rps": 5.0,
-            "latency": {"p95_ms": 200, "p99_ms": 300, "avg_ms": 120}}
+    snap = {"requests": 100, "error_rate": 0.01, "rps": 5.0, "latency": {"p95_ms": 200, "p99_ms": 300, "avg_ms": 120}}
     m = metrics_from_snapshot(snap)
     assert m["requests"] == 100 and m["p95_ms"] == 200 and m["rps"] == 5.0
-
 
 
 def test_small_latency_keeps_precision_in_new_and_saved_comparisons():
     from perfagent.analyzer.baseline import refresh_baseline_display
 
-    baseline = compare({"p95_ms": 1.5}, {"p95_ms": .69})
+    baseline = compare({"p95_ms": 1.5}, {"p95_ms": 0.69})
     assert "0.69 ms → 1.5 ms" in baseline["headline"]
     delta = baseline["deltas"][0]
     delta.update(previous_fmt="1 ms", current_fmt="2 ms")

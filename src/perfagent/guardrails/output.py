@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from perfagent.guardrails.redaction import redact
 
+
 def scrub_output_text(text: str) -> tuple[str, bool]:
     """Redact any sensitive-looking content the model produced.
 

@@ -38,15 +38,23 @@ _COMMON_GAPS = (
 
 TOOLS: dict[str, ToolInfo] = {
     "k6": ToolInfo(
-        tool="k6", label="k6", filename="loadtest.js", primary=True, runs_in_perfagent=True,
+        tool="k6",
+        label="k6",
+        filename="loadtest.js",
+        primary=True,
+        runs_in_perfagent=True,
         summary="Primary tool. Every plan feature is supported, and PerfAgent can verify, "
-                "run, smoke-test and export the script to Git.",
+        "run, smoke-test and export the script to Git.",
     ),
     "locust": ToolInfo(
-        tool="locust", label="Locust (experimental)", filename="locustfile.py", experimental=True,
+        tool="locust",
+        label="Locust (experimental)",
+        filename="locustfile.py",
+        experimental=True,
         summary="Each journey runs its steps in order, with captured values, checks, think "
-                "time, headers and data-file rows. Review before relying on it.",
-        known_gaps=_COMMON_GAPS + (
+        "time, headers and data-file rows. Review before relying on it.",
+        known_gaps=_COMMON_GAPS
+        + (
             "Pass/fail rules are checked once, when Locust stops, from Locust's own "
             "statistics (p95/p99/average/max response time and error rate only).",
             "Realistic fake data (names, cities, phone numbers) uses a small built-in list, "
@@ -56,10 +64,14 @@ TOOLS: dict[str, ToolInfo] = {
         ),
     ),
     "jmeter": ToolInfo(
-        tool="jmeter", label="JMeter (experimental)", filename="loadtest.jmx", experimental=True,
+        tool="jmeter",
+        label="JMeter (experimental)",
+        filename="loadtest.jmx",
+        experimental=True,
         summary="One thread group per journey with an HTTP sampler per step. Captures, "
-                "headers and most checks need to be added in JMeter.",
-        known_gaps=_COMMON_GAPS + (
+        "headers and most checks need to be added in JMeter.",
+        known_gaps=_COMMON_GAPS
+        + (
             "Captured values (extract) are not wired up: later steps reference ${name} "
             "JMeter variables you must define, for example with a JSON Extractor.",
             "Plan headers (including authorization) and data files are not added; add an "
@@ -73,10 +85,14 @@ TOOLS: dict[str, ToolInfo] = {
         ),
     ),
     "gatling": ToolInfo(
-        tool="gatling", label="Gatling (experimental)", filename="LoadSimulation.scala", experimental=True,
+        tool="gatling",
+        label="Gatling (experimental)",
+        filename="LoadSimulation.scala",
+        experimental=True,
         summary="One Gatling scenario per journey with pauses and basic checks. Captures, "
-                "headers and data need to be added in Gatling.",
-        known_gaps=_COMMON_GAPS + (
+        "headers and data need to be added in Gatling.",
+        known_gaps=_COMMON_GAPS
+        + (
             "Captured values (extract) are not saved: later steps reference #{name} session "
             "values you must set, for example with jsonPath(...).saveAs(...).",
             "Plan headers (including authorization) and data files are not added; add them "

@@ -19,6 +19,7 @@ import re
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
 from perfagent.contracts.load_model import LoadModel
+from perfagent.generator.generators import FAKER_HELPERS, UUID_IMPORT, needs_faker, needs_uuid_import
 from perfagent.generator.k6_corr import (
     RESPONSE_SHAPE_HELPER,
     assertion_checks,
@@ -31,7 +32,6 @@ from perfagent.generator.k6_corr import (
     uses_correlation,
     wait_condition_js,
 )
-from perfagent.generator.generators import FAKER_HELPERS, UUID_IMPORT, needs_faker, needs_uuid_import
 from perfagent.generator.k6_data import (
     EXEC_IMPORT,
     k6_data_loader,
@@ -112,9 +112,10 @@ def _allocate(total: int, fractions: list[float]) -> list[int]:
         raise ValueError("Iteration rate and preallocated users must each be at least the number of journeys.")
     remainder = total - len(fractions)
     values = [1 + int(remainder * fraction) for fraction in fractions]
-    order = sorted(range(len(fractions)), key=lambda i:
-                   remainder * fractions[i] - int(remainder * fractions[i]), reverse=True)
-    for i in order[:total - sum(values)]:
+    order = sorted(
+        range(len(fractions)), key=lambda i: remainder * fractions[i] - int(remainder * fractions[i]), reverse=True
+    )
+    for i in order[: total - sum(values)]:
         values[i] += 1
     return values
 
@@ -130,8 +131,10 @@ def _threshold_metric(model: LoadModel, th) -> tuple[str, str] | None:
     if th.journey:
         if metric == "http_req_duration":
             return f"journey_duration{{journey:{th.journey}}}", agg
-        key = next((scenario_key(sc, i) for i, sc in enumerate(model.scenarios)
-                    if sc.name == th.journey), _identifier(th.journey, "journey").lower())
+        key = next(
+            (scenario_key(sc, i) for i, sc in enumerate(model.scenarios) if sc.name == th.journey),
+            _identifier(th.journey, "journey").lower(),
+        )
         return f"{metric}{{scenario:{key}}}", agg
     return metric, agg
 
@@ -187,8 +190,7 @@ def _thresholds(model: LoadModel) -> list[dict]:
         if th.abort_on_fail:
             # Stop early when the rule is clearly broken; wait 10s so a slow first
             # request alone cannot end the test.
-            rules.setdefault(metric, []).append(
-                {"threshold": expression, "abortOnFail": True, "delayAbortEval": "10s"})
+            rules.setdefault(metric, []).append({"threshold": expression, "abortOnFail": True, "delayAbortEval": "10s"})
         else:
             rules.setdefault(metric, []).append(expression)
     if model.load_profile.target_request_rate is not None:
@@ -222,17 +224,32 @@ def _thresholds(model: LoadModel) -> list[dict]:
         if all(isinstance(item, str) for item in expressions):
             values = repr(expressions)
         else:
-            values = "[" + ", ".join(
-                repr(item) if isinstance(item, str) else
-                f"{{ threshold: {item['threshold']!r}, abortOnFail: true, "
-                f"delayAbortEval: {item['delayAbortEval']!r} }}"
-                for item in expressions) + "]"
+            values = (
+                "["
+                + ", ".join(
+                    repr(item)
+                    if isinstance(item, str)
+                    else f"{{ threshold: {item['threshold']!r}, abortOnFail: true, "
+                    f"delayAbortEval: {item['delayAbortEval']!r} }}"
+                    for item in expressions
+                )
+                + "]"
+            )
         out.append({"expr": f"{_js_threshold_key(metric)}: {values},"})
     return out
 
 
-def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEADERS",
-             indent: str = "    ", measure_hold=False, auth_var: str | None = None) -> str:
+def _step_js(
+    step,
+    cap,
+    dynamic,
+    has_headers,
+    has_data,
+    static_headers_ref="HEADERS",
+    indent: str = "    ",
+    measure_hold=False,
+    auth_var: str | None = None,
+) -> str:
     """Generate the k6 request block for one step (handles vars, row, extract, headers).
 
     measure_hold is False or the requests/s target of the step's journey, recorded with
@@ -284,10 +301,15 @@ def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEAD
             # multipart/form-data: text fields plus files; k6 writes the boundary itself,
             # so no Content-Type is set here.
             be = body_expr(step.body, cap, has_data)
-            files = "[" + ", ".join(
-                f"[{json.dumps(part.field)}, http.file(perfagentFileData({json.dumps(part.content)}, "
-                f"{json.dumps(part.encoding)}), {json.dumps(part.filename)}, {json.dumps(part.content_type)})]"
-                for part in step.files) + "]"
+            files = (
+                "["
+                + ", ".join(
+                    f"[{json.dumps(part.field)}, http.file(perfagentFileData({json.dumps(part.content)}, "
+                    f"{json.dumps(part.encoding)}), {json.dumps(part.filename)}, {json.dumps(part.content_type)})]"
+                    for part in step.files
+                )
+                + "]"
+            )
             lines.append(f"      const payload = perfagentMultipart({be}, {files});")
             content_type = None
         elif body_format == "raw" and not gql:
@@ -298,8 +320,8 @@ def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEAD
             # GraphQL: body is {query, variables} — variables come from step.body
             vars_expr = body_expr(step.body, cap, has_data) if step.body else "{}"
             lines.append(
-                f"      const payload = JSON.stringify({{ query: {json.dumps(gql)}, "
-                f"variables: {vars_expr} }});")
+                f"      const payload = JSON.stringify({{ query: {json.dumps(gql)}, variables: {vars_expr} }});"
+            )
         elif form:
             be = body_expr(step.body, cap, has_data)
             lines.append(f"      const payload = perfagentForm({be});")
@@ -328,7 +350,9 @@ def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEAD
         lines += [
             "      let waitMet = false;",
             f"      for (let attempt = 1; attempt <= {wait.max_attempts}; attempt++) {{",
-            "        {", *request, "        }",
+            "        {",
+            *request,
+            "        }",
         ]
         if measure_hold:
             lines.append(f"        responsePhase = recordSteadyResponse({hold_rate});")
@@ -346,14 +370,17 @@ def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEAD
         lines.insert(1, f"      vars.{auth_var} = perfagentAuthToken();")
     all_checks = base_check + (", " + extra if extra else "")
     phase_tag = ", perfagent_phase: responsePhase" if measure_hold else ""
-    lines.append(f"      const ok = check(res, {{ {all_checks} }}, {{ perfagent_endpoint: {json.dumps(name)}{phase_tag} }});")
+    lines.append(
+        f"      const ok = check(res, {{ {all_checks} }}, {{ perfagent_endpoint: {json.dumps(name)}{phase_tag} }});"
+    )
     lines.append(f"      errorRate.add(res.status >= 400 || !ok, {{ name: {json.dumps(name)} }});")
     # Response bodies may contain credentials or user data.
     sname = json.dumps(step.name)
     lines.append(
         "      if (res.status >= 400 || !ok) {\n"
         f"        console.error(`[FAIL][VU ${{__VU}}] ${{{sname}}} — {method} status ${{res.status}} · ${{res.timings.duration}} ms · error code ${{res.error_code || 0}}`);\n"
-        "      }")
+        "      }"
+    )
     if capture:
         lines.append(capture)
         for extract in step.extract:
@@ -366,8 +393,11 @@ def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEAD
     lines.append("    }")
     if step.repeat > 1:
         # A simple loop: the whole request, its checks and captures, N times in a row.
-        lines = ([f"    for (let repeat = 0; repeat < {step.repeat}; repeat++) {{"]
-                 + ["  " + line for line in lines] + ["    }"])
+        lines = (
+            [f"    for (let repeat = 0; repeat < {step.repeat}; repeat++) {{"]
+            + ["  " + line for line in lines]
+            + ["    }"]
+        )
     block = "\n".join(lines)
     if indent != "    ":
         extra_indent = indent[4:]
@@ -379,9 +409,20 @@ def _rate_literal(value) -> str:
     return str(value).removesuffix(".0")
 
 
-def _scenario_js(sc, si, cap, data_on, needs_vars, has_headers, dynamic,
-                 row_mode="random", scenario_count=1, arrival=False, measure_hold=False,
-                 auth_var: str | None = None) -> str:
+def _scenario_js(
+    sc,
+    si,
+    cap,
+    data_on,
+    needs_vars,
+    has_headers,
+    dynamic,
+    row_mode="random",
+    scenario_count=1,
+    arrival=False,
+    measure_hold=False,
+    auth_var: str | None = None,
+) -> str:
     fn = _func_name(sc.name, si)
     key = scenario_key(sc, si)
     once = sc.setup_steps
@@ -394,11 +435,20 @@ def _scenario_js(sc, si, cap, data_on, needs_vars, has_headers, dynamic,
     out.append("  let thinkMs = 0;")
     out.append(f"  group({json.dumps(sc.name)}, function () {{")
 
-
     def emit(index, step, indent="    "):
         repeats = not step.run_once and not step.once_per_user
-        out.append(_step_js(step, cap, dynamic, has_headers, data_on, indent=indent,
-                            measure_hold=measure_hold if repeats else False, auth_var=auth_var))
+        out.append(
+            _step_js(
+                step,
+                cap,
+                dynamic,
+                has_headers,
+                data_on,
+                indent=indent,
+                measure_hold=measure_hold if repeats else False,
+                auth_var=auth_var,
+            )
+        )
         pause = step.think_time or sc.think_time
         think, lo = round(pause.max_seconds - pause.min_seconds, 3), pause.min_seconds
         if not arrival or index < len(sc.steps) - 1:
@@ -442,18 +492,19 @@ def _scenario_js(sc, si, cap, data_on, needs_vars, has_headers, dynamic,
             continue
         emit(index, step)
     out.append("  });")
-    out.append("  journeyDuration.add(Date.now() - journeyStart - thinkMs, "
-               f"{{ journey: {json.dumps(sc.name)} }});")
+    out.append(f"  journeyDuration.add(Date.now() - journeyStart - thinkMs, {{ journey: {json.dumps(sc.name)} }});")
     out.append("}")
     return "\n".join(out)
 
 
 def _setup_js(model, cap, data_on, has_headers, dynamic, auth_var: str | None = None) -> str:
     """setup(): run each journey's run-once steps (such as a login) a single time."""
-    out = ["export function setup() {",
-           "  // Verify runs every step inside its journey, so nothing is shared here.",
-           "  if (__ENV.PERFAGENT_VERIFY === '1') return {};",
-           "  const shared = {};"]
+    out = [
+        "export function setup() {",
+        "  // Verify runs every step inside its journey, so nothing is shared here.",
+        "  if (__ENV.PERFAGENT_VERIFY === '1') return {};",
+        "  const shared = {};",
+    ]
     for si, sc in enumerate(model.scenarios):
         if not sc.setup_steps:
             continue
@@ -528,18 +579,22 @@ def auth_helper_js(auth) -> str:
     if auth.scope:
         fields["scope"] = auth.scope
     if auth.send_credentials == "body":
-        body = (f"perfagentAuthForm(Object.assign({json.dumps(fields)}, "
-                "{ client_id: PERFAGENT_CLIENT_ID, client_secret: PERFAGENT_CLIENT_SECRET }))")
+        body = (
+            f"perfagentAuthForm(Object.assign({json.dumps(fields)}, "
+            "{ client_id: PERFAGENT_CLIENT_ID, client_secret: PERFAGENT_CLIENT_SECRET }))"
+        )
         headers = "{ 'Content-Type': 'application/x-www-form-urlencoded' }"
     else:
         body = f"perfagentAuthForm({json.dumps(fields)})"
-        headers = ("{ 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'Basic ' + "
-                   "encoding.b64encode(encodeURIComponent(PERFAGENT_CLIENT_ID) + ':' + "
-                   "encodeURIComponent(PERFAGENT_CLIENT_SECRET)) }")
+        headers = (
+            "{ 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'Basic ' + "
+            "encoding.b64encode(encodeURIComponent(PERFAGENT_CLIENT_ID) + ':' + "
+            "encodeURIComponent(PERFAGENT_CLIENT_SECRET)) }"
+        )
     token_path = json.dumps(auth.token_field.replace("[", ".").replace("]", ""))
     expires_path = json.dumps(auth.expires_field.replace("[", ".").replace("]", ""))
     name = json.dumps(AUTH_TOKEN_STEP)
-    expires = (f"Number(res.json({expires_path})) || 0" if auth.expires_field else "0")
+    expires = f"Number(res.json({expires_path})) || 0" if auth.expires_field else "0"
     return f"""// Sign-in helper: OAuth2 client credentials, refreshed before the token expires.
 const PERFAGENT_CLIENT_ID = {json.dumps(auth.client_id)};
 const PERFAGENT_CLIENT_SECRET = (__ENV.PERF_OAUTH_CLIENT_SECRET || '');
@@ -555,7 +610,7 @@ function perfagentAuthToken() {{
   let token = '';
   let lifetime = 0;
   try {{ token = res.json({token_path}) || ''; lifetime = {expires}; }} catch (e) {{ token = ''; }}
-  const ok = check(res, {{ {json.dumps(AUTH_TOKEN_STEP + ' status ok')}: (r) => r.status >= 200 && r.status < 300 && token !== '' }}, {{ perfagent_endpoint: {name} }});
+  const ok = check(res, {{ {json.dumps(AUTH_TOKEN_STEP + " status ok")}: (r) => r.status >= 200 && r.status < 300 && token !== '' }}, {{ perfagent_endpoint: {name} }});
   errorRate.add(!ok, {{ name: {name} }});
   if (!ok) {{
     console.error(`[FAIL][VU ${{__VU}}] ${{{name}}} — POST status ${{res.status}} · no token in the response`);
@@ -594,8 +649,16 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         raise ValueError("Set a matching HTTP request rate and specify a target for each independent journey.")
 
     fractions = model.normalised_weights()
-    rates = _allocate(model.load_profile.arrival_rate, fractions) if model.load_profile.arrival_rate else [0] * len(fractions)
-    vus = _allocate(model.load_profile.pre_allocated_vus, fractions) if model.load_profile.arrival_rate else [0] * len(fractions)
+    rates = (
+        _allocate(model.load_profile.arrival_rate, fractions)
+        if model.load_profile.arrival_rate
+        else [0] * len(fractions)
+    )
+    vus = (
+        _allocate(model.load_profile.pre_allocated_vus, fractions)
+        if model.load_profile.arrival_rate
+        else [0] * len(fractions)
+    )
     scenarios_meta = []
     scenario_funcs = []
     profile = model.load_profile
@@ -612,41 +675,60 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     if executor == "ramping-arrival-rate":
         vus = targets[0]
         rate_starts = _allocate(options.start_rate, fractions) if options.start_rate else rate_starts
-        rate_targets = [_allocate(stage.target_rate, fractions) if stage.target_rate else [0] * len(fractions)
-                        for stage in options.rate_stages]
+        rate_targets = [
+            _allocate(stage.target_rate, fractions) if stage.target_rate else [0] * len(fractions)
+            for stage in options.rate_stages
+        ]
     journey_rates = [sc.target_request_rate for sc in model.scenarios]
     if all(journey_rates):
         if sum(journey_rates) != request_rate:
             raise ValueError("Journey request rates must add up to the workload target.")
         rates = journey_rates
         if profile.request_hold:
-            rate_targets = [journey_rates if stage.target_rate else [0] * len(fractions)
-                            for stage in options.rate_stages]
+            rate_targets = [
+                journey_rates if stage.target_rate else [0] * len(fractions) for stage in options.rate_stages
+            ]
     if executor == "shared-iterations":
         spare = _allocate_users(options.iterations - profile.peak_users, fractions)
         iterations = [users + extra for users, extra in zip(targets[0], spare, strict=True)]
     for i, sc in enumerate(model.scenarios):
-        scenarios_meta.append({
-            "key": scenario_key(sc, i),
-            "func_name": _func_name(sc.name, i),
-            "stages": [{"duration": stage.duration_seconds, "target": allocation[i]}
-                       for stage, allocation in zip(profile.stages, targets, strict=True)],
-            "rate": rates[i],
-            "time_unit": sc.iteration_requests if request_rate else 1,
-            "vus": vus[i],
-            "start_vus": starts[i],
-            "fixed_vus": targets[0][i],
-            "iterations": iterations[i],
-            "start_rate": rate_starts[i],
-            "rate_stages": [{"duration": stage.duration_seconds, "target": allocation[i]}
-                            for stage, allocation in zip(options.rate_stages if options else [], rate_targets, strict=True)],
-        })
-        scenario_funcs.append(_scenario_js(
-            sc, i, cap, data_on, needs_vars, has_headers, dynamic,
-            row_mode=model.data_file.row_mode if data_on else "random",
-            scenario_count=len(model.scenarios), arrival=open_model,
-            measure_hold=(sc.target_request_rate or request_rate) if profile.request_hold else False,
-            auth_var=auth_var))
+        scenarios_meta.append(
+            {
+                "key": scenario_key(sc, i),
+                "func_name": _func_name(sc.name, i),
+                "stages": [
+                    {"duration": stage.duration_seconds, "target": allocation[i]}
+                    for stage, allocation in zip(profile.stages, targets, strict=True)
+                ],
+                "rate": rates[i],
+                "time_unit": sc.iteration_requests if request_rate else 1,
+                "vus": vus[i],
+                "start_vus": starts[i],
+                "fixed_vus": targets[0][i],
+                "iterations": iterations[i],
+                "start_rate": rate_starts[i],
+                "rate_stages": [
+                    {"duration": stage.duration_seconds, "target": allocation[i]}
+                    for stage, allocation in zip(options.rate_stages if options else [], rate_targets, strict=True)
+                ],
+            }
+        )
+        scenario_funcs.append(
+            _scenario_js(
+                sc,
+                i,
+                cap,
+                data_on,
+                needs_vars,
+                has_headers,
+                dynamic,
+                row_mode=model.data_file.row_mode if data_on else "random",
+                scenario_count=len(model.scenarios),
+                arrival=open_model,
+                measure_hold=(sc.target_request_rate or request_rate) if profile.request_hold else False,
+                auth_var=auth_var,
+            )
+        )
 
     # extra imports (uuid generator) + headers declarations.
     # Build as a list and join, so the uuid import is never overwritten by the
@@ -660,24 +742,26 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         decl_parts.append(FAKER_HELPERS)
     if has_headers and dynamic:
         # DYN_HEADERS builds headers per request, substituting ${var}/${row} refs
-        decl_parts.append(
-            "function DYN_HEADERS(vars, row) {\n  return " + headers_expr(headers, cap, data_on) + ";\n}"
-        )
+        decl_parts.append("function DYN_HEADERS(vars, row) {\n  return " + headers_expr(headers, cap, data_on) + ";\n}")
     elif has_headers:
         decl_parts.append("const HEADERS = " + json.dumps(headers) + ";")
     if per_user:
         decl_parts.append(PER_USER_DECLS)
     if auth:
         decl_parts.append(auth_helper_js(auth))
-    if any(step.body_format == "form" for sc in model.scenarios for step in sc.steps
-           if step.method.value not in ("GET", "DELETE") and not step.graphql_query):
+    if any(
+        step.body_format == "form"
+        for sc in model.scenarios
+        for step in sc.steps
+        if step.method.value not in ("GET", "DELETE") and not step.graphql_query
+    ):
         decl_parts.append(FORM_HELPER)
-    if any(step.body_format == "multipart" and _sends_body(step)
-           for sc in model.scenarios for step in sc.steps):
+    if any(step.body_format == "multipart" and _sends_body(step) for sc in model.scenarios for step in sc.steps):
         decl_parts.append("import perfagentEncoding from 'k6/encoding';")
         decl_parts.append(MULTIPART_HELPER)
-    if any(check.kind == "json_shape" for journey in model.scenarios
-           for step in journey.steps for check in step.assertions):
+    if any(
+        check.kind == "json_shape" for journey in model.scenarios for step in journey.steps for check in step.assertions
+    ):
         decl_parts.append(RESPONSE_SHAPE_HELPER)
     header_decls = ("\n".join(decl_parts) + "\n") if decl_parts else ""
 

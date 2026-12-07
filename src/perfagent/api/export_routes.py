@@ -1,8 +1,8 @@
 """API routes: export an approved k6 test as a Git-ready performance framework.
 
-  GET  /api/export/settings                -> allowed Git hosts, CI options
-  POST /api/scripts/{script_id}/export/git -> build framework, commit + push to Git
-  POST /api/scripts/{script_id}/export/zip -> same framework as a .zip download
+GET  /api/export/settings                -> allowed Git hosts, CI options
+POST /api/scripts/{script_id}/export/git -> build framework, commit + push to Git
+POST /api/scripts/{script_id}/export/zip -> same framework as a .zip download
 """
 
 from __future__ import annotations
@@ -36,13 +36,13 @@ class ExportBody(BaseModel):
     # for a missing field echoes the whole request body, which would include the token.
     framework_name: str = Field("", description="Framework folder name, e.g. 'payments-perf'")
     test_name: str = Field("", description="Test folder name, e.g. 'checkout-peak'")
-    repo_url: str = ""                 # https://... or git@host:org/repo.git
+    repo_url: str = ""  # https://... or git@host:org/repo.git
     branch: str = "main"
     # Access token typed in the UI. SecretStr keeps it out of logs, reprs and error
     # messages; it is used for this one push and never stored.
     git_token: SecretStr | None = None
     ci: list[str] = Field(default_factory=lambda: list(ALL_CI))
-    include_data: bool = False         # commit the test-data file (off by default)
+    include_data: bool = False  # commit the test-data file (off by default)
     data_file_id: str | None = None
     commit_message: str | None = None
 
@@ -55,6 +55,7 @@ def _inherit_project(script_id, body):
         if project is None:
             return
         import json
+
         settings = json.loads(project.settings_json)
         body.framework_name = body.framework_name or settings.get("framework_name", "")
         body.repo_url = body.repo_url or settings.get("repo_url", "")
@@ -85,8 +86,8 @@ def _load(script_id: str, body: ExportBody) -> tuple[LoadModel, str, tuple[str, 
             raise HTTPException(
                 status_code=400,
                 detail="uploaded scripts can't be saved to Git yet - only scripts generated from a "
-                       "plan, because PerfAgent can't reliably separate secrets from hand-written code. "
-                       "Turn the script into a plan first",
+                "plan, because PerfAgent can't reliably separate secrets from hand-written code. "
+                "Turn the script into a plan first",
             )
         model = LoadModel.model_validate_json(frozen.load_model_json if frozen else plan.load_model_json)
 
@@ -182,13 +183,25 @@ def export_git(script_id: str, body: ExportBody) -> dict:
         raise HTTPException(status_code=502, detail=str(e)) from e
 
     res = built["result"]
-    integrations.save(plan_id, git={"repo_url": pub.repo_url, "branch": pub.branch,
-                                    "framework": res.framework, "test": res.test, "ci": body.ci})
+    integrations.save(
+        plan_id,
+        git={
+            "repo_url": pub.repo_url,
+            "branch": pub.branch,
+            "framework": res.framework,
+            "test": res.test,
+            "ci": body.ci,
+        },
+    )
     audit.record(
-        "git.pushed" if pub.changed else "git.push_unchanged", entity="script", entity_id=script_id,
+        "git.pushed" if pub.changed else "git.push_unchanged",
+        entity="script",
+        entity_id=script_id,
         target=model.target_base_url,
-        summary=(f"{res.framework}/tests/{res.test} -> {_display_repo(pub.repo_url)}@{pub.branch}"
-                 + (f" ({pub.commit[:8]})" if pub.commit else " (no changes)")),
+        summary=(
+            f"{res.framework}/tests/{res.test} -> {_display_repo(pub.repo_url)}@{pub.branch}"
+            + (f" ({pub.commit[:8]})" if pub.commit else " (no changes)")
+        ),
     )
     return {
         "framework": res.framework,
@@ -221,9 +234,13 @@ def export_zip(script_id: str, body: ExportBody) -> Response:
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for rel in res.files:
                 zf.write(root / rel, rel)
-    audit.record("git.exported_zip", entity="script", entity_id=script_id,
-                 target=model.target_base_url,
-                 summary=f"Downloaded framework {res.framework}/tests/{res.test} as .zip")
+    audit.record(
+        "git.exported_zip",
+        entity="script",
+        entity_id=script_id,
+        target=model.target_base_url,
+        summary=f"Downloaded framework {res.framework}/tests/{res.test} as .zip",
+    )
     return Response(
         buf.getvalue(),
         media_type="application/zip",

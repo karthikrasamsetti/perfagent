@@ -1,4 +1,5 @@
 """Durable external run tracking. Poll leases expire after an interrupted worker."""
+
 import asyncio
 import json
 import logging
@@ -10,8 +11,8 @@ from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select, update
 from starlette.concurrency import run_in_threadpool
 
-from perfagent.api.docs import doc
 from perfagent.api.access import require_local_execution
+from perfagent.api.docs import doc
 from perfagent.api.provider_errors import UpstreamError
 from perfagent.config import get_settings
 from perfagent.db import PlanRow, get_session
@@ -30,10 +31,15 @@ def record_dispatch(plan_id, config, release):
         plan = session.get(PlanRow, plan_id)
         if plan is None or not plan.project_id:
             return None
-        row = ExternalRunRow(project_id=plan.project_id, plan_id=plan_id,
-                             configuration=dict(config), release=release, phase="dispatching",
-                             detail="Awaiting the provider run ID. Check the pipeline before relaunching.",
-                             updated_at=_now())
+        row = ExternalRunRow(
+            project_id=plan.project_id,
+            plan_id=plan_id,
+            configuration=dict(config),
+            release=release,
+            phase="dispatching",
+            detail="Awaiting the provider run ID. Check the pipeline before relaunching.",
+            updated_at=_now(),
+        )
         session.add(row)
         session.commit()
         return row.id
@@ -43,8 +49,9 @@ def update_run(tracking_id, **changes):
     if not tracking_id:
         return
     with get_session() as session:
-        session.execute(update(ExternalRunRow).where(ExternalRunRow.id == tracking_id)
-                        .values(updated_at=_now(), **changes))
+        session.execute(
+            update(ExternalRunRow).where(ExternalRunRow.id == tracking_id).values(updated_at=_now(), **changes)
+        )
         session.commit()
 
 
@@ -52,12 +59,18 @@ def update_run(tracking_id, **changes):
 # collapsed into the stages a UI can show without knowing which provider ran the job.
 STAGES = {
     "dispatching": "dispatching",
-    "requested": "queued", "queued": "queued", "pending": "queued", "waiting": "queued",
+    "requested": "queued",
+    "queued": "queued",
+    "pending": "queued",
+    "waiting": "queued",
     "in_progress": "running",
-    "completed": "collecting", "importing": "collecting",
+    "completed": "collecting",
+    "importing": "collecting",
     "report_ready": "ready",
-    "accepted": "attention", "dispatch_error": "attention",
-    "tracking_failed": "attention", "import_failed": "attention",
+    "accepted": "attention",
+    "dispatch_error": "attention",
+    "tracking_failed": "attention",
+    "import_failed": "attention",
 }
 RUNNING_PHASES = {"in_progress", "completed", "importing", "report_ready"}
 
@@ -80,15 +93,29 @@ def _public(row):
         if row.provider_run:
             url += "/runs/" + row.provider_run
     return {
-        "id": row.id, "project_id": row.project_id, "plan_id": row.plan_id, "provider": provider,
-        "created_at": row.created_at.isoformat(), "configuration": config, "release": row.release, "latest_telemetry": row.latest_telemetry,
-        "status": row.phase, "stage": stage_of(row.phase), "conclusion": row.conclusion, "report_id": row.report_id,
-        "detail": row.detail, "url": url, "run_id": row.provider_run,
-        "started_at": _iso(row.started_at), "updated_at": _iso(row.updated_at or row.created_at),
-        "reviewed_commit": config.get("reviewed_commit"), "commit": row.run_commit,
+        "id": row.id,
+        "project_id": row.project_id,
+        "plan_id": row.plan_id,
+        "provider": provider,
+        "created_at": row.created_at.isoformat(),
+        "configuration": config,
+        "release": row.release,
+        "latest_telemetry": row.latest_telemetry,
+        "status": row.phase,
+        "stage": stage_of(row.phase),
+        "conclusion": row.conclusion,
+        "report_id": row.report_id,
+        "detail": row.detail,
+        "url": url,
+        "run_id": row.provider_run,
+        "started_at": _iso(row.started_at),
+        "updated_at": _iso(row.updated_at or row.created_at),
+        "reviewed_commit": config.get("reviewed_commit"),
+        "commit": row.run_commit,
         "pins_commit": bool(config.get("pinned_commit")),
-        "commit_mismatch": bool(config.get("reviewed_commit") and row.run_commit
-                                and row.run_commit != config["reviewed_commit"]),
+        "commit_mismatch": bool(
+            config.get("reviewed_commit") and row.run_commit and row.run_commit != config["reviewed_commit"]
+        ),
     }
 
 
@@ -123,14 +150,20 @@ def _scoped(session, project_id, job_id):
     return row
 
 
-@router.get("/api/projects/{project_id}/external-runs/{job_id}", **doc("GET", "/api/projects/{project_id}/external-runs/{job_id}"))
+@router.get(
+    "/api/projects/{project_id}/external-runs/{job_id}",
+    **doc("GET", "/api/projects/{project_id}/external-runs/{job_id}"),
+)
 def external_run(project_id: str, job_id: str):
     require_local_execution()
     with get_session() as session:
         return _public(_scoped(session, project_id, job_id))
 
 
-@router.post("/api/projects/{project_id}/external-runs/{job_id}/retry", **doc("POST", "/api/projects/{project_id}/external-runs/{job_id}/retry"))
+@router.post(
+    "/api/projects/{project_id}/external-runs/{job_id}/retry",
+    **doc("POST", "/api/projects/{project_id}/external-runs/{job_id}/retry"),
+)
 def retry_external_run(project_id: str, job_id: str):
     require_local_execution()
     with get_session() as session:
@@ -149,15 +182,18 @@ def retry_external_run(project_id: str, job_id: str):
 def _claim():
     now = time.time()
     with get_session() as session:
-        row = session.scalars(select(ExternalRunRow).where(ExternalRunRow.next_check <= now)
-                              .order_by(ExternalRunRow.next_check).limit(1)).first()
+        row = session.scalars(
+            select(ExternalRunRow).where(ExternalRunRow.next_check <= now).order_by(ExternalRunRow.next_check).limit(1)
+        ).first()
         if row is None:
             return None
         # The deadline is also a fencing token for a slow or restarted worker.
         lease = now + 300
-        changed = session.execute(update(ExternalRunRow).where(
-            ExternalRunRow.id == row.id, ExternalRunRow.next_check == row.next_check
-        ).values(next_check=lease))
+        changed = session.execute(
+            update(ExternalRunRow)
+            .where(ExternalRunRow.id == row.id, ExternalRunRow.next_check == row.next_check)
+            .values(next_check=lease)
+        )
         if changed.rowcount != 1:
             session.rollback()
             return None
@@ -176,13 +212,17 @@ def _finish(job, **changes):
     if changes.get("phase") in RUNNING_PHASES and not job.get("started_at"):
         changes["started_at"] = _now()
     with get_session() as session:
-        session.execute(update(ExternalRunRow).where(ExternalRunRow.id == job["id"],
-            ExternalRunRow.next_check == job["lease"]).values(**changes))
+        session.execute(
+            update(ExternalRunRow)
+            .where(ExternalRunRow.id == job["id"], ExternalRunRow.next_check == job["lease"])
+            .values(**changes)
+        )
         session.commit()
 
 
 async def reconcile_one():
     from perfagent.api import github_actions as github
+
     require_local_execution()
     job = await run_in_threadpool(_claim)
     if not job:
@@ -192,6 +232,7 @@ async def reconcile_one():
         config = job["configuration"]
         if config.get("provider") == "Azure Pipelines":
             from perfagent.api.azure_pipelines import reconcile_azure
+
             changes = await reconcile_azure(job)
             await run_in_threadpool(_finish, job, **changes)
             return True
@@ -207,10 +248,12 @@ async def reconcile_one():
         changes.update(phase=status["status"], conclusion=status.get("conclusion"), detail="", run_commit=tested)
         if status["status"] == "completed":
             changes["phase"] = "importing"
-            result = await github._import_run(job["plan_id"], int(job["run_id"]), config,
-                                              connection, job["release"], status)
+            result = await github._import_run(
+                job["plan_id"], int(job["run_id"]), config, connection, job["release"], status
+            )
             if job["release"].startswith("scheduled-"):
                 from perfagent.api.schedules import notify_regression
+
                 await run_in_threadpool(notify_regression, result["run_id"])
             # The runner's workload manifest, when present, records the commit it checked out.
             changes["run_commit"] = tested = result.get("commit") or tested
@@ -218,7 +261,7 @@ async def reconcile_one():
         if config.get("reviewed_commit") and tested and tested != config["reviewed_commit"]:
             changes["detail"] = "The runner commit differs from the commit reviewed at launch."
         if status["status"] != "completed":
-            changes.update(next_check=time.time()+5, failures=0)
+            changes.update(next_check=time.time() + 5, failures=0)
     except Exception as error:
         failures = job["failures"] + 1
         if not isinstance(error, HTTPException):
@@ -246,7 +289,7 @@ PERMANENT_ATTEMPTS = 3
 
 
 def backoff(failures: int) -> float:
-    return min(BACKOFF_CAP, 2 ** failures)
+    return min(BACKOFF_CAP, 2**failures)
 
 
 # The failing attempt that stops tracking comes after the waits scheduled by earlier failures.
@@ -291,6 +334,7 @@ async def _watch(stop):
 @asynccontextmanager
 async def tracker_lifespan(app):
     from perfagent.api.schedules import reconcile_schedules
+
     stop = asyncio.Event()
 
     async def schedule_loop():

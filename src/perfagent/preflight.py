@@ -37,11 +37,11 @@ def _fill_body(body: dict | None, row: dict | None) -> dict | None:
 
 def _file_bytes(part) -> bytes:
     import base64
+
     return base64.b64decode(part.content) if part.encoding == "base64" else part.content.encode()
 
 
-def preflight(model: LoadModel, sample_row: dict | None = None,
-              timeout: float = 5.0) -> dict:
+def preflight(model: LoadModel, sample_row: dict | None = None, timeout: float = 5.0) -> dict:
     """Send one request per unique endpoint. Returns a summary with per-endpoint status."""
     base = model.target_base_url.rstrip("/")
     headers = dict(getattr(model, "headers", {}) or {})
@@ -75,33 +75,45 @@ def preflight(model: LoadModel, sample_row: dict | None = None,
                     resp = client.request(method, url, headers=req_headers, data=body or {})
                 elif st.body_format == "raw":
                     req_headers.setdefault("Content-Type", st.content_type or "text/plain")
-                    resp = client.request(method, url, headers=req_headers,
-                                          content=_fill_placeholders(st.raw_body, sample_row))
+                    resp = client.request(
+                        method, url, headers=req_headers, content=_fill_placeholders(st.raw_body, sample_row)
+                    )
                 elif st.body_format == "multipart":
                     req_headers = {k: v for k, v in req_headers.items() if k.lower() != "content-type"}
-                    files = [(part.field, (part.filename, _file_bytes(part), part.content_type))
-                             for part in st.files]
-                    resp = client.request(method, url, headers=req_headers,
-                                          data={k: str(v) for k, v in (body or {}).items()},
-                                          files=files or None)
+                    files = [(part.field, (part.filename, _file_bytes(part), part.content_type)) for part in st.files]
+                    resp = client.request(
+                        method,
+                        url,
+                        headers=req_headers,
+                        data={k: str(v) for k, v in (body or {}).items()},
+                        files=files or None,
+                    )
                 else:
                     req_headers.setdefault("Content-Type", "application/json")
-                    resp = client.request(method, url, headers=req_headers,
-                                          content=json.dumps(body or {}))
+                    resp = client.request(method, url, headers=req_headers, content=json.dumps(body or {}))
                 status = resp.status_code
                 ok = 200 <= status < 300
-                results.append({
-                    "method": method, "path": st.path, "status": status,
-                    "ok": ok, "error": "Redirect returned; use the final endpoint URL."
-                    if resp.has_redirect_location else "",
-                })
+                results.append(
+                    {
+                        "method": method,
+                        "path": st.path,
+                        "status": status,
+                        "ok": ok,
+                        "error": "Redirect returned; use the final endpoint URL." if resp.has_redirect_location else "",
+                    }
+                )
                 if ok:
                     ok_count += 1
             except Exception as e:  # noqa: BLE001
-                results.append({
-                    "method": method, "path": st.path, "status": None,
-                    "ok": False, "error": f"Request failed ({type(e).__name__}).",
-                })
+                results.append(
+                    {
+                        "method": method,
+                        "path": st.path,
+                        "status": None,
+                        "ok": False,
+                        "error": f"Request failed ({type(e).__name__}).",
+                    }
+                )
 
     total = len(results)
     return {

@@ -44,12 +44,12 @@ def _collapse_duplicate_scenarios(model: LoadModel) -> LoadModel:
     just hit /login. That's not two journeys — it's one. We keep the first, sum the
     weights, and drop the duplicates.
     """
-    seen: dict[tuple, int] = {}   # signature -> index in kept list
+    seen: dict[tuple, int] = {}  # signature -> index in kept list
     kept = []
     for sc in model.scenarios:
         sig = _step_signature(sc)
         if sig in seen:
-            kept[seen[sig]].weight += sc.weight     # fold weight into the kept one
+            kept[seen[sig]].weight += sc.weight  # fold weight into the kept one
         else:
             seen[sig] = len(kept)
             kept.append(sc)
@@ -82,7 +82,7 @@ def _sanitize_thresholds(model: LoadModel) -> LoadModel:
             # error_rate is a fraction 0..1. "< 1" (100%) or "< 0" is meaningless.
             if th.op in ("<", "<="):
                 if th.value >= 1.0 or th.value <= 0.0:
-                    th.value = 0.05          # default: under 5% errors
+                    th.value = 0.05  # default: under 5% errors
             # keep sensible ones as-is
             fixed.append(th)
         elif th.metric in _LATENCY_METRICS:
@@ -138,15 +138,15 @@ def _apply_body_inputs(step, endpoint) -> None:
 def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> LoadModel:
     # 1. Target is exactly what was requested.
     model.target_base_url = request.target_base_url
-    model.environment = getattr(request, 'environment', '') or ''
-    model.insecure_tls = getattr(request, 'insecure_tls', False)
+    model.environment = getattr(request, "environment", "") or ""
+    model.insecure_tls = getattr(request, "insecure_tls", False)
 
     # 1b. Restore the user's real bodies (the LLM only saw redacted ones).
     _apply_endpoint_inputs(model, request)
 
     # 2. Deterministic ramp shape sized to the guard rails.
     model.load_profile = build_profile(
-        profile_type=request.profile_type,   # the user's chosen test type wins
+        profile_type=request.profile_type,  # the user's chosen test type wins
         peak_users=request.max_users,
         total_seconds=request.duration_seconds,
     )
@@ -156,11 +156,16 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
         journey = model.scenarios[0]
         steps = {(step.method, step.path): step for scenario in model.scenarios for step in scenario.steps}
         journey.steps = [
-            steps[(endpoint.method, endpoint.path)].model_copy(update={
-                **({"body": endpoint.example_body} if endpoint.example_body is not None else {}),
-                **({"assertions": [check.model_copy(deep=True) for check in endpoint.assertions]}
-                   if endpoint.assertions is not None else {}),
-            })
+            steps[(endpoint.method, endpoint.path)].model_copy(
+                update={
+                    **({"body": endpoint.example_body} if endpoint.example_body is not None else {}),
+                    **(
+                        {"assertions": [check.model_copy(deep=True) for check in endpoint.assertions]}
+                        if endpoint.assertions is not None
+                        else {}
+                    ),
+                }
+            )
             for endpoint in request.endpoints
         ]
         model.scenarios = [journey]
@@ -173,15 +178,23 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
         )
         if request.ramp_request_rate:
             from perfagent.contracts.load_model import ExecutorOptions, RateStage
+
             ramp = max(1, request.duration_seconds // 5)
             hold = request.duration_seconds - 2 * ramp
             model.load_profile = LoadProfile(
-                stages=model.load_profile.stages, target_request_rate=request.target_request_rate,
+                stages=model.load_profile.stages,
+                target_request_rate=request.target_request_rate,
                 pre_allocated_vus=request.max_users,
-                executor_options=ExecutorOptions(executor="ramping-arrival-rate", start_rate=0, rate_stages=[
-                    RateStage(duration_seconds=ramp, target_rate=request.target_request_rate),
-                    RateStage(duration_seconds=hold, target_rate=request.target_request_rate),
-                    RateStage(duration_seconds=ramp, target_rate=0)]))
+                executor_options=ExecutorOptions(
+                    executor="ramping-arrival-rate",
+                    start_rate=0,
+                    rate_stages=[
+                        RateStage(duration_seconds=ramp, target_rate=request.target_request_rate),
+                        RateStage(duration_seconds=hold, target_rate=request.target_request_rate),
+                        RateStage(duration_seconds=ramp, target_rate=0),
+                    ],
+                ),
+            )
     elif request.executor_options:
         model.load_profile = LoadProfile(
             stages=[Stage(duration_seconds=request.duration_seconds, target_users=request.max_users)],
@@ -204,8 +217,7 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
 
     # 5. Auto-add the Authorization header when an auth token is captured.
     caps = _captured_vars(model)
-    auth_var = next((v for v in ("token", "access_token", "jwt", "auth_token", "accessToken")
-                     if v in caps), None)
+    auth_var = next((v for v in ("token", "access_token", "jwt", "auth_token", "accessToken") if v in caps), None)
     if auth_var and (request.target_request_rate is None or len(model.scenarios[0].steps) > 1):
         headers = dict(model.headers or {})
         if not any(k.lower() == "authorization" for k in headers):
@@ -216,8 +228,8 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
 
     # 6. Trace the tester's success criteria to checks and pass rules.
     from perfagent.planner.criteria import link_success_criteria
-    link_success_criteria(model, request.success_criteria, request.endpoints,
-                          tighten_rules=request.thresholds is None)
+
+    link_success_criteria(model, request.success_criteria, request.endpoints, tighten_rules=request.thresholds is None)
 
     return model
 
@@ -231,8 +243,7 @@ def draft_plan(request: PlanRequest, provider: LLMProvider) -> PlanArtifact:
     expected = {(ep.method.value, ep.path) for ep in request.endpoints}
     feedback = ""
     for _ in range(2):
-        model = provider.structured(response_model=LoadModel, system=SYSTEM_PROMPT,
-                                    user=user + feedback)
+        model = provider.structured(response_model=LoadModel, system=SYSTEM_PROMPT, user=user + feedback)
         actual = {step for scenario in model.scenarios for step in _step_signature(scenario)}
         if actual == expected:
             model = _apply_deterministic_controls(model, request)
@@ -267,11 +278,17 @@ def draft_plan_without_ai(request: PlanRequest) -> PlanArtifact:
     for endpoint in request.endpoints:
         name = _step_name(endpoint)
         seen[name] = seen.get(name, 0) + 1
-        steps.append(Step(
-            name=name if seen[name] == 1 else f"{name} ({seen[name]})",
-            method=endpoint.method, path=endpoint.path,
-            body=endpoint.example_body, headers=endpoint.headers, query_params=endpoint.query_params, assertions=endpoint.assertions or [],
-        ))
+        steps.append(
+            Step(
+                name=name if seen[name] == 1 else f"{name} ({seen[name]})",
+                method=endpoint.method,
+                path=endpoint.path,
+                body=endpoint.example_body,
+                headers=endpoint.headers,
+                query_params=endpoint.query_params,
+                assertions=endpoint.assertions or [],
+            )
+        )
         _apply_body_inputs(steps[-1], endpoint)
     think_time = ThinkTime(min_seconds=1.0, max_seconds=3.0)
     scenarios = [Scenario(name="Main journey", weight=1.0, steps=steps, think_time=think_time)]
@@ -281,8 +298,9 @@ def draft_plan_without_ai(request: PlanRequest) -> PlanArtifact:
     model = LoadModel(
         target_base_url=request.target_base_url,
         scenarios=scenarios,
-        load_profile=build_profile(profile_type=request.profile_type, peak_users=request.max_users,
-                                   total_seconds=request.duration_seconds),
+        load_profile=build_profile(
+            profile_type=request.profile_type, peak_users=request.max_users, total_seconds=request.duration_seconds
+        ),
         thresholds=[],
     )
     return PlanArtifact(load_model=_apply_deterministic_controls(model, request))

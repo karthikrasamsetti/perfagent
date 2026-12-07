@@ -88,7 +88,7 @@ export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions
   const writesAllowed = writes && site !== 'production'
   const [drafting, setDrafting] = useState(false)
   const [draftError, setDraftError] = useState('')
-  const useJourney = async () => {
+  const draftFromJourney = async () => {
     if (!result?.journey) return
     setDraftError(''); setDrafting(true)
     try {
@@ -178,7 +178,7 @@ export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions
               {(step.extract || []).map(rule => <span key={rule.var} className="explore-tag is-keeps">Keeps {rule.var}</span>)}
             </li>))}</ol>
           <div className="explore-use">
-            <button type="button" className="btn" id="exploreUseJourney" disabled={drafting} onClick={() => void useJourney()}>
+            <button type="button" className="btn" id="exploreUseJourney" disabled={drafting} onClick={() => void draftFromJourney()}>
               {drafting ? 'Opening Review…' : 'Use this journey'}</button>
             <small>Opens Review with these steps and your traffic settings. Nothing runs until you approve.</small>
           </div>

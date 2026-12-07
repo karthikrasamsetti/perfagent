@@ -78,9 +78,11 @@ def admission_checks(
         },
     ]
     if model.auth:
-        checks.append({
-            "name": "Sign-in helper",
-            "ok": False,
-            "detail": "Use local k6 or a CI runner to supply the client secret.",
-        })
+        checks.append(
+            {
+                "name": "Sign-in helper",
+                "ok": False,
+                "detail": "Use local k6 or a CI runner to supply the client secret.",
+            }
+        )
     return checks

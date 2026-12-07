@@ -19,9 +19,7 @@ class Narrative(BaseModel):
 
     headline: str = Field(..., description="One-sentence verdict in plain language.")
     summary: str = Field(..., description="2-4 sentences explaining what happened.")
-    observations: list[str] = Field(
-        default_factory=list, description="Bullet points on notable findings."
-    )
+    observations: list[str] = Field(default_factory=list, description="Bullet points on notable findings.")
     recommendations: list[str] = Field(
         default_factory=list, description="Suggested next steps (hypotheses, not proven)."
     )
@@ -68,7 +66,10 @@ def _facts_block(target: str, snapshot: dict, verdict: dict) -> str:
         f"Failed requests: {_measured(snapshot.get('failed'))}",
         f"Error rate: {_measured(snapshot.get('error_rate'), percent=True)}",
         f"Throughput: {_measured(snapshot.get('rps'), ' requests/sec')}",
-        *(f"Latency {label}: {_measured(lat.get(label + '_ms'), ' ms')}" for label in ("avg", "p50", "p95", "p99", "max")),
+        *(
+            f"Latency {label}: {_measured(lat.get(label + '_ms'), ' ms')}"
+            for label in ("avg", "p50", "p95", "p99", "max")
+        ),
         "",
         f"Overall verdict: {_verdict_word(verdict.get('overall_passed'))}",
         "Threshold checks:",
@@ -83,21 +84,25 @@ def _facts_block(target: str, snapshot: dict, verdict: dict) -> str:
     if snapshot.get("traffic_objective"):
         lines.append(snapshot["traffic_objective"])
     from perfagent.analyzer.report_evidence import failure_follow_up, failure_groups, status_breakdown
+
     for row in status_breakdown(snapshot):
         lines.append(f"HTTP {row['status']}: {row['count']} requests ({row['percent']}% of all requests)")
     if follow := failure_follow_up(failure_groups(snapshot)):
-        lines.append(f"Investigation supported by {follow['signal']} × {follow['count']} at {follow['endpoint']}: {follow['action']}")
+        lines.append(
+            f"Investigation supported by {follow['signal']} × {follow['count']} at {follow['endpoint']}: {follow['action']}"
+        )
     lines.append("Per-endpoint:")
     for e in snapshot.get("per_endpoint", []):
         lines.append(
-            f"  - {e['name']}: {e['requests']} reqs, {e['failed']} failed, "
-            f"avg {e['avg_ms']}ms, p95 {e['p95_ms']}ms"
+            f"  - {e['name']}: {e['requests']} reqs, {e['failed']} failed, avg {e['avg_ms']}ms, p95 {e['p95_ms']}ms"
         )
     if decision := snapshot.get("release_decision"):
         lines.append("Release decision: " + str(decision.get("status")))
         lines.append(str(decision.get("reason", "")))
         for rule in decision.get("rules", []):
-            lines.append(f"{rule['name']}: {rule.get('actual')} {rule['unit']}; budget {rule['op']} {rule['limit']} {rule['unit']}.")
+            lines.append(
+                f"{rule['name']}: {rule.get('actual')} {rule['unit']}; budget {rule['op']} {rule['limit']} {rule['unit']}."
+            )
     if snapshot.get("evidence_scope"):
         lines.append(snapshot["evidence_scope"])
     return "\n".join(lines)
@@ -117,7 +122,7 @@ def _fallback_narrative(target: str, snapshot: dict, verdict: dict) -> Narrative
     else:
         headline = f"The test ran against {target}; no thresholds were evaluable."
 
-    summary = (f"Requests recorded: {reqs}. Error rate: {err}. p95 latency: {p95}. ")
+    summary = f"Requests recorded: {reqs}. Error rate: {err}. p95 latency: {p95}. "
     if snapshot.get("traffic_objective"):
         summary += snapshot["traffic_objective"] + " "
     checks = verdict.get("checks", [])
@@ -141,9 +146,7 @@ def _fallback_narrative(target: str, snapshot: dict, verdict: dict) -> Narrative
     observations = []
     for e in snapshot.get("per_endpoint", []):
         if e["failed"] > 0:
-            observations.append(
-                f"{e['name']} had {e['failed']} failed request(s) out of {e['requests']}."
-            )
+            observations.append(f"{e['name']} had {e['failed']} failed request(s) out of {e['requests']}.")
     if not observations and snapshot.get("per_endpoint"):
         observations.append("No endpoint returned errors during the run.")
 
@@ -151,7 +154,9 @@ def _fallback_narrative(target: str, snapshot: dict, verdict: dict) -> Narrative
         headline=headline,
         summary=summary,
         observations=observations,
-        recommendations=[] if passed else [
+        recommendations=[]
+        if passed
+        else [
             "Investigate the endpoint(s) contributing most to the missed threshold.",
         ],
     )
@@ -162,17 +167,15 @@ def narrate(
     snapshot: dict,
     verdict: dict,
     provider: LLMProvider | None,
-    *, fallback_on_error: bool = True,
+    *,
+    fallback_on_error: bool = True,
 ) -> Narrative:
     """Produce a stakeholder narrative. Uses the LLM if available, else a fallback."""
     if provider is None:
         return _fallback_narrative(target, snapshot, verdict)
 
     facts = _facts_block(target, snapshot, verdict)
-    user = (
-        "Here are the computed results of a performance test. Write the explanation.\n\n"
-        + facts
-    )
+    user = "Here are the computed results of a performance test. Write the explanation.\n\n" + facts
     try:
         narrative = provider.structured(response_model=Narrative, system=_SYSTEM, user=user)
     except Exception:  # noqa: BLE001

@@ -67,8 +67,15 @@ def _literal(value, level: int = 0) -> str:
 def _prepare_scenarios(model: LoadModel) -> list[dict]:
     scenarios = []
     # Names the generated file already uses; a journey class must not shadow them.
-    used_classes = {"Journey", "HttpUser", "LoadTestShape", "SequentialTaskSet",
-                    "GeneratedLoadShape", "StopUser", "Path"}
+    used_classes = {
+        "Journey",
+        "HttpUser",
+        "LoadTestShape",
+        "SequentialTaskSet",
+        "GeneratedLoadShape",
+        "StopUser",
+        "Path",
+    }
     for i, sc in enumerate(model.scenarios):
         steps = []
         step_data = []
@@ -81,21 +88,30 @@ def _prepare_scenarios(model: LoadModel) -> list[dict]:
                 func += "_"
             used.add(func)
             steps.append({"func_name": func, "name": st.name})
-            step_data.append({
-                "name": st.name,
-                "method": st.method.value,
-                "path": st.path,
-                "body": st.body,
-                "body_format": st.body_format,
-                "raw_body": st.raw_body,
-                "content_type": st.content_type,
-                "files": [{"field": part.field, "filename": part.filename, "content_type": part.content_type,
-                           "content": part.content, "encoding": part.encoding} for part in st.files],
-                "graphql": st.graphql_query or "",
-                "extract": [{"var": e.var, "source": e.source, "path": e.path} for e in st.extract],
-                "checks": [{"kind": a.kind, "op": a.op, "path": a.path, "value": a.value}
-                           for a in st.assertions],
-            })
+            step_data.append(
+                {
+                    "name": st.name,
+                    "method": st.method.value,
+                    "path": st.path,
+                    "body": st.body,
+                    "body_format": st.body_format,
+                    "raw_body": st.raw_body,
+                    "content_type": st.content_type,
+                    "files": [
+                        {
+                            "field": part.field,
+                            "filename": part.filename,
+                            "content_type": part.content_type,
+                            "content": part.content,
+                            "encoding": part.encoding,
+                        }
+                        for part in st.files
+                    ],
+                    "graphql": st.graphql_query or "",
+                    "extract": [{"var": e.var, "source": e.source, "path": e.path} for e in st.extract],
+                    "checks": [{"kind": a.kind, "op": a.op, "path": a.path, "value": a.value} for a in st.assertions],
+                }
+            )
         class_name = _class_name(sc.name, i)
         while class_name in used_classes or class_name + "Journey" in used_classes:
             class_name += "_"

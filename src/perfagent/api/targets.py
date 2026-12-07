@@ -52,9 +52,7 @@ def verified_origins() -> list[str]:
     with get_session() as session:
         return [
             row.origin
-            for row in session.scalars(
-                select(ApprovedTargetRow).where(ApprovedTargetRow.verified_at.is_not(None))
-            )
+            for row in session.scalars(select(ApprovedTargetRow).where(ApprovedTargetRow.verified_at.is_not(None)))
         ]
 
 
@@ -74,21 +72,17 @@ def fetch_proof(origin: str) -> str:
     if not _public_address(host):
         raise HTTPException(
             422,
-            "This site resolves to a private or internal address, "
-            "which cannot receive hosted load.",
+            "This site resolves to a private or internal address, which cannot receive hosted load.",
         )
     try:
         with httpx.Client(timeout=5, follow_redirects=False) as client:
             response = client.get(origin + PROOF_PATH)
     except httpx.HTTPError as error:
-        raise HTTPException(
-            502, f"{origin} could not be reached ({type(error).__name__})."
-        ) from error
+        raise HTTPException(502, f"{origin} could not be reached ({type(error).__name__}).") from error
     if response.status_code != 200:
         raise HTTPException(
             409,
-            f"{origin}{PROOF_PATH} answered HTTP {response.status_code}. "
-            "Publish the file and try again.",
+            f"{origin}{PROOF_PATH} answered HTTP {response.status_code}. Publish the file and try again.",
         )
     return response.content[:MAX_PROOF_BYTES].decode("utf-8", "replace")
 
@@ -103,9 +97,7 @@ def list_targets(request: Request) -> dict:
     current = membership(request)
     admin = current["role"] in ("admin", "owner")
     with get_session() as session:
-        rows = session.scalars(
-            select(ApprovedTargetRow).order_by(ApprovedTargetRow.created_at)
-        ).all()
+        rows = session.scalars(select(ApprovedTargetRow).order_by(ApprovedTargetRow.created_at)).all()
         return {"targets": [_view(row, admin) for row in rows]}
 
 
@@ -116,18 +108,12 @@ def add_target(body: TargetIn, request: Request) -> dict:
     origin = https_origin(body.url.strip())
     path = urlsplit(body.url.strip()).path
     if origin is None or path not in ("", "/"):
-        raise HTTPException(
-            422, "Enter the site's HTTPS address only, such as https://staging.example.com."
-        )
+        raise HTTPException(422, "Enter the site's HTTPS address only, such as https://staging.example.com.")
     with get_session() as session:
-        existing = session.scalar(
-            select(ApprovedTargetRow).where(ApprovedTargetRow.origin == origin)
-        )
+        existing = session.scalar(select(ApprovedTargetRow).where(ApprovedTargetRow.origin == origin))
         if existing:
             return _view(existing, True)
-        row = ApprovedTargetRow(
-            origin=origin, token=secrets.token_urlsafe(24), created_by=current["user_id"] or ""
-        )
+        row = ApprovedTargetRow(origin=origin, token=secrets.token_urlsafe(24), created_by=current["user_id"] or "")
         session.add(row)
         session.commit()
         return _view(row, True)

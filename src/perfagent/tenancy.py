@@ -21,9 +21,9 @@ as listing organizations. Use it only where that is the intent.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Iterator
 
 LOCAL_ORG_ID = "local"
 LOCAL_ORG_NAME = "Local workspace"

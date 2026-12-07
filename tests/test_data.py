@@ -21,8 +21,8 @@ from perfagent.generator.k6_data import (
     uses_data,
 )
 
-
 # ---- loader: formats ----
+
 
 def test_load_csv():
     d = load_data("u.csv", "username,pid\nalice,1\nbob,2")
@@ -55,11 +55,12 @@ def test_load_jsonl():
 
 
 def test_detect_by_content_when_extension_missing():
-    d = load_data("data", "a,b\n1,2")   # no extension, comma content -> csv
+    d = load_data("data", "a,b\n1,2")  # no extension, comma content -> csv
     assert d.source_format == "csv"
 
 
 # ---- loader: validation ----
+
 
 def test_empty_file_rejected():
     with pytest.raises(DataValidationError):
@@ -85,7 +86,7 @@ def test_schema_hides_values():
     d = load_data("u.csv", "username,password\nalice,secret123")
     s = d.schema()
     assert s["fields"] == ["username", "password"]
-    assert "secret123" not in str(s)   # only field names, never values
+    assert "secret123" not in str(s)  # only field names, never values
 
 
 def test_validate_fields_referenced_catches_missing():
@@ -96,18 +97,28 @@ def test_validate_fields_referenced_catches_missing():
 
 # ---- k6 parameterization ----
 
+
 def _model_with_data():
     return LoadModel(
         target_base_url="http://x:8000",
-        scenarios=[Scenario(name="s", steps=[
-            Step(name="login", method="POST", path="/login",
-                 body={"username": "${username}", "password": "${password}"}),
-            Step(name="view", method="GET", path="/product/${product_id}"),
-        ])],
+        scenarios=[
+            Scenario(
+                name="s",
+                steps=[
+                    Step(
+                        name="login",
+                        method="POST",
+                        path="/login",
+                        body={"username": "${username}", "password": "${password}"},
+                    ),
+                    Step(name="view", method="GET", path="/product/${product_id}"),
+                ],
+            )
+        ],
         load_profile=LoadProfile(stages=[Stage(duration_seconds=10, target_users=5)]),
-        data_file=DataFile(filename="users.csv",
-                           fields=["username", "password", "product_id"],
-                           row_count=100, source_format="csv"),
+        data_file=DataFile(
+            filename="users.csv", fields=["username", "password", "product_id"], row_count=100, source_format="csv"
+        ),
     )
 
 

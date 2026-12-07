@@ -144,7 +144,7 @@ export function classifyValue(value: Json | undefined, captured: Set<string>, co
   const match = value.trim().match(/^\$\{([^}]+)\}$/)
   if (!match) return { source: /\$\{[^}]+\}/.test(value) ? 'mixed' : 'fixed', token: '' }
   const token = match[1].trim(), base = token.split('(')[0]
-  if (GEN_NAMES.has(base)) return { source: 'generated', token, base, args: (token.match(/\((.*)\)$/) || [, ''])[1] }
+  if (GEN_NAMES.has(base)) return { source: 'generated', token, base, args: (token.match(/\((.*)\)$/)?.[1] ?? '') }
   if (captured.has(token)) return { source: 'captured', token }
   if (columns.includes(token)) return { source: 'file', token }
   return { source: 'captured', token }
@@ -256,7 +256,7 @@ export function repeatChip(step: PlanStep) {
 export function captureChip(capture: CaptureUse) {
   return 'Saves ' + capture.name + (capture.usedIn.length ? ' → used in ' + list(capture.usedIn) : ' · not used yet')
 }
-export function useChip(use: ValueUse) {
+export function valueUseChip(use: ValueUse) {
   if (use.kind === 'captured') return 'Uses ' + use.token + ' from step ' + use.fromStep
   if (use.kind === 'dataset') return use.token + ' from the data file'
   if (use.kind === 'generated') {

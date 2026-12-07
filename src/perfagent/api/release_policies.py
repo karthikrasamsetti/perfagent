@@ -29,9 +29,7 @@ class PolicyInput(BaseModel):
     budgets: ReleaseBudgets
 
 
-def release_readiness(
-    session, row: RunResultRow, report: dict, *, comparison_details=False
-) -> dict:
+def release_readiness(session, row: RunResultRow, report: dict, *, comparison_details=False) -> dict:
     scope = environment(report)
     policy = session.get(ReleasePolicyRow, (row.plan_id, scope))
     if policy is None:
@@ -41,11 +39,7 @@ def release_readiness(
             "environment": scope,
         }
     baseline = session.get(RunResultRow, policy.baseline_id)
-    reference = (
-        json.loads(baseline.report_json or "{}")
-        if baseline and baseline.plan_id == row.plan_id
-        else {}
-    )
+    reference = json.loads(baseline.report_json or "{}") if baseline and baseline.plan_id == row.plan_id else {}
     comparable = bool(
         reference
         and baseline.created_at < row.created_at
@@ -72,9 +66,7 @@ def release_readiness(
         before = measurements(reference).get("p95_ms")
         current = measurements(report).get("p95_ms")
         if before is not None and current is not None:
-            result["summary"] = (
-                f"p95 latency was {current:.6g} ms. The approved baseline was {before:.6g} ms."
-            )
+            result["summary"] = f"p95 latency was {current:.6g} ms. The approved baseline was {before:.6g} ms."
             result["p95_comparison"] = {"baseline_ms": before, "candidate_ms": current}
         changes = endpoint_changes(report, reference)
         if changes and changes[0]["candidate_ms"] > changes[0]["baseline_ms"]:
@@ -153,12 +145,8 @@ def approve_release_policy(run_id: str, body: PolicyInput, request: Request) -> 
             )
         if body.budgets.max_p95_regression_percent is not None and not report["execution"].get("workload_version"):
             raise HTTPException(422, "A regression budget needs a run with a recorded workload identity.")
-        if body.budgets.max_p95_regression_percent is not None and not measurements(report).get(
-            "p95_ms"
-        ):
-            raise HTTPException(
-                422, "The baseline needs a measured p95 above zero for a percentage comparison."
-            )
+        if body.budgets.max_p95_regression_percent is not None and not measurements(report).get("p95_ms"):
+            raise HTTPException(422, "The baseline needs a measured p95 above zero for a percentage comparison.")
 
         if len(environment(report)) > 120:
             raise HTTPException(422, "Use an environment label of 120 characters or fewer.")
@@ -174,10 +162,7 @@ def approve_release_policy(run_id: str, body: PolicyInput, request: Request) -> 
         session.execute(
             statement.on_conflict_do_update(
                 index_elements=["plan_id", "environment"],
-                set_={
-                    key: statement.excluded[key]
-                    for key in ("baseline_id", "budgets_json", "approved_at")
-                },
+                set_={key: statement.excluded[key] for key in ("baseline_id", "budgets_json", "approved_at")},
             )
         )
         principal = getattr(request.state, "principal", None)
@@ -207,13 +192,15 @@ def list_release_policies(plan_id: str) -> dict:
         for policy in session.query(ReleasePolicyRow).filter_by(plan_id=plan_id).order_by(ReleasePolicyRow.environment):
             baseline = session.get(RunResultRow, policy.baseline_id)
             report = json.loads(baseline.report_json or "{}") if baseline else {}
-            policies.append({
-                "environment": policy.environment,
-                "baseline_id": policy.baseline_id,
-                "baseline_release": (report.get("execution") or {}).get("release_label"),
-                "baseline_created_at": baseline.created_at.isoformat() if baseline else None,
-                "baseline_p95_ms": measurements(report).get("p95_ms") if report else None,
-                "approved_at": policy.approved_at.isoformat() + "Z",
-                "budgets": ReleaseBudgets.model_validate_json(policy.budgets_json).model_dump(),
-            })
+            policies.append(
+                {
+                    "environment": policy.environment,
+                    "baseline_id": policy.baseline_id,
+                    "baseline_release": (report.get("execution") or {}).get("release_label"),
+                    "baseline_created_at": baseline.created_at.isoformat() if baseline else None,
+                    "baseline_p95_ms": measurements(report).get("p95_ms") if report else None,
+                    "approved_at": policy.approved_at.isoformat() + "Z",
+                    "budgets": ReleaseBudgets.model_validate_json(policy.budgets_json).model_dump(),
+                }
+            )
         return {"policies": policies}

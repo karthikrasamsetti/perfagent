@@ -18,8 +18,15 @@ PUBLIC_PAGES = frozenset({"/", "/demo", "/sign-in", "/sign-up"})
 PUBLIC_ASSET = re.compile(r"/assets/[a-zA-Z0-9_.-]+\.(?:js|css|png|jpg|svg|woff2?)")
 # Signed-in people who belong to no organization yet may only see who they are, accept an
 # invitation or create an organization.
-ONBOARDING = frozenset({("GET", "/api/me"), ("POST", "/api/invitations/accept"), ("POST", "/api/organizations"),
-                        ("GET", "/api/workspace/session"), ("GET", "/api/health")})
+ONBOARDING = frozenset(
+    {
+        ("GET", "/api/me"),
+        ("POST", "/api/invitations/accept"),
+        ("POST", "/api/organizations"),
+        ("GET", "/api/workspace/session"),
+        ("GET", "/api/health"),
+    }
+)
 
 MANAGED_EXECUTION_DETAIL = "Execution is unavailable in managed workspaces until an isolated runner is configured."
 
@@ -90,8 +97,10 @@ class WorkspaceAccess:
                 state["organization"] = found
             # Gateway credentials terminate here and never reach API handlers.
             gateway_headers = {b"x-perfagent-gateway-secret", b"x-perfagent-subject", b"x-perfagent-assurance"}
-            scope = {**scope, "headers": [(key, value) for key, value in scope["headers"]
-                                        if key.lower() not in gateway_headers]}
+            scope = {
+                **scope,
+                "headers": [(key, value) for key, value in scope["headers"] if key.lower() not in gateway_headers],
+            }
             await self.app(scope, receive, send)
             return
 

@@ -46,7 +46,8 @@ if _PG_URL:
             admin.dispose()
             _schemas.append(schema)
         return _real_create_engine(
-            _pg, poolclass=NullPool,
+            _pg,
+            poolclass=NullPool,
             connect_args={"options": f"-c timezone=utc -c search_path={schema}"},
         )
 
@@ -68,11 +69,12 @@ if _PG_URL:
 def pytest_report_header(config):
     if _PG_URL:
         from perfagent.db.connection import safe_url
+
         return f"perfagent database under test: {safe_url(_PG_URL)} (one schema per test)"
     return "perfagent database under test: SQLite (one temp file per test)"
 
 
-import pytest as _pytest
+import pytest as _pytest  # noqa: E402  (kept beside the fixtures it serves)
 
 
 @_pytest.fixture(autouse=True)
@@ -130,18 +132,26 @@ def hosted(monkeypatch):
     from perfagent.api import access
     from perfagent.config import Settings
 
-    settings = Settings(_env_file=None, perfagent_access_mode="managed",
-                        perfagent_gateway_secret=SecretStr(GATEWAY_SECRET),
-                        perfagent_workspace_members={"founder"})
+    settings = Settings(
+        _env_file=None,
+        perfagent_access_mode="managed",
+        perfagent_gateway_secret=SecretStr(GATEWAY_SECRET),
+        perfagent_workspace_members={"founder"},
+    )
     monkeypatch.setattr(access, "get_settings", lambda: settings)
     monkeypatch.setattr(config, "get_settings", lambda: settings)
     from perfagent.api.app import app
 
     with TestClient(app) as client:
+
         def call(method, path, who, org=None, **kwargs):
-            headers = {"X-PerfAgent-Gateway-Secret": GATEWAY_SECRET, "X-PerfAgent-Subject": who,
-                       "X-PerfAgent-Assurance": "mfa"}
+            headers = {
+                "X-PerfAgent-Gateway-Secret": GATEWAY_SECRET,
+                "X-PerfAgent-Subject": who,
+                "X-PerfAgent-Assurance": "mfa",
+            }
             if org:
                 headers["X-PerfAgent-Org"] = org
             return client.request(method, path, headers=headers, **kwargs)
+
         yield call

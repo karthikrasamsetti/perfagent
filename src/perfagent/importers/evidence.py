@@ -30,15 +30,31 @@ MAX_HEADER_VALUE = 500
 
 # Request headers that never carry a correlated value worth templating.
 _SKIP_REQUEST_HEADERS = {
-    "host", "cookie", "content-length", "content-type", "accept", "accept-encoding",
-    "accept-language", "user-agent", "origin", "referer", "connection", "cache-control",
-    "pragma", "if-none-match", "if-modified-since", "upgrade-insecure-requests", "dnt", "te",
+    "host",
+    "cookie",
+    "content-length",
+    "content-type",
+    "accept",
+    "accept-encoding",
+    "accept-language",
+    "user-agent",
+    "origin",
+    "referer",
+    "connection",
+    "cache-control",
+    "pragma",
+    "if-none-match",
+    "if-modified-since",
+    "upgrade-insecure-requests",
+    "dnt",
+    "te",
 }
 # Response headers whose values are commonly reused by later requests.
 _RESPONSE_HEADER_HINTS = ("token", "csrf", "xsrf", "session", "auth")
 
 
 # ---------- JSON helpers ----------
+
 
 def resolve_ref(spec: dict, schema, depth: int = 0):
     """Follow a local ``$ref`` (``#/components/schemas/X`` or ``#/definitions/X``)."""
@@ -101,9 +117,13 @@ def resolve_shape_ref(spec: dict, node):
     seen = set()
     while isinstance(node, dict) and "$ref" in node:
         ref = node["$ref"]
-        if (node.keys() - {"$ref", "title", "description"}
-                or not isinstance(ref, str) or not ref.startswith("#/") or ref in seen
-                or len(seen) >= 10):
+        if (
+            node.keys() - {"$ref", "title", "description"}
+            or not isinstance(ref, str)
+            or not ref.startswith("#/")
+            or ref in seen
+            or len(seen) >= 10
+        ):
             raise ValueError("The response schema has an unsupported reference.")
         seen.add(ref)
         node = resolve_ref(spec, node, depth=9)
@@ -132,8 +152,8 @@ def openapi_response_evidence(spec: dict, op: dict) -> tuple[list[int], list[str
         response = resolve_ref(spec, responses.get(str(code), responses.get(code)))
         if not isinstance(response, dict):
             continue
-        schema = response.get("schema")             # Swagger 2
-        content = response.get("content")            # OpenAPI 3
+        schema = response.get("schema")  # Swagger 2
+        content = response.get("content")  # OpenAPI 3
         if schema is None and isinstance(content, dict):
             media = next((value for key, value in content.items() if "json" in str(key).lower()), None)
             schema = media.get("schema") if isinstance(media, dict) else None
@@ -184,9 +204,10 @@ def _candidate(key: str, value) -> str | None:
 
 # ---------- HAR ----------
 
+
 def har_response_json(entry: dict):
     """The parsed JSON body of a HAR entry's response, or None."""
-    content = ((entry.get("response") or {}).get("content") or {})
+    content = (entry.get("response") or {}).get("content") or {}
     text = content.get("text")
     if not isinstance(text, str) or not text.strip():
         return None
@@ -222,12 +243,15 @@ def var_name(producer_path: str, source: str, source_path: str) -> str:
         name = source_path.lower()
         for prefix in ("x-", "x_"):
             if name.startswith(prefix):
-                name = name[len(prefix):]
+                name = name[len(prefix) :]
         return _identifier(name)
     key = re.split(r"[.\[]", source_path)[-1].rstrip("]") or "value"
     if key.lower() in {"id", "uuid", "key", "code"}:
-        segments = [s for s in producer_path.split("/") if s and "${" not in s and not s.isdigit()
-                    and not re.fullmatch(r"v\d+|api", s)]
+        segments = [
+            s
+            for s in producer_path.split("/")
+            if s and "${" not in s and not s.isdigit() and not re.fullmatch(r"v\d+|api", s)
+        ]
         if segments:
             return _identifier(f"{_singular(segments[-1])}_{key.lower()}")
     return _identifier(key)
@@ -237,9 +261,9 @@ class HarCorrelator:
     """Walks HAR entries in order, templating values that came from earlier responses."""
 
     def __init__(self) -> None:
-        self.producers: dict[str, dict] = {}      # value -> {method, path, source, source_path}
-        self.sent: set[str] = set()                # values already sent before any response had them
-        self.names: dict[tuple, str] = {}          # (method, path, source, source_path) -> var
+        self.producers: dict[str, dict] = {}  # value -> {method, path, source, source_path}
+        self.sent: set[str] = set()  # values already sent before any response had them
+        self.names: dict[tuple, str] = {}  # (method, path, source, source_path) -> var
 
     def _var(self, producer: dict) -> str:
         key = (producer["method"], producer["path"], producer["source"], producer["source_path"])
@@ -249,7 +273,7 @@ class HarCorrelator:
             name, n = base, 2
             while name in taken:
                 suffix = f"_{n}"
-                name, n = f"{base[:MAX_VAR - len(suffix)]}{suffix}", n + 1
+                name, n = f"{base[: MAX_VAR - len(suffix)]}{suffix}", n + 1
             self.names[key] = name
         return self.names[key]
 
@@ -259,8 +283,9 @@ class HarCorrelator:
             return None
         return producer
 
-    def _link(self, value, used_in: str, field: str, found: list[dict], skip: tuple | None,
-              consumer_key: str | None = None) -> str | None:
+    def _link(
+        self, value, used_in: str, field: str, found: list[dict], skip: tuple | None, consumer_key: str | None = None
+    ) -> str | None:
         """Link ``value`` to the earlier response that returned it, or return None.
 
         A value that is only worth tracking because of its key (a small number like
@@ -281,9 +306,18 @@ class HarCorrelator:
             elif not (consumer_key and (_ID_KEY.search(consumer_key) or consumer_key == producer_key)):
                 return None
         var = self._var(producer)
-        found.append({"var": var, "from_method": producer["method"], "from_path": producer["path"],
-                      "source": producer["source"], "source_path": producer["source_path"],
-                      "used_in": used_in, "field": field, "_value": value})
+        found.append(
+            {
+                "var": var,
+                "from_method": producer["method"],
+                "from_path": producer["path"],
+                "source": producer["source"],
+                "source_path": producer["source_path"],
+                "used_in": used_in,
+                "field": field,
+                "_value": value,
+            }
+        )
         return var
 
     def template_request(self, method: str, path: str, body, headers: list) -> tuple[str, object, list[dict]]:
@@ -333,8 +367,12 @@ class HarCorrelator:
             if not isinstance(header, dict):
                 continue
             name, value = str(header.get("name", "")), header.get("value")
-            if not isinstance(value, str) or name.lower() in _SKIP_REQUEST_HEADERS or name.startswith(":") \
-                    or name.lower().startswith("sec-"):
+            if (
+                not isinstance(value, str)
+                or name.lower() in _SKIP_REQUEST_HEADERS
+                or name.startswith(":")
+                or name.lower().startswith("sec-")
+            ):
                 continue
             scheme, _, rest = value.partition(" ")
             if len(scheme) > MAX_HEADER_VALUE - MAX_VAR - 4:
@@ -361,9 +399,14 @@ class HarCorrelator:
             if not isinstance(header, dict):
                 continue
             name, value = str(header.get("name", "")), header.get("value")
-            if (isinstance(value, str) and any(hint in name.lower() for hint in _RESPONSE_HEADER_HINTS)
-                    and name.lower() != "set-cookie" and 8 <= len(value) <= 4096 and value not in self.sent
-                    and len(name) <= MAX_FIELD):
+            if (
+                isinstance(value, str)
+                and any(hint in name.lower() for hint in _RESPONSE_HEADER_HINTS)
+                and name.lower() != "set-cookie"
+                and 8 <= len(value) <= 4096
+                and value not in self.sent
+                and len(name) <= MAX_FIELD
+            ):
                 self.producers[value] = {"method": method, "path": path, "source": "header", "source_path": name}
 
 
@@ -375,7 +418,9 @@ _PM_SET = re.compile(
     re.MULTILINE,
 )
 _PM_HEADER = re.compile(r"pm\.response\.headers\.get\(\s*[\"']([^\"']+)[\"']\s*\)")
-_PM_JSON = re.compile(r"^(?:pm\.response\.json\(\)|JSON\.parse\(responseBody\)|[A-Za-z_]\w*)((?:\.[A-Za-z_]\w*|\[\d+\])+)$")
+_PM_JSON = re.compile(
+    r"^(?:pm\.response\.json\(\)|JSON\.parse\(responseBody\)|[A-Za-z_]\w*)((?:\.[A-Za-z_]\w*|\[\d+\])+)$"
+)
 
 
 def postman_captures(item: dict) -> list[dict]:
@@ -428,6 +473,15 @@ def keep_correlations(links: list[dict]) -> tuple[list[dict], list[dict]]:
 
 
 __all__ = [
-    "MAX_CORRELATIONS", "keep_correlations", "HarCorrelator", "har_response_json", "json_fields", "openapi_response_evidence",
-    "postman_captures", "postman_saved_responses", "resolve_ref", "schema_fields", "var_name",
+    "MAX_CORRELATIONS",
+    "keep_correlations",
+    "HarCorrelator",
+    "har_response_json",
+    "json_fields",
+    "openapi_response_evidence",
+    "postman_captures",
+    "postman_saved_responses",
+    "resolve_ref",
+    "schema_fields",
+    "var_name",
 ]

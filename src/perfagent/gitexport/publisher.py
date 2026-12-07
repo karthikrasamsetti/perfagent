@@ -39,18 +39,18 @@ _TIMEOUT = 180
 class GitTarget:
     repo_url: str
     branch: str = "main"
-    token: str = ""                     # access token for HTTPS; empty for SSH
+    token: str = ""  # access token for HTTPS; empty for SSH
     author_name: str = "PerfAgent"
     author_email: str = "perfagent@localhost"
     allowed_hosts: list[str] = field(default_factory=list)  # empty = any host
-    allow_local: bool = False           # file:// and local paths, for tests only
+    allow_local: bool = False  # file:// and local paths, for tests only
 
 
 @dataclass
 class PublishResult:
     repo_url: str
     branch: str
-    commit: str | None        # None when nothing changed
+    commit: str | None  # None when nothing changed
     changed: bool
     files: list[str]
 
@@ -100,21 +100,27 @@ def token_username(repo_url: str) -> str:
 
 def _git_env(t: GitTarget) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_CONFIG_")}
-    env.update({
-        "GIT_TERMINAL_PROMPT": "0",          # never hang waiting for a password prompt
-        "GCM_INTERACTIVE": "never",
-        "GIT_AUTHOR_NAME": t.author_name, "GIT_AUTHOR_EMAIL": t.author_email,
-        "GIT_COMMITTER_NAME": t.author_name, "GIT_COMMITTER_EMAIL": t.author_email,
-    })
+    env.update(
+        {
+            "GIT_TERMINAL_PROMPT": "0",  # never hang waiting for a password prompt
+            "GCM_INTERACTIVE": "never",
+            "GIT_AUTHOR_NAME": t.author_name,
+            "GIT_AUTHOR_EMAIL": t.author_email,
+            "GIT_COMMITTER_NAME": t.author_name,
+            "GIT_COMMITTER_EMAIL": t.author_email,
+        }
+    )
     if t.token and t.repo_url.startswith("https://"):
         basic = base64.b64encode(f"{token_username(t.repo_url)}:{t.token}".encode()).decode()
-        env.update({
-            "GIT_CONFIG_COUNT": "2",
-            "GIT_CONFIG_KEY_0": "http.extraHeader",
-            "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}",
-            "GIT_CONFIG_KEY_1": "credential.helper",   # don't let a helper store/override it
-            "GIT_CONFIG_VALUE_1": "",
-        })
+        env.update(
+            {
+                "GIT_CONFIG_COUNT": "2",
+                "GIT_CONFIG_KEY_0": "http.extraHeader",
+                "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}",
+                "GIT_CONFIG_KEY_1": "credential.helper",  # don't let a helper store/override it
+                "GIT_CONFIG_VALUE_1": "",
+            }
+        )
     return env
 
 
@@ -131,8 +137,12 @@ class _Git:
     def __call__(self, *args: str, check: bool = True, cwd: Path | None = None) -> subprocess.CompletedProcess:
         try:
             proc = subprocess.run(
-                ["git", *args], cwd=cwd or self.cwd, env=self.env,
-                capture_output=True, text=True, timeout=_TIMEOUT,
+                ["git", *args],
+                cwd=cwd or self.cwd,
+                env=self.env,
+                capture_output=True,
+                text=True,
+                timeout=_TIMEOUT,
             )
         except FileNotFoundError as e:
             raise GitPublishError("git is not installed on the PerfAgent server") from e
@@ -157,8 +167,7 @@ def publish(
     try:
         heads = git("ls-remote", "--heads", target.repo_url, target.branch).stdout.strip()
         if heads:
-            git("clone", "--depth", "1", "--branch", target.branch, "--single-branch",
-                target.repo_url, str(repo))
+            git("clone", "--depth", "1", "--branch", target.branch, "--single-branch", target.repo_url, str(repo))
         else:
             # Branch doesn't exist yet: start it from the default branch (or an empty repo).
             git("clone", "--depth", "1", target.repo_url, str(repo))
@@ -174,13 +183,16 @@ def publish(
             return PublishResult(target.repo_url, target.branch, None, False, files)
 
         git("commit", "-m", commit_message, cwd=repo)
-        push = git("push", "--porcelain", "origin", f"HEAD:refs/heads/{target.branch}",
-                   check=False, cwd=repo)
+        push = git("push", "--porcelain", "origin", f"HEAD:refs/heads/{target.branch}", check=False, cwd=repo)
         if push.returncode != 0:
             concurrent_update = any(
-                line.startswith("!\t") and line.endswith((
-                    "[rejected] (fetch first)", "[rejected] (non-fast-forward)",
-                ))
+                line.startswith("!\t")
+                and line.endswith(
+                    (
+                        "[rejected] (fetch first)",
+                        "[rejected] (non-fast-forward)",
+                    )
+                )
                 for line in push.stdout.splitlines()
             )
             if not concurrent_update or not heads:
@@ -209,8 +221,19 @@ def cloned_repo(target: GitTarget) -> Iterator[tuple[Path, str]]:
         heads = git("ls-remote", "--heads", target.repo_url, target.branch).stdout.strip()
         if not heads:
             raise ExportError(f"branch {target.branch!r} not found (or the repository is empty)")
-        git("-c", "core.symlinks=false", "clone", "--depth", "1", "--branch", target.branch,
-            "--single-branch", "--no-tags", target.repo_url, str(repo))
+        git(
+            "-c",
+            "core.symlinks=false",
+            "clone",
+            "--depth",
+            "1",
+            "--branch",
+            target.branch,
+            "--single-branch",
+            "--no-tags",
+            target.repo_url,
+            str(repo),
+        )
         sha = git("rev-parse", "HEAD", cwd=repo).stdout.strip()
         yield repo, sha
     finally:

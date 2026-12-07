@@ -34,9 +34,7 @@ EVIDENCE = {
         "tone": "pass",
         "reasons": ["p95 stayed under 800 ms at 4 iterations/s (stage 2)"],
     },
-    "capacity": {
-        "answer": "At the target load of 4 iterations/s (stage 1) sampled p95 46 ms and error rate 0.00%."
-    },
+    "capacity": {"answer": "At the target load of 4 iterations/s (stage 1) sampled p95 46 ms and error rate 0.00%."},
     "success_criteria": [
         {"text": "p95 response time under 800 ms", "result": "Met"},
         {"text": "Error rate below 1%", "result": "Met"},
@@ -49,14 +47,10 @@ EVIDENCE = {
 
 
 def test_the_summary_answers_first_in_plain_words():
-    page = render_client_summary(
-        PAYLOAD, EVIDENCE, prepared_for="Acme Retail", run_id="abc123def456xyz"
-    )
+    page = render_client_summary(PAYLOAD, EVIDENCE, prepared_for="Acme Retail", run_id="abc123def456xyz")
     assert "Prepared for<b>Acme Retail</b>" in page and "shop.example.com" in page
     assert "Can the site handle its busiest time?" in page
-    assert "Both requirements met" in page and page.index("Both requirements met") < page.index(
-        "Slowest requests"
-    )
+    assert "Both requirements met" in page and page.index("Both requirements met") < page.index("Slowest requests")
     assert "95% of responses took 46 ms or less" in page and "journeys per second" in page
     visible = re.sub(r"<style.*?</style>|<[^>]+>", " ", page, flags=re.S)
     assert not re.search(r"\bp95\b|iterations/s|\(stage \d\)", visible)
@@ -69,11 +63,7 @@ def test_the_summary_answers_first_in_plain_words():
 def test_only_the_print_script_may_run():
     page = render_client_summary(PAYLOAD, EVIDENCE, prepared_for="Acme", run_id="r1")
     expected = "sha256-" + base64.b64encode(hashlib.sha256(PRINT_SCRIPT.encode()).digest()).decode()
-    assert (
-        PRINT_HASH == expected
-        and f"script-src '{expected}'" in page
-        and "default-src 'none'" in page
-    )
+    assert PRINT_HASH == expected and f"script-src '{expected}'" in page and "default-src 'none'" in page
     assert page.count("<script>") == 1 and f"<script>{PRINT_SCRIPT}</script>" in page
     assert "@page { size:A4" in page and ".print { display:none; }" in page
 

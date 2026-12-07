@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { addScenario, addStep } from '../../workspace/controller'
 import { selectStep, useReviewState } from '../../workspace/planStore'
-import { FINDING_LABEL, STATUS_LABEL, analyzePlan, captureChip, repeatChip, stepStatus, useChip } from '../../workspace/reviewModel'
+import { FINDING_LABEL, STATUS_LABEL, analyzePlan, captureChip, repeatChip, stepStatus, valueUseChip } from '../../workspace/reviewModel'
 import { StepEditor } from './StepEditor'
 
 /** Bring the editor into view and put focus on its heading (used by findings and new steps). */
@@ -60,7 +60,7 @@ export function ReviewJourneys() {
             </div>
             <ul>
               {insight.uses.map((use, index) => <li key={index}>
-                {useChip(use)}{use.kind === 'dataset' && plan.data_file?.filename ? ' (' + plan.data_file.filename + ')' : ''}
+                {valueUseChip(use)}{use.kind === 'dataset' && plan.data_file?.filename ? ' (' + plan.data_file.filename + ')' : ''}
                 <small>{use.destination}</small>
               </li>)}
               {insight.captures.map(capture => <li key={capture.name}>

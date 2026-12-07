@@ -25,15 +25,15 @@ from perfagent.contracts.response_shape import response_shape
 from perfagent.importers.evidence import (
     MAX_HEADER_VALUE,
     HarCorrelator,
-    keep_correlations,
     har_response_json,
     json_fields,
-    openapi_response_evidence,
     json_response_schema,
-    resolve_shape_ref,
+    keep_correlations,
+    openapi_response_evidence,
     postman_captures,
     postman_saved_responses,
     resolve_ref,
+    resolve_shape_ref,
 )
 
 
@@ -62,15 +62,19 @@ class ImportedEndpoint:
     def request_details(self) -> dict:
         """The optional request fields, only when an importer set them."""
         details = {
-            "headers": self.headers, "secret_headers": self.secret_headers,
-            "query_params": self.query_params, "body_format": self.body_format,
-            "raw_body": self.raw_body, "content_type": self.content_type,
-            "files": self.files, "extract": self.extract, "assertions": self.assertions,
+            "headers": self.headers,
+            "secret_headers": self.secret_headers,
+            "query_params": self.query_params,
+            "body_format": self.body_format,
+            "raw_body": self.raw_body,
+            "content_type": self.content_type,
+            "files": self.files,
+            "extract": self.extract,
+            "assertions": self.assertions,
         }
         out = {key: value for key, value in details.items() if value}
         if self.secret_headers:
-            out["secret_headers_shown"] = {key: mask_secret(value)
-                                           for key, value in self.secret_headers.items()}
+            out["secret_headers_shown"] = {key: mask_secret(value) for key, value in self.secret_headers.items()}
         return out
 
 
@@ -130,6 +134,7 @@ _METHODS = {"get", "post", "put", "patch", "delete", "head", "options"}
 
 # ---------- format detection ----------
 
+
 def detect_format(filename: str, content: str) -> str:
     name = (filename or "").lower()
     if name.endswith(".har"):
@@ -161,9 +166,15 @@ def detect_format(filename: str, content: str) -> str:
 # ---------- OpenAPI / Swagger ----------
 
 _FORMAT_SAMPLES = {
-    "email": "user@example.com", "date-time": "2026-01-15T10:00:00Z", "date": "2026-01-15",
-    "time": "10:00:00", "uuid": "3fa85f64-5717-4562-b3fc-2c963f66afa6", "uri": "https://example.com",
-    "url": "https://example.com", "hostname": "example.com", "ipv4": "192.0.2.1",
+    "email": "user@example.com",
+    "date-time": "2026-01-15T10:00:00Z",
+    "date": "2026-01-15",
+    "time": "10:00:00",
+    "uuid": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+    "uri": "https://example.com",
+    "url": "https://example.com",
+    "hostname": "example.com",
+    "ipv4": "192.0.2.1",
     "phone": "+15550100",
 }
 _DIGITS = re.compile(r"^\^?(?:\[0-9\]|\\d)\{(\d+)(?:,\d*)?\}\$?$")
@@ -254,6 +265,7 @@ def _sample_from_schema(schema: dict, depth: int = 0, spec: dict | None = None) 
         return _string_sample(schema)
     return None
 
+
 def _load_spec(content: str) -> dict:
     """Parse an OpenAPI spec that may be JSON or YAML."""
     stripped = content.lstrip()
@@ -266,9 +278,7 @@ def _load_spec(content: str) -> dict:
     try:
         import yaml
     except ImportError as e:
-        raise ImportError_(
-            "this looks like YAML — install pyyaml (uv add pyyaml) or convert the spec to JSON"
-        ) from e
+        raise ImportError_("this looks like YAML — install pyyaml (uv add pyyaml) or convert the spec to JSON") from e
     try:
         data = yaml.safe_load(content)
     except yaml.YAMLError as e:
@@ -322,37 +332,43 @@ def parse_openapi(content: str) -> ImportResult:
             assertions = []
             successful = [code for code in statuses if 200 <= code < 300]
             responses = op.get("responses") or {}
-            schemas = [json_response_schema(spec, responses.get(str(code), responses.get(code)))
-                       for code in successful]
+            schemas = [json_response_schema(spec, responses.get(str(code), responses.get(code))) for code in successful]
             produces = op.get("produces", spec.get("produces"))
             if isinstance(produces, list) and "application/json" not in produces:
                 schemas = []
-            exact_success = (len(successful) == 1
-                             and not any(str(code).upper() == "2XX" for code in responses))
+            exact_success = len(successful) == 1 and not any(str(code).upper() == "2XX" for code in responses)
             if exact_success and schemas and schemas[0] is not None:
                 try:
                     shape = response_shape(schemas[0], lambda node: resolve_shape_ref(spec, node))
                     encoded = json.dumps(shape, ensure_ascii=True)
                     if len(encoded) > 24_000:
                         raise ValueError("The response schema is too large.")
-                    assertions = [{"kind": "status", "value": str(successful[0])},
-                                  {"kind": "json_shape", "value": encoded}]
+                    assertions = [
+                        {"kind": "status", "value": str(successful[0])},
+                        {"kind": "json_shape", "value": encoded},
+                    ]
                 except ValueError as error:
                     res.warnings.append(f"{method.upper()} {path}: {error} No response shape check added.")
             elif any(schema is not None for schema in schemas):
                 res.warnings.append(f"{method.upper()} {path}: Multiple success statuses. Review the response checks.")
-            res.endpoints.append(ImportedEndpoint(
-                method=method.upper(), path=path,
-                example_body=body,
-                description=str(op.get("summary") or op.get("operationId") or "")[:120],
-                expected_statuses=statuses, response_fields=fields, assertions=assertions,
-            ))
+            res.endpoints.append(
+                ImportedEndpoint(
+                    method=method.upper(),
+                    path=path,
+                    example_body=body,
+                    description=str(op.get("summary") or op.get("operationId") or "")[:120],
+                    expected_statuses=statuses,
+                    response_fields=fields,
+                    assertions=assertions,
+                )
+            )
     if not res.endpoints:
         raise ImportError_("no operations found in the OpenAPI spec")
     return res
 
 
 # ---------- Postman collection ----------
+
 
 def _postman_url_path(url) -> str:
     """Postman url may be a string or an object with 'path' list / 'raw'."""
@@ -386,7 +402,7 @@ def parse_postman(content: str) -> ImportResult:
         for it in items or []:
             if not isinstance(it, dict):
                 continue
-            if "item" in it:          # folder
+            if "item" in it:  # folder
                 walk(it["item"])
                 continue
             req = it.get("request")
@@ -407,11 +423,16 @@ def parse_postman(content: str) -> ImportResult:
                 except json.JSONDecodeError:
                     pass
             statuses, fields = postman_saved_responses(it)
-            res.endpoints.append(ImportedEndpoint(
-                method=method, path=path, example_body=body,
-                description=str(it.get("name", ""))[:120],
-                expected_statuses=statuses, response_fields=fields,
-            ))
+            res.endpoints.append(
+                ImportedEndpoint(
+                    method=method,
+                    path=path,
+                    example_body=body,
+                    description=str(it.get("name", ""))[:120],
+                    expected_statuses=statuses,
+                    response_fields=fields,
+                )
+            )
             captures.append(postman_captures(it))
             headers.append([h for h in req.get("header") or [] if isinstance(h, dict) and not h.get("disabled")])
 
@@ -424,7 +445,8 @@ def parse_postman(content: str) -> ImportResult:
     if dropped:
         res.warnings.append(
             f"{dropped} saved variable use(s) were left as they are because a request can carry at most "
-            "20 captured values. Check those requests in Review.")
+            "20 captured values. Check those requests in Review."
+        )
     return res
 
 
@@ -445,8 +467,7 @@ def _replace_in_body(value, old: str, new):
     return value
 
 
-def _postman_evidence(endpoints: list[ImportedEndpoint], captures: list[list[dict]],
-                      headers: list[list[dict]]) -> int:
+def _postman_evidence(endpoints: list[ImportedEndpoint], captures: list[list[dict]], headers: list[list[dict]]) -> int:
     """Call counts, and variables a test script saves that later requests use.
 
     A ``{{var}}`` that a captured variable fills becomes ``${var}`` in the path and body,
@@ -467,8 +488,13 @@ def _postman_evidence(endpoints: list[ImportedEndpoint], captures: list[list[dic
         body_text = json.dumps(endpoint.example_body) if endpoint.example_body is not None else ""
         for var, (producer, capture) in saved.items():
             pattern = re.compile(_POSTMAN_VAR % re.escape(var))
-            link = {"var": var, "from_method": producer.method, "from_path": producer.path,
-                    "source": capture["source"], "source_path": capture["source_path"]}
+            link = {
+                "var": var,
+                "from_method": producer.method,
+                "from_path": producer.path,
+                "source": capture["source"],
+                "source_path": capture["source_path"],
+            }
             if pattern.search(endpoint.path):
                 endpoint.correlations.append({**link, "used_in": "path", "field": ""})
             if pattern.search(body_text):
@@ -479,8 +505,9 @@ def _postman_evidence(endpoints: list[ImportedEndpoint], captures: list[list[dic
                     key = str(header.get("key", ""))
                     header_value = pattern.sub("${" + var + "}", value)
                     if key and len(key) <= 200 and len(header_value) <= MAX_HEADER_VALUE:
-                        endpoint.correlations.append({**link, "used_in": "header", "field": key,
-                                                      "header_value": header_value})
+                        endpoint.correlations.append(
+                            {**link, "used_in": "header", "field": key, "header_value": header_value}
+                        )
         endpoint.correlations, extra = keep_correlations(endpoint.correlations)
         dropped += len(extra)
         for link in endpoint.correlations:
@@ -565,9 +592,13 @@ def parse_har(content: str) -> ImportResult:
             endpoint.response_fields = json_fields(payload)
         for link in links:
             if link["from_method"] == method and link["from_path"] == path:
-                continue                      # a request cannot capture its own input
-            if not any(existing["var"] == link["var"] and existing["used_in"] == link["used_in"]
-                       and existing["field"] == link["field"] for existing in endpoint.correlations):
+                continue  # a request cannot capture its own input
+            if not any(
+                existing["var"] == link["var"]
+                and existing["used_in"] == link["used_in"]
+                and existing["field"] == link["field"]
+                for existing in endpoint.correlations
+            ):
                 endpoint.correlations.append(link)
             elif link["used_in"] == "body" and endpoint.example_body is not body:
                 pass  # this call's body is not the example; nothing to restore later
@@ -585,8 +616,9 @@ def parse_har(content: str) -> ImportResult:
             dropped += 1
             placeholder = "${" + link["var"] + "}"
             if link["used_in"] == "path":
-                endpoint.path = "/".join(str(link["_value"]) if seg == placeholder else seg
-                                         for seg in endpoint.path.split("/"))
+                endpoint.path = "/".join(
+                    str(link["_value"]) if seg == placeholder else seg for seg in endpoint.path.split("/")
+                )
             elif link["used_in"] == "body" and endpoint.example_body is not None:
                 endpoint.example_body = _replace_in_body(endpoint.example_body, placeholder, link["_value"])
         for link in endpoint.correlations:
@@ -594,16 +626,19 @@ def parse_har(content: str) -> ImportResult:
     if dropped:
         res.warnings.append(
             f"{dropped} reused value(s) were kept as recorded because a request can carry at most "
-            "20 captured values. Check those requests in Review.")
+            "20 captured values. Check those requests in Review."
+        )
     linked = sum(len(e.correlations) for e in res.endpoints)
     if linked:
         res.warnings.append(
             f"Found {linked} value(s) that a response returned and a later request sent; they are "
-            "now placeholders that the plan captures from the earlier response. Check them in Review.")
+            "now placeholders that the plan captures from the earlier response. Check them in Review."
+        )
     return res
 
 
 # ---------- dispatch ----------
+
 
 def import_endpoints(filename: str, content: str, fmt: str | None = None) -> ImportResult:
     """Parse endpoints from content. Format auto-detected unless given."""
@@ -620,9 +655,11 @@ def import_endpoints(filename: str, content: str, fmt: str | None = None) -> Imp
         return parse_har(content)
     if fmt == "curl":
         from perfagent.importers.curl import parse_curl
+
         return parse_curl(content)
     if fmt == "jmeter":
         from perfagent.importers.jmeter import parse_jmeter
+
         return parse_jmeter(content)
     raise ImportError_(
         "could not detect format — expected OpenAPI JSON, a Postman collection, a .har file, "

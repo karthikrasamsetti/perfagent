@@ -35,20 +35,20 @@ from perfagent.contracts.load_model import LoadModel
 from perfagent.data.filenames import safe_runner_data_filename
 from perfagent.generator import render
 from perfagent.guardrails.redaction import redact_text, restore
+from perfagent.observability.hooks import on_aggregator_snapshot, on_k6_point
+from perfagent.observability.metrics import MetricsSink
 from perfagent.runner.admission import admission_checks, https_origin
 from perfagent.runner.docker_worker import docker_worker
 from perfagent.runner.k6_binary import K6Unavailable, ensure_k6, find_k6, k6_ready_or_provisionable
 from perfagent.runner.managed_egress import ManagedEgress
 from perfagent.runner.process_environment import k6_process_environment
-from perfagent.observability.hooks import on_aggregator_snapshot, on_k6_point
-from perfagent.observability.metrics import MetricsSink
 from perfagent.runner.worker_protocol import WORKER_SUMMARY_TYPE
 from perfagent.stats import Aggregator
 
 # k6's exit code when the script itself calls exec.test.abort().
 _K6_SCRIPT_ABORTED = 108
 
-_MAX_LOG_LINES = 1000   # keep the log buffer bounded
+_MAX_LOG_LINES = 1000  # keep the log buffer bounded
 
 
 @dataclass(frozen=True)
@@ -163,8 +163,12 @@ def start_run(
     if managed:
         model = LoadModel.model_validate_json(load_model_json)
         checks = admission_checks(
-            model, run.metadata, list(managed.approved_origins), max_vus=managed.max_vus,
-            max_seconds=managed.max_seconds, max_requests_per_second=managed.max_rps,
+            model,
+            run.metadata,
+            list(managed.approved_origins),
+            max_vus=managed.max_vus,
+            max_seconds=managed.max_seconds,
+            max_requests_per_second=managed.max_rps,
         )
         if tool != "k6" or model.target_base_url != target or not all(check["ok"] for check in checks):
             raise ValueError("The frozen managed workload is outside the approved execution policy.")
@@ -173,9 +177,7 @@ def start_run(
         run._managed = managed
         run.metadata["execution_transport"] = "managed_broker"
         fingerprint = run.metadata.get("workload_version") or load_model_json + content + data_content
-        run.metadata["workload_version"] = hashlib.sha256(
-            ("managed-broker-v1:" + fingerprint).encode()
-        ).hexdigest()
+        run.metadata["workload_version"] = hashlib.sha256(("managed-broker-v1:" + fingerprint).encode()).hexdigest()
     if tool != "k6":
         run.status = "error"
         run.message = f"live run is only implemented for k6 (got {tool!r})"
@@ -194,7 +196,9 @@ def start_run(
         _RUNS[run_id] = run
 
     thread = threading.Thread(
-        target=_run_with_limits, args=(run, content, settings.perfagent_max_run_seconds, on_complete, on_checkpoint), daemon=True
+        target=_run_with_limits,
+        args=(run, content, settings.perfagent_max_run_seconds, on_complete, on_checkpoint),
+        daemon=True,
     )
     try:
         thread.start()
@@ -207,12 +211,15 @@ def start_run(
 
 
 def _run_with_limits(
-    run: RunState, content: str, max_seconds: int,
+    run: RunState,
+    content: str,
+    max_seconds: int,
     on_complete: Callable[[str], None] | None,
     on_checkpoint: Callable[[RunState], None] | None,
 ) -> None:
     done = threading.Event()
     if on_checkpoint is not None:
+
         def checkpoint():
             while not done.wait(5):
                 on_checkpoint(run)
@@ -336,8 +343,17 @@ def _run_worker(run: RunState, content: str, max_seconds: int) -> None:
 
     # k6 --out json=- streams one JSON object per line to stdout.
     summary_path = Path(tmpdir) / "perfagent-summary.json"
-    cmd = [k6_path, "run", "--address=", "--out", "json=-", "--quiet", "--summary-export",
-           str(summary_path), str(script_path)]
+    cmd = [
+        k6_path,
+        "run",
+        "--address=",
+        "--out",
+        "json=-",
+        "--quiet",
+        "--summary-export",
+        str(summary_path),
+        str(script_path),
+    ]
 
     try:
         run.run_start_ts = time.time()
@@ -346,8 +362,8 @@ def _run_worker(run: RunState, content: str, max_seconds: int) -> None:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            encoding="utf-8",      # k6 prints Unicode (█ ✓ µ); decode as UTF-8, not the
-            errors="replace",      # OS default (cp1252 on Windows) which garbles them
+            encoding="utf-8",  # k6 prints Unicode (█ ✓ µ); decode as UTF-8, not the
+            errors="replace",  # OS default (cp1252 on Windows) which garbles them
             bufsize=1,
             cwd=tmpdir,
             env=k6_process_environment(tmpdir, oauth_client_secret=run._oauth_client_secret),
@@ -375,14 +391,23 @@ def _run_managed_worker(run: RunState, content: str, policy: ManagedWorkerOption
     if rate is None:
         raise ValueError("Managed workloads require a request-rate target.")
     broker = ManagedEgress(
-        origin, policy.pinned_address, max_rps=rate, max_active=clients, max_seconds=seconds,
+        origin,
+        policy.pinned_address,
+        max_rps=rate,
+        max_active=clients,
+        max_seconds=seconds,
     )
     run._stop_egress = broker.close
     try:
         with worker_bridge(broker, max_clients=clients) as bridge:
             with docker_worker(
-                policy.image, bridge, content, max_seconds=seconds, max_clients=clients,
-                data_filename=run.data_filename, data_content=run.data_content,
+                policy.image,
+                bridge,
+                content,
+                max_seconds=seconds,
+                max_clients=clients,
+                data_filename=run.data_filename,
+                data_content=run.data_content,
             ) as process:
                 run.run_start_ts = time.time()
                 status = _collect_run(run, process, seconds)
@@ -393,7 +418,10 @@ def _run_managed_worker(run: RunState, content: str, policy: ManagedWorkerOption
 
 
 def _collect_run(
-    run: RunState, proc: subprocess.Popen, max_seconds: int, summary_path: Path | None = None,
+    run: RunState,
+    proc: subprocess.Popen,
+    max_seconds: int,
+    summary_path: Path | None = None,
 ) -> str:
     run._proc = proc
     run.status = "running"
@@ -410,8 +438,10 @@ def _collect_run(
     sink = None
     if not run._managed:
         sink = MetricsSink(
-            scenario="all", environment=run.metadata.get("environment") or "unspecified",
-            load_tool=run.tool, run_id=run.run_id,
+            scenario="all",
+            environment=run.metadata.get("environment") or "unspecified",
+            load_tool=run.tool,
+            run_id=run.run_id,
         )
         sink.mark_active()
     try:
@@ -444,8 +474,9 @@ def _collect_run(
         reason = next((ln for ln in reversed(run.logs) if "Data file exhausted" in ln), "")
         run.message = (
             "The test stopped early: the data file ran out of rows (each row is "
-            "used once). Add rows, or let rows repeat." if reason else
-            "The script stopped the test early. See the run logs for the reason."
+            "used once). Add rows, or let rows repeat."
+            if reason
+            else "The script stopped the test early. See the run logs for the reason."
         )
     else:
         status = "error"
@@ -490,26 +521,35 @@ def _stream_metrics(run: RunState, proc: subprocess.Popen, sink: MetricsSink | N
             run.snapshot = run._agg.snapshot()
             if sink:
                 on_aggregator_snapshot(sink, run.snapshot)
-            run.samples.append({"t": round(now - stream_start, 2),
-                                "rps": run.snapshot.get("rps", 0),
-                                "p95": run.snapshot.get("latency", {}).get("p95_ms"),
-                                "active_vus": run.snapshot.get("active_vus"),
-                                "err": run.snapshot.get("error_rate", 0) * 100,
-                                "dropped_iterations": run.snapshot.get("dropped_iterations"),
-                                # Running totals and a latency window let reports split the run by stage.
-                                "requests": run.snapshot.get("requests"),
-                                "failed": run.snapshot.get("failed"),
-                                "throttled": run._agg.throttled})
+            run.samples.append(
+                {
+                    "t": round(now - stream_start, 2),
+                    "rps": run.snapshot.get("rps", 0),
+                    "p95": run.snapshot.get("latency", {}).get("p95_ms"),
+                    "active_vus": run.snapshot.get("active_vus"),
+                    "err": run.snapshot.get("error_rate", 0) * 100,
+                    "dropped_iterations": run.snapshot.get("dropped_iterations"),
+                    # Running totals and a latency window let reports split the run by stage.
+                    "requests": run.snapshot.get("requests"),
+                    "failed": run.snapshot.get("failed"),
+                    "throttled": run._agg.throttled,
+                }
+            )
             window = run._agg.latency_window(window_seconds)
             if window:
                 run.samples[-1]["window"] = window
             if len(run.samples) > 1200:
-                first_drop = next((index for index, sample in enumerate(run.samples)
-                                   if sample.get("dropped_iterations")), None)
-                first_limited = next((index for index, sample in enumerate(run.samples)
-                                      if sample.get("throttled")), None)
+                first_drop = next(
+                    (index for index, sample in enumerate(run.samples) if sample.get("dropped_iterations")), None
+                )
+                first_limited = next(
+                    (index for index, sample in enumerate(run.samples) if sample.get("throttled")), None
+                )
                 # Planned runs record about 200 latency windows; keep each one while that holds.
                 keep_windows = sum("window" in sample for sample in run.samples) <= 400
-                run.samples = [sample for index, sample in enumerate(run.samples)
-                               if index % 2 == 0 or index in (first_drop, first_limited) or keep_windows and "window" in sample]
+                run.samples = [
+                    sample
+                    for index, sample in enumerate(run.samples)
+                    if index % 2 == 0 or index in (first_drop, first_limited) or keep_windows and "window" in sample
+                ]
             last_snapshot = now

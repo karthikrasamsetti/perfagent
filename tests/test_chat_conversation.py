@@ -41,10 +41,8 @@ from perfagent.guardrails import GuardedProvider
 def _canned_model() -> LoadModel:
     return LoadModel(
         target_base_url="http://placeholder",
-        scenarios=[Scenario(name="login", weight=1.0,
-                            steps=[Step(name="login", method="POST", path="/login")])],
-        load_profile=LoadProfile(type=LoadProfileType.RAMP,
-                                 stages=[Stage(duration_seconds=60, target_users=10)]),
+        scenarios=[Scenario(name="login", weight=1.0, steps=[Step(name="login", method="POST", path="/login")])],
+        load_profile=LoadProfile(type=LoadProfileType.RAMP, stages=[Stage(duration_seconds=60, target_users=10)]),
     )
 
 
@@ -56,7 +54,7 @@ class ScriptedProvider:
 
     def __init__(self, turns=None):
         self.turns = list(turns or [])
-        self.prompts: list[str] = []        # user prompts as the LLM would see them
+        self.prompts: list[str] = []  # user prompts as the LLM would see them
         self.plan_calls = 0
         self.fail_plan = False
 
@@ -83,6 +81,7 @@ def _make_engine(db_url):
     from sqlalchemy import create_engine
 
     from perfagent.db.models import Base
+
     eng = create_engine(db_url)
     Base.metadata.create_all(eng)
     return eng
@@ -101,8 +100,7 @@ def temp_db(tmp_path, monkeypatch):
 
 
 def _service(provider, **settings_over) -> ChatService:
-    return ChatService(lambda: provider, settings=_settings(**settings_over),
-                       retry_delay_seconds=0)
+    return ChatService(lambda: provider, settings=_settings(**settings_over), retry_delay_seconds=0)
 
 
 LOGIN = ChatEndpoint(method="POST", path="/login", example_body={"user": "demo"})
@@ -112,8 +110,9 @@ LOGIN = ChatEndpoint(method="POST", path="/login", example_body={"user": "demo"}
 
 
 def test_merge_keeps_what_the_model_did_not_restate():
-    prev = ChatIntent(target_base_url="https://shop.test", goal="login test",
-                      endpoints=[LOGIN], max_users=50, duration_seconds=120)
+    prev = ChatIntent(
+        target_base_url="https://shop.test", goal="login test", endpoints=[LOGIN], max_users=50, duration_seconds=120
+    )
     merged = merge_intent(prev, ChatIntent(max_users=200))
     assert merged.target_base_url == "https://shop.test"
     assert merged.goal == "login test"
@@ -129,19 +128,22 @@ def test_merge_replaces_endpoint_list_so_removal_works():
 
 
 def test_merge_normalises_paths_and_drops_duplicates():
-    merged = merge_intent(ChatIntent(), ChatIntent(endpoints=[
-        ChatEndpoint(path="products"),
-        ChatEndpoint(path="https://shop.test/products"),
-        ChatEndpoint(method="POST", path="/products"),
-    ]))
-    assert [(e.method.value, e.path) for e in merged.endpoints] == [
-        ("GET", "/products"), ("POST", "/products")]
+    merged = merge_intent(
+        ChatIntent(),
+        ChatIntent(
+            endpoints=[
+                ChatEndpoint(path="products"),
+                ChatEndpoint(path="https://shop.test/products"),
+                ChatEndpoint(method="POST", path="/products"),
+            ]
+        ),
+    )
+    assert [(e.method.value, e.path) for e in merged.endpoints] == [("GET", "/products"), ("POST", "/products")]
 
 
 def test_merge_ignores_a_target_that_is_not_a_url():
     prev = ChatIntent(target_base_url="https://shop.test")
-    assert merge_intent(prev, ChatIntent(target_base_url="staging")).target_base_url \
-        == "https://shop.test"
+    assert merge_intent(prev, ChatIntent(target_base_url="staging")).target_base_url == "https://shop.test"
     assert merge_intent(ChatIntent(), ChatIntent(target_base_url="staging")).target_base_url == ""
 
 
@@ -150,8 +152,7 @@ def test_assess_is_decided_by_code():
     assert r.missing == ["target", "endpoints"] and not r.ready
     r = assess(ChatIntent(target_base_url="https://shop.test", endpoints=[LOGIN]))
     assert r.ready and r.assumed == {"max_users": True, "duration_seconds": True}
-    r = assess(ChatIntent(target_base_url="https://shop.test", endpoints=[LOGIN],
-                          max_users=10, duration_seconds=30))
+    r = assess(ChatIntent(target_base_url="https://shop.test", endpoints=[LOGIN], max_users=10, duration_seconds=30))
     assert r.assumed == {"max_users": False, "duration_seconds": False}
 
 
@@ -159,25 +160,25 @@ def test_turn_prompt_carries_draft_history_and_latest_message():
     p = build_turn_prompt(
         intent=ChatIntent(target_base_url="https://shop.test"),
         missing=["endpoints"],
-        history=[{"role": "user", "content": "hello"},
-                 {"role": "assistant", "content": "which endpoints?"}],
+        history=[{"role": "user", "content": "hello"}, {"role": "assistant", "content": "which endpoints?"}],
         message="POST /login",
         collection_text="x" * 20000,
     )
     assert "https://shop.test" in p and "at least one endpoint" in p
     assert "assistant: which endpoints?" in p and "POST /login" in p
-    assert p.count("x") <= 8000 + 50        # the pasted collection is bounded
+    assert p.count("x") <= 8000 + 50  # the pasted collection is bounded
 
 
 # ------------------------------------------------------------- graph flow ----
 
 
 def test_conversation_collects_then_builds(temp_db):
-    provider = ScriptedProvider([
-        ChatTurn(reply="Which URL?", intent=ChatIntent(goal="login test", endpoints=[LOGIN])),
-        ChatTurn(reply="Got it.", intent=ChatIntent(target_base_url="https://shop.test",
-                                                    max_users=50)),
-    ])
+    provider = ScriptedProvider(
+        [
+            ChatTurn(reply="Which URL?", intent=ChatIntent(goal="login test", endpoints=[LOGIN])),
+            ChatTurn(reply="Got it.", intent=ChatIntent(target_base_url="https://shop.test", max_users=50)),
+        ]
+    )
     svc = _service(provider)
 
     v = svc.start("load test the login endpoint")
@@ -189,30 +190,31 @@ def test_conversation_collects_then_builds(temp_db):
     assert v["status"] == "ready" and v["ready"] and v["missing"] == []
     assert v["draft"]["max_users"] == 50
     assert v["draft"]["duration_seconds"] == 60 and v["draft"]["assumed"]["duration_seconds"]
-    assert v["draft"]["endpoints"][0]["path"] == "/login"     # carried over from turn 1
-    assert provider.plan_calls == 0                            # nothing built yet
+    assert v["draft"]["endpoints"][0]["path"] == "/login"  # carried over from turn 1
+    assert provider.plan_calls == 0  # nothing built yet
 
     v = svc.build(v["session_id"])
     assert v["status"] == "planned" and v["plan_current"]
     plan = v["plan"]
-    assert plan["load_model"]["target_base_url"] == "https://shop.test"   # forced by code
+    assert plan["load_model"]["target_base_url"] == "https://shop.test"  # forced by code
     assert plan["plan_id"] and "evaluation" in plan and "guardrail" in plan
     assert v["messages"][-1]["kind"] == "plan"
 
     # the plan is saved like any other, ready for the Review step
     from perfagent.db import PlanRow, get_session
+
     with get_session() as s:
         assert s.get(PlanRow, plan["plan_id"]) is not None
 
 
 def test_go_ahead_in_chat_builds_only_when_ready(temp_db):
-    provider = ScriptedProvider([
-        # asks to build, but the target is missing -> must NOT build
-        ChatTurn(reply="Need the URL first.", intent=ChatIntent(endpoints=[LOGIN]),
-                 wants_plan=True),
-        ChatTurn(reply="Building.", intent=ChatIntent(target_base_url="https://shop.test"),
-                 wants_plan=True),
-    ])
+    provider = ScriptedProvider(
+        [
+            # asks to build, but the target is missing -> must NOT build
+            ChatTurn(reply="Need the URL first.", intent=ChatIntent(endpoints=[LOGIN]), wants_plan=True),
+            ChatTurn(reply="Building.", intent=ChatIntent(target_base_url="https://shop.test"), wants_plan=True),
+        ]
+    )
     svc = _service(provider)
     v = svc.start("test login, go ahead")
     assert v["status"] == "collecting" and provider.plan_calls == 0
@@ -229,12 +231,13 @@ def test_build_refused_while_essentials_missing(temp_db):
 
 
 def test_changing_the_draft_marks_the_plan_stale(temp_db):
-    provider = ScriptedProvider([
-        ChatTurn(reply="ok", intent=ChatIntent(target_base_url="https://shop.test",
-                                               endpoints=[LOGIN])),
-        ChatTurn(reply="200 users now.", intent=ChatIntent(max_users=200)),
-        ChatTurn(reply="Nothing changed."),
-    ])
+    provider = ScriptedProvider(
+        [
+            ChatTurn(reply="ok", intent=ChatIntent(target_base_url="https://shop.test", endpoints=[LOGIN])),
+            ChatTurn(reply="200 users now.", intent=ChatIntent(max_users=200)),
+            ChatTurn(reply="Nothing changed."),
+        ]
+    )
     svc = _service(provider)
     sid = svc.start("login at https://shop.test")["session_id"]
     assert svc.build(sid)["status"] == "planned"
@@ -247,34 +250,38 @@ def test_changing_the_draft_marks_the_plan_stale(temp_db):
 
 
 def test_llm_failure_is_recovered_inside_the_conversation(temp_db):
-    provider = ScriptedProvider([
-        RuntimeError("boom"), RuntimeError("boom again"),     # both attempts of turn 1
-        ChatTurn(reply="ok", intent=ChatIntent(target_base_url="https://shop.test",
-                                               endpoints=[LOGIN])),
-    ])
+    provider = ScriptedProvider(
+        [
+            RuntimeError("boom"),
+            RuntimeError("boom again"),  # both attempts of turn 1
+            ChatTurn(reply="ok", intent=ChatIntent(target_base_url="https://shop.test", endpoints=[LOGIN])),
+        ]
+    )
     svc = _service(provider)
     v = svc.start("login at https://shop.test")
     assert v["messages"][-1]["kind"] == "error" and "boom" in v["error"]
     assert v["status"] == "collecting"
-    v = svc.send(v["session_id"], "login at https://shop.test")       # just try again
+    v = svc.send(v["session_id"], "login at https://shop.test")  # just try again
     assert v["status"] == "ready" and v["error"] == ""
 
 
 def test_transient_llm_failure_is_retried_once(temp_db):
-    provider = ScriptedProvider([
-        RuntimeError("blip"),
-        ChatTurn(reply="ok", intent=ChatIntent(target_base_url="https://shop.test",
-                                               endpoints=[LOGIN])),
-    ])
+    provider = ScriptedProvider(
+        [
+            RuntimeError("blip"),
+            ChatTurn(reply="ok", intent=ChatIntent(target_base_url="https://shop.test", endpoints=[LOGIN])),
+        ]
+    )
     v = _service(provider).start("login at https://shop.test")
     assert v["status"] == "ready" and v["error"] == ""
 
 
 def test_plan_failure_keeps_the_draft(temp_db):
-    provider = ScriptedProvider([
-        ChatTurn(reply="ok", intent=ChatIntent(target_base_url="https://shop.test",
-                                               endpoints=[LOGIN])),
-    ])
+    provider = ScriptedProvider(
+        [
+            ChatTurn(reply="ok", intent=ChatIntent(target_base_url="https://shop.test", endpoints=[LOGIN])),
+        ]
+    )
     svc = _service(provider)
     sid = svc.start("login at https://shop.test")["session_id"]
     provider.fail_plan = True
@@ -326,14 +333,16 @@ def test_history_window_bounds_the_prompt(temp_db):
 
 
 def test_secrets_never_reach_the_llm_or_the_checkpoint(temp_db):
-    inner = ScriptedProvider([
-        ChatTurn(reply="ok", intent=ChatIntent(target_base_url="http://<HOST_1>",
-                                               endpoints=[LOGIN])),
-    ])
-    svc = ChatService(lambda: GuardedProvider(inner), settings=_settings(),
-                      retry_delay_seconds=0)
-    v = svc.start("login at http://10.0.0.5:8000 with password: hunter2 for bob@corp.com",
-                  collection_text='{"token": "abcdefghijklmnop"}')
+    inner = ScriptedProvider(
+        [
+            ChatTurn(reply="ok", intent=ChatIntent(target_base_url="http://<HOST_1>", endpoints=[LOGIN])),
+        ]
+    )
+    svc = ChatService(lambda: GuardedProvider(inner), settings=_settings(), retry_delay_seconds=0)
+    v = svc.start(
+        "login at http://10.0.0.5:8000 with password: hunter2 for bob@corp.com",
+        collection_text='{"token": "abcdefghijklmnop"}',
+    )
 
     sent = "\n".join(inner.prompts)
     for secret in ("hunter2", "bob@corp.com", "abcdefghijklmnop", "10.0.0.5"):
@@ -348,10 +357,19 @@ def test_secrets_never_reach_the_llm_or_the_checkpoint(temp_db):
 
 
 def test_masked_body_values_are_flagged(temp_db):
-    provider = ScriptedProvider([ChatTurn(reply="ok", intent=ChatIntent(
-        target_base_url="https://shop.test",
-        endpoints=[ChatEndpoint(method="POST", path="/login",
-                                example_body={"password": "<FIELD_REDACTED>"})]))])
+    provider = ScriptedProvider(
+        [
+            ChatTurn(
+                reply="ok",
+                intent=ChatIntent(
+                    target_base_url="https://shop.test",
+                    endpoints=[
+                        ChatEndpoint(method="POST", path="/login", example_body={"password": "<FIELD_REDACTED>"})
+                    ],
+                ),
+            )
+        ]
+    )
     v = _service(provider).start("login with password: hunter2")
     assert v["draft"]["secrets_masked"] is True
 
@@ -361,13 +379,15 @@ def test_masked_body_values_are_flagged(temp_db):
 
 def test_conversation_survives_a_restart(temp_db):
     db = str(temp_db / "chat.db")
-    turns = [ChatTurn(reply="Which URL?", intent=ChatIntent(endpoints=[LOGIN])),
-             ChatTurn(reply="ok", intent=ChatIntent(target_base_url="https://shop.test"))]
+    turns = [
+        ChatTurn(reply="Which URL?", intent=ChatIntent(endpoints=[LOGIN])),
+        ChatTurn(reply="ok", intent=ChatIntent(target_base_url="https://shop.test")),
+    ]
     provider = ScriptedProvider(turns)
 
     first = _service(provider, chat_checkpoint_db=db)
     sid = first.start("test login")["session_id"]
-    first.close()                                    # "restart"
+    first.close()  # "restart"
 
     second = _service(provider, chat_checkpoint_db=db)
     try:
@@ -398,17 +418,21 @@ def client(temp_db, monkeypatch):
     settings = _settings()
     monkeypatch.setattr(config, "get_settings", lambda: settings)
     monkeypatch.setattr(chat_routes, "get_settings", lambda: settings)
-    provider = ScriptedProvider([
-        ChatTurn(reply="Which URL?", intent=ChatIntent(endpoints=[LOGIN])),
-        ChatTurn(reply="ok", intent=ChatIntent(target_base_url="https://shop.test")),
-    ])
+    provider = ScriptedProvider(
+        [
+            ChatTurn(reply="Which URL?", intent=ChatIntent(endpoints=[LOGIN])),
+            ChatTurn(reply="ok", intent=ChatIntent(target_base_url="https://shop.test")),
+        ]
+    )
     monkeypatch.setattr(chat_routes, "_provider", lambda: provider)
     monkeypatch.setattr(
-        chat_routes, "get_service",
-        _cached(lambda: ChatService(lambda: chat_routes._provider(), settings=settings,
-                                    retry_delay_seconds=0)))
+        chat_routes,
+        "get_service",
+        _cached(lambda: ChatService(lambda: chat_routes._provider(), settings=settings, retry_delay_seconds=0)),
+    )
 
     from fastapi.testclient import TestClient
+
     c = TestClient(appmod.app)
     c.settings = settings
     yield c
@@ -422,6 +446,7 @@ def _cached(factory):
         if "svc" not in box:
             box["svc"] = factory()
         return box["svc"]
+
     return get
 
 
@@ -436,8 +461,7 @@ def test_api_full_flow(client):
 
     assert client.post(f"/api/chat/sessions/{sid}/build").status_code == 409
 
-    v = client.post(f"/api/chat/sessions/{sid}/messages",
-                    json={"message": "https://shop.test"}).json()
+    v = client.post(f"/api/chat/sessions/{sid}/messages", json={"message": "https://shop.test"}).json()
     assert v["status"] == "ready"
 
     v = client.post(f"/api/chat/sessions/{sid}/build").json()
@@ -465,27 +489,27 @@ def test_api_full_flow(client):
 
 
 def test_api_conversation_stays_in_named_project(client):
-    a = client.post('/api/projects', json={'name': 'Commerce'}).json()['project_id']
-    b = client.post('/api/projects', json={'name': 'Payments'}).json()['project_id']
-    response = client.post('/api/chat/sessions', json={
-        'message': 'test login', 'project_id': a, 'test_name': 'Login journey'})
+    a = client.post("/api/projects", json={"name": "Commerce"}).json()["project_id"]
+    b = client.post("/api/projects", json={"name": "Payments"}).json()["project_id"]
+    response = client.post(
+        "/api/chat/sessions", json={"message": "test login", "project_id": a, "test_name": "Login journey"}
+    )
     assert response.status_code == 200, response.text
-    sid = response.json()['session_id']
-    assert client.get('/api/chat/sessions?project_id='+b).json()['sessions'] == []
-    assert client.get('/api/chat/sessions?project_id='+a).json()['sessions'][0]['session_id'] == sid
-    client.post(f'/api/chat/sessions/{sid}/messages', json={'message': 'https://shop.test'})
-    view = client.post(f'/api/chat/sessions/{sid}/build').json()
-    plan_id = view['plan']['plan_id']
-    assert view['plan']['load_model']['test_name'] == 'Login journey'
-    saved = client.get('/api/plans/'+plan_id).json()
-    assert saved['project_id'] == a and saved['load_model']['test_name'] == 'Login journey'
+    sid = response.json()["session_id"]
+    assert client.get("/api/chat/sessions?project_id=" + b).json()["sessions"] == []
+    assert client.get("/api/chat/sessions?project_id=" + a).json()["sessions"][0]["session_id"] == sid
+    client.post(f"/api/chat/sessions/{sid}/messages", json={"message": "https://shop.test"})
+    view = client.post(f"/api/chat/sessions/{sid}/build").json()
+    plan_id = view["plan"]["plan_id"]
+    assert view["plan"]["load_model"]["test_name"] == "Login journey"
+    saved = client.get("/api/plans/" + plan_id).json()
+    assert saved["project_id"] == a and saved["load_model"]["test_name"] == "Login journey"
 
 
 def test_api_errors(client):
     assert client.post("/api/chat/sessions", json={"message": "  "}).status_code == 400
     assert client.get("/api/chat/sessions/nope").status_code == 404
-    assert client.post("/api/chat/sessions/nope/messages",
-                       json={"message": "hi"}).status_code == 404
+    assert client.post("/api/chat/sessions/nope/messages", json={"message": "hi"}).status_code == 404
     assert client.post("/api/chat/sessions/nope/build").status_code == 404
     assert client.delete("/api/chat/sessions/nope").status_code == 404
 

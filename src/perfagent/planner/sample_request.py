@@ -73,9 +73,7 @@ def sample_request(inputs, request, rows, configured_target: str) -> dict:
         "request_preview": {
             "method": inputs.method,
             "path": inputs.path,
-            "body": _masked_structure(body, include_sensitive_keys=True)
-            if inputs.method == "POST"
-            else None,
+            "body": _masked_structure(body, include_sensitive_keys=True) if inputs.method == "POST" else None,
         },
         "response_preview": response_preview,
         "response_fields": fields,
@@ -97,9 +95,7 @@ def _masked_structure(body, *, include_sensitive_keys=False):
             for key, child in value.items():
                 if remaining <= 0:
                     break
-                if _SAFE_SEGMENT.fullmatch(key) and (
-                    include_sensitive_keys or not _SENSITIVE_SEGMENT.search(key)
-                ):
+                if _SAFE_SEGMENT.fullmatch(key) and (include_sensitive_keys or not _SENSITIVE_SEGMENT.search(key)):
                     preview[key] = visit(child, depth + 1)
             return preview
         if isinstance(value, list):

@@ -14,16 +14,15 @@ still missing, and (once built) the plan in the shape the Review step already us
 
 from __future__ import annotations
 
+import json
 import threading
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-import json
-from perfagent.api.projects import require_project
-from perfagent.db import get_session, PlanRow, ChatSessionRow
 
 from perfagent import audit
 from perfagent.api.docs import doc
+from perfagent.api.projects import require_project
 from perfagent.chat import (
     ChatService,
     EmptyMessage,
@@ -34,6 +33,7 @@ from perfagent.chat import (
     TurnLimitReached,
 )
 from perfagent.config import get_settings
+from perfagent.db import ChatSessionRow, PlanRow, get_session
 from perfagent.providers import build_provider
 
 router = APIRouter()
@@ -105,7 +105,9 @@ def _project_view(view):
                     plan.load_model_json = json.dumps(model)
                     s.commit()
                 view["plan"]["load_model"] = model
-                view["plan"]["review_sources"] = json.loads(plan.review_sources_json) if plan.review_sources_json else None
+                view["plan"]["review_sources"] = (
+                    json.loads(plan.review_sources_json) if plan.review_sources_json else None
+                )
     return view
 
 
@@ -130,9 +132,13 @@ def start_session(body: ChatMessageBody) -> dict:
         if row:
             row.project_id, row.test_name = project_id, body.test_name
             s.commit()
-    audit.record("chat.started", entity="chat", entity_id=view["session_id"],
-                 target=view["draft"]["target_base_url"],
-                 summary="Planning conversation started")
+    audit.record(
+        "chat.started",
+        entity="chat",
+        entity_id=view["session_id"],
+        target=view["draft"]["target_base_url"],
+        summary="Planning conversation started",
+    )
     return _project_view(view)
 
 
@@ -159,6 +165,5 @@ def build_plan(session_id: str) -> dict:
 @router.delete("/api/chat/sessions/{session_id}", **doc("DELETE", "/api/chat/sessions/{session_id}"))
 def delete_session(session_id: str) -> dict:
     _call(_enabled_service().delete, session_id)
-    audit.record("chat.deleted", entity="chat", entity_id=session_id[:32],
-                 summary="Planning conversation deleted")
+    audit.record("chat.deleted", entity="chat", entity_id=session_id[:32], summary="Planning conversation deleted")
     return {"deleted": session_id}

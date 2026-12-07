@@ -8,8 +8,7 @@ down_revision = "0018_org_limits_and_deletion"
 branch_labels = None
 depends_on = None
 
-RULE = ("org_id = current_setting('perfagent.org_id', true) "
-        "OR current_setting('perfagent.org_bypass', true) = 'on'")
+RULE = "org_id = current_setting('perfagent.org_id', true) OR current_setting('perfagent.org_bypass', true) = 'on'"
 
 
 def upgrade():

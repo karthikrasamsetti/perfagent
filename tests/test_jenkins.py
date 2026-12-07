@@ -18,8 +18,13 @@ SUMMARY = {
     "metrics": {
         "http_reqs": {"count": 1200, "rate": 40.0},
         "http_req_failed": {"value": 0.01, "passes": 12, "fails": 1188},
-        "http_req_duration": {"avg": 120.0, "p(90)": 200.0, "p(95)": 250.0, "max": 900.0,
-                              "thresholds": {"p(95)<800": False}},
+        "http_req_duration": {
+            "avg": 120.0,
+            "p(90)": 200.0,
+            "p(95)": 250.0,
+            "max": 900.0,
+            "thresholds": {"p(95)<800": False},
+        },
         "errors": {"value": 0.01, "thresholds": {"rate<0.05": False}},
     }
 }
@@ -28,8 +33,10 @@ SUMMARY = {
 class FakeJenkins:
     def __init__(self, *, require_crumb=False, parameterized=True, result="SUCCESS", summary=None):
         self.require_crumb = require_crumb
-        self.jobs = {"demo-perf": {"parameterized": parameterized, "config": None},
-                     "perf/inner": {"parameterized": True, "config": None}}
+        self.jobs = {
+            "demo-perf": {"parameterized": parameterized, "config": None},
+            "perf/inner": {"parameterized": True, "config": None},
+        }
         self.result, self.summary = result, summary or SUMMARY
         self.triggered, self.queue_polls, self.build_polls = [], 0, 0
         self.stopped = False
@@ -82,6 +89,7 @@ class FakeJenkins:
             return None, path
         name = "/".join(re.findall(r"/job/([^/]+)", m.group(1)))
         from urllib.parse import unquote
+
         return unquote(name), m.group(2) or ""
 
     def handle(self, h, method, body):
@@ -120,24 +128,42 @@ class FakeJenkins:
         if m:
             sub = m.group(2)
             if sub == "/api/json" and "artifacts" in u.query:
-                return h._send(200, {"artifacts": [
-                    {"fileName": "checkout-peak-summary.json",
-                     "relativePath": "demo-perf/results/checkout-peak-summary.json"},
-                    {"fileName": "notes.txt", "relativePath": "demo-perf/results/notes.txt"}]})
+                return h._send(
+                    200,
+                    {
+                        "artifacts": [
+                            {
+                                "fileName": "checkout-peak-summary.json",
+                                "relativePath": "demo-perf/results/checkout-peak-summary.json",
+                            },
+                            {"fileName": "notes.txt", "relativePath": "demo-perf/results/notes.txt"},
+                        ]
+                    },
+                )
             if sub == "/api/json":
                 self.build_polls += 1
                 building = self.build_polls < 2 and not self.stopped
-                return h._send(200, {"building": building, "result": None if building else
-                                     ("ABORTED" if self.stopped else self.result),
-                                     "duration": 0 if building else 61000,
-                                     "url": f"{self.url}/job/demo-perf/12/", "number": 12})
+                return h._send(
+                    200,
+                    {
+                        "building": building,
+                        "result": None if building else ("ABORTED" if self.stopped else self.result),
+                        "duration": 0 if building else 61000,
+                        "url": f"{self.url}/job/demo-perf/12/",
+                        "number": 12,
+                    },
+                )
             if sub == "/logText/progressiveText":
                 start = int(q.get("start", ["0"])[0])
                 full = "Started by user alice\n=== checkout-peak ===\nPASS   checkout-peak\nFinished: SUCCESS\n"
-                part = full[start:start + 30]
+                part = full[start : start + 30]
                 more = start + len(part) < len(full)
-                return h._send(200, part, {"X-Text-Size": str(start + len(part)),
-                                           "X-More-Data": "true" if more else "false"}, ctype="text/plain")
+                return h._send(
+                    200,
+                    part,
+                    {"X-Text-Size": str(start + len(part)), "X-More-Data": "true" if more else "false"},
+                    ctype="text/plain",
+                )
             if sub == "/artifact/demo-perf/results/checkout-peak-summary.json":
                 return h._send(200, self.summary)
             if sub == "/stop" and method == "POST":
@@ -163,6 +189,7 @@ def _client(f, job="demo-perf", token=TOKEN):
 
 
 # ------------------------------------------------------------------ client
+
 
 def test_trigger_queue_build_log_results(fake):
     c = _client(fake)
@@ -220,17 +247,23 @@ def test_job_in_folder(fake):
     assert any(p.startswith("/job/perf/job/inner/buildWithParameters") for _m, p in fake.calls)
 
 
-@pytest.mark.parametrize("params", [{"TEST": "all; rm -rf /", "PERF_ENV": "dev"},
-                                    {"TEST": "all", "PERF_ENV": "../etc"[3:] + " x"}])
+@pytest.mark.parametrize(
+    "params", [{"TEST": "all; rm -rf /", "PERF_ENV": "dev"}, {"TEST": "all", "PERF_ENV": "../etc"[3:] + " x"}]
+)
 def test_bad_parameters_rejected(fake, params):
     with pytest.raises(jk.JenkinsError, match="invalid value"):
         jk.trigger(_client(fake), params)
 
 
-@pytest.mark.parametrize("url,job,msg", [
-    ("ftp://j", "a", "Jenkins URL"), ("https://u:p@j.example", "a", "API token"),
-    ("https://j.example", "../../x", "job name"), ("https://j.example", "", "job name"),
-])
+@pytest.mark.parametrize(
+    "url,job,msg",
+    [
+        ("ftp://j", "a", "Jenkins URL"),
+        ("https://u:p@j.example", "a", "API token"),
+        ("https://j.example", "../../x", "job name"),
+        ("https://j.example", "", "job name"),
+    ],
+)
 def test_validation(url, job, msg):
     with pytest.raises(jk.JenkinsError, match=msg):
         jk.validate(jk.JenkinsTarget(url=url, username="u", api_token="t", job=job))
@@ -238,15 +271,17 @@ def test_validation(url, job, msg):
 
 def test_allowed_hosts_and_http_warning():
     with pytest.raises(jk.JenkinsError, match="allowed"):
-        jk.validate(jk.JenkinsTarget(url="https://evil.example", username="u", api_token="t",
-                                     job="a", allowed_hosts=["jenkins.corp"]))
+        jk.validate(
+            jk.JenkinsTarget(
+                url="https://evil.example", username="u", api_token="t", job="a", allowed_hosts=["jenkins.corp"]
+            )
+        )
     w = jk.validate(jk.JenkinsTarget(url="http://jenkins.corp:8080", username="u", api_token="t", job="a"))
     assert w and "http" in w[0]
 
 
 def test_unreachable_jenkins_hides_token():
-    c = jk.JenkinsClient(jk.JenkinsTarget(url="http://127.0.0.1:9", username="u",
-                                          api_token=TOKEN, job="a"))
+    c = jk.JenkinsClient(jk.JenkinsTarget(url="http://127.0.0.1:9", username="u", api_token=TOKEN, job="a"))
     with pytest.raises(jk.JenkinsError) as e:
         jk.trigger(c, {"TEST": "all", "PERF_ENV": "dev"})
     assert TOKEN not in str(e.value) and "could not reach Jenkins" in str(e.value)
@@ -254,22 +289,33 @@ def test_unreachable_jenkins_hides_token():
 
 def test_setup_job_creates_then_updates(fake):
     c = _client(fake, job="new-perf")
-    assert jk.setup_job(c, repo_url="https://github.com/org/demo.git", branch="main",
-                        framework="demo-perf", git_credentials_id="github-pat") == "created"
+    assert (
+        jk.setup_job(
+            c,
+            repo_url="https://github.com/org/demo.git",
+            branch="main",
+            framework="demo-perf",
+            git_credentials_id="github-pat",
+        )
+        == "created"
+    )
     cfg = fake.jobs["new-perf"]["config"]
     assert "<scriptPath>demo-perf/ci/Jenkinsfile</scriptPath>" in cfg
     assert "<name>TEST</name>" in cfg and "<name>PERF_ENV</name>" in cfg
     assert "<credentialsId>github-pat</credentialsId>" in cfg and "*/main" in cfg
     # now parameterized: the very first trigger works without a manual build
     assert jk.trigger(c, {"TEST": "all", "PERF_ENV": "dev"}) == 7
-    assert jk.setup_job(c, repo_url="https://github.com/org/demo.git", branch="develop",
-                        framework="demo-perf") == "updated"
+    assert (
+        jk.setup_job(c, repo_url="https://github.com/org/demo.git", branch="develop", framework="demo-perf")
+        == "updated"
+    )
     assert "*/develop" in fake.jobs["new-perf"]["config"]
 
 
 def test_setup_job_escapes_xml(fake):
-    xml = jk.job_config_xml(repo_url="https://h/a.git", branch="main", script_path="x/ci/Jenkinsfile",
-                            description="<script>&")
+    xml = jk.job_config_xml(
+        repo_url="https://h/a.git", branch="main", script_path="x/ci/Jenkinsfile", description="<script>&"
+    )
     assert "&lt;script&gt;&amp;" in xml
 
 
@@ -281,21 +327,25 @@ def test_stop(fake):
 
 # ------------------------------------------------------------------ API
 
+
 @pytest.fixture()
 def api(tmp_path, monkeypatch):
     import importlib
-    from tests.test_api import _make_engine, FakeProvider
-    from perfagent.db import models as dbmodels
+
     from perfagent import config
+    from perfagent.db import models as dbmodels
+    from tests.test_api import FakeProvider, _make_engine
 
     dbmodels._engine = None
-    url = f"sqlite:///{tmp_path/'t.db'}"
+    url = f"sqlite:///{tmp_path / 't.db'}"
     monkeypatch.setattr(dbmodels, "get_engine", lambda *_a, **_k: _make_engine(url))
     config.get_settings.cache_clear()
     from perfagent.api import app as appmod
+
     importlib.reload(appmod)
     monkeypatch.setattr(appmod, "build_provider", lambda *_a, **_k: FakeProvider())
     from fastapi.testclient import TestClient
+
     yield TestClient(appmod.app)
     config.get_settings.cache_clear()
 
@@ -308,7 +358,7 @@ def test_api_full_run(api, fake):
     r = api.post("/api/jenkins/trigger", json=_auth(fake, test="checkout-peak", environment="uat"))
     assert r.status_code == 200, r.text
     qid = r.json()["queue_id"]
-    assert "http" in r.json()["warnings"][0]          # fake runs on plain http
+    assert "http" in r.json()["warnings"][0]  # fake runs on plain http
 
     s = api.post("/api/jenkins/status", json=_auth(fake, queue_id=qid)).json()
     assert s["state"] == "queued" and "executor" in s["why"]
@@ -338,7 +388,7 @@ def test_api_failed_thresholds_give_fail_verdict(api):
         api.post("/api/jenkins/status", json=_auth(f, queue_id=qid))
         s = api.post("/api/jenkins/status", json=_auth(f, build_number=12)).json()
         while s["log_more"] or s["state"] != "finished":
-            assert s["verdict"] is None and s["results"] is None   # only reported on the final poll
+            assert s["verdict"] is None and s["results"] is None  # only reported on the final poll
             s = api.post("/api/jenkins/status", json=_auth(f, build_number=12, log_start=s["log_next"])).json()
         assert s["result"] == "FAILURE" and s["verdict"] == "fail"
     finally:
@@ -347,11 +397,15 @@ def test_api_failed_thresholds_give_fail_verdict(api):
 
 def test_api_stop_and_setup(api, fake):
     assert api.post("/api/jenkins/stop", json=_auth(fake, build_number=12)).json() == {"stopped": True}
-    r = api.post("/api/jenkins/setup-job", json=_auth(fake, job="team-perf", framework="demo-perf",
-                                                       repo_url="https://github.com/org/demo.git"))
+    r = api.post(
+        "/api/jenkins/setup-job",
+        json=_auth(fake, job="team-perf", framework="demo-perf", repo_url="https://github.com/org/demo.git"),
+    )
     assert r.status_code == 200 and r.json()["action"] == "created"
-    r = api.post("/api/jenkins/setup-job", json=_auth(fake, job="team-perf", framework="Bad Name!",
-                                                       repo_url="https://github.com/org/demo.git"))
+    r = api.post(
+        "/api/jenkins/setup-job",
+        json=_auth(fake, job="team-perf", framework="Bad Name!", repo_url="https://github.com/org/demo.git"),
+    )
     assert r.status_code == 400
 
 
@@ -366,8 +420,11 @@ def test_api_errors_never_echo_token(api, fake):
 
 def test_console_annotations_are_stripped():
     import re as _re
-    raw = ("Started by user \x1b[8mha:////4EB6msDg+AAAA=\x1b[0madmin\n"
-           "\x1b[8mha:////4AmzYK==\x1b[0m[Pipeline] Start of Pipeline\n\x1b[32mgreen\x1b[0m done\n")
+
+    raw = (
+        "Started by user \x1b[8mha:////4EB6msDg+AAAA=\x1b[0madmin\n"
+        "\x1b[8mha:////4AmzYK==\x1b[0m[Pipeline] Start of Pipeline\n\x1b[32mgreen\x1b[0m done\n"
+    )
     cleaned = jk._ANSI.sub("", jk._CONSOLE_NOTE.sub("", raw))
     assert cleaned == "Started by user admin\n[Pipeline] Start of Pipeline\ngreen done\n"
     assert not _re.search("\x1b", cleaned)

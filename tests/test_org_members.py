@@ -55,8 +55,9 @@ def test_creating_an_organization_makes_you_its_owner(hosted):
 
 def test_an_invitation_works_once_and_only_its_hash_is_stored(hosted):
     acme = _new_org(hosted)
-    invited = hosted("POST", "/api/organization/invitations", "founder", acme,
-                     json={"email": "Dana@Example.com", "role": "member"}).json()
+    invited = hosted(
+        "POST", "/api/organization/invitations", "founder", acme, json={"email": "Dana@Example.com", "role": "member"}
+    ).json()
     token = invited["token"]
     assert invited["email"] == "dana@example.com" and invited["accept_path"].endswith(token)
     with unscoped(), get_session() as session:
@@ -111,7 +112,12 @@ def test_roles_limit_who_can_manage_members(hosted):
     for who in ("vic", "mo"):
         response = hosted("POST", "/api/organization/invitations", who, json={"email": "x@example.com"})
         assert response.status_code == 403
-    assert hosted("POST", "/api/organization/invitations", "ada", json={"email": "x@example.com", "role": "owner"}).status_code == 403
+    assert (
+        hosted(
+            "POST", "/api/organization/invitations", "ada", json={"email": "x@example.com", "role": "owner"}
+        ).status_code
+        == 403
+    )
     members = hosted("GET", "/api/organization/members", "vic").json()
     assert {m["role"] for m in members["members"]} == {"owner", "viewer", "member", "admin"}
     assert members["invitations"] == []
@@ -124,11 +130,20 @@ def test_an_organization_always_keeps_an_owner(hosted):
     members = hosted("GET", "/api/organization/members", "founder", acme).json()["members"]
     founder = next(m["user_id"] for m in members if m["role"] == "owner")
     ada = next(m["user_id"] for m in members if m["role"] == "admin")
-    assert hosted("PATCH", f"/api/organization/members/{founder}", "founder", acme, json={"role": "admin"}).status_code == 409
+    assert (
+        hosted("PATCH", f"/api/organization/members/{founder}", "founder", acme, json={"role": "admin"}).status_code
+        == 409
+    )
     assert hosted("DELETE", f"/api/organization/members/{founder}", "founder", acme).status_code == 409
     assert hosted("PATCH", f"/api/organization/members/{founder}", "ada", json={"role": "member"}).status_code == 403
-    assert hosted("PATCH", f"/api/organization/members/{ada}", "founder", acme, json={"role": "owner"}).json()["role"] == "owner"
-    assert hosted("PATCH", f"/api/organization/members/{founder}", "founder", acme, json={"role": "member"}).status_code == 200
+    assert (
+        hosted("PATCH", f"/api/organization/members/{ada}", "founder", acme, json={"role": "owner"}).json()["role"]
+        == "owner"
+    )
+    assert (
+        hosted("PATCH", f"/api/organization/members/{founder}", "founder", acme, json={"role": "member"}).status_code
+        == 200
+    )
     assert hosted("DELETE", f"/api/organization/members/{founder}", "ada").status_code == 200
     assert hosted("GET", "/api/projects", "founder", acme).status_code == 404
 
@@ -186,7 +201,10 @@ def test_owners_export_their_organization_without_secrets(hosted):
     data = response.json()
     assert data["organization"]["slug"] == "acme"
     assert [p["name"] for p in data["tables"]["projects"]] == ["Acme checkout"]
-    assert data["tables"]["projects"][0]["settings_json"]["github"] == {"repo": "acme/shop", "sealed_token": "[removed]"}
+    assert data["tables"]["projects"][0]["settings_json"]["github"] == {
+        "repo": "acme/shop",
+        "sealed_token": "[removed]",
+    }
     assert "gAAAA-secret" not in response.text and "Founder's private project" not in response.text
     assert {m["role"] for m in data["members"]} == {"owner", "admin"}
 
@@ -206,7 +224,7 @@ def test_deleting_an_organization_waits_and_can_be_cancelled(hosted):
     scheduled = hosted("DELETE", "/api/organization", "founder", acme, json={"confirm": "acme"}).json()
     assert scheduled["scheduled"] == "acme" and scheduled["deletion_after"]
     assert hosted("GET", "/api/organization/usage", "mo").json()["deletion_after"] == scheduled["deletion_after"]
-    assert purge_due_organizations() == []                      # still inside the waiting period
+    assert purge_due_organizations() == []  # still inside the waiting period
     assert hosted("POST", "/api/organization/deletion/cancel", "founder", acme).json() == {"cancelled": "acme"}
     hosted("DELETE", "/api/organization", "founder", acme, json={"confirm": "acme"})
     later = datetime.now(timezone.utc) + timedelta(days=8)
@@ -223,23 +241,33 @@ def test_usage_counts_this_month_in_your_organization(hosted):
     acme = _new_org(hosted)
     for org, requests in ((acme, 120), ("local", 999)):
         with organization(org), get_session() as session:
-            session.add_all([RunResultRow(plan_id="p", requests=requests), AuditRow(action="plan.created", tokens=50, cost_usd=0.01)])
+            session.add_all(
+                [
+                    RunResultRow(plan_id="p", requests=requests),
+                    AuditRow(action="plan.created", tokens=50, cost_usd=0.01),
+                ]
+            )
             session.commit()
     body = hosted("GET", "/api/organization/usage", "founder", acme).json()
     assert body["usage"]["runs"] == 1 and body["usage"]["requests"] == 120
     assert body["usage"]["ai_tokens"] == 50 and body["usage"]["members"] == 1
-    assert body["limits"] == {"max_runs_per_month": None, "max_virtual_users": None,
-                              "max_requests_per_second": None, "max_run_seconds": None}
+    assert body["limits"] == {
+        "max_runs_per_month": None,
+        "max_virtual_users": None,
+        "max_requests_per_second": None,
+        "max_run_seconds": None,
+    }
 
 
 def test_only_owners_set_limits(hosted):
     acme = _new_org(hosted)
     _join(hosted, acme, "ada@example.com", "admin", "ada")
     assert hosted("PUT", "/api/organization/limits", "ada", json={"max_virtual_users": 5}).status_code == 403
-    saved = hosted("PUT", "/api/organization/limits", "founder", acme, json={"max_virtual_users": 5, "max_run_seconds": 600})
+    saved = hosted(
+        "PUT", "/api/organization/limits", "founder", acme, json={"max_virtual_users": 5, "max_run_seconds": 600}
+    )
     assert saved.json()["limits"]["max_virtual_users"] == 5
     assert hosted("PUT", "/api/organization/limits", "founder", acme, json={"max_virtual_users": 0}).status_code == 422
-
 
 
 def test_runs_over_an_organization_limit_are_refused_before_they_start():
@@ -249,9 +277,11 @@ def test_runs_over_an_organization_limit_are_refused_before_they_start():
     from perfagent.contracts import LoadModel, LoadProfile, LoadProfileType, Scenario, Stage, Step
     from perfagent.db.models import OrganizationRow
 
-    model = LoadModel(target_base_url="http://127.0.0.1:8000",
-                      scenarios=[Scenario(name="s", steps=[Step(name="s", method="GET", path="/")])],
-                      load_profile=LoadProfile(type=LoadProfileType.RAMP, stages=[Stage(duration_seconds=60, target_users=20)]))
+    model = LoadModel(
+        target_base_url="http://127.0.0.1:8000",
+        scenarios=[Scenario(name="s", steps=[Step(name="s", method="GET", path="/")])],
+        load_profile=LoadProfile(type=LoadProfileType.RAMP, stages=[Stage(duration_seconds=60, target_users=20)]),
+    )
     with unscoped(), get_session() as session:
         session.add(OrganizationRow(id="acme", slug="acme", name="Acme", limits_json='{"max_virtual_users": 10}'))
         session.commit()

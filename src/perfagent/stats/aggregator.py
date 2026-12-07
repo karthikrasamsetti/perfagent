@@ -20,13 +20,18 @@ import numpy as np
 
 from perfagent.stats.timeline import Timeline, latency_histogram
 
-_HTTP_PHASES = {"http_req_blocked", "http_req_connecting", "http_req_tls_handshaking",
-                "http_req_waiting", "http_req_receiving"}
+_HTTP_PHASES = {
+    "http_req_blocked",
+    "http_req_connecting",
+    "http_req_tls_handshaking",
+    "http_req_waiting",
+    "http_req_receiving",
+}
 
 
 class Aggregator:
     def __init__(self) -> None:
-        self._durations: list[float] = []   # http_req_duration values (ms)
+        self._durations: list[float] = []  # http_req_duration values (ms)
         self._steady_requests = None
         self._steady_buckets = Counter()
         self._journey_buckets = defaultdict(Counter)
@@ -38,8 +43,8 @@ class Aggregator:
         self._status_codes: dict[str, Counter] = defaultdict(Counter)
         self._journeys: dict[str, Counter] = defaultdict(Counter)
         self._dropped_iterations = 0
-        self._http_failed = 0               # http_req_failed (transport/status)
-        self._errors = 0                    # custom `errors` metric (status>=400 || !ok)
+        self._http_failed = 0  # http_req_failed (transport/status)
+        self._errors = 0  # custom `errors` metric (status>=400 || !ok)
         self._checks_total = 0
         self._checks_passed = 0
         self._start = time.time()
@@ -52,7 +57,7 @@ class Aggregator:
         self._failed_checks_by_scope = Counter()
         self._failure_examples = defaultdict(dict)
         self._phases: dict[str, dict[str, list[float]]] = {}
-        self.throttled = 0                  # HTTP 429 responses (rate limited)
+        self.throttled = 0  # HTTP 429 responses (rate limited)
         self._window_from = 0
         self._window_started = self._start
         # per-interval series for the run charts (R5)
@@ -80,7 +85,9 @@ class Aggregator:
             self._durations.append(float(value))
             b = self._by_name.setdefault(name, {"durations": [], "count": 0, "failed": 0})
             status = str(tags.get("status", ""))
-            if status == "0" or (len(status) == 3 and status.isascii() and status.isdecimal() and 400 <= int(status) <= 599):
+            if status == "0" or (
+                len(status) == 3 and status.isascii() and status.isdecimal() and 400 <= int(status) <= 599
+            ):
                 examples = self._failure_examples[name]
                 if status not in examples and len(examples) < 8:
                     examples[status] = round(float(value), 3)
@@ -102,7 +109,13 @@ class Aggregator:
         elif metric == "steady_http_requests":
             self._steady_requests = (self._steady_requests or 0) + int(value)
             bucket = tags.get("hold_bucket")
-            if isinstance(bucket, str) and bucket.isascii() and bucket.isdecimal() and len(bucket) <= 2 and int(bucket) < 30:
+            if (
+                isinstance(bucket, str)
+                and bucket.isascii()
+                and bucket.isdecimal()
+                and len(bucket) <= 2
+                and int(bucket) < 30
+            ):
                 self._steady_buckets[bucket] += int(value)
                 if journey:
                     self._journey_buckets[journey][bucket] += int(value)
@@ -155,9 +168,12 @@ class Aggregator:
         now = time.time()
         if now - self._window_started < min_seconds:
             return None
-        window = self._durations[self._window_from:]
-        result = {"seconds": round(now - self._window_started, 2), "requests": len(window),
-                  "p95": self._pctl(window, 95) if window else None}
+        window = self._durations[self._window_from :]
+        result = {
+            "seconds": round(now - self._window_started, 2),
+            "requests": len(window),
+            "p95": self._pctl(window, 95) if window else None,
+        }
         self._window_from, self._window_started = len(self._durations), now
         return result
 
@@ -178,12 +194,10 @@ class Aggregator:
         # assertion (HTTP 200 but bad body) still counts.
         rates = []
         if self._req_count:
-            rates.append(self._http_failed / self._req_count)      # transport failures
-            rates.append(self._errors / self._req_count)           # custom errors (incl. !ok)
+            rates.append(self._http_failed / self._req_count)  # transport failures
+            rates.append(self._errors / self._req_count)  # custom errors (incl. !ok)
         if self._checks_total:
-            rates.append(
-                (self._checks_total - self._checks_passed) / self._checks_total
-            )                                                      # overall check failure
+            rates.append((self._checks_total - self._checks_passed) / self._checks_total)  # overall check failure
         error_rate = max(rates) if rates else 0.0
         # "failed" shown to the user = failed requests (custom errors preferred, else http)
         failed = max(self._errors, self._http_failed)
@@ -200,7 +214,8 @@ class Aggregator:
                             "avg_ms": round(sum(values) / len(values), 2),
                             "p10_ms": self._pctl(values, 10),
                             "p95_ms": self._pctl(values, 95),
-                        } for phase, values in sorted(phases.items())
+                        }
+                        for phase, values in sorted(phases.items())
                     },
                     "requests": b["count"],
                     "failure_example_ms": self._failure_examples.get(name, {}),
@@ -214,8 +229,7 @@ class Aggregator:
 
         # per-check breakdown for the UI (failed checks first)
         checks = [
-            {"name": k, "passed": v["passed"], "failed": v["failed"],
-             "total": v["passed"] + v["failed"]}
+            {"name": k, "passed": v["passed"], "failed": v["failed"], "total": v["passed"] + v["failed"]}
             for k, v in self._checks.items()
         ]
         checks.sort(key=lambda c: (-c["failed"], c["name"]))
@@ -240,10 +254,15 @@ class Aggregator:
             "bytes_received": self._traffic_bytes.get("data_received"),
             "observed_peak_vus": self._peak_vus,
             "per_journey": [
-                {"name": name, "requests": counts["http_reqs"],
-                 "failed": counts["http_req_failed"], "iterations": counts["iterations"],
-                 "dropped_iterations": counts["dropped_iterations"],
-                 "checks_failed": counts["checks_failed"], "checks_passed": counts["checks_passed"]}
+                {
+                    "name": name,
+                    "requests": counts["http_reqs"],
+                    "failed": counts["http_req_failed"],
+                    "iterations": counts["iterations"],
+                    "dropped_iterations": counts["dropped_iterations"],
+                    "checks_failed": counts["checks_failed"],
+                    "checks_passed": counts["checks_passed"],
+                }
                 for name, counts in sorted(self._journeys.items())
             ],
             "iterations_per_second": round(self._iterations / elapsed, 2),

@@ -53,8 +53,11 @@ class RefineRejected(ValueError):
 
 
 _URL = re.compile(r"\b(?:https?|wss?)://([^\s/\"'<>?#]+)", re.IGNORECASE)
-_HOST_WORDS = re.compile(r"\b(target|host|hostname|base ?url|domain|server|endpoint url|point(?:ing)? (?:it )?(?:at|to)|switch to|"
-                         r"environment url)\b", re.IGNORECASE)
+_HOST_WORDS = re.compile(
+    r"\b(target|host|hostname|base ?url|domain|server|endpoint url|point(?:ing)? (?:it )?(?:at|to)|switch to|"
+    r"environment url)\b",
+    re.IGNORECASE,
+)
 _BARE_HOST = re.compile(r"\b((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,24}))(?::\d{1,5})?\b", re.IGNORECASE)
 _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b")
 _REDACTED = re.compile(r"<[A-Z][A-Z0-9_]*_REDACTED>|<FIELD_REDACTED>")
@@ -89,12 +92,35 @@ def check_instruction(instruction: str, model: LoadModel) -> None:
         raise RefineRejected(
             f"This plan tests {model.target_base_url}. The AI can't point it at "
             f"{', '.join(foreign)}. Change the target yourself in Review if you mean to test a "
-            "different system, then ask again.")
+            "different system, then ask again."
+        )
 
 
 _COMMON_TLDS = {
-    "com", "net", "org", "io", "dev", "app", "test", "local", "internal", "cloud", "ai", "co",
-    "us", "uk", "de", "in", "eu", "info", "biz", "corp", "lan", "example", "invalid", "site",
+    "com",
+    "net",
+    "org",
+    "io",
+    "dev",
+    "app",
+    "test",
+    "local",
+    "internal",
+    "cloud",
+    "ai",
+    "co",
+    "us",
+    "uk",
+    "de",
+    "in",
+    "eu",
+    "info",
+    "biz",
+    "corp",
+    "lan",
+    "example",
+    "invalid",
+    "site",
 }
 
 
@@ -105,8 +131,10 @@ def build_refine_prompt(model: LoadModel, instruction: str) -> str:
             step.pop("raw_body", None)
             step.pop("files", None)
     return (
-        "Current plan (JSON):\n" + json.dumps(plan, indent=2)[:24000]
-        + "\n\nInstruction from the user:\n" + instruction.strip()[:2000]
+        "Current plan (JSON):\n"
+        + json.dumps(plan, indent=2)[:24000]
+        + "\n\nInstruction from the user:\n"
+        + instruction.strip()[:2000]
         + "\n\nRaw text and file attachments are omitted. Leave their requests unchanged."
         + "\nReturn the full updated plan and a short explanation."
     )
@@ -133,7 +161,7 @@ def apply_refine_controls(base: LoadModel, proposed: LoadModel, instruction: str
     if not re.search(r"\b(re)?name|call (it|the)|title", asked):
         model.test_name = base.test_name
         if len(model.scenarios) == len(base.scenarios):
-            for mine, theirs in zip(model.scenarios, base.scenarios):
+            for mine, theirs in zip(model.scenarios, base.scenarios, strict=False):
                 mine.name = theirs.name
     if "header" not in asked:
         before = {(step.method, step.path): step.headers for scenario in base.scenarios for step in scenario.steps}
@@ -143,8 +171,7 @@ def apply_refine_controls(base: LoadModel, proposed: LoadModel, instruction: str
                     step.headers = dict(before[(step.method, step.path)])
 
     if _host(model.target_base_url) != _host(base.target_base_url):
-        notes.append(f"The AI tried to change the target to {model.target_base_url}; "
-                     f"kept {base.target_base_url}.")
+        notes.append(f"The AI tried to change the target to {model.target_base_url}; kept {base.target_base_url}.")
         model.target_base_url = base.target_base_url
         model.insecure_tls = base.insecure_tls
     if model.insecure_tls and not base.insecure_tls:
@@ -152,8 +179,12 @@ def apply_refine_controls(base: LoadModel, proposed: LoadModel, instruction: str
         model.insecure_tls = False
 
     if model.data_file != base.data_file:
-        if base.data_file and model.data_file and model.data_file.filename == base.data_file.filename \
-                and model.data_file.row_mode != base.data_file.row_mode:
+        if (
+            base.data_file
+            and model.data_file
+            and model.data_file.filename == base.data_file.filename
+            and model.data_file.row_mode != base.data_file.row_mode
+        ):
             model.data_file = base.data_file.model_copy(update={"row_mode": model.data_file.row_mode})
         else:
             if base.data_file or model.data_file:
@@ -216,10 +247,17 @@ def refine_plan(base: LoadModel, instruction: str, provider: LLMProvider) -> tup
         raise RefineRejected("Describe the change you want, for example “add a check that the order id exists”.")
     check_instruction(instruction, base)
     result: RefinedPlan = provider.structured(
-        response_model=RefinedPlan, system=REFINE_SYSTEM_PROMPT, user=build_refine_prompt(base, instruction))
+        response_model=RefinedPlan, system=REFINE_SYSTEM_PROMPT, user=build_refine_prompt(base, instruction)
+    )
     proposed, notes = apply_refine_controls(base, result.load_model, instruction)
     return proposed, result.explanation.strip(), notes
 
 
-__all__ = ["RefinedPlan", "RefineRejected", "check_instruction", "apply_refine_controls", "refine_plan",
-           "REFINE_SYSTEM_PROMPT"]
+__all__ = [
+    "RefinedPlan",
+    "RefineRejected",
+    "check_instruction",
+    "apply_refine_controls",
+    "refine_plan",
+    "REFINE_SYSTEM_PROMPT",
+]

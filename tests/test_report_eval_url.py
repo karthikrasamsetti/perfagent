@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from perfagent.evaluation.report_eval import evaluate_report
 
-_SNAP = {"requests": 220, "error_rate": 0.0, "rps": 1.31,
-         "latency": {"p95_ms": 1.96, "p99_ms": 2.36, "avg_ms": 1.3}}
+_SNAP = {"requests": 220, "error_rate": 0.0, "rps": 1.31, "latency": {"p95_ms": 1.96, "p99_ms": 2.36, "avg_ms": 1.3}}
 _VERDICT = {"overall_passed": True, "checks": []}
 
 

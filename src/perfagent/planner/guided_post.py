@@ -36,9 +36,7 @@ class GuidedPost(BaseModel):
     independent_files: bool = False
     expected_status: int = Field(default=200, ge=200, le=299)
     response_minimum: float | None = Field(default=None, allow_inf_nan=False)
-    response_field: str = Field(
-        default="", max_length=160, pattern=r"^(?:[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)?$"
-    )
+    response_field: str = Field(default="", max_length=160, pattern=r"^(?:[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)?$")
     rate: int = Field(ge=1, le=10_000)
     ramp_up: int = Field(ge=1, le=86_400)
     hold: int = Field(ge=1, le=86_400)
@@ -62,18 +60,14 @@ class GuidedPost(BaseModel):
             or port == 0
             or re.search(r"[\s\\]", self.target)
         ):
-            raise ValueError(
-                "Enter an HTTP(S) origin without credentials, a path, or query parameters."
-            )
+            raise ValueError("Enter an HTTP(S) origin without credentials, a path, or query parameters.")
         if (
             not self.path.startswith("/")
             or self.path.startswith("//")
             or re.search(r"[\s\\?#]", self.path)
             or "${" in self.path
         ):
-            raise ValueError(
-                "Enter an endpoint path such as /orders, without query parameters or fragments."
-            )
+            raise ValueError("Enter an endpoint path such as /orders, without query parameters or fragments.")
         if self.method == "GET" and (self.body or self.bindings):
             raise ValueError("GET requests in Describe do not send a body.")
         if self.response_minimum is not None and not self.response_field:
@@ -86,9 +80,7 @@ class GuidedNotesSuggestion(BaseModel):
     ramp_up: int | None = Field(default=None, ge=1, le=86_400)
     hold: int | None = Field(default=None, ge=1, le=86_400)
     ramp_down: int | None = Field(default=None, ge=1, le=86_400)
-    response_field: str | None = Field(
-        default=None, max_length=160, pattern=r"^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$"
-    )
+    response_field: str | None = Field(default=None, max_length=160, pattern=r"^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$")
     expected_status: int | None = Field(default=None, ge=200, le=299)
     question: str = Field(default="", max_length=240)
 
@@ -137,9 +129,7 @@ def ground_notes_suggestion(notes: str, suggestion: GuidedNotesSuggestion) -> Gu
     return suggestion.model_copy(update=updates)
 
 
-def compile_inputs(
-    inputs: GuidedPost, files: dict[str, tuple[str, str]]
-) -> tuple[PlanRequest, list[dict], dict]:
+def compile_inputs(inputs: GuidedPost, files: dict[str, tuple[str, str]]) -> tuple[PlanRequest, list[dict], dict]:
     _validate_body(inputs.body)
     body = deepcopy(inputs.body)
     datasets = {}
@@ -164,8 +154,7 @@ def compile_inputs(
             token = binding.value
             expected = type(previous)
             if expected is not type(None) and not (
-                (expected is str and token != "timestamp")
-                or (expected in (int, float) and token == "timestamp")
+                (expected is str and token != "timestamp") or (expected in (int, float) and token == "timestamp")
             ):
                 raise ValueError("The selected generator does not match the example field type.")
         else:
@@ -182,25 +171,18 @@ def compile_inputs(
             sources[token] = {"filename": filename, "column": binding.value}
         parent[key] = "${" + token + "}"
     if len(used) == 2 and not inputs.independent_files:
-        raise ValueError(
-            "Confirm the files are independent or upload a file with the approved mapping."
-        )
+        raise ValueError("Confirm the files are independent or upload a file with the approved mapping.")
     groups = []
     combinations = 1
     for source, columns in used.items():
         dataset = datasets[source]
         combinations *= len(dataset.rows)
         if combinations > MAX_COMBINATIONS:
-            raise ValueError(
-                "Use a smaller dataset. This flow supports up to 10,000 row combinations."
-            )
+            raise ValueError("Use a smaller dataset. This flow supports up to 10,000 row combinations.")
         group = []
         for row in dataset.rows:
             group.append(
-                {
-                    alias: _typed_cell(row.get(column), expected)
-                    for alias, (column, expected) in columns.items()
-                }
+                {alias: _typed_cell(row.get(column), expected) for alias, (column, expected) in columns.items()}
             )
         groups.append(group)
     rows = []
@@ -225,9 +207,7 @@ def compile_inputs(
                         "method": inputs.method,
                         "path": inputs.path,
                         "example_body": body if inputs.method == "POST" else None,
-                        "headers": {"Accept": "application/json"}
-                        if inputs.method == "POST"
-                        else {},
+                        "headers": {"Accept": "application/json"} if inputs.method == "POST" else {},
                         "assertions": [
                             {"kind": "status", "value": str(inputs.expected_status)},
                             *(
@@ -286,9 +266,7 @@ def _validate_body(body):
             if "${" in value:
                 raise ValueError("Use the field source picker for changing values.")
             if re.search(r"<[A-Z_]+_REDACTED>", value):
-                raise ValueError(
-                    "Replace masked values in the imported JSON with safe example values."
-                )
+                raise ValueError("Replace masked values in the imported JSON with safe example values.")
 
 
 def _typed_cell(value, expected):
@@ -304,14 +282,10 @@ def _typed_cell(value, expected):
     if expected in (int, float) and type(value) in (int, float, str):
         try:
             converted = expected(value)
-            if isfinite(converted) and (
-                expected is not int or type(value) is not float or value == converted
-            ):
+            if isfinite(converted) and (expected is not int or type(value) is not float or value == converted):
                 return converted
         except (ValueError, OverflowError):
             pass
     if expected is type(None) and type(value) in (str, bool, int, float):
         return value
-    raise ValueError(
-        "A bound column does not match its example field type. Check the sample JSON and data file."
-    )
+    raise ValueError("A bound column does not match its example field type. Check the sample JSON and data file.")

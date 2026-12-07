@@ -34,17 +34,29 @@ from perfagent.data import DataValidationError, load_data
 
 from .framework import ExportError, export_script_variants
 
-MAX_FILE_BYTES = 1_000_000        # plan/test/script files we will read
-MAX_DATA_BYTES = 20_000_000       # committed test-data file
+MAX_FILE_BYTES = 1_000_000  # plan/test/script files we will read
+MAX_DATA_BYTES = 20_000_000  # committed test-data file
 MAX_FILES_SCANNED = 20_000
-_SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build",
-              "target", ".idea", ".vscode", "results"}
+_SKIP_DIRS = {
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "dist",
+    "build",
+    "target",
+    ".idea",
+    ".vscode",
+    "results",
+}
 _SECRET_PLACEHOLDER = re.compile(r"^<from environment variable ([A-Z0-9_]+)>$")
 _K6_IMPORT = re.compile(r"""(from\s+['"]k6(/[\w-]+)?['"])|(require\(\s*['"]k6)""")
 _LOCUST_IMPORT = re.compile(r"^\s*(from\s+locust\s+import|import\s+locust)\b", re.M)
 
 
 # ------------------------------------------------------------------ safe file access
+
 
 def safe_path(repo: Path, rel: str) -> Path:
     """Resolve a repo-relative path, refusing anything that leaves the clone."""
@@ -53,7 +65,7 @@ def safe_path(repo: Path, rel: str) -> Path:
     parts = PurePosixPath(rel).parts
     if any(p in ("..", "") for p in parts) or parts[0] == ".git":
         raise ExportError(f"invalid path {rel!r}")
-    path = (repo / rel)
+    path = repo / rel
     root = repo.resolve()
     resolved = path.resolve()
     if resolved != root and root not in resolved.parents:
@@ -77,6 +89,7 @@ def read_text(repo: Path, rel: str, limit: int = MAX_FILE_BYTES) -> str:
 
 # ------------------------------------------------------------------ scanning
 
+
 @dataclass
 class TestInfo:
     test: str
@@ -88,14 +101,14 @@ class TestInfo:
     data_file: str | None = None
     data_committed: bool = False
     exported_at: str = ""
-    edited_in_git: bool = False       # loadtest.js differs from what the plan generates
-    error: str | None = None          # plan.json missing/invalid: shown, not importable
+    edited_in_git: bool = False  # loadtest.js differs from what the plan generates
+    error: str | None = None  # plan.json missing/invalid: shown, not importable
 
 
 @dataclass
 class FrameworkInfo:
     name: str
-    path: str                         # repo-relative folder
+    path: str  # repo-relative folder
     tool: str = "k6"
     tests: list[TestInfo] = field(default_factory=list)
 
@@ -103,7 +116,7 @@ class FrameworkInfo:
 @dataclass
 class OtherScript:
     path: str
-    tool: str                         # k6 | locust | jmeter
+    tool: str  # k6 | locust | jmeter
     size: int
 
 
@@ -149,8 +162,7 @@ def _scan_test(repo: Path, fw_rel: str, test_dir: Path) -> TestInfo:
     info.peak_users = model.load_profile.peak_users
     info.duration_seconds = model.load_profile.total_seconds
     info.required_secrets = sorted(
-        m.group(1) for v in (model.headers or {}).values()
-        if (m := _SECRET_PLACEHOLDER.match(str(v)))
+        m.group(1) for v in (model.headers or {}).values() if (m := _SECRET_PLACEHOLDER.match(str(v)))
     )
     if model.data_file:
         info.data_file = model.data_file.filename
@@ -198,8 +210,9 @@ def scan_repo(repo: Path, commit: str) -> RepoScan:
             continue
         if manifest.get("generator") != "PerfAgent":
             continue
-        fw = FrameworkInfo(name=str(manifest.get("framework") or fw_dir.name),
-                           path=fw_rel or ".", tool=str(manifest.get("tool", "k6")))
+        fw = FrameworkInfo(
+            name=str(manifest.get("framework") or fw_dir.name), path=fw_rel or ".", tool=str(manifest.get("tool", "k6"))
+        )
         tests_dir = fw_dir / "tests"
         if tests_dir.is_dir():
             for td in sorted(d for d in tests_dir.iterdir() if d.is_dir() and not d.is_symlink()):
@@ -232,19 +245,19 @@ def scan_repo(repo: Path, commit: str) -> RepoScan:
 
 # ------------------------------------------------------------------ importing
 
+
 @dataclass
 class ImportedTest:
     model: LoadModel
     framework: str
     test: str
-    data_file: tuple[str, str] | None = None     # (filename, content) if committed
+    data_file: tuple[str, str] | None = None  # (filename, content) if committed
     missing_secrets: list[str] = field(default_factory=list)
     edited_in_git: bool = False
     warnings: list[str] = field(default_factory=list)
 
 
-def import_test(repo: Path, framework_path: str, test: str,
-                secrets: dict[str, str] | None = None) -> ImportedTest:
+def import_test(repo: Path, framework_path: str, test: str, secrets: dict[str, str] | None = None) -> ImportedTest:
     """Load one PerfAgent test from a cloned repo as a plan, restoring secrets."""
     secrets = {k: v for k, v in (secrets or {}).items() if v}
     fw_rel = "" if framework_path in ("", ".") else framework_path.strip("/")
@@ -260,8 +273,7 @@ def import_test(repo: Path, framework_path: str, test: str,
 
     test_rel = f"{fw_rel}/tests/{test}" if fw_rel else f"tests/{test}"
     model = _load_plan(repo, test_rel)
-    result = ImportedTest(model=model, framework=str(manifest.get("framework") or framework_path),
-                          test=test)
+    result = ImportedTest(model=model, framework=str(manifest.get("framework") or framework_path), test=test)
 
     try:
         result.edited_in_git = read_text(repo, f"{test_rel}/loadtest.js") not in export_script_variants(model)
@@ -284,7 +296,8 @@ def import_test(repo: Path, framework_path: str, test: str,
             result.missing_secrets.append(m.group(1))
     if result.missing_secrets:
         result.warnings.append(
-            "No value given for " + ", ".join(result.missing_secrets)
+            "No value given for "
+            + ", ".join(result.missing_secrets)
             + "; those headers were left out. Add them under Custom headers before generating."
         )
 
@@ -303,9 +316,7 @@ def import_test(repo: Path, framework_path: str, test: str,
                 raise ExportError(f"committed data file {fname} is invalid: {e}") from e
             result.data_file = (fname, content)
         else:
-            result.warnings.append(
-                f"Test data '{fname}' is not in Git. Upload it in Step 1 before generating."
-            )
+            result.warnings.append(f"Test data '{fname}' is not in Git. Upload it in Step 1 before generating.")
 
     result.model = model.model_copy(update={"headers": headers})
     return result

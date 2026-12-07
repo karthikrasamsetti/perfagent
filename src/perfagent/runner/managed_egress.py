@@ -55,16 +55,9 @@ class _PinnedConnection(http.client.HTTPSConnection):
 class ManagedEgress:
     """Bound a single run by destination, concurrency, request rate, and deadline."""
 
-    def __init__(
-        self, origin: str, address: str, *, max_rps: int, max_active: int, max_seconds: int
-    ):
+    def __init__(self, origin: str, address: str, *, max_rps: int, max_active: int, max_seconds: int):
         parsed = urlsplit(origin)
-        if (
-            not https_origin(origin)
-            or parsed.path not in ("", "/")
-            or parsed.query
-            or parsed.fragment
-        ):
+        if not https_origin(origin) or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
             raise ValueError("An exact HTTPS origin is required.")
         self._host = parsed.hostname
         self._port = parsed.port or 443
@@ -114,9 +107,7 @@ class ManagedEgress:
             except OSError:
                 pass
 
-    def request(
-        self, method: str, path: str, headers: dict[str, str], body: bytes
-    ) -> BrokerResponse:
+    def request(self, method: str, path: str, headers: dict[str, str], body: bytes) -> BrokerResponse:
         if (
             method not in _METHODS
             or not path.startswith("/")
@@ -151,9 +142,7 @@ class ManagedEgress:
         timer = None
         try:
             self._admit(connection)
-            timer = threading.Timer(
-                max(0, self._deadline - time.monotonic()), self._interrupt, args=(connection,)
-            )
+            timer = threading.Timer(max(0, self._deadline - time.monotonic()), self._interrupt, args=(connection,))
             timer.daemon = True
             timer.start()
             connection.connect()

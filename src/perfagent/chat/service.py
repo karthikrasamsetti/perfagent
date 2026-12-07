@@ -39,6 +39,7 @@ _log = get_logger("perfagent.chat")
 
 # ---------- errors (mapped to HTTP status codes by the routes) ----------
 
+
 class ChatError(Exception):
     """Base class for conversation errors."""
 
@@ -73,6 +74,7 @@ class ProviderUnavailable(ChatError):
 
 # ---------- checkpointer ----------
 
+
 def make_checkpointer(path: str = "", database_url: str = "") -> tuple[Any, Callable[[], None]]:
     """Build the checkpoint store. Returns (saver, close).
 
@@ -102,12 +104,15 @@ def make_checkpointer(path: str = "", database_url: str = "") -> tuple[Any, Call
         from psycopg_pool import ConnectionPool
 
         pool = ConnectionPool(
-            pg_url, min_size=1, max_size=5, open=True,
+            pg_url,
+            min_size=1,
+            max_size=5,
+            open=True,
             # What the saver requires of its connections.
             kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
         )
         saver = PostgresSaver(pool)
-        saver.setup()                       # creates/updates LangGraph's own tables
+        saver.setup()  # creates/updates LangGraph's own tables
         return saver, pool.close
 
     from langgraph.checkpoint.sqlite import SqliteSaver
@@ -119,6 +124,7 @@ def make_checkpointer(path: str = "", database_url: str = "") -> tuple[Any, Call
 
 
 # ---------- service ----------
+
 
 class ChatService:
     def __init__(
@@ -133,7 +139,8 @@ class ChatService:
         self._provider_factory = provider_factory
         if checkpointer is None:
             checkpointer, self._close = make_checkpointer(
-                self._settings.chat_checkpoint_db, self._settings.database_url)
+                self._settings.chat_checkpoint_db, self._settings.database_url
+            )
         else:
             self._close = lambda: None
         self._checkpointer = checkpointer
@@ -160,14 +167,13 @@ class ChatService:
 
         entries = [message("user", clean)]
         if collection:
-            entries.append(message(
-                "user", f"Attached an API collection ({len(collection):,} characters).",
-                kind="attachment"))
+            entries.append(
+                message("user", f"Attached an API collection ({len(collection):,} characters).", kind="attachment")
+            )
         with self._lock(session_id):
             try:
                 self._graph.invoke(
-                    {"messages": entries, "pending_collection": collection,
-                     "turns": 1, "redactions": counts},
+                    {"messages": entries, "pending_collection": collection, "turns": 1, "redactions": counts},
                     self._config(session_id),
                 )
             except Exception:
@@ -189,12 +195,12 @@ class ChatService:
                 raise TurnLimitReached(
                     f"this conversation reached its limit of "
                     f"{self._settings.chat_max_turns} turns — build the plan or start "
-                    "a new conversation")
+                    "a new conversation"
+                )
             self._require_provider()
             self._settle(session_id)
             self._graph.invoke(
-                Command(resume={"type": "message", "text": clean,
-                                "collection_text": collection, "redactions": counts}),
+                Command(resume={"type": "message", "text": clean, "collection_text": collection, "redactions": counts}),
                 self._config(session_id),
             )
             return self._finish(session_id)
@@ -221,9 +227,7 @@ class ChatService:
             query = s.query(ChatSessionRow)
             if project_id:
                 query = query.filter(ChatSessionRow.project_id == project_id)
-            rows = (query
-                    .order_by(ChatSessionRow.updated_at.desc())
-                    .limit(max(1, min(limit, 100))).all())
+            rows = query.order_by(ChatSessionRow.updated_at.desc()).limit(max(1, min(limit, 100))).all()
             return [
                 {
                     "session_id": r.id,
@@ -272,9 +276,7 @@ class ChatService:
         if not text:
             raise EmptyMessage("message is empty")
         if len(text) > self._settings.chat_max_message_chars:
-            raise MessageTooLong(
-                f"message is too long (max {self._settings.chat_max_message_chars:,} "
-                "characters)")
+            raise MessageTooLong(f"message is too long (max {self._settings.chat_max_message_chars:,} characters)")
 
         counts: dict[str, int] = {}
 
@@ -319,8 +321,7 @@ class ChatService:
         config = self._config(session_id)
         snapshot = self._graph.get_state(config)
         if snapshot.next and not snapshot.interrupts:
-            _log.info("chat.recovering_pending_step", session_id=session_id,
-                      pending=list(snapshot.next))
+            _log.info("chat.recovering_pending_step", session_id=session_id, pending=list(snapshot.next))
             self._graph.invoke(None, config)
 
     def _finish(self, session_id: str) -> dict:
@@ -372,6 +373,13 @@ class ChatService:
 
 
 __all__ = [
-    "ChatService", "ChatError", "EmptyMessage", "MessageTooLong", "SessionNotFound",
-    "NotReady", "TurnLimitReached", "ProviderUnavailable", "make_checkpointer",
+    "ChatService",
+    "ChatError",
+    "EmptyMessage",
+    "MessageTooLong",
+    "SessionNotFound",
+    "NotReady",
+    "TurnLimitReached",
+    "ProviderUnavailable",
+    "make_checkpointer",
 ]

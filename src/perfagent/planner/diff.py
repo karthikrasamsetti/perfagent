@@ -133,8 +133,13 @@ def _diff_data(d: _Diff, before: LoadModel, after: LoadModel) -> None:
     elif (old.filename, old.data_file_id) != (new.filename, new.data_file_id):
         d.add("data_file", "changed", old, new, f"Data file changed from '{old.filename}' to '{new.filename}'")
     elif old.row_mode != new.row_mode:
-        d.add("data_file.row_mode", "changed", old.row_mode, new.row_mode,
-              f"Data file rows changed from {old.row_mode} to {new.row_mode}")
+        d.add(
+            "data_file.row_mode",
+            "changed",
+            old.row_mode,
+            new.row_mode,
+            f"Data file rows changed from {old.row_mode} to {new.row_mode}",
+        )
     else:
         d.add("data_file", "changed", old, new, f"Data file '{new.filename}' changed")
 
@@ -152,9 +157,11 @@ def _diff_profile(d: _Diff, before: LoadModel, after: LoadModel) -> None:
         if a == b:
             continue
         if field == "stages":
-            text = (f"Load: stages changed ({_stages_text(old)} → {_stages_text(new)})"
-                    if (old.peak_users, old.total_seconds) != (new.peak_users, new.total_seconds)
-                    else "Load: stage shape changed")
+            text = (
+                f"Load: stages changed ({_stages_text(old)} → {_stages_text(new)})"
+                if (old.peak_users, old.total_seconds) != (new.peak_users, new.total_seconds)
+                else "Load: stage shape changed"
+            )
         elif field == "type":
             text = f"Load: test type changed from {_json(a)} to {_json(b)}"
         elif a is None:
@@ -168,21 +175,29 @@ def _diff_profile(d: _Diff, before: LoadModel, after: LoadModel) -> None:
 
 def _diff_thresholds(d: _Diff, before: LoadModel, after: LoadModel) -> None:
     def scope(rule):
-        return rule.metric + (f" (step {rule.step})" if rule.step else f" (journey {rule.journey})" if rule.journey else "")
+        return rule.metric + (
+            f" (step {rule.step})" if rule.step else f" (journey {rule.journey})" if rule.journey else ""
+        )
+
     old = {scope(t): t for t in before.thresholds}
     new = {scope(t): t for t in after.thresholds}
     for metric, threshold in old.items():
         if metric not in new:
-            d.add(f"thresholds.{metric}", "removed", threshold, None,
-                  f"Pass rule '{_threshold_text(threshold)}' removed")
+            d.add(
+                f"thresholds.{metric}", "removed", threshold, None, f"Pass rule '{_threshold_text(threshold)}' removed"
+            )
         elif new[metric] != threshold:
-            d.add(f"thresholds.{metric}", "changed", threshold, new[metric],
-                  f"Pass rule {metric} changed from '{threshold.op} {threshold.value:g}' "
-                  f"to '{new[metric].op} {new[metric].value:g}'")
+            d.add(
+                f"thresholds.{metric}",
+                "changed",
+                threshold,
+                new[metric],
+                f"Pass rule {metric} changed from '{threshold.op} {threshold.value:g}' "
+                f"to '{new[metric].op} {new[metric].value:g}'",
+            )
     for metric, threshold in new.items():
         if metric not in old:
-            d.add(f"thresholds.{metric}", "added", None, threshold,
-                  f"Pass rule '{_threshold_text(threshold)}' added")
+            d.add(f"thresholds.{metric}", "added", None, threshold, f"Pass rule '{_threshold_text(threshold)}' added")
 
 
 def _match_journeys(before: list[Scenario], after: list[Scenario]) -> list[tuple[int | None, int | None]]:
@@ -202,11 +217,11 @@ def _match_journeys(before: list[Scenario], after: list[Scenario]) -> list[tuple
             unmatched_before.append(index)
     unmatched_after = [i for i in range(len(after)) if i not in used_after]
     # A journey renamed in place: pair the leftovers by position.
-    for old_index, new_index in zip(unmatched_before, unmatched_after):
+    for old_index, new_index in zip(unmatched_before, unmatched_after, strict=False):
         pairs.append((old_index, new_index))
-    for old_index in unmatched_before[len(unmatched_after):]:
+    for old_index in unmatched_before[len(unmatched_after) :]:
         pairs.append((old_index, None))
-    for new_index in unmatched_after[len(unmatched_before):]:
+    for new_index in unmatched_after[len(unmatched_before) :]:
         pairs.append((None, new_index))
     return sorted(pairs, key=lambda p: (p[1] if p[1] is not None else p[0], p[1] is None))
 
@@ -222,14 +237,23 @@ def _step_label(journey: str, index: int, step: Step) -> str:
 def _diff_step(d: _Diff, journey: str, path: str, index: int, old: Step, new: Step, old_index: int) -> None:
     where = _step_label(journey, index, new)
     if old_index != index:
-        d.add(f"{path}", "changed", old_index + 1, index + 1,
-              f"{where}: moved from position {old_index + 1} to {index + 1}")
+        d.add(
+            f"{path}",
+            "changed",
+            old_index + 1,
+            index + 1,
+            f"{where}: moved from position {old_index + 1} to {index + 1}",
+        )
     if old.name != new.name:
-        d.add(f"{path}.name", "changed", old.name, new.name,
-              f"{where}: renamed from '{old.name}'")
+        d.add(f"{path}.name", "changed", old.name, new.name, f"{where}: renamed from '{old.name}'")
     if _step_key(old) != _step_key(new):
-        d.add(f"{path}.endpoint", "changed", f"{old.method.value} {old.path}", f"{new.method.value} {new.path}",
-              f"{where}: request changed from {old.method.value} {old.path} to {new.method.value} {new.path}")
+        d.add(
+            f"{path}.endpoint",
+            "changed",
+            f"{old.method.value} {old.path}",
+            f"{new.method.value} {new.path}",
+            f"{where}: request changed from {old.method.value} {old.path} to {new.method.value} {new.path}",
+        )
     for field in ("headers", "query_params", "think_time", "run_once", "body_format"):
         before, after = getattr(old, field), getattr(new, field)
         if before != after:
@@ -239,20 +263,35 @@ def _diff_step(d: _Diff, journey: str, path: str, index: int, old: Step, new: St
         d.add(f"{path}.body", kind, old.body, new.body, f"{where}: body {kind}")
     if old.graphql_query != new.graphql_query:
         kind = "added" if not old.graphql_query else "removed" if not new.graphql_query else "changed"
-        d.add(f"{path}.graphql_query", kind, old.graphql_query or None, new.graphql_query or None,
-              f"{where}: GraphQL query {kind}")
+        d.add(
+            f"{path}.graphql_query",
+            kind,
+            old.graphql_query or None,
+            new.graphql_query or None,
+            f"{where}: GraphQL query {kind}",
+        )
     old_caps = {e.var: e for e in old.extract}
     new_caps = {e.var: e for e in new.extract}
     for var, capture in old_caps.items():
         if var not in new_caps:
             d.add(f"{path}.extract.{var}", "removed", capture, None, f"{where}: capture '{var}' removed")
         elif new_caps[var] != capture:
-            d.add(f"{path}.extract.{var}", "changed", capture, new_caps[var],
-                  f"{where}: capture '{var}' now reads {new_caps[var].source} '{new_caps[var].path}'")
+            d.add(
+                f"{path}.extract.{var}",
+                "changed",
+                capture,
+                new_caps[var],
+                f"{where}: capture '{var}' now reads {new_caps[var].source} '{new_caps[var].path}'",
+            )
     for var, capture in new_caps.items():
         if var not in old_caps:
-            d.add(f"{path}.extract.{var}", "added", None, capture,
-                  f"{where}: capture '{var}' added (from {capture.source} '{capture.path}')")
+            d.add(
+                f"{path}.extract.{var}",
+                "added",
+                None,
+                capture,
+                f"{where}: capture '{var}' added (from {capture.source} '{capture.path}')",
+            )
     remaining = list(new.assertions)
     removed = []
     for check in old.assertions:
@@ -274,9 +313,9 @@ def _diff_steps(d: _Diff, journey: str, base: str, old_steps: list[Step], new_st
     inserted: list[int] = []
     for tag, i1, i2, j1, j2 in SequenceMatcher(a=old_keys, b=new_keys, autojunk=False).get_opcodes():
         if tag == "equal":
-            pairs += list(zip(range(i1, i2), range(j1, j2)))
+            pairs += list(zip(range(i1, i2), range(j1, j2), strict=False))
         elif tag == "replace" and i2 - i1 == j2 - j1:
-            pairs += list(zip(range(i1, i2), range(j1, j2)))   # edited in place
+            pairs += list(zip(range(i1, i2), range(j1, j2), strict=False))  # edited in place
         else:
             deleted += list(range(i1, i2))
             inserted += list(range(j1, j2))
@@ -290,16 +329,27 @@ def _diff_steps(d: _Diff, journey: str, base: str, old_steps: list[Step], new_st
     for old_index, new_index in sorted(pairs, key=lambda p: p[1]):
         moved = old_keys[old_index] == new_keys[new_index] and _was_moved(old_keys, new_keys, old_index)
         moved_from = old_index if moved else new_index
-        _diff_step(d, journey, f"{base}.steps[{new_index}]", new_index, old_steps[old_index],
-                   new_steps[new_index], moved_from)
+        _diff_step(
+            d, journey, f"{base}.steps[{new_index}]", new_index, old_steps[old_index], new_steps[new_index], moved_from
+        )
     for old_index in deleted:
         step = old_steps[old_index]
-        d.add(f"{base}.steps[{old_index}]", "removed", step, None,
-              f"{_step_label(journey, old_index, step)} removed ({step.method.value} {step.path})")
+        d.add(
+            f"{base}.steps[{old_index}]",
+            "removed",
+            step,
+            None,
+            f"{_step_label(journey, old_index, step)} removed ({step.method.value} {step.path})",
+        )
     for new_index in inserted:
         step = new_steps[new_index]
-        d.add(f"{base}.steps[{new_index}]", "added", None, step,
-              f"{_step_label(journey, new_index, step)} added ({step.method.value} {step.path})")
+        d.add(
+            f"{base}.steps[{new_index}]",
+            "added",
+            None,
+            step,
+            f"{_step_label(journey, new_index, step)} added ({step.method.value} {step.path})",
+        )
 
 
 def _was_moved(old_keys, new_keys, old_index) -> bool:
@@ -320,27 +370,46 @@ def _diff_journeys(d: _Diff, before: LoadModel, after: LoadModel) -> None:
     for old_index, new_index in _match_journeys(before.scenarios, after.scenarios):
         if new_index is None:
             scenario = before.scenarios[old_index]
-            d.add(f"scenarios[{old_index}]", "removed", scenario, None,
-                  f"Journey '{scenario.name}' removed ({len(scenario.steps)} step(s))")
+            d.add(
+                f"scenarios[{old_index}]",
+                "removed",
+                scenario,
+                None,
+                f"Journey '{scenario.name}' removed ({len(scenario.steps)} step(s))",
+            )
             continue
         if old_index is None:
             scenario = after.scenarios[new_index]
-            d.add(f"scenarios[{new_index}]", "added", None, scenario,
-                  f"Journey '{scenario.name}' added ({len(scenario.steps)} step(s))")
+            d.add(
+                f"scenarios[{new_index}]",
+                "added",
+                None,
+                scenario,
+                f"Journey '{scenario.name}' added ({len(scenario.steps)} step(s))",
+            )
             continue
         old, new = before.scenarios[old_index], after.scenarios[new_index]
         base = f"scenarios[{new_index}]"
         if old.name != new.name:
-            d.add(f"{base}.name", "changed", old.name, new.name,
-                  f"Journey '{old.name}' renamed to '{new.name}'")
+            d.add(f"{base}.name", "changed", old.name, new.name, f"Journey '{old.name}' renamed to '{new.name}'")
         if old.weight != new.weight:
-            d.add(f"{base}.weight", "changed", old.weight, new.weight,
-                  f"Journey '{new.name}': traffic weight changed from {old.weight:g} to {new.weight:g}")
+            d.add(
+                f"{base}.weight",
+                "changed",
+                old.weight,
+                new.weight,
+                f"Journey '{new.name}': traffic weight changed from {old.weight:g} to {new.weight:g}",
+            )
         if old.think_time != new.think_time:
-            d.add(f"{base}.think_time", "changed", old.think_time, new.think_time,
-                  f"Journey '{new.name}': think time changed from "
-                  f"{old.think_time.min_seconds:g}–{old.think_time.max_seconds:g}s to "
-                  f"{new.think_time.min_seconds:g}–{new.think_time.max_seconds:g}s")
+            d.add(
+                f"{base}.think_time",
+                "changed",
+                old.think_time,
+                new.think_time,
+                f"Journey '{new.name}': think time changed from "
+                f"{old.think_time.min_seconds:g}–{old.think_time.max_seconds:g}s to "
+                f"{new.think_time.min_seconds:g}–{new.think_time.max_seconds:g}s",
+            )
         _diff_steps(d, new.name, base, old.steps, new.steps)
 
 

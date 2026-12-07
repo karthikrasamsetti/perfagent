@@ -21,10 +21,10 @@ from typing import TypeVar
 
 from pydantic import BaseModel
 
+from perfagent import tracing
 from perfagent.guardrails.output import scrub_output_model
 from perfagent.guardrails.redaction import redact, restore
 from perfagent.logging_config import get_logger
-from perfagent import tracing
 from perfagent.usage import Usage, extract_usage
 
 T = TypeVar("T", bound=BaseModel)
@@ -35,6 +35,7 @@ _log = get_logger("perfagent.guardrails")
 def _debug_on() -> bool:
     try:
         from perfagent.config import get_settings
+
         return bool(get_settings().guardrail_debug)
     except Exception:  # noqa: BLE001
         return False
@@ -80,12 +81,16 @@ class GuardedProvider:
             )
         except Exception as e:  # noqa: BLE001
             _latency = int((time.perf_counter() - _t0) * 1000)
-            tracing.record(step=tracing.current_step(),
-                           model=getattr(self._inner, "model", ""),
-                           prompt_tokens=0, completion_tokens=0,
-                           latency_ms=_latency, status="error",
-                           redactions=sum(self.last_redaction_counts.values()),
-                           error=f"{type(e).__name__}: {e}")
+            tracing.record(
+                step=tracing.current_step(),
+                model=getattr(self._inner, "model", ""),
+                prompt_tokens=0,
+                completion_tokens=0,
+                latency_ms=_latency,
+                status="error",
+                redactions=sum(self.last_redaction_counts.values()),
+                error=f"{type(e).__name__}: {e}",
+            )
             raise
         _latency = int((time.perf_counter() - _t0) * 1000)
 
@@ -96,12 +101,15 @@ class GuardedProvider:
         else:
             self.last_usage = extract_usage(result, getattr(self._inner, "model", ""))
 
-        tracing.record(step=tracing.current_step(),
-                       model=self.last_usage.model or getattr(self._inner, "model", ""),
-                       prompt_tokens=self.last_usage.prompt_tokens,
-                       completion_tokens=self.last_usage.completion_tokens,
-                       latency_ms=_latency, status=_status,
-                       redactions=sum(self.last_redaction_counts.values()))
+        tracing.record(
+            step=tracing.current_step(),
+            model=self.last_usage.model or getattr(self._inner, "model", ""),
+            prompt_tokens=self.last_usage.prompt_tokens,
+            completion_tokens=self.last_usage.completion_tokens,
+            latency_ms=_latency,
+            status=_status,
+            redactions=sum(self.last_redaction_counts.values()),
+        )
 
         # 3. scrub the output for any leaked sensitive-looking content
         result, scrubbed = scrub_output_model(result)

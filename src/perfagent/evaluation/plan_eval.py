@@ -52,10 +52,7 @@ class PlanEvaluation:
             "score": round(self.score, 3),
             "passed": self.passed,
             "total": self.total,
-            "checks": [
-                {"name": c.name, "passed": c.passed, "detail": c.detail}
-                for c in self.checks
-            ],
+            "checks": [{"name": c.name, "passed": c.passed, "detail": c.detail} for c in self.checks],
         }
 
 
@@ -69,16 +66,14 @@ def evaluate_plan(model: LoadModel, request: PlanRequest) -> PlanEvaluation:
 
     # 1. Every step's endpoint must exist in the supplied endpoints (no invention).
     allowed = {_norm(e.method.value, e.path) for e in request.endpoints}
-    steps = [(_norm(step.method.value, step.path), step)
-             for scenario in model.scenarios for step in scenario.steps]
+    steps = [(_norm(step.method.value, step.path), step) for scenario in model.scenarios for step in scenario.steps]
     present = {key for key, _ in steps}
     invented = present - allowed
     checks.append(
         Check(
             "no_invented_endpoints",
             passed=not invented,
-            detail="all endpoints supplied" if not invented
-            else f"invented: {', '.join(sorted(set(invented)))}",
+            detail="all endpoints supplied" if not invented else f"invented: {', '.join(sorted(set(invented)))}",
         )
     )
 
@@ -93,51 +88,61 @@ def evaluate_plan(model: LoadModel, request: PlanRequest) -> PlanEvaluation:
 
     # 3. At least one scenario, each with at least one step.
     ok_structure = bool(model.scenarios) and all(sc.steps for sc in model.scenarios)
-    checks.append(
-        Check("has_scenarios_with_steps", passed=ok_structure,
-              detail=f"{len(model.scenarios)} scenario(s)")
-    )
+    checks.append(Check("has_scenarios_with_steps", passed=ok_structure, detail=f"{len(model.scenarios)} scenario(s)"))
 
     # 4. Weights are all positive.
     ok_weights = all(sc.weight > 0 for sc in model.scenarios)
     checks.append(
-        Check("weights_positive", passed=ok_weights,
-              detail="all weights > 0" if ok_weights else "found non-positive weight")
+        Check(
+            "weights_positive",
+            passed=ok_weights,
+            detail="all weights > 0" if ok_weights else "found non-positive weight",
+        )
     )
 
     # 5. Think times are sane (min <= max, both >= 0) for every scenario.
     ok_think = all(
-        sc.think_time.min_seconds >= 0
-        and sc.think_time.max_seconds >= sc.think_time.min_seconds
+        sc.think_time.min_seconds >= 0 and sc.think_time.max_seconds >= sc.think_time.min_seconds
         for sc in model.scenarios
     )
     checks.append(
-        Check("think_times_valid", passed=ok_think,
-              detail="min<=max, non-negative" if ok_think else "invalid think time")
+        Check(
+            "think_times_valid", passed=ok_think, detail="min<=max, non-negative" if ok_think else "invalid think time"
+        )
     )
 
     # 6. Load profile stays within the requested guard rails.
     peak_ok = model.load_profile.peak_users <= request.max_users
     dur_ok = model.load_profile.total_seconds <= request.duration_seconds
     checks.append(
-        Check("within_guardrails", passed=peak_ok and dur_ok,
-              detail=f"peak {model.load_profile.peak_users}<= {request.max_users}, "
-                     f"dur {model.load_profile.total_seconds}<= {request.duration_seconds}")
+        Check(
+            "within_guardrails",
+            passed=peak_ok and dur_ok,
+            detail=f"peak {model.load_profile.peak_users}<= {request.max_users}, "
+            f"dur {model.load_profile.total_seconds}<= {request.duration_seconds}",
+        )
     )
 
     missing = allowed - present
-    checks.append(Check("all_requested_endpoints", not missing,
-                        f"missing: {', '.join(sorted(missing))}" if missing else "all covered"))
+    checks.append(
+        Check(
+            "all_requested_endpoints",
+            not missing,
+            f"missing: {', '.join(sorted(missing))}" if missing else "all covered",
+        )
+    )
     if request.thresholds is not None:
         checks.append(Check("requested_thresholds", model.thresholds == request.thresholds))
     requested_checks = {
-        _norm(ep.method.value, ep.path): ep.assertions
-        for ep in request.endpoints if ep.assertions is not None
+        _norm(ep.method.value, ep.path): ep.assertions for ep in request.endpoints if ep.assertions is not None
     }
     if requested_checks:
-        checks.append(Check("requested_assertions", all(
-            step.assertions == requested_checks[key]
-            for key, step in steps if key in requested_checks
-        ) and requested_checks.keys() <= present))
+        checks.append(
+            Check(
+                "requested_assertions",
+                all(step.assertions == requested_checks[key] for key, step in steps if key in requested_checks)
+                and requested_checks.keys() <= present,
+            )
+        )
 
     return PlanEvaluation(checks=checks)

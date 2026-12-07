@@ -14,7 +14,7 @@ import base64
 import re
 from urllib.parse import parse_qsl, quote_plus, urlsplit
 
-from perfagent.importers.endpoints import ImportError_, ImportedEndpoint, ImportResult
+from perfagent.importers.endpoints import ImportedEndpoint, ImportError_, ImportResult
 from perfagent.importers.request_parts import classify_body, sample_file, split_headers
 
 MAX_COMMANDS = 200
@@ -23,27 +23,96 @@ _SEP = object()  # an unquoted newline, ';', '&&', '||' or '|': the command ends
 _METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
 
 # Options that take a value. Short forms map to their long name.
-_SHORT = {"X": "request", "H": "header", "d": "data", "F": "form", "u": "user", "b": "cookie",
-          "A": "user-agent", "e": "referer", "o": "output", "m": "max-time", "w": "write-out",
-          "x": "proxy", "E": "cert", "T": "upload-file", "c": "cookie-jar", "K": "config",
-          "r": "range", "U": "proxy-user", "y": "speed-time", "Y": "speed-limit", "z": "time-cond",
-          "C": "continue-at", "Q": "quote", "t": "telnet-option", "P": "ftp-port"}
+_SHORT = {
+    "X": "request",
+    "H": "header",
+    "d": "data",
+    "F": "form",
+    "u": "user",
+    "b": "cookie",
+    "A": "user-agent",
+    "e": "referer",
+    "o": "output",
+    "m": "max-time",
+    "w": "write-out",
+    "x": "proxy",
+    "E": "cert",
+    "T": "upload-file",
+    "c": "cookie-jar",
+    "K": "config",
+    "r": "range",
+    "U": "proxy-user",
+    "y": "speed-time",
+    "Y": "speed-limit",
+    "z": "time-cond",
+    "C": "continue-at",
+    "Q": "quote",
+    "t": "telnet-option",
+    "P": "ftp-port",
+}
 _SHORT_FLAGS = {"G": "get", "I": "head", "k": "insecure"}
 _WITH_VALUE = set(_SHORT.values()) | {
-    "url", "data-raw", "data-binary", "data-ascii", "data-urlencode", "json", "form-string",
-    "connect-timeout", "retry", "retry-delay", "retry-max-time", "cacert", "capath", "key",
-    "resolve", "oauth2-bearer", "max-redirs", "interface", "dns-servers", "limit-rate",
-    "max-filesize", "proto", "proto-redir", "noproxy", "proxy-header", "request-target",
-    "cert-type", "key-type", "pass", "ciphers", "connect-to", "aws-sigv4", "unix-socket",
-    "url-query", "variable", "expand-url", "trace", "trace-ascii", "stderr", "dump-header",
+    "url",
+    "data-raw",
+    "data-binary",
+    "data-ascii",
+    "data-urlencode",
+    "json",
+    "form-string",
+    "connect-timeout",
+    "retry",
+    "retry-delay",
+    "retry-max-time",
+    "cacert",
+    "capath",
+    "key",
+    "resolve",
+    "oauth2-bearer",
+    "max-redirs",
+    "interface",
+    "dns-servers",
+    "limit-rate",
+    "max-filesize",
+    "proto",
+    "proto-redir",
+    "noproxy",
+    "proxy-header",
+    "request-target",
+    "cert-type",
+    "key-type",
+    "pass",
+    "ciphers",
+    "connect-to",
+    "aws-sigv4",
+    "unix-socket",
+    "url-query",
+    "variable",
+    "expand-url",
+    "trace",
+    "trace-ascii",
+    "stderr",
+    "dump-header",
 }
 
 
 def _ansi_c(text: str, i: int) -> tuple[str, int]:
     """Read a bash $'...' string starting after the opening quote."""
     out = []
-    escapes = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "'": "'", '"': '"', "a": "\a",
-               "b": "\b", "e": "\x1b", "f": "\f", "v": "\v", "0": "\0", "?": "?"}
+    escapes = {
+        "n": "\n",
+        "t": "\t",
+        "r": "\r",
+        "\\": "\\",
+        "'": "'",
+        '"': '"',
+        "a": "\a",
+        "b": "\b",
+        "e": "\x1b",
+        "f": "\f",
+        "v": "\v",
+        "0": "\0",
+        "?": "?",
+    }
     while i < len(text):
         ch = text[i]
         if ch == "'":
@@ -51,13 +120,13 @@ def _ansi_c(text: str, i: int) -> tuple[str, int]:
         if ch == "\\" and i + 1 < len(text):
             nxt = text[i + 1]
             if nxt == "x":
-                match = re.match(r"[0-9A-Fa-f]{1,2}", text[i + 2:])
+                match = re.match(r"[0-9A-Fa-f]{1,2}", text[i + 2 :])
                 if match:
                     out.append(chr(int(match.group(), 16)))
                     i += 2 + len(match.group())
                     continue
             if nxt in "uU":
-                match = re.match(r"[0-9A-Fa-f]{1,8}" if nxt == "U" else r"[0-9A-Fa-f]{1,4}", text[i + 2:])
+                match = re.match(r"[0-9A-Fa-f]{1,8}" if nxt == "U" else r"[0-9A-Fa-f]{1,4}", text[i + 2 :])
                 if match:
                     out.append(chr(int(match.group(), 16)))
                     i += 2 + len(match.group())
@@ -106,14 +175,14 @@ def tokenize(text: str) -> list:
             tokens.append(_SEP)
             i += 1
             continue
-        if ch == "&" and in_word and text[i + 1:i + 2] not in ("&", "", " ", "\t", "\n"):
+        if ch == "&" and in_word and text[i + 1 : i + 2] not in ("&", "", " ", "\t", "\n"):
             word.append(ch)  # an unquoted '&' inside an address: keep it, as people mean it
             i += 1
             continue
         if ch in "&|":
             end_word()
             tokens.append(_SEP)
-            i += 2 if text[i:i + 2] in ("&&", "||") else 1
+            i += 2 if text[i : i + 2] in ("&&", "||") else 1
             continue
         if ch == "#" and not in_word:
             end = text.find("\n", i)
@@ -123,11 +192,11 @@ def tokenize(text: str) -> list:
             end = text.find("'", i + 1)
             if end < 0:
                 raise ImportError_("A quoted value ('...') is not closed.")
-            word.append(text[i + 1:end])
+            word.append(text[i + 1 : end])
             in_word = True
             i = end + 1
             continue
-        if ch == "$" and text[i + 1:i + 2] == "'":
+        if ch == "$" and text[i + 1 : i + 2] == "'":
             value, i = _ansi_c(text, i + 2)
             word.append(value)
             in_word = True
@@ -193,7 +262,7 @@ def _options(args: list[str]) -> tuple[list[tuple[str, str]], list[str]]:
             while j < len(letters):
                 letter = letters[j]
                 if letter in _SHORT:
-                    value = letters[j + 1:]
+                    value = letters[j + 1 :]
                     if not value:
                         i += 1
                         value = args[i] if i < len(args) else ""
@@ -218,8 +287,9 @@ def _form_part(spec: str, literal: bool, endpoint: ImportedEndpoint, fields: dic
         if attrs.get("filename"):
             part["filename"] = sample_file(name, attrs["filename"])["filename"]
         endpoint.files.append(part)
-        notes.append(f"the file for field '{name}' ({path}) is on your computer, so a small "
-                     "sample file is sent instead")
+        notes.append(
+            f"the file for field '{name}' ({path}) is on your computer, so a small sample file is sent instead"
+        )
         return
     if not literal and value.startswith("<"):
         fields[name] = ""
@@ -363,5 +433,6 @@ def parse_curl(content: str) -> ImportResult:
     if secrets:
         result.warnings.append(
             "Sign-in values (" + ", ".join(secrets) + ") are kept for the test but hidden here. "
-            "Recorded tokens and cookies expire; capture a fresh one from a sign-in step for longer tests.")
+            "Recorded tokens and cookies expire; capture a fresh one from a sign-in step for longer tests."
+        )
     return result

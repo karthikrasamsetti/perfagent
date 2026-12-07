@@ -30,9 +30,7 @@ MAX_TRAFFIC_CHARS = 20_000_000
 # ---------------------------------------------------------------- vocabulary
 NOISE = [
     (
-        re.compile(
-            r"(^|/)(health|healthz|ready|readyz|live|livez|ping|status|metrics|actuator)(/|$)", re.I
-        ),
+        re.compile(r"(^|/)(health|healthz|ready|readyz|live|livez|ping|status|metrics|actuator)(/|$)", re.I),
         "Health or monitoring check",
     ),
     (
@@ -43,9 +41,7 @@ NOISE = [
     (re.compile(r"(^|/)(admin|practice|internal|debug|__\w+)(/|$)", re.I), "Admin or test helper"),
     (re.compile(r"refresh", re.I), "Token refresh"),
 ]
-SIGN_IN = re.compile(
-    r"(login|log-in|signin|sign-in|session|authenticate|oauth/token|/token$)", re.I
-)
+SIGN_IN = re.compile(r"(login|log-in|signin|sign-in|session|authenticate|oauth/token|/token$)", re.I)
 
 # key, name, description, how to recognise it (method set, regex on the route)
 KINDS = [
@@ -133,9 +129,7 @@ class TransactionsRequest(BaseModel):
         max_length=500,
         description="The API's routes ({method, path}), from docs or Describe.",
     )
-    journey: dict | None = Field(
-        default=None, description="An explored journey (POST /api/explore)."
-    )
+    journey: dict | None = Field(default=None, description="An explored journey (POST /api/explore).")
     traffic_filename: str = Field(default="", max_length=200)
     traffic: str = Field(
         default="",
@@ -160,9 +154,7 @@ class Hit:
 
 
 # ---------------------------------------------------------------- reading traffic
-_COMBINED = re.compile(
-    r'^\S+ \S+ \S+ \[(?P<time>[^\]]+)\] "(?P<method>[A-Z]+) (?P<target>\S+)[^"]*" (?P<status>\d{3})'
-)
+_COMBINED = re.compile(r'^\S+ \S+ \S+ \[(?P<time>[^\]]+)\] "(?P<method>[A-Z]+) (?P<target>\S+)[^"]*" (?P<status>\d{3})')
 
 
 def _parse_time(text: str) -> datetime | None:
@@ -181,11 +173,7 @@ def _parse_time(text: str) -> datetime | None:
 
 def _path_only(target: str) -> tuple[str, bool]:
     """The path of a URL or request target, and whether it had a q= search parameter."""
-    parts = urlsplit(
-        target
-        if "://" in target
-        else "http://x" + (target if target.startswith("/") else "/" + target)
-    )
+    parts = urlsplit(target if "://" in target else "http://x" + (target if target.startswith("/") else "/" + target))
     return parts.path or "/", bool(re.search(r"(^|&)q=", parts.query))
 
 
@@ -210,9 +198,7 @@ def read_traffic(filename: str, text: str) -> tuple[str, list[Hit]]:
             )
         return "har", hits
     first = stripped.splitlines()[0].lower()
-    if first.startswith("window_start") or (
-        "route" in first and "requests" in first and "," in first
-    ):
+    if first.startswith("window_start") or ("route" in first and "requests" in first and "," in first):
         hits = []
         for row in csv.DictReader(io.StringIO(stripped)):
             try:
@@ -226,9 +212,7 @@ def read_traffic(filename: str, text: str) -> tuple[str, list[Hit]]:
                     )
                 )
             except (KeyError, ValueError) as error:
-                raise ValueError(
-                    "The CSV needs window_start, window_seconds, method, route and requests."
-                ) from error
+                raise ValueError("The CSV needs window_start, window_seconds, method, route and requests.") from error
         return "aggregate_csv", hits
     hits, source = [], ""
     for line in stripped.splitlines():
@@ -238,9 +222,7 @@ def read_traffic(filename: str, text: str) -> tuple[str, list[Hit]]:
         match = _COMBINED.match(line)
         if match:
             path, searched = _path_only(match["target"])
-            hits.append(
-                Hit(match["method"], path + ("?q=" if searched else ""), _parse_time(match["time"]))
-            )
+            hits.append(Hit(match["method"], path + ("?q=" if searched else ""), _parse_time(match["time"])))
             source = source or "access_log"
             continue
         if line.startswith("{"):
@@ -248,29 +230,17 @@ def read_traffic(filename: str, text: str) -> tuple[str, list[Hit]]:
                 row = json.loads(line)
             except ValueError:
                 continue
-            target = (
-                row.get("path") or row.get("url") or row.get("uri") or row.get("request_uri") or ""
-            )
+            target = row.get("path") or row.get("url") or row.get("uri") or row.get("request_uri") or ""
             method = (row.get("method") or row.get("request_method") or "").upper()
             if not method and isinstance(row.get("request"), str) and " " in row["request"]:
                 method, target = row["request"].split(" ")[:2]
-            when = (
-                row.get("time")
-                or row.get("timestamp")
-                or row.get("@timestamp")
-                or row.get("time_local")
-                or ""
-            )
+            when = row.get("time") or row.get("timestamp") or row.get("@timestamp") or row.get("time_local") or ""
             if method and target:
                 path, searched = _path_only(target)
-                hits.append(
-                    Hit(method.upper(), path + ("?q=" if searched else ""), _parse_time(str(when)))
-                )
+                hits.append(Hit(method.upper(), path + ("?q=" if searched else ""), _parse_time(str(when))))
                 source = source or "json_lines"
     if not hits:
-        raise ValueError(
-            "This file is not a recognised access log, JSON log, aggregate CSV or HAR."
-        )
+        raise ValueError("This file is not a recognised access log, JSON log, aggregate CSV or HAR.")
     return source, hits
 
 
@@ -285,9 +255,7 @@ def _template_regex(path: str) -> re.Pattern:
 
 
 def _generic_route(path: str) -> str:
-    return "/" + "/".join(
-        "{id}" if ID_SEGMENT.match(seg) else seg for seg in path.strip("/").split("/") if seg
-    )
+    return "/" + "/".join("{id}" if ID_SEGMENT.match(seg) else seg for seg in path.strip("/").split("/") if seg)
 
 
 class Routes:
@@ -371,13 +339,9 @@ def journeys_for(
         if not own:
             continue
         chosen = set(own)
-        missing = set().union(*(_needs(steps[i]) for i in own)) - set().union(
-            *(_gives(steps[i]) for i in own)
-        )
+        missing = set().union(*(_needs(steps[i]) for i in own)) - set().union(*(_gives(steps[i]) for i in own))
         while missing:
-            provider = next(
-                (i for i, s in enumerate(steps) if _gives(s) & missing and i not in chosen), None
-            )
+            provider = next((i for i, s in enumerate(steps) if _gives(s) & missing and i not in chosen), None)
             if provider is None:
                 break
             # Bring the provider's own transaction up to it too: placing an order needs the
@@ -386,16 +350,13 @@ def journeys_for(
                 (
                     k
                     for k, keys in members.items()
-                    if (steps[provider].get("method", "GET").upper(), _template_of(steps[provider]))
-                    in keys
+                    if (steps[provider].get("method", "GET").upper(), _template_of(steps[provider])) in keys
                 ),
                 None,
             )
             for i in range(provider + 1):
                 if i == provider or (
-                    home
-                    and (steps[i].get("method", "GET").upper(), _template_of(steps[i]))
-                    in members[home]
+                    home and (steps[i].get("method", "GET").upper(), _template_of(steps[i])) in members[home]
                 ):
                     chosen.add(i)
             missing = set().union(*(_needs(steps[i]) for i in chosen)) - set().union(
@@ -413,14 +374,9 @@ def journeys_for(
 def analyse(req: TransactionsRequest) -> dict:
     routes = Routes(
         req.endpoints
-        + [
-            {"method": s.get("method", "GET"), "path": s.get("path", "")}
-            for s in (req.journey or {}).get("steps", [])
-        ]
+        + [{"method": s.get("method", "GET"), "path": s.get("path", "")} for s in (req.journey or {}).get("steps", [])]
     )
-    source, hits = (
-        read_traffic(req.traffic_filename, req.traffic) if req.traffic.strip() else ("none", [])
-    )
+    source, hits = read_traffic(req.traffic_filename, req.traffic) if req.traffic.strip() else ("none", [])
 
     per_route: Counter = Counter()
     ignored: dict[tuple[str, str], list] = {}
@@ -445,9 +401,7 @@ def analyse(req: TransactionsRequest) -> dict:
                     per_minute_route[slot][key] += hit.count / minutes
             else:
                 slot = hit.at.replace(second=0, microsecond=0)
-                scale = (
-                    60 / hit.window_seconds if hit.window_seconds and hit.window_seconds < 60 else 1
-                )
+                scale = 60 / hit.window_seconds if hit.window_seconds and hit.window_seconds < 60 else 1
                 per_minute[slot] += hit.count * scale
                 per_minute_route[slot][key] += hit.count * scale
 
@@ -476,11 +430,7 @@ def analyse(req: TransactionsRequest) -> dict:
     for (method, route), count in basis.items():
         searched = route.endswith("?q=")
         clean = route.removesuffix("?q=")
-        if (
-            method == "POST"
-            and SIGN_IN.search(clean)
-            and not re.search(r"signup|register", clean, re.I)
-        ):
+        if method == "POST" and SIGN_IN.search(clean) and not re.search(r"signup|register", clean, re.I):
             groups.setdefault(
                 "sign_in",
                 {
@@ -505,11 +455,7 @@ def analyse(req: TransactionsRequest) -> dict:
         method, route = str(ep.get("method", "GET")).upper(), _template_of(ep)
         if not route.startswith("/") or _noise(method, route):
             continue
-        if (
-            method == "POST"
-            and SIGN_IN.search(route)
-            and not re.search(r"signup|register", route, re.I)
-        ):
+        if method == "POST" and SIGN_IN.search(route) and not re.search(r"signup|register", route, re.I):
             groups.setdefault(
                 "sign_in",
                 {
@@ -547,17 +493,10 @@ def analyse(req: TransactionsRequest) -> dict:
     weights = {k: v / total_journeys for k, v in journeys.items()}
 
     transactions = []
-    for key, group in sorted(
-        groups.items(), key=lambda kv: (kv[0] != "sign_in", -weights.get(kv[0], 0))
-    ):
+    for key, group in sorted(groups.items(), key=lambda kv: (kv[0] != "sign_in", -weights.get(kv[0], 0))):
         share = weights.get(key)
         rate = None
-        if (
-            key != "sign_in"
-            and hour_seconds
-            and journeys.get(key) is not None
-            and mix_source != "assumed"
-        ):
+        if key != "sign_in" and hour_seconds and journeys.get(key) is not None and mix_source != "assumed":
             rate = round(journeys[key] / hour_seconds, 3)
         requests_here = sum(group["routes"].values())
         transactions.append(
@@ -572,19 +511,13 @@ def analyse(req: TransactionsRequest) -> dict:
                 "share": None if share is None else round(share, 4),
                 "journeys_per_second": rate,
                 "requests": int(round(requests_here)),
-                "evidence": _evidence(
-                    key, group, share, journeys.get(key), mix_source, busiest_hour_start
-                ),
+                "evidence": _evidence(key, group, share, journeys.get(key), mix_source, busiest_hour_start),
             }
         )
 
     members = {t["key"]: {(e["method"], e["path"]) for e in t["endpoints"]} for t in transactions}
     names = {t["key"]: t["name"] for t in transactions}
-    built = (
-        journeys_for(req.journey, members, {k: w for k, w in weights.items()}, names)
-        if req.journey
-        else []
-    )
+    built = journeys_for(req.journey, members, {k: w for k, w in weights.items()}, names) if req.journey else []
 
     peak_rps = round(busiest_minute[1] / 60, 3) if busiest_minute else None
     hour_rps = round(busiest_hour_total / 3600, 3) if busiest_hour_start is not None else None
@@ -623,8 +556,7 @@ def analyse(req: TransactionsRequest) -> dict:
         else [
             {
                 "key": t["key"],
-                "question": "In your busiest hour, how many times do customers "
-                f"{_verb(t['key'], t['name'])}?",
+                "question": f"In your busiest hour, how many times do customers {_verb(t['key'], t['name'])}?",
             }
             for t in transactions
             if t["key"] != "sign_in"
@@ -669,10 +601,7 @@ def _evidence(key, group, share, journeys, mix_source, hour_start) -> str:
 
 def _recommend(peak_rps, hour_rps, mix_source, hour_journeys_per_second=0.0) -> dict:
     if mix_source != "traffic" or peak_rps is None:
-        return {
-            "summary": "Upload traffic or give busiest-hour numbers "
-            "to set a traffic target from evidence."
-        }
+        return {"summary": "Upload traffic or give busiest-hour numbers to set a traffic target from evidence."}
     # Journeys started per second at the busiest minute: the busiest hour's journey rate,
     # scaled by how much busier that minute was than the hour's average.
     peak_journeys = round(hour_journeys_per_second * (peak_rps / hour_rps), 3) if hour_rps else None

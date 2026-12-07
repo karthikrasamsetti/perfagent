@@ -18,23 +18,36 @@ from perfagent.contracts.load_model import (
 from perfagent.generator import DEFAULT_TOOL, generate_script, render, supported_tools
 
 
-@pytest.mark.parametrize(("executor", "options", "expected"), [
-    ("constant-vus", {}, ["vus: 1", "duration: '6s'"]),
-    ("shared-iterations", {"iterations": 12}, ["iterations: 9", "iterations: 3", "maxDuration: '6s'"]),
-    ("per-vu-iterations", {"iterations": 5}, ["iterations: 5", "maxDuration: '6s'"]),
-    ("ramping-arrival-rate", {"start_rate": 0, "rate_stages": [
-        {"duration_seconds": 3, "target_rate": 10}, {"duration_seconds": 3, "target_rate": 0},
-    ]}, ["startRate: 0", "preAllocatedVUs:", "timeUnit: '1s'", "target: 0"]),
-])
+@pytest.mark.parametrize(
+    ("executor", "options", "expected"),
+    [
+        ("constant-vus", {}, ["vus: 1", "duration: '6s'"]),
+        ("shared-iterations", {"iterations": 12}, ["iterations: 9", "iterations: 3", "maxDuration: '6s'"]),
+        ("per-vu-iterations", {"iterations": 5}, ["iterations: 5", "maxDuration: '6s'"]),
+        (
+            "ramping-arrival-rate",
+            {
+                "start_rate": 0,
+                "rate_stages": [
+                    {"duration_seconds": 3, "target_rate": 10},
+                    {"duration_seconds": 3, "target_rate": 0},
+                ],
+            },
+            ["startRate: 0", "preAllocatedVUs:", "timeUnit: '1s'", "target: 0"],
+        ),
+    ],
+)
 def test_guided_executor_schedules(executor, options, expected):
     from perfagent.runner.k6_binary import find_k6
     from perfagent.runner.validator import validate_script
 
     model = _model()
-    model.load_profile = LoadProfile.model_validate({
-        "stages": [{"duration_seconds": 6, "target_users": 4}],
-        "executor_options": {"executor": executor, **options},
-    })
+    model.load_profile = LoadProfile.model_validate(
+        {
+            "stages": [{"duration_seconds": 6, "target_users": 4}],
+            "executor_options": {"executor": executor, **options},
+        }
+    )
     content = render(model, "k6")[1]
     assert content.count(f"executor: '{executor}'") == len(model.scenarios)
     assert all(option in content for option in expected)
@@ -137,8 +150,8 @@ def test_weighted_stage_targets_sum_to_requested_peak():
 def test_literal_template_characters_are_escaped_while_placeholders_still_work():
     from perfagent.generator.k6_corr import body_expr, headers_expr, path_expr
 
-    literal = '/example/`${literal part}/${id}'
-    escaped = r'/example/\`\${literal part}/${vars.id}'
+    literal = "/example/`${literal part}/${id}"
+    escaped = r"/example/\`\${literal part}/${vars.id}"
     assert path_expr(literal, {"id"}) == escaped
     assert escaped in body_expr({"nested": [literal]}, {"id"})
     assert escaped in headers_expr({"Example": literal}, {"id"})

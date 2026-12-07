@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 def _make_engine(url):
     from perfagent.db import models as dbmodels
+
     eng = create_engine(url)
     dbmodels.Base.metadata.create_all(eng)
     return eng
@@ -18,12 +19,14 @@ def _make_engine(url):
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     from perfagent.db import models as dbmodels
+
     dbmodels._engine = None
-    db_url = f"sqlite:///{tmp_path/'test.db'}"
+    db_url = f"sqlite:///{tmp_path / 'test.db'}"
     eng = _make_engine(db_url)
     monkeypatch.setattr(dbmodels, "get_engine", lambda *a, **k: eng)
     monkeypatch.setattr(Session, "__init__", Session.__init__)
     from perfagent.api import app as appmod
+
     return TestClient(appmod.app)
 
 
@@ -52,6 +55,5 @@ def test_upload_empty_rejected(client):
 
 
 def test_upload_unknown_tool_rejected(client):
-    r = client.post("/api/scripts/upload",
-                    json={"content": "x", "tool": "notatool"})
+    r = client.post("/api/scripts/upload", json={"content": "x", "tool": "notatool"})
     assert r.status_code == 400

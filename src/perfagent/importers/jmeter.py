@@ -16,15 +16,25 @@ import re
 from urllib.parse import parse_qsl, urlsplit
 from xml.etree import ElementTree
 
-from perfagent.importers.endpoints import ImportError_, ImportedEndpoint, ImportResult
+from perfagent.importers.endpoints import ImportedEndpoint, ImportError_, ImportResult
 from perfagent.importers.request_parts import classify_body, sample_file, split_headers
 
 _METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
 _SAMPLERS = {"HTTPSamplerProxy", "HTTPSampler", "HTTPSampler2"}
-_THREAD_GROUPS = {"ThreadGroup", "com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroup",
-                  "kg.apc.jmeter.threads.UltimateThreadGroup", "SetupThreadGroup", "PostThreadGroup"}
-_PLAIN_CONTROLLERS = {"TransactionController", "GenericController", "LoopController",
-                      "OnceOnlyController", "RecordingController"}
+_THREAD_GROUPS = {
+    "ThreadGroup",
+    "com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroup",
+    "kg.apc.jmeter.threads.UltimateThreadGroup",
+    "SetupThreadGroup",
+    "PostThreadGroup",
+}
+_PLAIN_CONTROLLERS = {
+    "TransactionController",
+    "GenericController",
+    "LoopController",
+    "OnceOnlyController",
+    "RecordingController",
+}
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _MAX_SAMPLERS = 500
 
@@ -101,6 +111,7 @@ class _Reader:
     # ---- values -------------------------------------------------------------------
     def value(self, text: str) -> str:
         """JMeter ${...} to PerfAgent placeholders; constant variables filled in."""
+
         def repl(match: re.Match) -> str:
             inner = match.group(1)
             if inner.startswith("__"):
@@ -111,9 +122,9 @@ class _Reader:
                 if lower == "uuid":
                     return "${uuid}"
                 if lower == "random" and len(params) >= 2:
-                    return "${randomInt(%s,%s)}" % (params[0], params[1])
+                    return f"${{randomInt({params[0]},{params[1]})}}"
                 if lower == "randomstring" and params:
-                    return "${randomString(%s)}" % params[0]
+                    return f"${{randomString({params[0]})}}"
                 if lower == "time":
                     return "${timestamp}"
                 if lower in ("p", "property") and params:
@@ -137,13 +148,18 @@ class _Reader:
         if root.tag != "jmeterTestPlan" or top is None:
             raise ImportError_("This is not a JMeter test plan (.jmx).")
         for element in root.iter():
-            for key in ("JSONPostProcessor.referenceNames", "RegexExtractor.refname",
-                        "BoundaryExtractor.refname", "variableNames"):
+            for key in (
+                "JSONPostProcessor.referenceNames",
+                "RegexExtractor.refname",
+                "BoundaryExtractor.refname",
+                "variableNames",
+            ):
                 self.dynamic.update(name.strip() for name in re.split(r"[;,]", _prop(element, key)) if name.strip())
         for element, sub in _children(top):
             if element.tag == "TestPlan":
-                for arg in _collection(_element_prop(element, "TestPlan.user_defined_variables"),
-                                       "Arguments.arguments"):
+                for arg in _collection(
+                    _element_prop(element, "TestPlan.user_defined_variables"), "Arguments.arguments"
+                ):
                     self.variables[_prop(arg, "Argument.name")] = _prop(arg, "Argument.value")
                 self.walk(sub, {"headers": [], "defaults": {}}, top_level=True)
         if not self.result.endpoints:
@@ -192,8 +208,10 @@ class _Reader:
                 self.sampler(element, sub, scope)
             elif tag in _PLAIN_CONTROLLERS:
                 if tag == "OnceOnlyController":
-                    self.note("a once-only controller's requests were imported as ordinary steps; "
-                              "set 'How often this request runs' in Review")
+                    self.note(
+                        "a once-only controller's requests were imported as ordinary steps; "
+                        "set 'How often this request runs' in Review"
+                    )
                 self.walk(sub, scope)
             elif tag.endswith("Controller"):
                 self.note(f"logic controllers ({tag}) were read as a straight sequence of requests")
@@ -260,10 +278,15 @@ class _Reader:
                 return
             path = parts.path + (("?" + parts.query) if parts.query else "")
         if domain:
-            if (protocol not in {"http", "https"} or any(char in domain for char in "@/?#\\")
-                    or any(char.isspace() for char in domain)
-                    or port and not re.fullmatch(r"[0-9]{1,5}", port)
-                    or port and not 1 <= int(port) <= 65535):
+            if (
+                protocol not in {"http", "https"}
+                or any(char in domain for char in "@/?#\\")
+                or any(char.isspace() for char in domain)
+                or port
+                and not re.fullmatch(r"[0-9]{1,5}", port)
+                or port
+                and not 1 <= int(port) <= 65535
+            ):
                 self.note("requests with invalid HTTP addresses were left out")
                 return
             host = f"[{domain}]" if ":" in domain and not domain.startswith("[") else domain
@@ -303,17 +326,26 @@ class _Reader:
             endpoint.content_type = body.get("content_type", "")
         elif multipart and sends_body:
             endpoint.body_format = "multipart"
-            endpoint.example_body = {_prop(arg, "Argument.name"): self.value(_prop(arg, "Argument.value"))
-                                     for arg in args if _prop(arg, "Argument.name")}
+            endpoint.example_body = {
+                _prop(arg, "Argument.name"): self.value(_prop(arg, "Argument.value"))
+                for arg in args
+                if _prop(arg, "Argument.name")
+            }
             for item in files:
                 path = _prop(item, "File.path")
-                endpoint.files.append(sample_file(_prop(item, "File.paramname") or "file", path,
-                                                  _prop(item, "File.mimetype")))
-                self.note("files to upload live on the JMeter machine, so small sample files are sent "
-                          "instead; replace them in Review")
+                endpoint.files.append(
+                    sample_file(_prop(item, "File.paramname") or "file", path, _prop(item, "File.mimetype"))
+                )
+                self.note(
+                    "files to upload live on the JMeter machine, so small sample files are sent "
+                    "instead; replace them in Review"
+                )
         elif args:
-            fields = {_prop(arg, "Argument.name"): self.value(_prop(arg, "Argument.value"))
-                      for arg in args if _prop(arg, "Argument.name")}
+            fields = {
+                _prop(arg, "Argument.name"): self.value(_prop(arg, "Argument.value"))
+                for arg in args
+                if _prop(arg, "Argument.name")
+            }
             if sends_body:
                 endpoint.body_format = "form"
                 endpoint.example_body = fields
@@ -335,8 +367,10 @@ class _Reader:
                     if _IDENT.match(var.strip()) and path:
                         endpoint.extract.append({"var": var.strip(), "source": "json", "path": path})
                     else:
-                        self.note("some JSON extractors use JSONPath filters or names that could not be "
-                                  "imported; add those captures in Review")
+                        self.note(
+                            "some JSON extractors use JSONPath filters or names that could not be "
+                            "imported; add those captures in Review"
+                        )
             elif tag == "RegexExtractor":
                 var = _prop(element, "RegexExtractor.refname").strip()
                 pattern = _prop(element, "RegexExtractor.regex")
@@ -345,23 +379,26 @@ class _Reader:
                 if _IDENT.match(var) and pattern and use in ("false", "") and template == "$1$":
                     endpoint.extract.append({"var": var, "source": "regex", "path": pattern})
                 else:
-                    self.note("some regular-expression extractors read headers or other groups; add "
-                              "those captures in Review")
+                    self.note(
+                        "some regular-expression extractors read headers or other groups; add those captures in Review"
+                    )
             elif tag == "BoundaryExtractor":
                 var = _prop(element, "BoundaryExtractor.refname").strip()
                 left = _prop(element, "BoundaryExtractor.lboundary")
                 right = _prop(element, "BoundaryExtractor.rboundary")
                 if _IDENT.match(var) and left and right:
-                    endpoint.extract.append({"var": var, "source": "regex",
-                                             "path": re.escape(left) + "(.*?)" + re.escape(right)})
+                    endpoint.extract.append(
+                        {"var": var, "source": "regex", "path": re.escape(left) + "(.*?)" + re.escape(right)}
+                    )
             elif tag == "ResponseAssertion":
                 self.assertion(element, endpoint)
             elif tag.endswith(("Extractor", "PostProcessor")):
                 self.note(f"other extractors ({tag}) were not imported")
         if endpoint.extract:
             seen: set[str] = set()
-            endpoint.extract = [item for item in endpoint.extract
-                                if not (item["var"] in seen or seen.add(item["var"]))][:20]
+            endpoint.extract = [
+                item for item in endpoint.extract if not (item["var"] in seen or seen.add(item["var"]))
+            ][:20]
 
     def assertion(self, element: ElementTree.Element, endpoint: ImportedEndpoint) -> None:
         field = _prop(element, "Assertion.test_field")
@@ -377,8 +414,9 @@ class _Reader:
             if field == "Assertion.response_code" and re.fullmatch(r"[1-5]\d\d", text.strip()) and not negate:
                 checks.append({"kind": "status", "op": "eq", "value": text.strip()})
             elif field == "Assertion.response_data" and test_type & (2 | 16) and text:
-                checks.append({"kind": "not_contains" if negate else "body_contains", "op": "eq",
-                               "value": self.value(text)})
+                checks.append(
+                    {"kind": "not_contains" if negate else "body_contains", "op": "eq", "value": self.value(text)}
+                )
             else:
                 self.note("some response assertions were not imported; add those checks in Review")
 
@@ -387,20 +425,23 @@ class _Reader:
         if len(self.hosts) > 1:
             result.warnings.append(
                 f"The plan calls {len(self.hosts)} hosts; the test targets {result.base_url}, so "
-                "requests to other origins were skipped.")
+                "requests to other origins were skipped."
+            )
         for entry in result.data_files:
             columns = ", ".join(entry["columns"]) or "the columns in its first row"
             result.warnings.append(
                 f"The plan reads {entry['filename'] or 'a CSV file'} ({columns}). Upload it as the "
-                "data file so ${column} values are filled in.")
+                "data file so ${column} values are filled in."
+            )
         if self.functions:
             result.warnings.append(
                 "These JMeter functions have no PerfAgent match and are sent as written: "
-                + ", ".join(sorted(self.functions)) + ".")
+                + ", ".join(sorted(self.functions))
+                + "."
+            )
         secrets = sorted({name for e in result.endpoints for name in e.secret_headers})
         if secrets:
-            result.warnings.append(
-                "Sign-in values (" + ", ".join(secrets) + ") are kept for the test but hidden here.")
+            result.warnings.append("Sign-in values (" + ", ".join(secrets) + ") are kept for the test but hidden here.")
         for text, count in self.notes.items():
             result.warnings.append(text[0].upper() + text[1:] + (f" ({count}x)." if count > 1 else "."))
 

@@ -17,13 +17,28 @@ branch_labels = None
 depends_on = None
 
 TENANT_TABLES = (
-    "projects", "external_runs", "ci_publishers", "workspace_drafts", "test_workloads", "plans", "scripts",
-    "data_files", "script_snapshots", "script_verifications", "run_checkpoints", "run_results",
-    "release_policies", "audit", "sla_profiles", "traces", "integration_settings", "chat_sessions", "run_records",
+    "projects",
+    "external_runs",
+    "ci_publishers",
+    "workspace_drafts",
+    "test_workloads",
+    "plans",
+    "scripts",
+    "data_files",
+    "script_snapshots",
+    "script_verifications",
+    "run_checkpoints",
+    "run_results",
+    "release_policies",
+    "audit",
+    "sla_profiles",
+    "traces",
+    "integration_settings",
+    "chat_sessions",
+    "run_records",
 )
 POLICY = "perfagent_org_isolation"
-RULE = ("org_id = current_setting('perfagent.org_id', true) "
-        "OR current_setting('perfagent.org_bypass', true) = 'on'")
+RULE = "org_id = current_setting('perfagent.org_id', true) OR current_setting('perfagent.org_bypass', true) = 'on'"
 
 
 def upgrade():

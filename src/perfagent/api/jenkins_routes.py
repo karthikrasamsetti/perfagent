@@ -107,12 +107,23 @@ def jenkins_trigger(body: TriggerBody) -> dict:
     except JenkinsError as e:
         code = 400 if "invalid value" in str(e) else 502
         raise HTTPException(status_code=code, detail=str(e)) from e
-    integrations.save(body.plan_id, jenkins={
-        "url": client.t.url, "username": client.t.username, "job": client.t.job,
-        "test": params["TEST"], "environment": params["PERF_ENV"]})
-    audit.record("jenkins.triggered", entity="jenkins", entity_id=str(queue_id),
-                 target=client.t.url,
-                 summary=f"Job '{client.t.job}' TEST={params['TEST']} PERF_ENV={params['PERF_ENV']}")
+    integrations.save(
+        body.plan_id,
+        jenkins={
+            "url": client.t.url,
+            "username": client.t.username,
+            "job": client.t.job,
+            "test": params["TEST"],
+            "environment": params["PERF_ENV"],
+        },
+    )
+    audit.record(
+        "jenkins.triggered",
+        entity="jenkins",
+        entity_id=str(queue_id),
+        target=client.t.url,
+        summary=f"Job '{client.t.job}' TEST={params['TEST']} PERF_ENV={params['PERF_ENV']}",
+    )
     return {"queue_id": queue_id, "job": client.t.job, "warnings": warnings}
 
 
@@ -130,10 +141,19 @@ def jenkins_status(body: StatusBody) -> dict:
         else:
             raise JenkinsError("no queue id or build number given")
 
-        out = {"state": st.state, "why": st.why, "build_number": st.number, "build_url": st.url,
-               "result": st.result, "duration_ms": st.duration_ms,
-               "log": "", "log_next": body.log_start, "log_more": False, "results": None,
-               "verdict": None}
+        out = {
+            "state": st.state,
+            "why": st.why,
+            "build_number": st.number,
+            "build_url": st.url,
+            "result": st.result,
+            "duration_ms": st.duration_ms,
+            "log": "",
+            "log_next": body.log_start,
+            "log_more": False,
+            "results": None,
+            "verdict": None,
+        }
         if st.number:
             text, nxt, more = console_chunk(client, st.number, body.log_start)
             out.update(log=text, log_next=nxt, log_more=more)
@@ -142,13 +162,23 @@ def jenkins_status(body: StatusBody) -> dict:
         if st.state == "finished" and not out["log_more"] and body.include_results and st.number:
             out["results"] = k6_results(client, st.number)
             verdicts = [r["verdict"] for r in out["results"]]
-            out["verdict"] = ("fail" if "fail" in verdicts else "pass" if verdicts and
-                              all(v == "pass" for v in verdicts) else
-                              "inconclusive" if verdicts else None)
-            audit.record("jenkins.finished", entity="jenkins", entity_id=str(st.number),
-                         target=client.t.url,
-                         summary=f"Job '{client.t.job}' #{st.number}: {st.result}"
-                                 + (f", verdict {out['verdict']}" if out.get("verdict") else ""))
+            out["verdict"] = (
+                "fail"
+                if "fail" in verdicts
+                else "pass"
+                if verdicts and all(v == "pass" for v in verdicts)
+                else "inconclusive"
+                if verdicts
+                else None
+            )
+            audit.record(
+                "jenkins.finished",
+                entity="jenkins",
+                entity_id=str(st.number),
+                target=client.t.url,
+                summary=f"Job '{client.t.job}' #{st.number}: {st.result}"
+                + (f", verdict {out['verdict']}" if out.get("verdict") else ""),
+            )
         return out
 
     return _call(run)
@@ -160,8 +190,13 @@ def jenkins_stop(body: StopBody) -> dict:
     if body.build_number <= 0:
         raise HTTPException(status_code=400, detail="no build to stop")
     _call(lambda: stop_build(client, body.build_number))
-    audit.record("jenkins.stopped", entity="jenkins", entity_id=str(body.build_number),
-                 target=client.t.url, summary=f"Job '{client.t.job}' #{body.build_number} stopped")
+    audit.record(
+        "jenkins.stopped",
+        entity="jenkins",
+        entity_id=str(body.build_number),
+        target=client.t.url,
+        summary=f"Job '{client.t.job}' #{body.build_number} stopped",
+    )
     return {"stopped": True}
 
 
@@ -169,17 +204,33 @@ def jenkins_stop(body: StopBody) -> dict:
 def jenkins_setup_job(body: SetupBody) -> dict:
     client, warnings = _client(body)
     try:
-        action = setup_job(client, repo_url=body.repo_url.strip(), branch=body.branch.strip() or "main",
-                           framework=body.framework.strip(),
-                           git_credentials_id=body.git_credentials_id.strip())
+        action = setup_job(
+            client,
+            repo_url=body.repo_url.strip(),
+            branch=body.branch.strip() or "main",
+            framework=body.framework.strip(),
+            git_credentials_id=body.git_credentials_id.strip(),
+        )
     except JenkinsError as e:
         code = 400 if str(e).startswith(("enter", "invalid")) else 502
         raise HTTPException(status_code=code, detail=str(e)) from e
-    integrations.save(body.plan_id, jenkins={
-        "url": client.t.url, "username": client.t.username, "job": client.t.job,
-        "repo_url": body.repo_url, "branch": body.branch, "framework": body.framework,
-        "git_credentials_id": body.git_credentials_id})
-    audit.record("jenkins.job_configured", entity="jenkins", entity_id=client.t.job[:32],
-                 target=client.t.url,
-                 summary=f"Job '{client.t.job}' {action} for {body.framework} ({body.branch})")
+    integrations.save(
+        body.plan_id,
+        jenkins={
+            "url": client.t.url,
+            "username": client.t.username,
+            "job": client.t.job,
+            "repo_url": body.repo_url,
+            "branch": body.branch,
+            "framework": body.framework,
+            "git_credentials_id": body.git_credentials_id,
+        },
+    )
+    audit.record(
+        "jenkins.job_configured",
+        entity="jenkins",
+        entity_id=client.t.job[:32],
+        target=client.t.url,
+        summary=f"Job '{client.t.job}' {action} for {body.framework} ({body.branch})",
+    )
     return {"action": action, "job": client.t.job, "warnings": warnings}

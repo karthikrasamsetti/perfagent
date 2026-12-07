@@ -51,7 +51,9 @@ def inspect_workload(plan_id, config, token, request, *, script_id=None):
     repo, ref = config["repository"], config["ref"]
     resolved = request("GET", f"{repo}/commits/{quote(ref, safe='')}", token=token, allowed=(200, 404))
     if resolved.status_code == 404:
-        raise HTTPException(409, f'Git ref "{ref}" could not be read. Check the branch or tag and repository Contents access.')
+        raise HTTPException(
+            409, f'Git ref "{ref}" could not be read. Check the branch or tag and repository Contents access.'
+        )
     commit = resolved.json().get("sha")
     if not isinstance(commit, str) or not _SHA.fullmatch(commit):
         raise HTTPException(502, "GitHub did not return a valid commit for the configured ref.")
@@ -67,14 +69,15 @@ def inspect_workload(plan_id, config, token, request, *, script_id=None):
     entries = {}
 
     def inspect_file(label, path):
-        response = request("GET", f"{repo}/contents/{quote(path, safe='/')}", params={"ref": commit},
-                           token=token, allowed=(200, 404))
+        response = request(
+            "GET", f"{repo}/contents/{quote(path, safe='/')}", params={"ref": commit}, token=token, allowed=(200, 404)
+        )
         entry = response.json() if response.status_code == 200 else {}
         blob = entry.get("sha") if isinstance(entry, dict) and entry.get("type") == "file" else None
         present = isinstance(blob, str) and bool(_SHA.fullmatch(blob))
         files.append({"label": label, "path": path, "present": present})
         if not present:
-            problems.append(f'{path} is missing or unreadable at {commit[:12]}. Commit the file or update the mapping.')
+            problems.append(f"{path} is missing or unreadable at {commit[:12]}. Commit the file or update the mapping.")
         entries[label] = entry if present else None
         return blob if present else None
 
@@ -96,10 +99,20 @@ def inspect_workload(plan_id, config, token, request, *, script_id=None):
     if blob and expected:
         identity = "matched" if blob in expected else "different"
         if identity == "different":
-            problems.append("The committed script differs from the saved k6 script. Export that version or update the mapped path.")
-    return {"repository": repo, "ref": ref, "commit": commit, "files": files, "script_id": selected,
-            "script_identity": identity, "ready": not problems, "problems": problems,
-            "pins_commit": declares_commit_input(entries.get("Workflow"))}
+            problems.append(
+                "The committed script differs from the saved k6 script. Export that version or update the mapped path."
+            )
+    return {
+        "repository": repo,
+        "ref": ref,
+        "commit": commit,
+        "files": files,
+        "script_id": selected,
+        "script_identity": identity,
+        "ready": not problems,
+        "problems": problems,
+        "pins_commit": declares_commit_input(entries.get("Workflow")),
+    }
 
 
 def declares_commit_input(entry) -> bool:

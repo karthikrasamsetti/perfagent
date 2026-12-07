@@ -34,8 +34,7 @@ def _k6_path() -> str:
     return ensure_k6()
 
 
-def validate_script(content: str, data_filename: str = "", data_content: str = "",
-                    timeout: float = 20.0) -> dict:
+def validate_script(content: str, data_filename: str = "", data_content: str = "", timeout: float = 20.0) -> dict:
     """Validate a k6 script with `k6 inspect`. Returns a result dict.
 
     {
@@ -47,9 +46,10 @@ def validate_script(content: str, data_filename: str = "", data_content: str = "
     """
     if not k6_available():
         return {
-            "ok": False, "status": "k6_missing",
+            "ok": False,
+            "status": "k6_missing",
             "message": "The k6 load engine is not available on this platform — cannot validate. "
-                       "Set PERFAGENT_K6_PATH to a k6 binary.",
+            "Set PERFAGENT_K6_PATH to a k6 binary.",
             "detail": "",
         }
     try:
@@ -68,12 +68,17 @@ def validate_script(content: str, data_filename: str = "", data_content: str = "
         cmd = [k6_path, "inspect", str(script_path)]
         try:
             proc = subprocess.run(
-                cmd, cwd=tmpdir, env=k6_process_environment(tmpdir),
-                capture_output=True, text=True, timeout=timeout,
+                cmd,
+                cwd=tmpdir,
+                env=k6_process_environment(tmpdir),
+                capture_output=True,
+                text=True,
+                timeout=timeout,
             )
         except subprocess.TimeoutExpired:
             return {
-                "ok": False, "status": "timeout",
+                "ok": False,
+                "status": "timeout",
                 "message": f"Validation timed out after {int(timeout)}s.",
                 "detail": "",
             }
@@ -83,20 +88,23 @@ def validate_script(content: str, data_filename: str = "", data_content: str = "
             scenarios = _scenario_count(proc.stdout)
             extra = f" ({scenarios} scenario{'s' if scenarios != 1 else ''} detected)" if scenarios else ""
             return {
-                "ok": True, "status": "valid",
+                "ok": True,
+                "status": "valid",
                 "message": f"Script is valid — it parsed and its configuration is sound{extra}.",
                 "detail": "",
             }
 
         err = (proc.stderr or proc.stdout or "").strip()
         return {
-            "ok": False, "status": "failed",
+            "ok": False,
+            "status": "failed",
             "message": "Script failed validation — fix this before running.",
             "detail": _tail(err) or f"k6 inspect exited {proc.returncode}",
         }
     except Exception as e:  # noqa: BLE001
         return {
-            "ok": False, "status": "error",
+            "ok": False,
+            "status": "error",
             "message": f"Could not validate the script: {e}",
             "detail": "",
         }
@@ -118,6 +126,7 @@ def _tail(text: str, max_chars: int = 600) -> str:
     if len(text) <= max_chars:
         return text
     return "…" + text[-max_chars:]
+
 
 _VERIFICATION_WRAPPER = """
 import { check, group } from 'k6';
@@ -171,14 +180,24 @@ def _verification_results(metrics_path: Path) -> list[dict]:
             if not group_name or not group_name[0].startswith("verify__"):
                 continue
             name = group_name[0].removeprefix("verify__")
-            journey = journeys.setdefault(name, {
-                "name": name, "requests": [], "checks": [], "completed": False,
-            })
+            journey = journeys.setdefault(
+                name,
+                {
+                    "name": name,
+                    "requests": [],
+                    "checks": [],
+                    "completed": False,
+                },
+            )
             if metric == "http_reqs":
                 status = int(tags.get("status", "0"))
-                journey["requests"].append({
-                    "method": tags.get("method"), "status": status, "ok": 200 <= status < 400,
-                })
+                journey["requests"].append(
+                    {
+                        "method": tags.get("method"),
+                        "status": status,
+                        "ok": 200 <= status < 400,
+                    }
+                )
             else:
                 check = tags.get("check", "Response check")
                 if check == "Journey completed" and tags["group"] == "::" + group_name[0]:
@@ -186,13 +205,22 @@ def _verification_results(metrics_path: Path) -> list[dict]:
                 else:
                     journey["checks"].append({"name": check, "ok": bool(data["value"])})
     for journey in journeys.values():
-        journey["ok"] = (journey["completed"] and bool(journey["requests"])
-                         and all(item["ok"] for item in journey["requests"] + journey["checks"]))
+        journey["ok"] = (
+            journey["completed"]
+            and bool(journey["requests"])
+            and all(item["ok"] for item in journey["requests"] + journey["checks"])
+        )
     return list(journeys.values())
 
 
-def preflight_script(content: str, data_filename: str = "", data_content: str = "",
-                     timeout: float = 30.0, *, oauth_client_secret: str = "") -> dict:
+def preflight_script(
+    content: str,
+    data_filename: str = "",
+    data_content: str = "",
+    timeout: float = 30.0,
+    *,
+    oauth_client_secret: str = "",
+) -> dict:
     """Exercise each configured journey once using one VU and a bounded runtime."""
     result = {"mode": "script", "all_ok": False, "journeys": []}
     try:
@@ -206,10 +234,28 @@ def preflight_script(content: str, data_filename: str = "", data_content: str = 
             entry.write_text(_VERIFICATION_WRAPPER, encoding="utf-8")
             metrics = directory / "perfagent-verification.jsonl"
             proc = subprocess.run(
-                [k6, "run", "--address=", "--quiet", "--vus", "1", "--iterations", "1",
-                 "--rps", "10", "-e", "PERFAGENT_VERIFY=1", "--out", f"json={metrics}", str(entry)],
-                cwd=tmpdir, env=k6_process_environment(tmpdir, oauth_client_secret=oauth_client_secret),
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout,
+                [
+                    k6,
+                    "run",
+                    "--address=",
+                    "--quiet",
+                    "--vus",
+                    "1",
+                    "--iterations",
+                    "1",
+                    "--rps",
+                    "10",
+                    "-e",
+                    "PERFAGENT_VERIFY=1",
+                    "--out",
+                    f"json={metrics}",
+                    str(entry),
+                ],
+                cwd=tmpdir,
+                env=k6_process_environment(tmpdir, oauth_client_secret=oauth_client_secret),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout,
             )
             journeys = _verification_results(metrics)
     except subprocess.TimeoutExpired:
@@ -223,6 +269,8 @@ def preflight_script(content: str, data_filename: str = "", data_content: str = 
     elif journeys:
         message = "Verification failed. Review the request and response check results."
     else:
-        message = ("Verification did not complete a journey. Validate the script and check "
-                   "that it uses supported HTTP journeys without scenario-specific environment overrides.")
+        message = (
+            "Verification did not complete a journey. Validate the script and check "
+            "that it uses supported HTTP journeys without scenario-specific environment overrides."
+        )
     return {**result, "all_ok": all_ok, "journeys": journeys, "message": message}

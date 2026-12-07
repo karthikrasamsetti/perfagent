@@ -33,22 +33,16 @@ MAX_REQUESTS = 60
 MAX_TRIES = 3
 MAX_REPLY_BYTES = 64 * 1024
 SHOWN_REPLY_CHARS = 2000
-NEVER = re.compile(
-    r"(^|/)(reset|purge|wipe|logout|log-out|signout|sign-out|admin|shutdown|delete)(/|$|[-_])", re.I
-)
+NEVER = re.compile(r"(^|/)(reset|purge|wipe|logout|log-out|signout|sign-out|admin|shutdown|delete)(/|$|[-_])", re.I)
 SIGN_IN = re.compile(r"(login|log-in|signin|sign-in|token|session|authenticate)", re.I)
 OAUTH_TOKEN = re.compile(r"(?:^|/)oauth2?(?:/v[0-9.]+)?/token(?:/|$)", re.I)
 REFRESH = re.compile(r"refresh", re.I)
 SIGN_UP = re.compile(r"(signup|sign-up|register|registration)", re.I)
 TOKEN_FIELDS = ("access_token", "accessToken", "token", "jwt", "id_token", "idToken")
-SECRET_KEY = re.compile(
-    r"pass(word)?|secret|token|api[-_]?key|authorization|cookie|jwt|session", re.I
-)
+SECRET_KEY = re.compile(r"pass(word)?|secret|token|api[-_]?key|authorization|cookie|jwt|session", re.I)
 UNIQUE_FIELD = re.compile(r"(^|_)(email|username|user_name|login|phone|mobile|slug|handle)$", re.I)
 PARAM = re.compile(r"{([^}]+)}")
-HEADER_HINT = re.compile(
-    r"\b(Idempotency-Key|X-Request-Id|X-Correlation-Id|X-Idempotency-Key|X-[A-Za-z0-9-]+)\b"
-)
+HEADER_HINT = re.compile(r"\b(Idempotency-Key|X-Request-Id|X-Correlation-Id|X-Idempotency-Key|X-[A-Za-z0-9-]+)\b")
 
 
 class ExploreEndpoint(BaseModel):
@@ -64,13 +58,10 @@ class ExploreEndpoint(BaseModel):
 class ExploreRequest(BaseModel):
     target_base_url: str = Field(min_length=8, max_length=500)
     endpoints: list[ExploreEndpoint] = Field(min_length=1, max_length=200)
-    account: dict[str, str] = Field(
-        default_factory=dict, description="Test account fields, e.g. email and password."
-    )
+    account: dict[str, str] = Field(default_factory=dict, description="Test account fields, e.g. email and password.")
     account_columns: list[str] = Field(
         default_factory=list,
-        description="Account fields that are columns of the test's data file; "
-        "the journey uses ${column} for them.",
+        description="Account fields that are columns of the test's data file; the journey uses ${column} for them.",
     )
     site_kind: Literal["test", "staging", "production"] = "test"
     allow_writes: bool = False
@@ -238,24 +229,20 @@ class Explorer:
                     {
                         "method": method,
                         "path": path,
-                        "reason": "Never sent while exploring: it deletes or resets data, "
-                        "or is an admin action.",
+                        "reason": "Never sent while exploring: it deletes or resets data, or is an admin action.",
                     }
                 )
                 continue
             if method == "POST" and OAUTH_TOKEN.search(path):
-                self.not_tried.append({
-                    "method": method,
-                    "path": path,
-                    "reason": "Configure this OAuth token request in the Review sign-in helper.",
-                })
+                self.not_tried.append(
+                    {
+                        "method": method,
+                        "path": path,
+                        "reason": "Configure this OAuth token request in the Review sign-in helper.",
+                    }
+                )
                 continue
-            sign_in = (
-                method == "POST"
-                and SIGN_IN.search(path)
-                and has_account
-                and not SIGN_UP.search(path)
-            )
+            sign_in = method == "POST" and SIGN_IN.search(path) and has_account and not SIGN_UP.search(path)
             if method in ("POST", "PUT", "PATCH") and not sign_in and not self.writes_ok:
                 why = (
                     "Not sent: the site is marked production."
@@ -290,17 +277,13 @@ class Explorer:
                     _set(
                         body,
                         dotted,
-                        "${" + leaf + "}"
-                        if leaf in self.req.account_columns
-                        else self.req.account[leaf],
+                        "${" + leaf + "}" if leaf in self.req.account_columns else self.req.account[leaf],
                     )
                     if leaf in self.req.account_columns:
                         ep.body_tokens[dotted] = "${" + leaf + "}"
                 elif leaf in self.captured and leaf.endswith(("_id", "token")):
                     _set(body, dotted, "${" + leaf + "}")
-                elif (
-                    SIGN_UP.search(ep.path) and UNIQUE_FIELD.search(leaf) and isinstance(value, str)
-                ):
+                elif SIGN_UP.search(ep.path) and UNIQUE_FIELD.search(leaf) and isinstance(value, str):
                     token = "${randomEmail}" if "email" in leaf.lower() else "${randomString(10)}"
                     _set(body, dotted, token)
         return path, headers, body, dict(ep.query)
@@ -353,9 +336,7 @@ class Explorer:
             reply = json.loads(text) if "json" in content_type else text
         except ValueError:
             reply = text
-        shown = self._hide_known_secrets(
-            json.dumps(mask(reply)) if not isinstance(reply, str) else reply
-        )
+        shown = self._hide_known_secrets(json.dumps(mask(reply)) if not isinstance(reply, str) else reply)
         record.update(
             status=status,
             ms=round((time.perf_counter() - started) * 1000, 1),
@@ -371,9 +352,7 @@ class Explorer:
         """Hide the account's secret values and captured tokens wherever they appear."""
         known = [v for k, v in self.req.account.items() if SECRET_KEY.search(k)]
         known += [v for k, v in self.captured.items() if SECRET_KEY.search(k)]
-        for value in sorted(
-            {str(v) for v in known if v and len(str(v)) >= 4}, key=len, reverse=True
-        ):
+        for value in sorted({str(v) for v in known if v and len(str(v)) >= 4}, key=len, reverse=True):
             text = text.replace(value, "•••")
         return text
 
@@ -392,12 +371,7 @@ class Explorer:
                 self.captured["refresh_token"] = reply["refresh_token"]
                 rules.append({"var": "refresh_token", "source": "json", "path": "refresh_token"})
             path_ids = {self.captured.get(_param_name(ep.path, p)) for p in PARAM.findall(ep.path)}
-            if (
-                ep.method == "POST"
-                and ep.rank != 0
-                and "id" in reply
-                and reply["id"] not in path_ids
-            ):
+            if ep.method == "POST" and ep.rank != 0 and "id" in reply and reply["id"] not in path_ids:
                 name = _id_name(ep.path)
                 self.captured[name] = reply["id"]
                 rules.append({"var": name, "source": "json", "path": "id"})
@@ -425,18 +399,13 @@ class Explorer:
             hint = HEADER_HINT.search(message)
             if hint and hint.group(1) not in ep.extra_headers:
                 ep.extra_headers[hint.group(1)] = "${uuid}"
-                return (f"The reply asked for {_a(hint.group(1))} header; "
-                        "sending a fresh one each time.")
+                return f"The reply asked for {_a(hint.group(1))} header; sending a fresh one each time."
         if status == 409 and re.search(r"exist|duplicate|already|taken|in use", message, re.I):
             changed = []
             if isinstance(ep.body, dict):
                 for dotted, value in list(_walk(ep.body)):
                     leaf = dotted.split(".")[-1]
-                    if (
-                        UNIQUE_FIELD.search(leaf)
-                        and isinstance(value, str)
-                        and not value.startswith("${")
-                    ):
+                    if UNIQUE_FIELD.search(leaf) and isinstance(value, str) and not value.startswith("${"):
                         _set(
                             ep.body,
                             dotted,
@@ -444,30 +413,20 @@ class Explorer:
                         )
                         changed.append(leaf)
             if changed:
-                return (
-                    f"The value was already used; generating a new {', '.join(changed)} each time."
-                )
+                return f"The value was already used; generating a new {', '.join(changed)} each time."
         if status == 409 and not ep.deferred:
             ep.deferred = True
-            return (
-                "Not possible yet ("
-                + (message or "conflict")
-                + "); trying again after the other requests."
-            )
+            return "Not possible yet (" + (message or "conflict") + "); trying again after the other requests."
         if status in (400, 422):
             for kind, loc, _msg in _field_errors(reply):
                 if kind == "query" and loc and loc[0] not in ep.query:
                     ep.query[loc[0]] = "test"
-                    return (
-                        f"The reply asked for a {loc[0]} query parameter; sending a sample value."
-                    )
+                    return f"The reply asked for a {loc[0]} query parameter; sending a sample value."
                 if kind == "header" and loc:
                     name = loc[0].replace("_", "-").title()
                     if name not in ep.extra_headers:
                         ep.extra_headers[name] = "${uuid}"
-                        return (
-                            f"The reply asked for {_a(name)} header; sending a fresh one each time."
-                        )
+                        return f"The reply asked for {_a(name)} header; sending a fresh one each time."
         return None
 
     # ---------------------------------------------------------------- the loop
@@ -487,9 +446,7 @@ class Explorer:
                     self.failed.append({"method": ep.method, "path": ep.path, "reason": reply})
                 continue
             if status is None:
-                self.failed.append(
-                    {"method": ep.method, "path": ep.path, "reason": record.get("outcome", reply)}
-                )
+                self.failed.append({"method": ep.method, "path": ep.path, "reason": record.get("outcome", reply)})
                 continue
             if 200 <= status < 300:
                 record["outcome"] = self._learn(ep, status, reply, record)
@@ -504,9 +461,7 @@ class Explorer:
                 else:
                     pending.insert(0, ep)
             else:
-                self.failed.append(
-                    {"method": ep.method, "path": ep.path, "reason": self._why(status, reply)}
-                )
+                self.failed.append({"method": ep.method, "path": ep.path, "reason": self._why(status, reply)})
         if pending:
             for ep in pending:
                 self.not_tried.append(

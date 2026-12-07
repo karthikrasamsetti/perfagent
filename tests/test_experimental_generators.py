@@ -30,23 +30,36 @@ def _model(**kw) -> LoadModel:
     base = dict(
         target_base_url="http://shop.test",
         headers={"Authorization": "Bearer ${token}", "X-Client": "perf"},
-        scenarios=[Scenario(
-            name="checkout flow",
-            think_time=ThinkTime(min_seconds=0.5, max_seconds=1.5),
-            steps=[
-                Step(name="login", method="POST", path="/login",
-                     body={"user": "${username}", "remember": True, "note": None},
-                     extract=[Extract(var="token", path="auth.token")]),
-                Step(name="open cart", path="/cart/${token}",
-                     extract=[Extract(var="cart_id", path="items[0].id")],
-                     assertions=[Assertion(kind="json_path", op="exists", path="items[0].id")]),
-                Step(name="pay", method="POST", path="/pay", body={"cart": "${cart_id}", "qty": 2},
-                     assertions=[Assertion(kind="status", value="201")]),
-            ],
-        )],
+        scenarios=[
+            Scenario(
+                name="checkout flow",
+                think_time=ThinkTime(min_seconds=0.5, max_seconds=1.5),
+                steps=[
+                    Step(
+                        name="login",
+                        method="POST",
+                        path="/login",
+                        body={"user": "${username}", "remember": True, "note": None},
+                        extract=[Extract(var="token", path="auth.token")],
+                    ),
+                    Step(
+                        name="open cart",
+                        path="/cart/${token}",
+                        extract=[Extract(var="cart_id", path="items[0].id")],
+                        assertions=[Assertion(kind="json_path", op="exists", path="items[0].id")],
+                    ),
+                    Step(
+                        name="pay",
+                        method="POST",
+                        path="/pay",
+                        body={"cart": "${cart_id}", "qty": 2},
+                        assertions=[Assertion(kind="status", value="201")],
+                    ),
+                ],
+            )
+        ],
         load_profile=LoadProfile(stages=[Stage(duration_seconds=10, target_users=2)]),
-        thresholds=[Threshold(metric="p95_ms", op="<", value=800),
-                    Threshold(metric="error_rate", op="<", value=0.01)],
+        thresholds=[Threshold(metric="p95_ms", op="<", value=800), Threshold(metric="error_rate", op="<", value=0.01)],
         data_file=DataFile(filename="users.csv", fields=["username"], row_count=2, row_mode="sequential"),
     )
     base.update(kw)
@@ -54,6 +67,7 @@ def _model(**kw) -> LoadModel:
 
 
 # ------------------------------------------------------------- a stand-in for Locust
+
 
 class _FakeResponse:
     def __init__(self, status, payload=None, text=""):
@@ -114,7 +128,9 @@ def _install_fake_locust(monkeypatch):
     locust.SequentialTaskSet = type("SequentialTaskSet", (_Base,), {})
     locust.between = lambda lo, hi: (lo, hi)
     locust.task = task
-    locust.events = types.SimpleNamespace(quitting=types.SimpleNamespace(add_listener=lambda f: listeners.append(f) or f))
+    locust.events = types.SimpleNamespace(
+        quitting=types.SimpleNamespace(add_listener=lambda f: listeners.append(f) or f)
+    )
     exception.StopUser = StopUser
     monkeypatch.setitem(sys.modules, "locust", locust)
     monkeypatch.setitem(sys.modules, "locust.exception", exception)
@@ -145,6 +161,7 @@ def _journey(namespace, class_name, fake):
 
 # ------------------------------------------------------------------------ Locust
 
+
 def test_locust_journey_is_a_sequential_task_set_with_steps_in_order():
     _, source = render(_model(), "locust")
     ast.parse(source)
@@ -172,12 +189,12 @@ def test_locust_runs_steps_in_order_with_captures_headers_and_data(tmp_path, mon
     methods_paths = [(m, p) for m, p, _ in fake.sent]
     assert methods_paths == [("POST", "/login"), ("GET", "/cart/tok-1"), ("POST", "/pay")]
     login, cart, pay = (kwargs for _, _, kwargs in fake.sent)
-    assert "Authorization" not in login["headers"]                             # no token yet
-    assert login["json"] == {"user": "alice", "remember": True, "note": None}   # data row, types kept
-    assert cart["headers"]["Authorization"] == "Bearer tok-1"                  # captured value in header
+    assert "Authorization" not in login["headers"]  # no token yet
+    assert login["json"] == {"user": "alice", "remember": True, "note": None}  # data row, types kept
+    assert cart["headers"]["Authorization"] == "Bearer tok-1"  # captured value in header
     assert cart["headers"]["X-Client"] == "perf"
-    assert pay["json"] == {"cart": 77, "qty": 2}                               # number stays a number
-    assert [r.outcome for r in responses] == [None, None, "success"]           # expected 201 accepted
+    assert pay["json"] == {"cart": 77, "qty": 2}  # number stays a number
+    assert [r.outcome for r in responses] == [None, None, "success"]  # expected 201 accepted
 
     # The next iteration starts again at step 1 with the next data row and fresh captures.
     for fn in tasks[:1]:
@@ -188,8 +205,11 @@ def test_locust_runs_steps_in_order_with_captures_headers_and_data(tmp_path, mon
 
 def test_locust_marks_failed_checks(tmp_path, monkeypatch):
     namespace, _ = _load(tmp_path, monkeypatch, _model())
-    responses = [_FakeResponse(200, {"auth": {"token": "t"}}), _FakeResponse(200, {"items": []}),
-                 _FakeResponse(500, {})]
+    responses = [
+        _FakeResponse(200, {"auth": {"token": "t"}}),
+        _FakeResponse(200, {"items": []}),
+        _FakeResponse(500, {}),
+    ]
     fake = _FakeClient(responses)
     journey, tasks = _journey(namespace, "CheckoutFlowJourney", fake)
     for fn in tasks:
@@ -210,8 +230,13 @@ def test_locust_unique_rows_stop_the_user_when_exhausted(tmp_path, monkeypatch):
 
 def test_locust_thresholds_fail_the_process(tmp_path, monkeypatch):
     namespace, listeners = _load(tmp_path, monkeypatch, _model())
-    total = types.SimpleNamespace(num_requests=10, avg_response_time=100, max_response_time=2000,
-                                  fail_ratio=0.2, get_response_time_percentile=lambda q: 900)
+    total = types.SimpleNamespace(
+        num_requests=10,
+        avg_response_time=100,
+        max_response_time=2000,
+        fail_ratio=0.2,
+        get_response_time_percentile=lambda q: 900,
+    )
     environment = types.SimpleNamespace(stats=types.SimpleNamespace(total=total), process_exit_code=None)
     listeners[0](environment)
     assert environment.process_exit_code == 1
@@ -228,10 +253,14 @@ def test_locust_generators_and_unknown_placeholders(tmp_path, monkeypatch):
 
 
 def test_locust_class_names_never_shadow_the_runtime():
-    model = _model(data_file=None, headers={}, scenarios=[
-        Scenario(name="Journey", steps=[Step(name="a", path="/a")]),
-        Scenario(name="journey", steps=[Step(name="a", path="/b"), Step(name="a", path="/c")]),
-    ])
+    model = _model(
+        data_file=None,
+        headers={},
+        scenarios=[
+            Scenario(name="Journey", steps=[Step(name="a", path="/a")]),
+            Scenario(name="journey", steps=[Step(name="a", path="/b"), Step(name="a", path="/c")]),
+        ],
+    )
     _, source = render(model, "locust")
     ast.parse(source)
     assert "class Journey(HttpUser)" not in source
@@ -239,6 +268,7 @@ def test_locust_class_names_never_shadow_the_runtime():
 
 
 # -------------------------------------------------------- experimental labels and API
+
 
 def test_experimental_tools_are_labelled_in_their_output():
     model = _model(data_file=None)
@@ -249,7 +279,7 @@ def test_experimental_tools_are_labelled_in_their_output():
     _, k6 = render(model, "k6")
     assert "EXPERIMENTAL" not in k6
     _, jmx = render(model, "jmeter")
-    xml.dom.minidom.parseString(jmx)   # the comment keeps the plan valid XML
+    xml.dom.minidom.parseString(jmx)  # the comment keeps the plan valid XML
 
 
 def test_catalog_lists_every_tool():

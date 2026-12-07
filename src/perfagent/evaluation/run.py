@@ -32,20 +32,31 @@ def _build_ai_planner():
     try:
         provider = build_provider()
     except ValueError as exc:
-        return None, (f"No AI provider is configured: {exc} Set the provider and key in .env, "
-                      "or run with --planner rules to score the drafting rules without AI.")
+        return None, (
+            f"No AI provider is configured: {exc} Set the provider and key in .env, "
+            "or run with --planner rules to score the drafting rules without AI."
+        )
     return provider_planner(provider), None
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m perfagent.evaluation.run",
-                                     description="Score a planner on the plan-quality evaluation set.")
-    parser.add_argument("--planner", choices=["rules", "ai"], default="rules",
-                        help="rules: draft without AI (default). ai: the configured AI provider.")
+    parser = argparse.ArgumentParser(
+        prog="python -m perfagent.evaluation.run", description="Score a planner on the plan-quality evaluation set."
+    )
+    parser.add_argument(
+        "--planner",
+        choices=["rules", "ai"],
+        default="rules",
+        help="rules: draft without AI (default). ai: the configured AI provider.",
+    )
     parser.add_argument("--cases", type=Path, default=None, help="Folder of case JSON files (default: built-in set).")
     parser.add_argument("--case", action="append", default=[], help="Run only this case id (repeatable).")
-    parser.add_argument("--json", dest="json_path", default=None,
-                        help="Write the full result as JSON to this file, or '-' for standard output.")
+    parser.add_argument(
+        "--json",
+        dest="json_path",
+        default=None,
+        help="Write the full result as JSON to this file, or '-' for standard output.",
+    )
     parser.add_argument("--min-score", type=float, default=None, help="Exit 1 when the overall score is lower.")
     args = parser.parse_args(argv)
 

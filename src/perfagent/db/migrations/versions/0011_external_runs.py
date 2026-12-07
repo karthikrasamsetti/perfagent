@@ -1,4 +1,5 @@
 """Persist external run status, approved workload, polling lease and latest sample."""
+
 import sqlalchemy as sa
 from alembic import op
 

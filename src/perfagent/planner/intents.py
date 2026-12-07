@@ -8,6 +8,7 @@ the requests-per-second target; a line with ``{rate}`` is dropped when there is 
 frontend/src/workspace/testIntents.ts keeps an identical copy (tests/test_test_intent.py
 asserts they match), so edit both together.
 """
+
 from __future__ import annotations
 
 INTENT_TEMPLATES: dict[str, list[str]] = {

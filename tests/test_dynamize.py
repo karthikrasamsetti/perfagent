@@ -41,8 +41,10 @@ def test_empty_changed_fields_ok():
 
 # ---- data-file column awareness ----
 
+
 def test_prompt_lists_data_columns():
     from perfagent.dynamize import build_dynamize_user_prompt
+
     p = build_dynamize_user_prompt('{"CustomerBranch":"X"}', ["branch", "account"])
     assert "branch, account" in p
     assert "data-file column" in p.lower()
@@ -50,23 +52,28 @@ def test_prompt_lists_data_columns():
 
 def test_prompt_without_columns_has_no_column_section():
     from perfagent.dynamize import build_dynamize_user_prompt
+
     p = build_dynamize_user_prompt('{"x":1}')
     assert "Available data-file columns" not in p
 
 
 def test_system_prompt_prefers_columns_for_real_values():
     from perfagent.dynamize import DYNAMIZE_SYSTEM_PROMPT
+
     assert "DATA-FILE COLUMNS" in DYNAMIZE_SYSTEM_PROMPT
     assert "INSTEAD of a random generator" in DYNAMIZE_SYSTEM_PROMPT
 
 
 def test_three_sources_in_dynamized_body():
     from perfagent.dynamize import DynamizedBody
-    out = DynamizedBody(body={
-        "CustomerBranch": "${branch}",       # data-file column (real value)
-        "OrderId": "${uuid}",                # generator (unique)
-        "Weight": 3120,                      # fixed
-    })
+
+    out = DynamizedBody(
+        body={
+            "CustomerBranch": "${branch}",  # data-file column (real value)
+            "OrderId": "${uuid}",  # generator (unique)
+            "Weight": 3120,  # fixed
+        }
+    )
     assert out.body["CustomerBranch"] == "${branch}"
     assert out.body["OrderId"] == "${uuid}"
     assert out.body["Weight"] == 3120

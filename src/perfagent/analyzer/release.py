@@ -46,8 +46,10 @@ def full_measurement(report: dict) -> bool:
     execution = report.get("execution") or {}
     return bool(
         report.get("status") == "finished"
-        and ((execution.get("mode", "full") == "full" and execution.get("workload_version"))
-             or (execution.get("mode") == "external" and execution.get("source") == "ci_summary"))
+        and (
+            (execution.get("mode", "full") == "full" and execution.get("workload_version"))
+            or (execution.get("mode") == "external" and execution.get("source") == "ci_summary")
+        )
         and any(value is not None for value in measurements(report).values())
     )
 
@@ -65,9 +67,7 @@ def compatible(candidate: dict, baseline: dict) -> bool:
     )
 
 
-def evaluate_release(
-    candidate: dict, baseline: dict, budgets: ReleaseBudgets, *, comparable: bool
-) -> dict:
+def evaluate_release(candidate: dict, baseline: dict, budgets: ReleaseBudgets, *, comparable: bool) -> dict:
     observed = measurements(candidate)
     reference = measurements(baseline) if comparable else {}
     rules = []
@@ -94,9 +94,7 @@ def evaluate_release(
 
     if full_measurement(candidate):
         check("p95 latency", observed.get("p95_ms"), budgets.max_p95_ms, "≤", "ms")
-        check(
-            "Request error rate", observed.get("error_percent"), budgets.max_error_percent, "≤", "%"
-        )
+        check("Request error rate", observed.get("error_percent"), budgets.max_error_percent, "≤", "%")
         check("Request throughput", observed.get("rps"), budgets.min_rps, "≥", "req/s")
         before, after = reference.get("p95_ms"), observed.get("p95_ms")
         delta = None

@@ -28,12 +28,19 @@ def _committed_fixture(url, model):
 def test_github_dispatch_and_status_use_the_configured_execution_only(setup, monkeypatch):
     client, _, _, _, model = setup
     config = {
-        "repository": "example/performance", "workflow": "perf-demo.yml", "ref": "main", "test": "checkout",
-        "environment": "qa", "target": "http://127.0.0.1:8000", "runner": "GitHub-hosted Ubuntu",
-        "workload": "One iteration against the fixture", "artifact": "products_endpoint",
+        "repository": "example/performance",
+        "workflow": "perf-demo.yml",
+        "ref": "main",
+        "test": "checkout",
+        "environment": "qa",
+        "target": "http://127.0.0.1:8000",
+        "runner": "GitHub-hosted Ubuntu",
+        "workload": "One iteration against the fixture",
+        "artifact": "products_endpoint",
     }
-    settings = SimpleNamespace(perfagent_github_workflows={"plan": config},
-                               perfagent_github_token=SecretStr("fixture-only"))
+    settings = SimpleNamespace(
+        perfagent_github_workflows={"plan": config}, perfagent_github_token=SecretStr("fixture-only")
+    )
     monkeypatch.setattr(github_actions, "get_settings", lambda: settings)
     captured = []
     conclusion = "success"
@@ -49,14 +56,25 @@ def test_github_dispatch_and_status_use_the_configured_execution_only(setup, mon
             return httpx.Response(200, json={"state": "active"})
         if url.endswith("/runs/42/artifacts"):
             artifacts = [{"name": "perf-results-demo", "id": 7, "expired": False}]
-            return httpx.Response(200, json={
-                "artifacts": artifacts if kwargs["params"]["name"] == "perf-results-demo" else [],
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "artifacts": artifacts if kwargs["params"]["name"] == "perf-results-demo" else [],
+                },
+            )
         if url.endswith("/artifacts/7/zip"):
             return httpx.Response(302, headers={"Location": "https://fixture.blob.core.windows.net/archive"})
-        return httpx.Response(200, json={"status": "completed", "conclusion": conclusion,
-                                        "event": "workflow_dispatch", "head_branch": "main", "head_sha": "a" * 40,
-                                        "path": ".github/workflows/perf-demo.yml@main"})
+        return httpx.Response(
+            200,
+            json={
+                "status": "completed",
+                "conclusion": conclusion,
+                "event": "workflow_dispatch",
+                "head_branch": "main",
+                "head_sha": "a" * 40,
+                "path": ".github/workflows/perf-demo.yml@main",
+            },
+        )
 
     monkeypatch.setattr(github_actions.httpx, "request", request)
     path = "/api/plans/plan/github-actions"
@@ -67,21 +85,39 @@ def test_github_dispatch_and_status_use_the_configured_execution_only(setup, mon
     assert result.status_code == 200, result.text
     assert result.json()["url"] == "https://github.com/example/performance/actions/runs/42"
     method, url, kwargs = next(call for call in captured if call[0] == "POST")
-    assert method == "POST" and url == "https://api.github.com/repos/example/performance/actions/workflows/perf-demo.yml/dispatches"
+    assert (
+        method == "POST"
+        and url == "https://api.github.com/repos/example/performance/actions/workflows/perf-demo.yml/dispatches"
+    )
     assert kwargs["json"] == {"ref": "main", "inputs": {"test": "checkout", "environment": "qa", "release": "v2"}}
     assert client.get(path + "/42").json()["conclusion"] == "success"
     project = client.post("/api/projects", json={"name": "GitHub demo"}).json()["project_id"]
     assert client.put("/api/plans/plan/project", json={"project_id": project}).status_code == 200
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w") as zipped:
-        zipped.writestr("checkout-workload.json", json.dumps({
-            "version": "b" * 64, "commit": "a" * 40, "test": "checkout", "environment": "qa",
-        }))
-        zipped.writestr("checkout-summary.json", json.dumps({"metrics": {
-            "http_reqs": {"count": 1, "rate": 1},
-            "http_req_duration": {"p(95)": 20, "thresholds": {"p(95)<100": False}},
-            "http_req_failed": {"value": 0},
-        }}))
+        zipped.writestr(
+            "checkout-workload.json",
+            json.dumps(
+                {
+                    "version": "b" * 64,
+                    "commit": "a" * 40,
+                    "test": "checkout",
+                    "environment": "qa",
+                }
+            ),
+        )
+        zipped.writestr(
+            "checkout-summary.json",
+            json.dumps(
+                {
+                    "metrics": {
+                        "http_reqs": {"count": 1, "rate": 1},
+                        "http_req_duration": {"p(95)": 20, "thresholds": {"p(95)<100": False}},
+                        "http_req_failed": {"value": 0},
+                    }
+                }
+            ),
+        )
 
     @contextmanager
     def stream(method, url, **kwargs):
@@ -100,12 +136,14 @@ def test_github_dispatch_and_status_use_the_configured_execution_only(setup, mon
     assert report["execution"]["release_label"] == "v2"
     assert report["execution"]["workload_version"] == "github:" + "b" * 64
     assert report["execution"]["commit"] == "a" * 40
-    policy = client.put("/api/runs/" + imported.json()["run_id"] + "/release-policy",
-                        json={"budgets": {"max_p95_ms": 100, "max_p95_regression_percent": 20}})
+    policy = client.put(
+        "/api/runs/" + imported.json()["run_id"] + "/release-policy",
+        json={"budgets": {"max_p95_ms": 100, "max_p95_regression_percent": 20}},
+    )
     assert policy.status_code == 200, policy.text
 
-    from perfagent.api import projects
     from perfagent.analyzer.narrator import Narrative
+    from perfagent.api import projects
 
     class Reporter:
         def structured(self, *, response_model, system, user):
@@ -127,8 +165,10 @@ def test_github_dispatch_and_status_use_the_configured_execution_only(setup, mon
     assert partial["status"] == "stopped" and partial["verdict"]["overall_passed"] is None
     assert partial["evidence"]["partial"] and partial["verdict"]["checks"][0]["passed"]
     assert "ci_analysis" not in partial
-    assert "Run stopped · partial results" in client.get("/api/runs/" + imported.json()["run_id"] + "/report/download").text
-
+    assert (
+        "Run stopped · partial results"
+        in client.get("/api/runs/" + imported.json()["run_id"] + "/report/download").text
+    )
 
     assert client.post(path + "/42/import", json={"release": "v2", "receipt": receipt}).json()["reused"]
     total = len(captured)
@@ -140,7 +180,12 @@ def test_github_dispatch_and_status_use_the_configured_execution_only(setup, mon
     assert client.put(route, json=config).status_code == 200
     settings.perfagent_github_workflows.clear()
     assert client.get(path).json()["configuration"] == config
-    assert client.put(f"/api/projects/{project}", json={"name": "GitHub demo renamed", "default_runner": "github"}).status_code == 200
+    assert (
+        client.put(
+            f"/api/projects/{project}", json={"name": "GitHub demo renamed", "default_runner": "github"}
+        ).status_code
+        == 200
+    )
     assert client.get(path).json()["configuration"] == config
     saved_project = next(row for row in client.get("/api/projects").json()["projects"] if row["project_id"] == project)
     assert saved_project["default_runner"] == "github"
@@ -155,11 +200,13 @@ def test_github_app_connection_authorizes_only_the_selected_repository(setup, mo
 
     client, _, _, _, model = setup
     settings = Settings(
-        _env_file=None, perfagent_github_app_id=1, perfagent_github_app_slug="perfagent-test",
-        perfagent_github_app_client_id="app-client", perfagent_github_app_client_secret="fixture-secret",
-        perfagent_github_app_private_key="mocked", perfagent_github_app_callback=(
-            "http://localhost:5173/api/github-app/callback"
-        ),
+        _env_file=None,
+        perfagent_github_app_id=1,
+        perfagent_github_app_slug="perfagent-test",
+        perfagent_github_app_client_id="app-client",
+        perfagent_github_app_client_secret="fixture-secret",
+        perfagent_github_app_private_key="mocked",
+        perfagent_github_app_callback=("http://localhost:5173/api/github-app/callback"),
     )
     monkeypatch.setattr(github_connection, "get_settings", lambda: settings)
     monkeypatch.setattr(github_connection, "_app_jwt", lambda _: "app-jwt")
@@ -199,14 +246,21 @@ def test_github_app_connection_authorizes_only_the_selected_repository(setup, mo
     assert client.put("/api/plans/plan/project", json={"project_id": project}).status_code == 200
     mapping = f"/api/projects/{project}/github-workflows/plan"
     config = {
-        "repository": "other/repo", "workflow": "perf-demo.yml", "ref": "main", "test": "checkout",
-        "environment": "qa", "target": "https://example.test", "runner": "Ubuntu", "workload": "One iteration",
+        "repository": "other/repo",
+        "workflow": "perf-demo.yml",
+        "ref": "main",
+        "test": "checkout",
+        "environment": "qa",
+        "target": "https://example.test",
+        "runner": "Ubuntu",
+        "workload": "One iteration",
     }
     assert client.put(mapping, json=config).status_code == 409
     config["repository"] = "example/performance"
     monkeypatch.setattr(github_actions, "get_settings", lambda: settings)
-    monkeypatch.setattr(github_actions.httpx, "request", lambda *args, **kwargs:
-                        httpx.Response(200, json={"state": "active"}))
+    monkeypatch.setattr(
+        github_actions.httpx, "request", lambda *args, **kwargs: httpx.Response(200, json={"state": "active"})
+    )
     assert client.put(mapping, json=config).status_code == 200
     assert client.get("/api/plans/plan/github-actions").json()["configuration"]["repository"] == "example/performance"
     assert client.delete(path).json()["disconnected"]
@@ -215,7 +269,9 @@ def test_github_app_connection_authorizes_only_the_selected_repository(setup, mo
 
 
 def test_ui_token_connection_verifies_encrypts_and_dispatches_without_env_token(
-    setup, monkeypatch, tmp_path,
+    setup,
+    monkeypatch,
+    tmp_path,
 ):
     from perfagent.api import github_connection
     from perfagent.config import Settings
@@ -243,9 +299,15 @@ def test_ui_token_connection_verifies_encrypts_and_dispatches_without_env_token(
         if url.endswith("/repos/example/performance"):
             return httpx.Response(200, request=request, json={"full_name": "example/performance"})
         if url.endswith("/actions/workflows"):
-            return httpx.Response(200, request=request, json={"workflows": [
-                {"state": "active", "name": "Performance", "path": ".github/workflows/perf-demo.yml"},
-            ]})
+            return httpx.Response(
+                200,
+                request=request,
+                json={
+                    "workflows": [
+                        {"state": "active", "name": "Performance", "path": ".github/workflows/perf-demo.yml"},
+                    ]
+                },
+            )
         if url.endswith("/dispatches"):
             return httpx.Response(200, request=request, json={"workflow_run_id": 42})
         return httpx.Response(200, request=request, json={"state": "active"})
@@ -274,8 +336,14 @@ def test_ui_token_connection_verifies_encrypts_and_dispatches_without_env_token(
     assert all(method == "GET" for method, _ in calls)
     assert client.put("/api/plans/plan/project", json={"project_id": project}).status_code == 200
     config = {
-        "repository": "example/performance", "workflow": "perf-demo.yml", "ref": "main", "test": "checkout",
-        "environment": "qa", "target": "https://example.test", "runner": "Ubuntu", "workload": "One iteration",
+        "repository": "example/performance",
+        "workflow": "perf-demo.yml",
+        "ref": "main",
+        "test": "checkout",
+        "environment": "qa",
+        "target": "https://example.test",
+        "runner": "Ubuntu",
+        "workload": "One iteration",
     }
     assert client.put(f"/api/projects/{project}/github-workflows/plan", json=config).status_code == 200
     launch = "/api/plans/plan/github-actions"
@@ -287,8 +355,16 @@ def test_ui_token_connection_verifies_encrypts_and_dispatches_without_env_token(
 
 def test_prelaunch_blocks_missing_files_stale_script_and_changed_ref(setup, monkeypatch):
     client, _, _, script_id, model = setup
-    config = dict(repository="example/performance", workflow="perf-demo.yml", ref="main", test="checkout",
-                  environment="staging", target="http://fixture.test", runner="fixture", workload="fixture")
+    config = dict(
+        repository="example/performance",
+        workflow="perf-demo.yml",
+        ref="main",
+        test="checkout",
+        environment="staging",
+        target="http://fixture.test",
+        runner="fixture",
+        workload="fixture",
+    )
     monkeypatch.setattr(github_actions, "_configuration", lambda _: (config, None))
     commit = "a" * 40
     missing_env = stale_script = False
@@ -312,7 +388,9 @@ def test_prelaunch_blocks_missing_files_stale_script_and_changed_ref(setup, monk
     evidence = checked.json()
     assert evidence["ready"] and evidence["script_identity"] == "matched" and evidence["script_id"] == script_id
     assert [entry["path"] for entry in evidence["files"]] == [
-        ".github/workflows/perf-demo.yml", "demo/tests/checkout/loadtest.js", "demo/environments/staging.env",
+        ".github/workflows/perf-demo.yml",
+        "demo/tests/checkout/loadtest.js",
+        "demo/environments/staging.env",
     ]
     assert client.get(route + "/prelaunch", params={"script_id": "other"}).status_code == 404
     commit = "b" * 40

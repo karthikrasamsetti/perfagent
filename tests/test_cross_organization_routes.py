@@ -56,9 +56,13 @@ def _seed() -> dict[str, str]:
         session.add(user)
         session.flush()
         session.add(m.MembershipRow(org_id=ACME, user_id=user.id, role="owner"))
-        invitation = m.InvitationRow(org_id=ACME, email=f"{MARKER}@invite.example", role="member",
-                                     token_hash=hashlib.sha256(MARKER.encode()).hexdigest(),
-                                     expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=1))
+        invitation = m.InvitationRow(
+            org_id=ACME,
+            email=f"{MARKER}@invite.example",
+            role="member",
+            token_hash=hashlib.sha256(MARKER.encode()).hexdigest(),
+            expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=1),
+        )
         session.add(invitation)
         session.commit()
         ids = {"user_id": user.id, "invitation_id": invitation.id}
@@ -66,32 +70,61 @@ def _seed() -> dict[str, str]:
         project = m.ProjectRow(name=f"{MARKER} project", description=MARKER)
         session.add(project)
         session.flush()
-        plan = m.PlanRow(project_id=project.id, target_base_url=f"http://{MARKER}.invalid", goal=MARKER,
-                         load_model_json=_model())
+        plan = m.PlanRow(
+            project_id=project.id, target_base_url=f"http://{MARKER}.invalid", goal=MARKER, load_model_json=_model()
+        )
         script = m.ScriptRow(tool="k6", filename="acme.js", content=f"// {MARKER}")
         plan.scripts.append(script)
         session.add(plan)
         session.flush()
-        result = m.RunResultRow(plan_id=plan.id, target_base_url=f"http://{MARKER}.invalid", verdict="pass",
-                                goal=MARKER, report_json=json.dumps({"summary": MARKER}))
+        result = m.RunResultRow(
+            plan_id=plan.id,
+            target_base_url=f"http://{MARKER}.invalid",
+            verdict="pass",
+            goal=MARKER,
+            report_json=json.dumps({"summary": MARKER}),
+        )
         data = m.DataFileRow(filename=f"{MARKER}.csv", content=f"user\n{MARKER}\n", columns_csv="user", row_count=1)
         sla = m.SlaProfileRow(name=f"{MARKER} rules", thresholds_json="[]")
         chat = m.ChatSessionRow(project_id=project.id, title=f"{MARKER} chat")
-        publisher = m.CiPublisherRow(project_id=project.id, token_hash=hashlib.sha256(b"acme-ci").hexdigest(),
-                                     configuration_json=json.dumps({"note": MARKER}))
-        session.add_all([result, data, sla, chat, publisher,
-                         m.AuditRow(action="plan.created", summary=MARKER),
-                         m.TraceRow(step="plan", error=MARKER),
-                         m.IntegrationSettingsRow(plan_id=plan.id, git_json=json.dumps({"repo": MARKER}))])
+        publisher = m.CiPublisherRow(
+            project_id=project.id,
+            token_hash=hashlib.sha256(b"acme-ci").hexdigest(),
+            configuration_json=json.dumps({"note": MARKER}),
+        )
+        session.add_all(
+            [
+                result,
+                data,
+                sla,
+                chat,
+                publisher,
+                m.AuditRow(action="plan.created", summary=MARKER),
+                m.TraceRow(step="plan", error=MARKER),
+                m.IntegrationSettingsRow(plan_id=plan.id, git_json=json.dumps({"repo": MARKER})),
+            ]
+        )
         session.flush()
-        job = m.ExternalRunRow(project_id=project.id, plan_id=plan.id, configuration={"note": MARKER},
-                               release=MARKER, detail=MARKER)
+        job = m.ExternalRunRow(
+            project_id=project.id, plan_id=plan.id, configuration={"note": MARKER}, release=MARKER, detail=MARKER
+        )
         target = m.ApprovedTargetRow(origin=f"https://{MARKER}.example", token=MARKER, created_by=MARKER)
         session.add_all([job, target])
         session.commit()
-        ids.update(project_id=project.id, plan_id=plan.id, script_id=script.id, run_id=result.id,
-                   result_id=result.id, data_file_id=data.id, sla_id=sla.id, session_id=chat.id,
-                   publisher_id=publisher.id, job_id=job.id, target_id=target.id, stage="describe")
+        ids.update(
+            project_id=project.id,
+            plan_id=plan.id,
+            script_id=script.id,
+            run_id=result.id,
+            result_id=result.id,
+            data_file_id=data.id,
+            sla_id=sla.id,
+            session_id=chat.id,
+            publisher_id=publisher.id,
+            job_id=job.id,
+            target_id=target.id,
+            stage="describe",
+        )
     return ids
 
 
@@ -105,10 +138,13 @@ def _acme_snapshot() -> dict[str, list]:
                 rows = session.scalars(select(cls).where(cls.org_id == ACME)).all()
                 snapshot[cls.__tablename__] = sorted(
                     repr({c.name: getattr(row, c.key, None) for c in mapper.columns if c.name not in ("updated_at",)})
-                    for row in rows)
+                    for row in rows
+                )
         for cls in (m.MembershipRow, m.InvitationRow):
-            snapshot[cls.__tablename__] = sorted(repr((r.id, r.role, getattr(r, "accepted_at", None)))
-                                                 for r in session.scalars(select(cls).where(cls.org_id == ACME)))
+            snapshot[cls.__tablename__] = sorted(
+                repr((r.id, r.role, getattr(r, "accepted_at", None)))
+                for r in session.scalars(select(cls).where(cls.org_id == ACME))
+            )
     return snapshot
 
 
@@ -122,7 +158,7 @@ def client(monkeypatch):
 
 def _call_every_route(client, ids) -> tuple[list[str], list[str], int]:
     leaks, unfilled, called = [], [], 0
-    for (method, path) in sorted(ENDPOINTS):
+    for method, path in sorted(ENDPOINTS):
         params = re.findall(r"{(\w+)}", path)
         missing = [p for p in params if p not in ids]
         if missing:
@@ -150,8 +186,17 @@ def test_no_route_reads_or_changes_another_organizations_data(client):
 
 def test_list_routes_return_nothing_of_another_organization(client):
     _seed()
-    for path in ["/api/projects", "/api/plans", "/api/runs", "/api/audit", "/api/traces", "/api/sla",
-                 "/api/chat/sessions", "/api/organization/members", "/api/me"]:
+    for path in [
+        "/api/projects",
+        "/api/plans",
+        "/api/runs",
+        "/api/audit",
+        "/api/traces",
+        "/api/sla",
+        "/api/chat/sessions",
+        "/api/organization/members",
+        "/api/me",
+    ]:
         response = client.get(path)
         assert MARKER not in response.text, path
 

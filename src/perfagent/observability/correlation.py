@@ -10,9 +10,14 @@ from perfagent.config import get_settings
 
 def correlate(target: str, start: float | None, end: float | None) -> dict | None:
     settings = get_settings()
-    if (not start or not end or end < start or not settings.perfagent_prometheus_url
-            or not settings.perfagent_prometheus_queries
-            or target.rstrip("/") != settings.perfagent_observability_target.rstrip("/")):
+    if (
+        not start
+        or not end
+        or end < start
+        or not settings.perfagent_prometheus_url
+        or not settings.perfagent_prometheus_queries
+        or target.rstrip("/") != settings.perfagent_observability_target.rstrip("/")
+    ):
         return None
 
     token = settings.perfagent_prometheus_token.get_secret_value()
@@ -24,10 +29,15 @@ def correlate(target: str, start: float | None, end: float | None) -> dict | Non
         for name, query in settings.perfagent_prometheus_queries.items():
             result = {"name": name, "baseline_mean": None, "run_mean": None}
             try:
-                response = client.get(endpoint, params={
-                    "query": query, "start": baseline_start, "end": end,
-                    "step": max(1, (end - baseline_start) / 600),
-                })
+                response = client.get(
+                    endpoint,
+                    params={
+                        "query": query,
+                        "start": baseline_start,
+                        "end": end,
+                        "step": max(1, (end - baseline_start) / 600),
+                    },
+                )
                 response.raise_for_status()
                 series = response.json()["data"]["result"]
                 if len(series) == 1:
@@ -41,5 +51,4 @@ def correlate(target: str, start: float | None, end: float | None) -> dict | Non
             except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError):
                 pass
             results.append(result)
-    return {"baseline_start_ts": baseline_start, "run_start_ts": start, "run_end_ts": end,
-            "metrics": results}
+    return {"baseline_start_ts": baseline_start, "run_start_ts": start, "run_end_ts": end, "metrics": results}

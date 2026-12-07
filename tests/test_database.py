@@ -42,12 +42,16 @@ def engine(empty_engine):
 
 # ------------------------------------------------------------------- URLs ----
 
-@pytest.mark.parametrize("url", [
-    "postgresql://u:p@db.example:5432/perf",
-    "postgres://u:p@db.example:5432/perf",
-    "postgresql+psycopg://u:p@db.example:5432/perf",
-    "postgresql+psycopg2://u:p@db.example:5432/perf",
-])
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql://u:p@db.example:5432/perf",
+        "postgres://u:p@db.example:5432/perf",
+        "postgresql+psycopg://u:p@db.example:5432/perf",
+        "postgresql+psycopg2://u:p@db.example:5432/perf",
+    ],
+)
 def test_every_postgres_spelling_uses_psycopg3(url):
     parsed = dbconn.normalise_url(url)
     assert parsed.drivername == "postgresql+psycopg" and dbconn.is_postgres(url)
@@ -82,15 +86,14 @@ def test_unreachable_database_fails_with_a_clear_message(monkeypatch):
     from perfagent import config
     from perfagent.db import models as dbmodels
 
-    settings = config.Settings(
-        _env_file=None, database_url="postgresql://perf:hunter2@127.0.0.1:1/nope")
+    settings = config.Settings(_env_file=None, database_url="postgresql://perf:hunter2@127.0.0.1:1/nope")
     monkeypatch.setattr(config, "get_settings", lambda: settings)
     monkeypatch.setattr(dbmodels, "_engine", None)
     with pytest.raises(RuntimeError) as e:
         dbmodels.get_engine()
     msg = str(e.value)
     assert "DATABASE_URL" in msg and "127.0.0.1" in msg and "hunter2" not in msg
-    assert dbmodels._engine is None                 # nothing half-initialised is kept
+    assert dbmodels._engine is None  # nothing half-initialised is kept
 
 
 def test_get_engine_follows_the_setting(tmp_path, monkeypatch):
@@ -103,7 +106,7 @@ def test_get_engine_follows_the_setting(tmp_path, monkeypatch):
     monkeypatch.setattr(dbmodels, "_engine", None)
     eng = dbmodels.get_engine()
     try:
-        assert dbmodels.get_engine() is eng                         # created once
+        assert dbmodels.get_engine() is eng  # created once
         assert migrate.current_revision(eng) == migrate.head_revision()
         assert "plans" in sa.inspect(eng).get_table_names()
     finally:
@@ -112,19 +115,28 @@ def test_get_engine_follows_the_setting(tmp_path, monkeypatch):
 
 # ------------------------------------------------------- write-time safety ----
 
+
 def test_text_longer_than_its_column_is_trimmed_not_rejected(engine):
     """Postgres enforces VARCHAR(n); SQLite never did. A long value must not 500."""
     with Session(engine) as s:
         s.add(SlaProfileRow(name="n" * 500, thresholds_json="[]"))
-        s.add(AuditRow(action="a" * 100, entity="e" * 100, entity_id="i" * 100,
-                       target="t" * 2000, summary="s" * 5000, actor="x" * 500))
+        s.add(
+            AuditRow(
+                action="a" * 100,
+                entity="e" * 100,
+                entity_id="i" * 100,
+                target="t" * 2000,
+                summary="s" * 5000,
+                actor="x" * 500,
+            )
+        )
         s.commit()
         sla = s.query(SlaProfileRow).one()
         audit = s.query(AuditRow).one()
         assert len(sla.name) == 120
         assert (len(audit.action), len(audit.entity), len(audit.entity_id)) == (40, 20, 32)
         assert len(audit.target) == 500 and len(audit.actor) == 80
-        assert len(audit.summary) == 5000                  # Text is unbounded: untouched
+        assert len(audit.summary) == 5000  # Text is unbounded: untouched
 
 
 def test_updates_are_trimmed_too(engine):
@@ -161,13 +173,14 @@ def test_timestamps_round_trip_as_naive_utc(engine):
 
 # -------------------------------------------------------------- migrations ----
 
+
 def test_new_database_gets_the_full_schema(empty_engine):
     assert sa.inspect(empty_engine).get_table_names() == []
     migrate.prepare_database(empty_engine)
     tables = set(sa.inspect(empty_engine).get_table_names())
     assert set(Base.metadata.tables) <= tables and "alembic_version" in tables
     assert migrate.current_revision(empty_engine) == migrate.head_revision() != ""
-    migrate.prepare_database(empty_engine)                 # second start-up: no-op
+    migrate.prepare_database(empty_engine)  # second start-up: no-op
 
 
 def test_models_and_migrations_agree(engine):
@@ -195,7 +208,7 @@ def test_database_from_before_migrations_is_adopted_with_its_data(empty_engine):
 
 
 def test_partly_created_old_database_gets_its_missing_tables(empty_engine):
-    Base.metadata.tables["plans"].create(empty_engine)      # only one table exists
+    Base.metadata.tables["plans"].create(empty_engine)  # only one table exists
     migrate.prepare_database(empty_engine)
     assert set(Base.metadata.tables) <= set(sa.inspect(empty_engine).get_table_names())
 
@@ -204,21 +217,26 @@ def test_draft_external_runs_table_is_repaired(empty_engine):
     # An early draft of 0011 created external_runs with import_status and no
     # latest_telemetry; databases stamped 0011 from that draft must be repaired.
     from alembic import command
+
     with empty_engine.connect() as conn:
         command.upgrade(migrate.alembic_config(conn), "0010_ci_publishers")
-        conn.execute(sa.text(
-            "CREATE TABLE external_runs (id VARCHAR(32) PRIMARY KEY, project_id VARCHAR(32) NOT NULL,"
-            " plan_id VARCHAR(32) NOT NULL, created_at TIMESTAMP NOT NULL, configuration JSON NOT NULL,"
-            " release VARCHAR(100) NOT NULL, detail TEXT NOT NULL, next_check FLOAT, failures INTEGER NOT NULL,"
-            " report_id VARCHAR(32), provider_run VARCHAR(32), phase VARCHAR(32) NOT NULL,"
-            " conclusion VARCHAR(32), import_status VARCHAR(32))"))
+        conn.execute(
+            sa.text(
+                "CREATE TABLE external_runs (id VARCHAR(32) PRIMARY KEY, project_id VARCHAR(32) NOT NULL,"
+                " plan_id VARCHAR(32) NOT NULL, created_at TIMESTAMP NOT NULL, configuration JSON NOT NULL,"
+                " release VARCHAR(100) NOT NULL, detail TEXT NOT NULL, next_check FLOAT, failures INTEGER NOT NULL,"
+                " report_id VARCHAR(32), provider_run VARCHAR(32), phase VARCHAR(32) NOT NULL,"
+                " conclusion VARCHAR(32), import_status VARCHAR(32))"
+            )
+        )
         command.stamp(migrate.alembic_config(conn), "0011_external_runs")
         conn.commit()
     migrate.prepare_database(empty_engine)
     columns = {c["name"] for c in sa.inspect(empty_engine).get_columns("external_runs")}
     assert "latest_telemetry" in columns and "import_status" not in columns
     from perfagent.db.models import ExternalRunRow
-    with Session(empty_engine) as session:                 # the reconciler's query works again
+
+    with Session(empty_engine) as session:  # the reconciler's query works again
         assert session.scalars(sa.select(ExternalRunRow).where(ExternalRunRow.next_check <= 0)).all() == []
 
 
@@ -233,7 +251,7 @@ def test_instances_starting_together_do_not_collide(empty_engine):
 
     threads = [threading.Thread(target=start) for _ in range(4)]
     if empty_engine.dialect.name != "postgresql":
-        threads = threads[:1]            # SQLite: the app serialises this with a lock
+        threads = threads[:1]  # SQLite: the app serialises this with a lock
     for t in threads:
         t.start()
     for t in threads:
@@ -257,11 +275,13 @@ def test_health_reports_the_database_in_use(engine, monkeypatch):
 
     def broken(*a, **k):
         raise RuntimeError("down")
+
     monkeypatch.setattr(dbmodels, "get_engine", broken)
     assert TestClient(appmod.app).get("/api/health").status_code == 503
 
 
 # ----------------------------------------------------------- Postgres only ----
+
 
 @postgres_only
 def test_pg_session_is_pinned_to_utc_whatever_the_server_default():
@@ -275,7 +295,7 @@ def test_pg_session_is_pinned_to_utc_whatever_the_server_default():
             conn.execute(sa.text(f'CREATE TEMP TABLE "{name}" (at timestamp)'))
             conn.execute(sa.text(f'INSERT INTO "{name}" VALUES (:at)'), {"at": aware})
             got = conn.execute(sa.text(f'SELECT at FROM "{name}"')).scalar()
-            assert got == aware.replace(tzinfo=None)          # stored as naive UTC, unshifted
+            assert got == aware.replace(tzinfo=None)  # stored as naive UTC, unshifted
     finally:
         eng.dispose()
 
@@ -283,6 +303,7 @@ def test_pg_session_is_pinned_to_utc_whatever_the_server_default():
 @postgres_only
 def test_pg_enforces_the_plan_link_and_cascades_deletes(engine):
     from sqlalchemy.exc import IntegrityError
+
     with Session(engine) as s:
         s.add(ScriptRow(plan_id="missing", tool="k6", filename="x.js", content=""))
         with pytest.raises(IntegrityError):
@@ -306,25 +327,25 @@ def test_pg_chat_conversations_are_stored_in_postgres(engine, monkeypatch):
     from perfagent.db import models as dbmodels
 
     monkeypatch.setattr(dbmodels, "get_engine", lambda *a, **k: engine)
-    schema = "c_" + uuid.uuid4().hex[:12]                     # isolate LangGraph's tables
+    schema = "c_" + uuid.uuid4().hex[:12]  # isolate LangGraph's tables
     with engine.begin() as conn:
         conn.execute(sa.text(f'CREATE SCHEMA "{schema}"'))
-    url = dbconn.normalise_url(PG_URL).update_query_dict(
-        {"options": f"-csearch_path={schema}"})
-    settings = Settings(_env_file=None,
-                        database_url=url.render_as_string(hide_password=False))
+    url = dbconn.normalise_url(PG_URL).update_query_dict({"options": f"-csearch_path={schema}"})
+    settings = Settings(_env_file=None, database_url=url.render_as_string(hide_password=False))
 
     class Provider:
         name = "fake"
 
         def structured(self, *, response_model, system, user):
-            return ChatTurn(reply="ok", intent=ChatIntent(
-                target_base_url="https://shop.test", endpoints=[ChatEndpoint(path="/login")]))
+            return ChatTurn(
+                reply="ok",
+                intent=ChatIntent(target_base_url="https://shop.test", endpoints=[ChatEndpoint(path="/login")]),
+            )
 
     try:
         first = ChatService(lambda: Provider(), settings=settings, retry_delay_seconds=0)
         sid = first.start("test login at https://shop.test")["session_id"]
-        first.close()                                           # "restart"
+        first.close()  # "restart"
 
         second = ChatService(lambda: Provider(), settings=settings, retry_delay_seconds=0)
         try:
@@ -332,10 +353,10 @@ def test_pg_chat_conversations_are_stored_in_postgres(engine, monkeypatch):
             assert view["status"] == "ready" and len(view["messages"]) == 2
             assert second.send(sid, "thanks")["turns"] == 2
             with engine.connect() as conn:
-                n = conn.execute(sa.text(
-                    f'SELECT count(*) FROM "{schema}".checkpoints WHERE thread_id = :t'),
-                    {"t": sid}).scalar()
-            assert n > 0                                        # really in Postgres
+                n = conn.execute(
+                    sa.text(f'SELECT count(*) FROM "{schema}".checkpoints WHERE thread_id = :t'), {"t": sid}
+                ).scalar()
+            assert n > 0  # really in Postgres
             second.delete(sid)
             with pytest.raises(SessionNotFound):
                 second.get(sid)

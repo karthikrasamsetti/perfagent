@@ -22,17 +22,23 @@ _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 
 # Patterns whose embedded digits must NOT be treated as performance figures.
 _URLS = re.compile(r"https?://[^\s]+")
-_HOSTS = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){1,3}(?::\d+)?\b")   # IPs / ip:port
-_ISO = re.compile(r"\d{4}-\d{2}-\d{2}[T ][\d:.+-]+")               # timestamps
+_HOSTS = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){1,3}(?::\d+)?\b")  # IPs / ip:port
+_ISO = re.compile(r"\d{4}-\d{2}-\d{2}[T ][\d:.+-]+")  # timestamps
 _ENGINE = re.compile(r"\bk6\b", re.IGNORECASE)
 _HTTP_STATUS = re.compile(r"\bHTTP\s+([1-5]\d{2})\b", re.IGNORECASE)
-_CAUSE_CLAIM = re.compile(r"\b(?:root cause (?:was|is)|(?:was|were) caused by|"
-                          r"(?:was|were) due to)\b", re.IGNORECASE)
+_CAUSE_CLAIM = re.compile(
+    r"\b(?:root cause (?:was|is)|(?:was|were) caused by|"
+    r"(?:was|were) due to)\b",
+    re.IGNORECASE,
+)
 _HYPOTHESIS = re.compile(r"\b(?:whether|could|might|may|if)\b", re.IGNORECASE)
 _VERDICT_CLAIM = re.compile(r"\b(?:test|run)\s+(?:has\s+)?(passed|failed)\b(?!\s+to\b)", re.IGNORECASE)
 _P95_VALUE = re.compile(r"\bp95(?: latency)?\s*(?::|was|reached|measured|of|at)\s*\d+(?:\.\d+)?\s*ms\b", re.IGNORECASE)
-_ERROR_VALUE = re.compile(r"\b(?:error rate\s*(?::|was|reached|measured|of|at)\s*\d+(?:\.\d+)?\s*%|"
-                          r"\d+(?:\.\d+)?\s*%\s+errors\b)", re.IGNORECASE)
+_ERROR_VALUE = re.compile(
+    r"\b(?:error rate\s*(?::|was|reached|measured|of|at)\s*\d+(?:\.\d+)?\s*%|"
+    r"\d+(?:\.\d+)?\s*%\s+errors\b)",
+    re.IGNORECASE,
+)
 
 
 def _strip_non_metrics(text: str) -> str:
@@ -40,8 +46,6 @@ def _strip_non_metrics(text: str) -> str:
     text = _ISO.sub(" ", text)
     text = _HOSTS.sub(" ", text)
     return _ENGINE.sub(" ", text)
-
-
 
 
 @dataclass
@@ -122,9 +126,11 @@ def evaluate_report(narrative_text: str, snapshot: dict, verdict: dict) -> Repor
     expected = "passed" if passed is True else "failed" if passed is False else None
     if any(claim.lower() != expected for claim in _VERDICT_CLAIM.findall(cleaned)):
         claims.append("The stated test outcome differs from the computed verdict")
-    if any(not _HYPOTHESIS.search(sentence[:claim.start()])
-           for sentence in re.split(r"(?<=[.!?])\s+|\n", cleaned)
-           for claim in _CAUSE_CLAIM.finditer(sentence)):
+    if any(
+        not _HYPOTHESIS.search(sentence[: claim.start()])
+        for sentence in re.split(r"(?<=[.!?])\s+|\n", cleaned)
+        for claim in _CAUSE_CLAIM.finditer(sentence)
+    ):
         claims.append("A cause was stated as proven")
     found = _NUMBER.findall(_HTTP_STATUS.sub(" ", cleaned))
     unsupported = []
@@ -141,5 +147,4 @@ def evaluate_report(narrative_text: str, snapshot: dict, verdict: dict) -> Repor
             pass
         if not (candidates & allowed):
             unsupported.append(token)
-    return ReportEvaluation(unsupported_numbers=unsupported, total_numbers=len(found),
-                            unsupported_claims=claims)
+    return ReportEvaluation(unsupported_numbers=unsupported, total_numbers=len(found), unsupported_claims=claims)

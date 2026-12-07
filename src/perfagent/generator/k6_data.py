@@ -46,11 +46,13 @@ def body_to_k6_expr(body: dict | None) -> str:
     raw = json.dumps(body)
     # Replace ""${field}"" (a quoted placeholder) with row.field (unquoted JS ref).
     raw = re.sub(r'"\$\{([A-Za-z_][A-Za-z0-9_]*)\}"', r"row.\1", raw)
+
     # Replace any remaining inline ${field} inside a longer string with a template.
     # e.g. "user-${id}" -> `user-${row.id}`
     def _inline(m: re.Match) -> str:
         inner = _PLACEHOLDER.sub(lambda mm: "${row." + mm.group(1) + "}", m.group(1))
         return "`" + inner + "`"
+
     raw = re.sub(r'"([^"]*\$\{[A-Za-z_][A-Za-z0-9_]*\}[^"]*)"', _inline, raw)
     return raw
 
@@ -140,8 +142,7 @@ def k6_data_loader(model) -> str:
     )
 
 
-def k6_row_pick(row_mode: str = "random", scenario_index: int = 0,
-                scenario_count: int = 1) -> str:
+def k6_row_pick(row_mode: str = "random", scenario_index: int = 0, scenario_count: int = 1) -> str:
     """JS that picks the data row for one iteration of a journey.
 
       random      any row — rows can repeat (the long-standing default).

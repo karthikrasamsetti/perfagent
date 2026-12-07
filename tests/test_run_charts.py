@@ -32,13 +32,19 @@ def _snapshot() -> dict:
 
 def test_charts_from_real_k6_series():
     html = run_charts_html(_snapshot(), [{"label": "Ramp up", "start_s": 0, "end_s": 4}])
-    for title in ("Response time over time, with virtual users", "Throughput against virtual users",
-                  "Errors over time by status code", "Latency distribution", "Check pass rate per check",
-                  "Data sent and received", "Endpoints, slowest first, with p95 over time"):
+    for title in (
+        "Response time over time, with virtual users",
+        "Throughput against virtual users",
+        "Errors over time by status code",
+        "Latency distribution",
+        "Check pass rate per check",
+        "Data sent and received",
+        "Endpoints, slowest first, with p95 over time",
+    ):
         assert title in html
     assert "<script" not in html.lower() and "javascript:" not in html.lower()
     # Every chart is an image with a title and a text alternative it points at.
-    for svg in re.findall(r'<svg viewBox[^>]*>', html):
+    for svg in re.findall(r"<svg viewBox[^>]*>", html):
         assert 'role="img"' in svg and "aria-labelledby" in svg
     for key in re.findall(r'aria-labelledby="rc-(\w+)-t rc-\w+-s"', html):
         assert f'id="rc-{key}-s"' in html
@@ -53,8 +59,13 @@ def test_html_report_includes_charts_and_keeps_the_csp():
     snapshot["per_endpoint"][0]["name"] = '<img src=x onerror="alert(1)">'
     snapshot["timeline"]["endpoints"][0]["name"] = snapshot["per_endpoint"][0]["name"]
     snapshot["checks"][0]["name"] = "</svg><script>alert(1)</script>"
-    page = render_report_html(target="http://shop.test", tool="k6", snapshot=snapshot, verdict={},
-                              narrative=Narrative(headline="h", summary="s", observations=[], recommendations=[]))
+    page = render_report_html(
+        target="http://shop.test",
+        tool="k6",
+        snapshot=snapshot,
+        verdict={},
+        narrative=Narrative(headline="h", summary="s", observations=[], recommendations=[]),
+    )
     assert "default-src 'none'" in page
     assert "<script" not in page and "<img" not in page
     assert 'href="#run-charts-title"' in page and 'id="run-charts-title"' in page
@@ -89,8 +100,10 @@ def test_axis_helpers():
 
 def test_line_labels_never_overlap():
     import re
+
     from perfagent.analyzer.run_charts import LABEL_GAP, _direct_labels
+
     out = _direct_labels([("p50", 100.0, "#1"), ("p95", 101.0, "#2"), ("p99", 103.0, "#3")], 500)
     ys = [float(y) for y in re.findall(r'y="([\d.]+)"', out)]
-    assert all(b - a >= LABEL_GAP - 0.01 for a, b in zip(ys, ys[1:]))
+    assert all(b - a >= LABEL_GAP - 0.01 for a, b in zip(ys, ys[1:], strict=False))
     assert abs(sum(ys) / 3 - (104 + 105 + 107) / 3) < 0.1  # rounded to 0.1 px

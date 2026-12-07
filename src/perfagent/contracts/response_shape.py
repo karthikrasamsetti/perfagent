@@ -41,9 +41,12 @@ def response_shape(schema, resolve: Callable = lambda node: node) -> dict:
         if kind == "object":
             properties = node.get("properties", {})
             required = node.get("required", [])
-            if (not isinstance(properties, dict) or not isinstance(required, list)
-                    or not all(isinstance(key, str) and key in properties for key in required)
-                    or not all(isinstance(key, str) and len(key) <= 200 for key in properties)):
+            if (
+                not isinstance(properties, dict)
+                or not isinstance(required, list)
+                or not all(isinstance(key, str) and key in properties for key in required)
+                or not all(isinstance(key, str) and len(key) <= 200 for key in properties)
+            ):
                 raise ValueError("The response schema has invalid object properties.")
             result["properties"] = {key: visit(child, depth + 1) for key, child in properties.items()}
             result["required"] = required
