@@ -53,7 +53,7 @@ const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
 
 /* ------------------------------------------------------------------ helpers */
 function firstRow(text: string): Record<string, string> {
-  const [head = '', first = ''] = text.replace(/^﻿/, '').split(/\r?\n/).filter(line => line.trim())
+  const [head = '', first = ''] = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim())
   const cells = (line: string) => line.split(',').map(cell => cell.trim().replace(/^"|"$/g, ''))
   const names = cells(head), values = cells(first)
   return Object.fromEntries(names.map((name, index) => [name, values[index] ?? '']))

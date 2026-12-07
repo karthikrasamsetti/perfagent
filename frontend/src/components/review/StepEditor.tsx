@@ -1,7 +1,7 @@
 import { openSuggestChecks, delScenario, delStep } from '../../workspace/controller'
 import { editPlan, selectStep, type ReviewState } from '../../workspace/planStore'
 import {
-  CAPTURE_SOURCES, CHECK_OPS, CHECK_TYPES, FINDING_LABEL, STATUS_LABEL, captureChip, checkChip, provenance, renameStepReferences, stepStatus, useChip,
+  CAPTURE_SOURCES, CHECK_OPS, CHECK_TYPES, FINDING_LABEL, STATUS_LABEL, captureChip, checkChip, provenance, renameStepReferences, stepStatus, valueUseChip,
   type Assertion, type Capture, type Journey, type PlanStep, type StepInsight,
 } from '../../workspace/reviewModel'
 import { DraftInput } from './DraftInput'
@@ -97,7 +97,7 @@ export function StepEditor({ state, si, sti, insight }: Props) {
     {insight && (insight.uses.length > 0 || insight.captures.length > 0) && <div className="review-step-flow">
       <h5>Data flow</h5>
       <ul className="plan-chips" aria-label="Where this step's values come from and go">
-        {insight.uses.map((use, index) => <li key={'u' + index} className="plan-chip" data-kind={use.kind} title={use.destination}>{useChip(use)}</li>)}
+        {insight.uses.map((use, index) => <li key={'u' + index} className="plan-chip" data-kind={use.kind} title={use.destination}>{valueUseChip(use)}</li>)}
         {insight.captures.map(capture => <li key={'c' + capture.name} className="plan-chip" data-kind="saves">{captureChip(capture)}</li>)}
       </ul>
     </div>}

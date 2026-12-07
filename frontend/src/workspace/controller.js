@@ -603,7 +603,7 @@ function insertGen(ev, item, token){
   ev.preventDefault();
   const menu=item.closest('.genmenu'); const inp=menu._bodyInput;
   // if the body is empty, start a JSON object with a field; else insert at cursor
-  let v=inp.value;
+  const v=inp.value;
   if(!v.trim()){
     const field = token.includes('Email')?'email':token.includes('uuid')?'id':'value';
     inp.value = `{"${field}": "${token}"}`;
@@ -1918,7 +1918,7 @@ async function doGenerate(){
     return;
   }
   // sync model from the active editor
-  document.getElementById('pfTarget') && (planModel.target_base_url=document.getElementById('pfTarget').value.trim());
+  if(document.getElementById('pfTarget')) planModel.target_base_url=document.getElementById('pfTarget').value.trim();
   if(document.getElementById('rawToggle').checked){
     try{ planModel=parseRawPlan(); }
     catch(e){ status.className='statusline err'; status.textContent='Raw JSON invalid: '+e.message; return; }
@@ -2729,7 +2729,7 @@ function _lineChart(canvas, series, opts={}){
     let drawing=false;
     s.data.forEach(p=>{
       if(!valid(p)){drawing=false;return;}
-      const px=sx(p.x),py=sy(p.y); drawing?x.lineTo(px,py):x.moveTo(px,py); drawing=true;
+      const px=sx(p.x),py=sy(p.y); if(drawing)x.lineTo(px,py);else x.moveTo(px,py); drawing=true;
     });
     x.stroke();
     x.setLineDash([]);
