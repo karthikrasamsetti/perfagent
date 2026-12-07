@@ -103,6 +103,12 @@ class Settings(BaseSettings):
     # "jenkins.mycorp.com". Empty = any host. Recommended when hosted.
     jenkins_allowed_hosts: str = Field(default="")
 
+    # ---- Screens ------------------------------------------------------------------
+    # By default the backend also serves the built screens (one server for hosting).
+    # Set PERFAGENT_FRONTEND_URL (e.g. http://localhost:5173) to keep the backend API-only:
+    # opening a screen on the backend then redirects to that address instead.
+    perfagent_frontend_url: str = Field(default="")
+
     # ---- Database -----------------------------------------------------------------
     # Where plans, scripts, runs, audit and the rest are stored.
     #   sqlite:///perfagent.db                               a local file (default)

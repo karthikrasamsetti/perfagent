@@ -40,7 +40,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile, Response
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.convertors import Convertor, register_url_convertor
 from instructor.core.exceptions import InstructorRetryException
@@ -248,7 +248,10 @@ def _spa_html() -> str:
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
-def index() -> str:
+def index():
+    frontend = access.get_settings().perfagent_frontend_url.strip().rstrip("/")
+    if frontend:
+        return RedirectResponse(frontend + "/", status_code=307)   # API-only backend
     if (_SPA_DIR / "index.html").is_file():
         return _spa_html()
     return (_WEB_DIR / "index.html").read_text(encoding="utf-8")
@@ -2234,10 +2237,15 @@ register_url_convertor("perfagent_frontend", _FrontendPath())
 
 
 @app.get("/{spa_path:perfagent_frontend}", response_class=HTMLResponse, include_in_schema=False)
-def spa_route(spa_path: str) -> str:
+def spa_route(spa_path: str, request: Request):
     """History fallback for client-side routes; API and asset errors remain 404s."""
     if spa_path in ("api", "assets") or spa_path.startswith(("api/", "assets/", "legacy/")):
         raise HTTPException(404, "Not found")
+    frontend = access.get_settings().perfagent_frontend_url.strip().rstrip("/")
+    if frontend:
+        # API-only backend: the screens live on the frontend server.
+        query = ("?" + request.url.query) if request.url.query else ""
+        return RedirectResponse(frontend + "/" + spa_path + query, status_code=307)
     if not (_SPA_DIR / "index.html").is_file():
         raise HTTPException(404, "Build the frontend first with npm run build in frontend/.")
     return _spa_html()
