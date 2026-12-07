@@ -46,8 +46,7 @@ def duration_text(seconds: int) -> str:
     seconds = int(seconds)
     hours, rest = divmod(seconds, 3600)
     minutes, secs = divmod(rest, 60)
-    parts = [f"{hours}h" if hours else "", f"{minutes}m" if minutes else "",
-             f"{secs}s" if secs and not hours else ""]
+    parts = [f"{hours}h" if hours else "", f"{minutes}m" if minutes else "", f"{secs}s" if secs and not hours else ""]
     return " ".join(part for part in parts if part) or "0s"
 
 
@@ -79,28 +78,38 @@ def load_text(profile) -> str:
     peak = profile.peak_users
     if profile.request_hold:
         ramp, hold = profile.request_hold
-        return f"Ramp up for {ramp} s, hold {profile.target_request_rate} HTTP requests/s for {hold} s, then ramp down over {profile.total_seconds-ramp-hold} s."
+        return f"Ramp up for {ramp} s, hold {profile.target_request_rate} HTTP requests/s for {hold} s, then ramp down over {profile.total_seconds - ramp - hold} s."
     if options is not None:
         if options.executor == "constant-vus":
             return f"{_users(peak)} run the journeys back to back for {total}."
         if options.executor == "shared-iterations":
-            return (f"{_users(peak)} share {options.iterations} journey runs between them; the test stops "
-                    f"when they are done or after {total}, whichever comes first.")
+            return (
+                f"{_users(peak)} share {options.iterations} journey runs between them; the test stops "
+                f"when they are done or after {total}, whichever comes first."
+            )
         if options.executor == "per-vu-iterations":
-            return (f"Each of {_users(peak)} runs the journey {options.iterations} time"
-                    f"{'s' if options.iterations != 1 else ''} ({profile.planned_iterations} runs in all); "
-                    f"the test stops after {total} at most.")
+            return (
+                f"Each of {_users(peak)} runs the journey {options.iterations} time"
+                f"{'s' if options.iterations != 1 else ''} ({profile.planned_iterations} runs in all); "
+                f"the test stops after {total} at most."
+            )
         rates = [stage.target_rate for stage in options.rate_stages]
-        return (f"New journeys start at {options.start_rate} per second and move through "
-                f"{len(rates)} stage{'s' if len(rates) != 1 else ''} to {rates[-1]} per second "
-                f"(peak {max([options.start_rate, *rates])} per second) over {total}, with up to "
-                f"{_users(peak)} to run them.")
+        return (
+            f"New journeys start at {options.start_rate} per second and move through "
+            f"{len(rates)} stage{'s' if len(rates) != 1 else ''} to {rates[-1]} per second "
+            f"(peak {max([options.start_rate, *rates])} per second) over {total}, with up to "
+            f"{_users(peak)} to run them."
+        )
     if profile.arrival_rate:
         if profile.target_request_rate:
-            return (f"k6 aims for {profile.target_request_rate} requests per second for {total} by starting "
-                    f"journeys at a constant rate, with {_users(profile.pre_allocated_vus)} allocated to run them.")
-        return (f"k6 starts {profile.arrival_rate} journeys per second for {total}, whatever the response "
-                f"times, with {_users(profile.pre_allocated_vus)} allocated to run them.")
+            return (
+                f"k6 aims for {profile.target_request_rate} requests per second for {total} by starting "
+                f"journeys at a constant rate, with {_users(profile.pre_allocated_vus)} allocated to run them."
+            )
+        return (
+            f"k6 starts {profile.arrival_rate} journeys per second for {total}, whatever the response "
+            f"times, with {_users(profile.pre_allocated_vus)} allocated to run them."
+        )
 
     phrases = []
     previous = profile.start_users
@@ -110,8 +119,11 @@ def load_text(profile) -> str:
             verb = "rise" if phrases else "ramp up"
             phrases.append(f"{verb} to {stage.target_users} over {span}")
         elif stage.target_users < previous:
-            phrases.append(f"ramp down to 0 over {span}" if stage.target_users == 0
-                           else f"drop to {stage.target_users} over {span}")
+            phrases.append(
+                f"ramp down to 0 over {span}"
+                if stage.target_users == 0
+                else f"drop to {stage.target_users} over {span}"
+            )
         else:
             phrases.append(f"hold at {stage.target_users} for {span}")
         previous = stage.target_users
@@ -149,8 +161,10 @@ def plan_rationale(model) -> str:
                     captured.append(ex.var)
     if captured:
         names = ", ".join("${" + name + "}" for name in captured[:5])
-        sentences.append(f"It saves {names} from earlier responses and sends "
-                         f"{'it' if len(captured) == 1 else 'them'} in later requests.")
+        sentences.append(
+            f"It saves {names} from earlier responses and sends "
+            f"{'it' if len(captured) == 1 else 'them'} in later requests."
+        )
     auth = next((v for k, v in (model.headers or {}).items() if k.lower() == "authorization"), None)
     if auth and "${" in auth:
         sentences.append(f"Requests send the Authorization header “{auth}”.")
@@ -171,5 +185,13 @@ def plan_rationale(model) -> str:
     return " ".join(sentences)
 
 
-__all__ = ["REDACTION_LABELS", "usage_summary", "summarize_redactions", "plan_rationale", "load_text",
-           "duration_text", "seconds_text", "threshold_text"]
+__all__ = [
+    "REDACTION_LABELS",
+    "usage_summary",
+    "summarize_redactions",
+    "plan_rationale",
+    "load_text",
+    "duration_text",
+    "seconds_text",
+    "threshold_text",
+]

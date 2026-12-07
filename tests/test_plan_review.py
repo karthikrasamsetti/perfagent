@@ -1,7 +1,15 @@
 """Server-side review findings and drafting without an AI provider."""
 
 from perfagent.contracts.load_model import (
-    Assertion, DataFile, Extract, LoadModel, LoadProfileType, Scenario, Step, ThinkTime, Threshold,
+    Assertion,
+    DataFile,
+    Extract,
+    LoadModel,
+    LoadProfileType,
+    Scenario,
+    Step,
+    ThinkTime,
+    Threshold,
 )
 from perfagent.planner.planner import draft_plan_without_ai
 from perfagent.planner.profile import build_profile
@@ -15,9 +23,13 @@ RULES = [Threshold(metric="p95_ms", op="<=", value=500), Threshold(metric="error
 def model(*steps, headers=None, data=None, thresholds=RULES, think=1.0):
     return LoadModel(
         target_base_url="http://shop.test",
-        scenarios=[Scenario(name="Checkout", steps=list(steps), think_time=ThinkTime(min_seconds=think, max_seconds=think))],
-        load_profile=build_profile(LoadProfileType.RAMP, 5, 30), thresholds=thresholds,
-        headers=headers or {}, data_file=data,
+        scenarios=[
+            Scenario(name="Checkout", steps=list(steps), think_time=ThinkTime(min_seconds=think, max_seconds=think))
+        ],
+        load_profile=build_profile(LoadProfileType.RAMP, 5, 30),
+        thresholds=thresholds,
+        headers=headers or {},
+        data_file=data,
     )
 
 
@@ -26,8 +38,14 @@ def codes(findings):
 
 
 def test_a_clean_plan_has_no_findings():
-    login = Step(name="login", method="POST", path="/login", body={"user": "${username}"},
-                 extract=[Extract(var="token", source="json", path="token")], assertions=CHECK)
+    login = Step(
+        name="login",
+        method="POST",
+        path="/login",
+        body={"user": "${username}"},
+        extract=[Extract(var="token", source="json", path="token")],
+        assertions=CHECK,
+    )
     order = Step(name="order", method="POST", path="/orders/${token}", body={"id": "${uuid}"}, assertions=CHECK)
     data = DataFile(filename="users.csv", fields=["username"], row_count=3)
     assert review_plan(model(login, order, data=data)) == []
@@ -35,8 +53,13 @@ def test_a_clean_plan_has_no_findings():
 
 def test_unknown_and_late_values_block_approval():
     early = Step(name="cart", method="POST", path="/cart/${cart_id}", body={"coupon": "${coupon}"}, assertions=CHECK)
-    late = Step(name="create cart", method="POST", path="/carts", assertions=CHECK,
-                extract=[Extract(var="cart_id", source="json", path="id")])
+    late = Step(
+        name="create cart",
+        method="POST",
+        path="/carts",
+        assertions=CHECK,
+        extract=[Extract(var="cart_id", source="json", path="id")],
+    )
     findings = review_plan(model(early, late))
     errors = blocking(findings)
     assert {finding.code for finding in errors} == {"capture_order", "unresolved_value"}
@@ -45,8 +68,13 @@ def test_unknown_and_late_values_block_approval():
 
 
 def test_header_tokens_follow_the_login_pattern():
-    login = Step(name="login", method="POST", path="/login", assertions=CHECK,
-                 extract=[Extract(var="token", source="json", path="token")])
+    login = Step(
+        name="login",
+        method="POST",
+        path="/login",
+        assertions=CHECK,
+        extract=[Extract(var="token", source="json", path="token")],
+    )
     home = Step(name="home", path="/home", assertions=CHECK)
     findings = review_plan(model(login, home, headers={"Authorization": "Bearer ${token}"}))
     assert codes(findings) == {"header_before_capture"} and not blocking(findings)
@@ -60,19 +88,30 @@ def test_quality_warnings_explain_what_to_add():
     findings = review_plan(model(bare, get, thresholds=[], think=0))
     assert {"no_checks", "duplicate_step_name", "body_on_get", "no_pass_rules", "no_think_time"} <= codes(findings)
     assert not blocking(findings)
-    unused = Step(name="list", path="/items", assertions=CHECK, extract=[Extract(var="first", source="json", path="0.id")])
+    unused = Step(
+        name="list", path="/items", assertions=CHECK, extract=[Extract(var="first", source="json", path="0.id")]
+    )
     assert "unused_capture" in codes(review_plan(model(unused)))
 
 
 def test_plan_without_ai_keeps_the_requests_in_order():
-    request = PlanRequest(target_base_url="http://shop.test", max_users=5, duration_seconds=60, endpoints=[
-        EndpointSpec(method="GET", path="/products"),
-        EndpointSpec(method="POST", path="/cart", example_body={"sku": "1"}, assertions=CHECK),
-        EndpointSpec(method="GET", path="/products"),
-    ])
+    request = PlanRequest(
+        target_base_url="http://shop.test",
+        max_users=5,
+        duration_seconds=60,
+        endpoints=[
+            EndpointSpec(method="GET", path="/products"),
+            EndpointSpec(method="POST", path="/cart", example_body={"sku": "1"}, assertions=CHECK),
+            EndpointSpec(method="GET", path="/products"),
+        ],
+    )
     plan = draft_plan_without_ai(request).load_model
     steps = plan.scenarios[0].steps
-    assert [(step.method.value, step.path) for step in steps] == [("GET", "/products"), ("POST", "/cart"), ("GET", "/products")]
+    assert [(step.method.value, step.path) for step in steps] == [
+        ("GET", "/products"),
+        ("POST", "/cart"),
+        ("GET", "/products"),
+    ]
     assert steps[1].body == {"sku": "1"} and steps[1].assertions == CHECK
     assert steps[0].name != steps[2].name
     assert plan.thresholds and plan.target_base_url == "http://shop.test"
@@ -94,8 +133,15 @@ def test_api_drafts_without_a_provider_and_reviews_edits(tmp_path, monkeypatch):
 
     monkeypatch.setattr(appmod, "build_provider", no_provider)
     client = TestClient(appmod.app)
-    response = client.post("/api/plan", json={"target_base_url": "http://shop.test", "max_users": 2,
-                                              "duration_seconds": 30, "endpoints": [{"method": "GET", "path": "/"}]})
+    response = client.post(
+        "/api/plan",
+        json={
+            "target_base_url": "http://shop.test",
+            "max_users": 2,
+            "duration_seconds": 30,
+            "endpoints": [{"method": "GET", "path": "/"}],
+        },
+    )
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["drafted_by"] == "rules" and body["provider"] == "rules"
@@ -111,9 +157,30 @@ def test_api_drafts_without_a_provider_and_reviews_edits(tmp_path, monkeypatch):
 def test_a_numeric_check_with_text_is_a_must_fix():
     from perfagent.contracts.load_model import LoadModel
     from perfagent.planner.review import review_plan
-    model = LoadModel.model_validate({"target_base_url": "https://x.test", "load_profile": {"stages": [{"duration_seconds": 10, "target_users": 1}]},
-        "scenarios": [{"name": "J", "weight": 1, "steps": [{"name": "S", "method": "GET", "path": "/",
-                       "assertions": [{"kind": "response_time", "op": "lt", "value": "abc"}, {"kind": "status", "op": "eq", "value": "200"}]}]}]})
+
+    model = LoadModel.model_validate(
+        {
+            "target_base_url": "https://x.test",
+            "load_profile": {"stages": [{"duration_seconds": 10, "target_users": 1}]},
+            "scenarios": [
+                {
+                    "name": "J",
+                    "weight": 1,
+                    "steps": [
+                        {
+                            "name": "S",
+                            "method": "GET",
+                            "path": "/",
+                            "assertions": [
+                                {"kind": "response_time", "op": "lt", "value": "abc"},
+                                {"kind": "status", "op": "eq", "value": "200"},
+                            ],
+                        }
+                    ],
+                }
+            ],
+        }
+    )
     codes = [(f.code, f.severity, f.field) for f in review_plan(model)]
     assert ("check_not_a_number", "error", "assertions[0].value") in codes
     assert not any(code == "check_not_a_number" and field == "assertions[1].value" for code, _, field in codes)

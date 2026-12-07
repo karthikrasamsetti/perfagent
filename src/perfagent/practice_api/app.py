@@ -26,7 +26,6 @@ import time
 from dataclasses import dataclass, field
 from typing import Literal
 from urllib.parse import unquote
-
 from xml.sax.saxutils import escape as xml_escape
 
 from fastapi import FastAPI, Form, Header, HTTPException, Query, Request, Response, UploadFile
@@ -171,9 +170,7 @@ def _issue(email: str) -> dict:
 
 # ---------------------------------------------------------------- accounts
 class SignupIn(BaseModel):
-    email: str = Field(
-        max_length=120, json_schema_extra={"format": "email"}, examples=["new.user@practice.test"]
-    )
+    email: str = Field(max_length=120, json_schema_extra={"format": "email"}, examples=["new.user@practice.test"])
     password: str = Field(min_length=8, max_length=64, examples=["Practice-123"])
     name: str = Field(min_length=1, max_length=80, examples=["New User"])
 
@@ -239,9 +236,7 @@ async def oauth_token(request: Request) -> dict:
     basic = request.headers.get("authorization", "")
     if basic.startswith("Basic "):
         try:
-            client_id, _, secret = (
-                base64.b64decode(basic[6:]).decode().partition(":")
-            )
+            client_id, _, secret = base64.b64decode(basic[6:]).decode().partition(":")
             client_id, secret = unquote(client_id), unquote(secret)
         except (ValueError, UnicodeDecodeError):
             client_id = secret = None
@@ -278,10 +273,7 @@ async def products(
     start = (page - 1) * size
     chunk = items[start : start + size]
     return {
-        "items": [
-            {k: v for k, v in p.items() if k != "stock"} | {"in_stock": p["stock"] > 0}
-            for p in chunk
-        ],
+        "items": [{k: v for k, v in p.items() if k != "stock"} | {"in_stock": p["stock"] > 0} for p in chunk],
         "page": page,
         "size": size,
         "total": len(items),
@@ -299,9 +291,7 @@ async def product(product_id: int) -> dict:
 
 
 @app.get("/search", tags=["Catalogue"])
-async def search(
-    q: str = Query(min_length=2, max_length=50), authorization: str | None = Header(default=None)
-):
+async def search(q: str = Query(min_length=2, max_length=50), authorization: str | None = Header(default=None)):
     """Search products by name or category. Signed-in only; rate limited per user."""
     user = _user(authorization)
     now = time.monotonic()
@@ -315,11 +305,7 @@ async def search(
         )
     STATE.search_hits[user["email"]] = hits + [now]
     term = q.lower()
-    found = [
-        p["id"]
-        for p in STATE.products.values()
-        if term in p["name"].lower() or term in p["category"]
-    ]
+    found = [p["id"] for p in STATE.products.values() if term in p["name"].lower() or term in p["category"]]
     return {"query": q, "product_ids": found[:20], "total": len(found)}
 
 
@@ -355,16 +341,12 @@ async def new_cart(authorization: str | None = Header(default=None)) -> dict:
 
 
 @app.post("/carts/{cart_id}/items", status_code=201, tags=["Cart"])
-async def add_item(
-    cart_id: str, body: CartItemIn, authorization: str | None = Header(default=None)
-) -> dict:
+async def add_item(cart_id: str, body: CartItemIn, authorization: str | None = Header(default=None)) -> dict:
     """Add a product to the cart. Quantity 1 to 10; the product must be in stock."""
     cart = _cart(cart_id, _user(authorization))
     found = STATE.products.get(body.product_id)
     if not found:
-        raise HTTPException(
-            422, [{"loc": ["body", "product_id"], "msg": "No product with this ID."}]
-        )
+        raise HTTPException(422, [{"loc": ["body", "product_id"], "msg": "No product with this ID."}])
     if found["stock"] < body.quantity:
         raise HTTPException(422, [{"loc": ["body", "product_id"], "msg": "Out of stock."}])
     cart["items"].append(
@@ -423,9 +405,7 @@ def _status(order: dict) -> str:
 
 
 def _order_view(order: dict) -> dict:
-    return {k: v for k, v in order.items() if k not in ("owner", "created")} | {
-        "status": _status(order)
-    }
+    return {k: v for k, v in order.items() if k not in ("owner", "created")} | {"status": _status(order)}
 
 
 @app.post("/orders", status_code=201, tags=["Orders"])
@@ -438,9 +418,7 @@ async def place_order(
     """Place an order from a cart. Send a unique Idempotency-Key header per order."""
     user = _user(authorization)
     if not idempotency_key or not 8 <= len(idempotency_key) <= 100:
-        raise HTTPException(
-            400, "Send an Idempotency-Key header (8 to 100 characters), unique per order."
-        )
+        raise HTTPException(400, "Send an Idempotency-Key header (8 to 100 characters), unique per order.")
     digest = hashlib.sha256(json.dumps(body.model_dump(), sort_keys=True).encode()).hexdigest()
     earlier = STATE.idempotency.get((user["email"], idempotency_key))
     if earlier:
@@ -512,8 +490,12 @@ _QUOTE_EXAMPLE = "<quote><postcode>560001</postcode><weight_kg>2</weight_kg></qu
     # Kept out of the OpenAPI file: exploration and imports send JSON, and the XML quote
     # is there to prove raw bodies (tests/test_practice_api_acceptance.py).
     include_in_schema=False,
-    openapi_extra={"requestBody": {"required": True, "content": {
-        "application/xml": {"schema": {"type": "string"}, "example": _QUOTE_EXAMPLE}}}},
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/xml": {"schema": {"type": "string"}, "example": _QUOTE_EXAMPLE}},
+        }
+    },
 )
 async def shipping_quote(request: Request) -> Response:
     """A legacy carrier's XML quote: send
@@ -526,19 +508,17 @@ async def shipping_quote(request: Request) -> Response:
         weight = float(fields["weight_kg"])
         postcode = fields["postcode"]
     except (KeyError, ValueError):
-        return Response(
-            "<error>Send postcode and weight_kg.</error>", status_code=422, media_type="application/xml"
-        )
+        return Response("<error>Send postcode and weight_kg.</error>", status_code=422, media_type="application/xml")
     if not (re.fullmatch(r"\d{6}", postcode) and 0 < weight <= 50):
         return Response(
             "<error>Postcode must be 6 digits and weight 0-50 kg.</error>",
-            status_code=422, media_type="application/xml",
+            status_code=422,
+            media_type="application/xml",
         )
     _count("shipping_quotes")
     price = round(40 + weight * 12.5, 2)
     return Response(
-        f"<quote><postcode>{xml_escape(postcode)}</postcode><price>{price}</price>"
-        "<currency>INR</currency></quote>",
+        f"<quote><postcode>{xml_escape(postcode)}</postcode><price>{price}</price><currency>INR</currency></quote>",
         media_type="application/xml",
     )
 
@@ -547,9 +527,7 @@ async def shipping_quote(request: Request) -> Response:
 @app.get("/practice/users.csv", tags=["Practice helpers"], response_class=PlainTextResponse)
 async def users_csv() -> str:
     """The 200 ready-made accounts, as a CSV data file for tests."""
-    return "email,password\n" + "".join(
-        f"user{n:03d}@practice.test,{USER_PASSWORD}\n" for n in range(1, 201)
-    )
+    return "email,password\n" + "".join(f"user{n:03d}@practice.test,{USER_PASSWORD}\n" for n in range(1, 201))
 
 
 @app.get("/practice/stats", tags=["Practice helpers"])

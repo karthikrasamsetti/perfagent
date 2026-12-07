@@ -42,8 +42,7 @@ class Usage:
     def cost_usd(self) -> float:
         """Rough cost estimate from the model's price (ballpark only)."""
         in_price, out_price = _price_for(self.model)
-        return (self.prompt_tokens / 1_000_000) * in_price + \
-               (self.completion_tokens / 1_000_000) * out_price
+        return (self.prompt_tokens / 1_000_000) * in_price + (self.completion_tokens / 1_000_000) * out_price
 
     def summary(self) -> dict:
         return {

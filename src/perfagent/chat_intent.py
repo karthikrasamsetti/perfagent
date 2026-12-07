@@ -28,9 +28,9 @@ class ChatEndpoint(BaseModel):
     example_body: dict | None = Field(
         default=None,
         description="Request body. For fields that should vary per request, put a "
-                    "generator token as the value: ${uuid}, ${randomEmail}, "
-                    "${randomInt(min,max)}, ${randomString(n)}, ${timestamp}, "
-                    "${randomFrom(a,b,c)}. Keep other values as given.",
+        "generator token as the value: ${uuid}, ${randomEmail}, "
+        "${randomInt(min,max)}, ${randomString(n)}, ${timestamp}, "
+        "${randomFrom(a,b,c)}. Keep other values as given.",
     )
 
     assertions: list[Assertion] | None = Field(default=None, description="Explicit response checks for this endpoint.")
@@ -49,7 +49,7 @@ class ChatIntent(BaseModel):
     needs_clarification: list[str] = Field(
         default_factory=list,
         description="Questions to ask the user if essential info is missing "
-                    "(e.g. target URL, or whether a field should be unique).",
+        "(e.g. target URL, or whether a field should be unique).",
     )
     notes: str = Field(default="", description="Short note on assumptions made.")
 

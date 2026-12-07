@@ -7,6 +7,9 @@ from perfagent.data.loader import (
 )
 
 __all__ = [
-    "DataSet", "DataValidationError", "detect_format", "load_data",
+    "DataSet",
+    "DataValidationError",
+    "detect_format",
+    "load_data",
     "validate_fields_referenced",
 ]

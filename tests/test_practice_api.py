@@ -33,9 +33,7 @@ def api(monkeypatch):
 
 
 def _signed_in(api, n=1):
-    token = api.post(
-        "/auth/login", json={"email": f"user{n:03d}@practice.test", "password": "Practice-123"}
-    )
+    token = api.post("/auth/login", json={"email": f"user{n:03d}@practice.test", "password": "Practice-123"})
     assert token.status_code == 200, token.text
     return {"Authorization": "Bearer " + token.json()["access_token"]}
 
@@ -43,9 +41,7 @@ def _signed_in(api, n=1):
 def _cart_with_item(api, auth):
     cart = api.post("/carts", headers=auth)
     assert cart.status_code == 201
-    added = api.post(
-        f"/carts/{cart.json()['id']}/items", headers=auth, json={"product_id": 3, "quantity": 2}
-    )
+    added = api.post(f"/carts/{cart.json()['id']}/items", headers=auth, json={"product_id": 3, "quantity": 2})
     assert added.status_code == 201, added.text
     return cart.json()["id"]
 
@@ -60,15 +56,8 @@ def test_signup_validates_fields_and_rejects_duplicates(api):
 
 
 def test_sign_in_tokens_expire_and_refresh_once(api, monkeypatch):
-    assert (
-        api.post(
-            "/auth/login", json={"email": "user001@practice.test", "password": "wrong"}
-        ).status_code
-        == 401
-    )
-    tokens = api.post(
-        "/auth/login", json={"email": "user001@practice.test", "password": "Practice-123"}
-    ).json()
+    assert api.post("/auth/login", json={"email": "user001@practice.test", "password": "wrong"}).status_code == 401
+    tokens = api.post("/auth/login", json={"email": "user001@practice.test", "password": "Practice-123"}).json()
     auth = {"Authorization": "Bearer " + tokens["access_token"]}
     assert api.get("/me", headers=auth).json()["email"] == "user001@practice.test"
     assert api.get("/me").status_code == 401
@@ -77,10 +66,7 @@ def test_sign_in_tokens_expire_and_refresh_once(api, monkeypatch):
     monkeypatch.undo()
     fresh = api.post("/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
     assert fresh.status_code == 200
-    assert (
-        api.post("/auth/refresh", json={"refresh_token": tokens["refresh_token"]}).status_code
-        == 401
-    )
+    assert api.post("/auth/refresh", json={"refresh_token": tokens["refresh_token"]}).status_code == 401
 
 
 def test_catalogue_pages_and_unknown_products(api):
@@ -132,14 +118,9 @@ def test_orders_need_a_valid_nested_body_and_an_idempotency_key(api):
         ).status_code
         == 422
     )
-    bad_postcode = body | {
-        "shipping": {"name": "A", "address": ORDER["shipping"]["address"] | {"postcode": "12"}}
-    }
+    bad_postcode = body | {"shipping": {"name": "A", "address": ORDER["shipping"]["address"] | {"postcode": "12"}}}
     assert (
-        api.post(
-            "/orders", headers=auth | {"Idempotency-Key": "order-key-0003"}, json=bad_postcode
-        ).status_code
-        == 422
+        api.post("/orders", headers=auth | {"Idempotency-Key": "order-key-0003"}, json=bad_postcode).status_code == 422
     )
     empty = api.post("/carts", headers=auth).json()["id"]
     assert (
@@ -173,26 +154,14 @@ def test_receipts_accept_small_images_and_pdfs_only(api):
         json=ORDER | {"cart_id": _cart_with_item(api, auth)},
     ).json()["id"]
     url = f"/orders/{order}/receipt"
-    assert (
-        api.post(
-            url, headers=auth, files={"file": ("r.pdf", b"%PDF-1.4", "application/pdf")}
-        ).status_code
-        == 201
-    )
-    assert (
-        api.post(url, headers=auth, files={"file": ("r.txt", b"hi", "text/plain")}).status_code
-        == 415
-    )
+    assert api.post(url, headers=auth, files={"file": ("r.pdf", b"%PDF-1.4", "application/pdf")}).status_code == 201
+    assert api.post(url, headers=auth, files={"file": ("r.txt", b"hi", "text/plain")}).status_code == 415
     big = b"0" * 1_048_577
-    assert (
-        api.post(url, headers=auth, files={"file": ("r.png", big, "image/png")}).status_code == 413
-    )
+    assert api.post(url, headers=auth, files={"file": ("r.png", big, "image/png")}).status_code == 413
 
 
 def test_waiting_time_grows_past_capacity():
-    state = practice.State(
-        settings=practice.Settings(capacity=2, base_ms=15, order_ms=45, queue_ms_per_request=10)
-    )
+    state = practice.State(settings=practice.Settings(capacity=2, base_ms=15, order_ms=45, queue_ms_per_request=10))
     state.in_flight = 2
     assert practice.wait_ms(state, "GET", "/products") == 15
     assert practice.wait_ms(state, "POST", "/orders") == 45
@@ -213,44 +182,39 @@ def test_bodies_imported_from_its_own_spec_are_accepted(api):
 
     from perfagent.importers.endpoints import parse_openapi
 
-    bodies = {
-        (e.method, e.path): e.example_body
-        for e in parse_openapi(json.dumps(practice.app.openapi())).endpoints
-    }
+    bodies = {(e.method, e.path): e.example_body for e in parse_openapi(json.dumps(practice.app.openapi())).endpoints}
     assert api.post("/auth/signup", json=bodies[("POST", "/auth/signup")]).status_code == 201
     login = api.post("/auth/login", json=bodies[("POST", "/auth/login")])
     assert login.status_code == 200
     auth = {"Authorization": "Bearer " + login.json()["access_token"]}
     cart = api.post("/carts", headers=auth).json()["id"]
     assert (
-        api.post(
-            f"/carts/{cart}/items", headers=auth, json=bodies[("POST", "/carts/{cart_id}/items")]
-        ).status_code
+        api.post(f"/carts/{cart}/items", headers=auth, json=bodies[("POST", "/carts/{cart_id}/items")]).status_code
         == 201
     )
-    order = bodies[("POST", "/orders")] | {
-        "cart_id": cart
-    }  # the cart ID must come from the earlier response (G2)
-    assert (
-        api.post(
-            "/orders", headers=auth | {"Idempotency-Key": "imported-0001"}, json=order
-        ).status_code
-        == 201
-    )
+    order = bodies[("POST", "/orders")] | {"cart_id": cart}  # the cart ID must come from the earlier response (G2)
+    assert api.post("/orders", headers=auth | {"Idempotency-Key": "imported-0001"}, json=order).status_code == 201
 
 
 def test_client_credentials_tokens_expire(api, monkeypatch):
     import base64
 
-    form = {"grant_type": "client_credentials", "client_id": practice.CLIENT_ID,
-            "client_secret": practice.CLIENT_SECRET}
+    form = {
+        "grant_type": "client_credentials",
+        "client_id": practice.CLIENT_ID,
+        "client_secret": practice.CLIENT_SECRET,
+    }
     token = api.post("/oauth/token", data=form)
     assert token.status_code == 200 and token.json()["expires_in"] == 900
     auth = {"Authorization": "Bearer " + token.json()["access_token"]}
     assert api.get("/me", headers=auth).json()["email"] == practice.SERVICE_EMAIL
     basic = base64.b64encode(f"{practice.CLIENT_ID}:{practice.CLIENT_SECRET}".encode()).decode()
-    assert api.post("/oauth/token", data={"grant_type": "client_credentials"},
-                    headers={"Authorization": "Basic " + basic}).status_code == 200
+    assert (
+        api.post(
+            "/oauth/token", data={"grant_type": "client_credentials"}, headers={"Authorization": "Basic " + basic}
+        ).status_code
+        == 200
+    )
     assert api.post("/oauth/token", data=form | {"client_secret": "wrong"}).status_code == 401
     assert api.post("/oauth/token", data=form | {"grant_type": "password"}).status_code == 400
     monkeypatch.setattr(practice.time, "time", lambda: time.time_ns() / 1e9 + 10_000)

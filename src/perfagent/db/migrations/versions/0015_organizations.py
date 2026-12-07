@@ -17,9 +17,25 @@ branch_labels = None
 depends_on = None
 
 TENANT_TABLES = (
-    "projects", "external_runs", "ci_publishers", "workspace_drafts", "test_workloads", "plans", "scripts",
-    "data_files", "script_snapshots", "script_verifications", "run_checkpoints", "run_results",
-    "release_policies", "audit", "sla_profiles", "traces", "integration_settings", "chat_sessions", "run_records",
+    "projects",
+    "external_runs",
+    "ci_publishers",
+    "workspace_drafts",
+    "test_workloads",
+    "plans",
+    "scripts",
+    "data_files",
+    "script_snapshots",
+    "script_verifications",
+    "run_checkpoints",
+    "run_results",
+    "release_policies",
+    "audit",
+    "sla_profiles",
+    "traces",
+    "integration_settings",
+    "chat_sessions",
+    "run_records",
 )
 
 
@@ -34,8 +50,17 @@ def upgrade():
             sa.Column("name", sa.String(length=120), nullable=False),
             sa.Column("created_at", sa.DateTime(), nullable=False),
         )
-        op.bulk_insert(organizations, [{"id": "local", "slug": "local", "name": "Local workspace",
-                                        "created_at": datetime.now(timezone.utc).replace(tzinfo=None)}])
+        op.bulk_insert(
+            organizations,
+            [
+                {
+                    "id": "local",
+                    "slug": "local",
+                    "name": "Local workspace",
+                    "created_at": datetime.now(timezone.utc).replace(tzinfo=None),
+                }
+            ],
+        )
     for table in TENANT_TABLES:
         if table not in tables:
             continue

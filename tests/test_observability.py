@@ -1,10 +1,10 @@
 """MetricsSink + /metrics rendering. Offline, no k6."""
+
 from perfagent.observability.metrics import MetricsSink, render_latest
 
 
 def _sink() -> MetricsSink:
-    return MetricsSink(scenario="checkout", environment="prod",
-                       load_tool="k6", run_id="r-1")
+    return MetricsSink(scenario="checkout", environment="prod", load_tool="k6", run_id="r-1")
 
 
 def test_record_request_increments_and_renders():
@@ -35,9 +35,11 @@ def test_server_metrics_compare_two_minute_baseline_with_run(monkeypatch):
     from perfagent.config import Settings
     from perfagent.observability import correlation
 
-    settings = Settings(perfagent_observability_target="https://fixture.test",
-                        perfagent_prometheus_url="https://prometheus.test",
-                        perfagent_prometheus_queries={"CPU (%)": "service_cpu"})
+    settings = Settings(
+        perfagent_observability_target="https://fixture.test",
+        perfagent_prometheus_url="https://prometheus.test",
+        perfagent_prometheus_queries={"CPU (%)": "service_cpu"},
+    )
     monkeypatch.setattr(correlation, "get_settings", lambda: settings)
 
     def respond(request):
@@ -45,10 +47,25 @@ def test_server_metrics_compare_two_minute_baseline_with_run(monkeypatch):
         assert float(request.url.params["start"]) == 880
         assert float(request.url.params["end"]) == 1020
         assert request.url.params["query"] == "service_cpu"
-        return httpx.Response(200, json={"data": {"result": [{"values": [
-            [879, "100"], [880, "20"], [970, "30"], [1000, "40"],
-            [1020, "50"], [1021, "100"],
-        ]}]}})
+        return httpx.Response(
+            200,
+            json={
+                "data": {
+                    "result": [
+                        {
+                            "values": [
+                                [879, "100"],
+                                [880, "20"],
+                                [970, "30"],
+                                [1000, "40"],
+                                [1020, "50"],
+                                [1021, "100"],
+                            ]
+                        }
+                    ]
+                }
+            },
+        )
 
     transport = httpx.MockTransport(respond)
     client = httpx.Client(transport=transport)

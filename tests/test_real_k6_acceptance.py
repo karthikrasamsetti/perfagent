@@ -3,6 +3,7 @@
 Runs only when a k6 binary is installed. Traffic goes to a loopback fixture that
 slows down or throttles above a known rate, so each report's answer is predictable.
 """
+
 import json
 import subprocess
 from collections import deque
@@ -42,7 +43,7 @@ class Fixture(BaseHTTPRequestHandler):
             sleep(0.25 if rate > 14 else 0.01)  # Latency breaks above ~14 req/s.
             self.respond(200, b'{"items":[1]}')
         elif self.path == "/limited":
-            self.respond(429, b'{}') if rate > 8 else self.respond(200, b'{"ok":true}')
+            self.respond(429, b"{}") if rate > 8 else self.respond(200, b'{"ok":true}')
         else:
             self.respond(404, b"{}")
 
@@ -81,7 +82,7 @@ def _draft_and_run(client, engine, body):
             row = session.get(RunResultRow, run_id)
             if row is not None and row.report_json:
                 break
-        sleep(.2)
+        sleep(0.2)
     else:
         pytest.fail("The run did not save a report in time.")
     report = client.get(f"/api/runs/{run_id}/report").json()
@@ -95,12 +96,31 @@ def _base(target, **extra):
 
 def test_peak_run_judges_each_requirement_on_real_k6(setup, target):  # noqa: F811
     client, engine, *_ = setup
-    model, report, html = _draft_and_run(client, engine, _base(
-        target, duration_seconds=15, target_request_rate=10, ramp_request_rate=True, test_intent="peak",
-        endpoints=[{"method": "POST", "path": "/checkout", "example_body": {"sku": "A1"},
-                    "response_fields": ["orderId", "status"]}],
-        success_criteria=["Checkout returns an order ID", "Checkout p95 under 800 ms", "Sustains 10 req/s",
-                          "Customers love it"]))
+    model, report, html = _draft_and_run(
+        client,
+        engine,
+        _base(
+            target,
+            duration_seconds=15,
+            target_request_rate=10,
+            ramp_request_rate=True,
+            test_intent="peak",
+            endpoints=[
+                {
+                    "method": "POST",
+                    "path": "/checkout",
+                    "example_body": {"sku": "A1"},
+                    "response_fields": ["orderId", "status"],
+                }
+            ],
+            success_criteria=[
+                "Checkout returns an order ID",
+                "Checkout p95 under 800 ms",
+                "Sustains 10 req/s",
+                "Customers love it",
+            ],
+        ),
+    )
     assert model["test_intent"] == "peak"
     outcomes = {row["text"]: row for row in report["evidence"]["success_criteria"]}
     order = outcomes["Checkout returns an order ID"]
@@ -117,13 +137,27 @@ def test_peak_run_judges_each_requirement_on_real_k6(setup, target):  # noqa: F8
 
 def test_breaking_point_finds_highest_tested_stage_on_real_k6(setup, target):  # noqa: F811
     client, engine, *_ = setup
-    stages = [{"duration_seconds": 8, "target_rate": 6}, {"duration_seconds": 8, "target_rate": 6},
-              {"duration_seconds": 8, "target_rate": 24}, {"duration_seconds": 8, "target_rate": 24}]
-    _, report, html = _draft_and_run(client, engine, _base(
-        target, duration_seconds=32, test_intent="breaking_point",
-        executor_options={"executor": "ramping-arrival-rate", "start_rate": 6, "rate_stages": stages},
-        thresholds=[{"metric": "p95_ms", "op": "<", "value": 150}, {"metric": "error_rate", "op": "<", "value": .05}],
-        endpoints=[{"method": "GET", "path": "/slow"}]))
+    stages = [
+        {"duration_seconds": 8, "target_rate": 6},
+        {"duration_seconds": 8, "target_rate": 6},
+        {"duration_seconds": 8, "target_rate": 24},
+        {"duration_seconds": 8, "target_rate": 24},
+    ]
+    _, report, html = _draft_and_run(
+        client,
+        engine,
+        _base(
+            target,
+            duration_seconds=32,
+            test_intent="breaking_point",
+            executor_options={"executor": "ramping-arrival-rate", "start_rate": 6, "rate_stages": stages},
+            thresholds=[
+                {"metric": "p95_ms", "op": "<", "value": 150},
+                {"metric": "error_rate", "op": "<", "value": 0.05},
+            ],
+            endpoints=[{"method": "GET", "path": "/slow"}],
+        ),
+    )
     capacity = report["evidence"]["capacity"]
     assert capacity and capacity["intent"] == "breaking_point", json.dumps(capacity)[:2000]
     judged = [stage for stage in capacity["stages"] if stage["within_rules"] is not None]
@@ -135,38 +169,70 @@ def test_breaking_point_finds_highest_tested_stage_on_real_k6(setup, target):  #
 
 def test_rate_limit_counts_throttling_apart_from_failures_on_real_k6(setup, target):  # noqa: F811
     client, engine, *_ = setup
-    stages = [{"duration_seconds": 8, "target_rate": 4}, {"duration_seconds": 8, "target_rate": 4},
-              {"duration_seconds": 8, "target_rate": 20}, {"duration_seconds": 8, "target_rate": 20}]
-    _, report, _ = _draft_and_run(client, engine, _base(
-        target, duration_seconds=32, test_intent="rate_limit",
-        executor_options={"executor": "ramping-arrival-rate", "start_rate": 4, "rate_stages": stages},
-        endpoints=[{"method": "GET", "path": "/limited"}]))
+    stages = [
+        {"duration_seconds": 8, "target_rate": 4},
+        {"duration_seconds": 8, "target_rate": 4},
+        {"duration_seconds": 8, "target_rate": 20},
+        {"duration_seconds": 8, "target_rate": 20},
+    ]
+    _, report, _ = _draft_and_run(
+        client,
+        engine,
+        _base(
+            target,
+            duration_seconds=32,
+            test_intent="rate_limit",
+            executor_options={"executor": "ramping-arrival-rate", "start_rate": 4, "rate_stages": stages},
+            endpoints=[{"method": "GET", "path": "/limited"}],
+        ),
+    )
     throttling = report["evidence"]["throttling"]
     assert throttling and throttling["count"] > 0 and throttling.get("other_http_failures", 0) == 0, throttling
     assert "Throttling began" in report["evidence"]["capacity"]["answer"], report["evidence"]["capacity"]
     assert any("429" in reason for reason in report["evidence"]["stakeholder_summary"]["reasons"])
+
 
 @pytest.mark.parametrize("route,expected_exit", [("/slow", 0), ("/missing", 99)])
 def test_external_k6_summary_to_saved_report(setup, target, tmp_path, route, expected_exit):
     """Exercise the same import for a passing run and a k6 threshold failure on loopback."""
     client, _, _, _, _ = setup
     script = tmp_path / "acceptance.js"
-    script.write_text("""
+    script.write_text(
+        """
 import http from 'k6/http';
 export const options = { vus: 1, iterations: 2, thresholds: {
   http_req_failed: ['rate<0.01'], 'http_req_duration{name:probe}': ['p(95)<5000']
 }};
 export default function () { http.get(__ENV.PROBE, {tags: {name: 'probe'}}); }
-""", encoding="utf-8")
-    proc = subprocess.run([find_k6(), "run", "--no-usage-report", "--address=", "--quiet",
-                           "--summary-export", "summary.json", "-e", f"PROBE={target}{route}", script.name],
-                          cwd=tmp_path, capture_output=True, text=True, timeout=30)
+""",
+        encoding="utf-8",
+    )
+    proc = subprocess.run(
+        [
+            find_k6(),
+            "run",
+            "--no-usage-report",
+            "--address=",
+            "--quiet",
+            "--summary-export",
+            "summary.json",
+            "-e",
+            f"PROBE={target}{route}",
+            script.name,
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
     assert proc.returncode == expected_exit, proc.stderr
     project = client.post("/api/projects", json={"name": "Runner acceptance"}).json()["project_id"]
     assert client.put("/api/plans/plan/project", json={"project_id": project}).is_success
-    imported = client.post(f"/api/projects/{project}/ci-results",
-                           data={"plan_id": "plan", "target": target, "environment": "acceptance", "release": "probe"},
-                           files={"file": ("summary.json", (tmp_path / "summary.json").read_bytes(), "application/json")})
+    imported = client.post(
+        f"/api/projects/{project}/ci-results",
+        data={"plan_id": "plan", "target": target, "environment": "acceptance", "release": "probe"},
+        files={"file": ("summary.json", (tmp_path / "summary.json").read_bytes(), "application/json")},
+    )
     assert imported.is_success, imported.text
     path = "/api/runs/" + imported.json()["run_id"]
     report = client.get(path + "/saved-report").json()

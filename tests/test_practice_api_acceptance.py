@@ -9,10 +9,10 @@ own numbers. Runs only when a k6 binary is installed.
 from __future__ import annotations
 
 import json
-from html import unescape
-from pathlib import Path
 import socket
 import threading
+from html import unescape
+from pathlib import Path
 from time import monotonic, sleep
 
 import httpx
@@ -38,9 +38,7 @@ def shop():
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    server = uvicorn.Server(
-        uvicorn.Config(practice.app, host="127.0.0.1", port=port, log_level="warning")
-    )
+    server = uvicorn.Server(uvicorn.Config(practice.app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     base = f"http://127.0.0.1:{port}"
@@ -58,22 +56,39 @@ def shop():
 def test_guided_signup_from_describe_to_passing_and_failing_report(setup, shop):
     client, _, _, _, _ = setup
     assert httpx.post(shop + "/practice/reset").is_success
-    project = client.post("/api/projects", json={
-        "name": "Practice signup", "target_url": shop, "environment": "local",
-    }).json()
+    project = client.post(
+        "/api/projects",
+        json={
+            "name": "Practice signup",
+            "target_url": shop,
+            "environment": "local",
+        },
+    ).json()
     route = f"/api/projects/{project['project_id']}/guided-post"
     design = {
-        "method": "POST", "target": shop, "path": "/auth/signup",
+        "method": "POST",
+        "target": shop,
+        "path": "/auth/signup",
         "body": {"email": "", "password": "Practice-123", "name": "Practice User"},
         "bindings": [{"path": ["email"], "source": "generated", "value": "randomEmail"}],
-        "expected_status": 201, "response_field": "id",
-        "rate": 3, "users": 5, "ramp_up": 2, "hold": 6, "ramp_down": 2,
-        "p95_ms": 500, "error_percent": 1,
+        "expected_status": 201,
+        "response_field": "id",
+        "rate": 3,
+        "users": 5,
+        "ramp_up": 2,
+        "hold": 6,
+        "ramp_down": 2,
+        "p95_ms": 500,
+        "error_percent": 1,
     }
     form = {"test_name": "Practice signup checks", "design": json.dumps(design)}
-    sample = client.post(f"/api/projects/{project['project_id']}/describe/sample", data={
-        "confirmed": True, "design": form["design"],
-    })
+    sample = client.post(
+        f"/api/projects/{project['project_id']}/describe/sample",
+        data={
+            "confirmed": True,
+            "design": form["design"],
+        },
+    )
     assert sample.is_success, sample.text
     assert "id" in sample.json()["response_fields"]
     draft = client.post(route, data=form)
@@ -91,9 +106,12 @@ def test_guided_signup_from_describe_to_passing_and_failing_report(setup, shop):
             preflight = client.post("/api/preflight", json={"script_id": script_id})
             assert preflight.is_success and preflight.json()["all_ok"], preflight.text
         assert httpx.post(shop + "/practice/reset").is_success
-        started = client.post(f"/api/scripts/{script_id}/run", json={
-            "expected_plan_revision": approved["load_model"]["guided_post_revision"],
-        })
+        started = client.post(
+            f"/api/scripts/{script_id}/run",
+            json={
+                "expected_plan_revision": approved["load_model"]["guided_post_revision"],
+            },
+        )
         assert started.is_success, started.text
         run_id = started.json()["run_id"]
         scoped_runs = f"/api/runs?include_active=true&project_id={project['project_id']}"
@@ -136,18 +154,29 @@ def test_guided_signup_from_describe_to_passing_and_failing_report(setup, shop):
     first_script, passing, _ = run(verify=True)
     assert passing["verdict"]["overall_passed"] is True
     saved = client.get(plan_url).json()["load_model"]
-    revised = client.post(route, data={
-        **form, "draft_id": plan_id, "base_revision": saved["guided_post_revision"],
-        "design": json.dumps({**design, "response_field": "missing_signup_id"}),
-    })
+    revised = client.post(
+        route,
+        data={
+            **form,
+            "draft_id": plan_id,
+            "base_revision": saved["guided_post_revision"],
+            "design": json.dumps({**design, "response_field": "missing_signup_id"}),
+        },
+    )
     assert revised.is_success and revised.json()["plan_id"] == plan_id, revised.text
     pending = client.get(plan_url).json()
     assert pending["approval_pending"]
     assert [script["script_id"] for script in pending["scripts"]] == [first_script]
     assert client.post(f"/api/plan/{plan_id}/generate", json={"tool": "k6", "load_model": saved}).status_code == 409
-    assert client.post(f"/api/scripts/{first_script}/run", json={
-        "expected_plan_revision": pending["load_model"]["guided_post_revision"],
-    }).status_code == 409
+    assert (
+        client.post(
+            f"/api/scripts/{first_script}/run",
+            json={
+                "expected_plan_revision": pending["load_model"]["guided_post_revision"],
+            },
+        ).status_code
+        == 409
+    )
     new_script, failing, html = run()
     assert first_script != new_script
     assert failing["verdict"]["overall_passed"] is False
@@ -155,7 +184,7 @@ def test_guided_signup_from_describe_to_passing_and_failing_report(setup, shop):
     reasons = failing["evidence"]["stakeholder_summary"]["reasons"]
     assert f"0 of {total} requests had HTTP or transport failures." in reasons
     check = next(item for item in failing["snapshot"]["checks"] if "missing_signup_id" in item["name"])
-    assert f'“{check["name"]}” failed in {total} of {total} evaluations.' in reasons
+    assert f"“{check['name']}” failed in {total} of {total} evaluations." in reasons
     assert "Investigate failures" in html
 
 
@@ -223,8 +252,17 @@ def _journey(quantity: str) -> list[dict]:
     ]
 
 
-def _run(client, engine, shop, quantity: str = "", steps: list[dict] | None = None,
-         scenarios: list[dict] | None = None, extra: dict | None = None, *, verify: bool = False) -> dict:
+def _run(
+    client,
+    engine,
+    shop,
+    quantity: str = "",
+    steps: list[dict] | None = None,
+    scenarios: list[dict] | None = None,
+    extra: dict | None = None,
+    *,
+    verify: bool = False,
+) -> dict:
     httpx.post(shop + "/practice/reset")
     accounts = httpx.get(shop + "/practice/users.csv").text
     uploaded = client.post("/api/data", files={"file": ("users.csv", accounts, "text/csv")})
@@ -240,32 +278,34 @@ def _run(client, engine, shop, quantity: str = "", steps: list[dict] | None = No
         },
     )
     assert drafted.status_code == 200, drafted.text
-    model = drafted.json()["load_model"] | {
-        "target_base_url": shop,
-        "data_file": {
-            "data_file_id": data["data_file_id"],
-            "filename": data["filename"],
-            "fields": data["fields"],
-            "row_count": data["row_count"],
-            "row_mode": "random",
-        },
-        "scenarios": scenarios
-        or [
-            {
-                "name": "shopping",
-                "steps": steps or _journey(quantity),
-                "think_time": {"min_seconds": 0.1, "max_seconds": 0.3},
-            }
-        ],
-        "load_profile": {"start_users": 5, "stages": [{"duration_seconds": 10, "target_users": 5}]},
-        "thresholds": [
-            {"metric": "error_rate", "op": "<", "value": 0.01},
-            {"metric": "p95_ms", "op": "<", "value": 1000},
-        ],
-    } | (extra or {})
-    generated = client.post(
-        f"/api/plan/{drafted.json()['plan_id']}/generate", json={"tool": "k6", "load_model": model}
+    model = (
+        drafted.json()["load_model"]
+        | {
+            "target_base_url": shop,
+            "data_file": {
+                "data_file_id": data["data_file_id"],
+                "filename": data["filename"],
+                "fields": data["fields"],
+                "row_count": data["row_count"],
+                "row_mode": "random",
+            },
+            "scenarios": scenarios
+            or [
+                {
+                    "name": "shopping",
+                    "steps": steps or _journey(quantity),
+                    "think_time": {"min_seconds": 0.1, "max_seconds": 0.3},
+                }
+            ],
+            "load_profile": {"start_users": 5, "stages": [{"duration_seconds": 10, "target_users": 5}]},
+            "thresholds": [
+                {"metric": "error_rate", "op": "<", "value": 0.01},
+                {"metric": "p95_ms", "op": "<", "value": 1000},
+            ],
+        }
+        | (extra or {})
     )
+    generated = client.post(f"/api/plan/{drafted.json()['plan_id']}/generate", json={"tool": "k6", "load_model": model})
     assert generated.status_code == 200, generated.text
     artifact = generated.json()
     if model.get("auth"):
@@ -275,9 +315,7 @@ def _run(client, engine, shop, quantity: str = "", steps: list[dict] | None = No
         assert verified.is_success and verified.json()["all_ok"], verified.json()
         assert verified.json()["journeys"]
         assert httpx.post(shop + "/practice/reset").is_success
-    started = client.post(
-        f"/api/scripts/{generated.json()['script_id']}/run", json={"release_label": "practice"}
-    )
+    started = client.post(f"/api/scripts/{generated.json()['script_id']}/run", json={"release_label": "practice"})
     assert started.status_code == 200, started.text
     run_id = started.json()["run_id"]
     deadline = monotonic() + 120
@@ -306,20 +344,15 @@ def test_a_full_shopping_journey_creates_real_orders(setup, shop):  # noqa: F811
     report, stats, script = result["report"], result["stats"], result["script"]
     assert report["verdict"]["overall_passed"] is True, report["verdict"]
     orders = _endpoint(report, "place order")
-    assert (
-        orders["requests"] > 0
-        and orders["failed"] == 0
-        and orders["status_codes"] == {"201": orders["requests"]}
-    )
+    assert orders["requests"] > 0 and orders["failed"] == 0 and orders["status_codes"] == {"201": orders["requests"]}
     # The server's own counts agree with the report: every order PerfAgent counted was
     # really created, with cart and order IDs carried from earlier responses, none rejected.
-    assert (
-        stats["created"]["orders"] == stats["responses"]["POST /orders 201"] == orders["requests"]
-    )
+    assert stats["created"]["orders"] == stats["responses"]["POST /orders 201"] == orders["requests"]
     assert stats["created"]["carts"] == orders["requests"]
     assert (
         stats["responses"]["GET /orders/{order_id} 200"]
-        == _endpoint(report, "check order")["requests"] == orders["requests"]
+        == _endpoint(report, "check order")["requests"]
+        == orders["requests"]
     )
     final_check = next(item for item in report["snapshot"]["checks"] if item["name"] == "status exists")
     assert final_check["passed"] == orders["requests"] and final_check["failed"] == 0
@@ -327,12 +360,8 @@ def test_a_full_shopping_journey_creates_real_orders(setup, shop):  # noqa: F811
     # Each of the 5 virtual users signed in once, with its own account, and kept its
     # token for the rest of the run.
     assert stats["created"]["logins"] == 5 and stats["accounts_signed_in"] == 5
-    assert (
-        stats["responses"]["POST /auth/login 200"] == _endpoint(report, "sign in")["requests"] == 5
-    )
-    assert (
-        "crypto.randomUUID()" in script and "jslib.k6.io" not in script
-    )  # nothing downloaded at run time
+    assert stats["responses"]["POST /auth/login 200"] == _endpoint(report, "sign in")["requests"] == 5
+    assert "crypto.randomUUID()" in script and "jslib.k6.io" not in script  # nothing downloaded at run time
 
 
 def test_a_wrong_body_is_caught_and_named(setup, shop):  # noqa: F811
@@ -341,9 +370,7 @@ def test_a_wrong_body_is_caught_and_named(setup, shop):  # noqa: F811
     report, stats = result["report"], result["stats"]
     assert report["verdict"]["overall_passed"] is False
     added = _endpoint(report, "add item")
-    assert (
-        added["status_codes"] == {"422": added["requests"]} and added["failed"] == added["requests"]
-    )
+    assert added["status_codes"] == {"422": added["requests"]} and added["failed"] == added["requests"]
     assert stats["responses"]["POST /carts/{cart_id}/items 422"] == added["requests"]
     assert "orders" not in stats["created"]  # nothing was bought with an invalid cart
     failed = {e["name"] for e in report["snapshot"]["per_endpoint"] if e["failed"]}
@@ -351,9 +378,7 @@ def test_a_wrong_body_is_caught_and_named(setup, shop):  # noqa: F811
 
 
 # A 1x1 PNG (68 bytes): the receipt endpoint accepts PNG, JPEG or PDF files.
-RECEIPT_PNG = (
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
-)
+RECEIPT_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
 
 
 def test_file_uploads_and_xml_bodies_reach_the_server(setup, shop):  # noqa: F811
@@ -368,8 +393,15 @@ def test_file_uploads_and_xml_bodies_reach_the_server(setup, shop):  # noqa: F81
             "headers": AUTH,
             "body_format": "multipart",
             "body": {"note": "paid ${uuid}"},
-            "files": [{"field": "file", "filename": "receipt.png", "content_type": "image/png",
-                       "content": RECEIPT_PNG, "encoding": "base64"}],
+            "files": [
+                {
+                    "field": "file",
+                    "filename": "receipt.png",
+                    "content_type": "image/png",
+                    "content": RECEIPT_PNG,
+                    "encoding": "base64",
+                }
+            ],
             "assertions": [
                 {"kind": "status", "value": "201"},
                 {"kind": "json_path", "path": "filename", "value": "receipt.png"},
@@ -415,8 +447,15 @@ def test_receipt_files_and_xml_are_sent_to_the_practice_shop(setup, shop):  # no
             "headers": AUTH,
             "body_format": "multipart",
             "body": {"note": "Receipt from the acceptance run"},
-            "files": [{"field": "file", "filename": "receipt.pdf",
-                       "content_type": "application/pdf", "content": "JVBERi0xLjQK", "encoding": "base64"}],
+            "files": [
+                {
+                    "field": "file",
+                    "filename": "receipt.pdf",
+                    "content_type": "application/pdf",
+                    "content": "JVBERi0xLjQK",
+                    "encoding": "base64",
+                }
+            ],
             "assertions": [
                 {"kind": "status", "value": "201"},
                 {"kind": "json_path", "path": "filename", "value": "receipt.pdf"},
@@ -430,8 +469,10 @@ def test_receipt_files_and_xml_are_sent_to_the_practice_shop(setup, shop):  # no
             "body_format": "raw",
             "content_type": "application/xml",
             "raw_body": "<quote><postcode>560001</postcode><weight_kg>2</weight_kg></quote>",
-            "assertions": [{"kind": "status", "value": "200"},
-                           {"kind": "body_contains", "value": "<price>65.0</price>"}],
+            "assertions": [
+                {"kind": "status", "value": "200"},
+                {"kind": "body_contains", "value": "<price>65.0</price>"},
+            ],
         },
     ]
     result = _run(client, engine, shop, steps=steps)
@@ -459,8 +500,7 @@ def test_wait_until_random_item_and_repeat_on_real_k6(setup, shop):  # noqa: F81
             "method": "GET",
             "path": "/products",
             "query_params": {"category": "shoes"},  # all in stock
-            "extract": [{"var": "product_id", "source": "json", "path": "items",
-                         "pick": "random", "item_field": "id"}],
+            "extract": [{"var": "product_id", "source": "json", "path": "items", "pick": "random", "item_field": "id"}],
             "assertions": [{"kind": "status", "value": "200"}],
         },
         {
@@ -472,8 +512,13 @@ def test_wait_until_random_item_and_repeat_on_real_k6(setup, shop):  # noqa: F81
         },
     ]
     journey[2]["body"]["product_id"] = "${product_id}"
-    journey[4]["wait_until"] = {"kind": "json_path", "path": "status", "value": "completed",
-                                "max_attempts": 12, "interval_seconds": 0.5}
+    journey[4]["wait_until"] = {
+        "kind": "json_path",
+        "path": "status",
+        "value": "completed",
+        "max_attempts": 12,
+        "interval_seconds": 0.5,
+    }
     result = _run(client, engine, shop, steps=[journey[0], *browse, *journey[1:]])
     report, stats, script = result["report"], result["stats"], result["script"]
     assert report["verdict"]["overall_passed"] is True, report["verdict"]
@@ -496,12 +541,25 @@ def test_client_credentials_token_is_refreshed_before_it_expires(setup, shop):  
     practice.STATE.settings.client_token_seconds = 3
     try:
         result = _run(
-            client, engine, shop,
-            steps=[{"name": "who am I", "method": "GET", "path": "/me",
-                    "assertions": [{"kind": "json_path", "path": "email",
-                                    "value": practice.SERVICE_EMAIL}]}],
-            extra={"auth": {"token_url": "/oauth/token", "client_id": practice.CLIENT_ID,
-                            "client_secret": practice.CLIENT_SECRET, "refresh_before_seconds": 1}},
+            client,
+            engine,
+            shop,
+            steps=[
+                {
+                    "name": "who am I",
+                    "method": "GET",
+                    "path": "/me",
+                    "assertions": [{"kind": "json_path", "path": "email", "value": practice.SERVICE_EMAIL}],
+                }
+            ],
+            extra={
+                "auth": {
+                    "token_url": "/oauth/token",
+                    "client_id": practice.CLIENT_ID,
+                    "client_secret": practice.CLIENT_SECRET,
+                    "refresh_before_seconds": 1,
+                }
+            },
         )
     finally:
         practice.STATE.settings.client_token_seconds = 900
@@ -521,24 +579,36 @@ def test_client_credentials_token_is_refreshed_before_it_expires(setup, shop):  
 def test_steady_state_requests_pass_for_a_multi_step_journey_with_think_time(setup, shop):  # noqa: F811
     """G4 found the exact steady-state count failing by a few requests for journeys like this."""
     client, engine, *_ = setup
-    steps = [{"name": name, "method": "GET", "path": path,
-              "assertions": [{"kind": "status", "value": "200"}]}
-             for name, path in [("home", "/health"), ("list", "/products"), ("detail", "/products/3")]]
+    steps = [
+        {"name": name, "method": "GET", "path": path, "assertions": [{"kind": "status", "value": "200"}]}
+        for name, path in [("home", "/health"), ("list", "/products"), ("detail", "/products/3")]
+    ]
     result = _run(
-        client, engine, shop,
-        scenarios=[{"name": "browse", "steps": steps,
-                    "think_time": {"min_seconds": 0.5, "max_seconds": 1.5}}],
-        extra={"load_profile": {
-            "target_request_rate": 6, "stages": [{"duration_seconds": 20, "target_users": 20}],
-            "executor_options": {"executor": "ramping-arrival-rate", "rate_stages": [
-                {"duration_seconds": 4, "target_rate": 6}, {"duration_seconds": 12, "target_rate": 6},
-                {"duration_seconds": 4, "target_rate": 0}]}}},
+        client,
+        engine,
+        shop,
+        scenarios=[{"name": "browse", "steps": steps, "think_time": {"min_seconds": 0.5, "max_seconds": 1.5}}],
+        extra={
+            "load_profile": {
+                "target_request_rate": 6,
+                "stages": [{"duration_seconds": 20, "target_users": 20}],
+                "executor_options": {
+                    "executor": "ramping-arrival-rate",
+                    "rate_stages": [
+                        {"duration_seconds": 4, "target_rate": 6},
+                        {"duration_seconds": 12, "target_rate": 6},
+                        {"duration_seconds": 4, "target_rate": 0},
+                    ],
+                },
+            }
+        },
     )
     report, script = result["report"], result["script"]
     # 6 req/s = 2 journeys/s; 2 pauses of 1 s keep 4 users in flight: 4 x 3 = 12 of 72.
     assert "'steady_http_requests': ['count>=60']" in script
-    steady = next(c for c in report["verdict"]["checks"] if c["metric"] == "Steady-state requests"
-                  and not c.get("journey"))
+    steady = next(
+        c for c in report["verdict"]["checks"] if c["metric"] == "Steady-state requests" and not c.get("journey")
+    )
     assert steady["passed"] is True, steady
     assert report["verdict"]["overall_passed"] is True, report["verdict"]
 
@@ -552,24 +622,32 @@ def test_imported_response_shape_in_verify_and_real_k6(setup, shop):
     imported = client.post("/api/import-endpoints", files={"file": (contract.name, contract.read_bytes())})
     assert imported.is_success, imported.text
     source = imported.json()["endpoints"][0]
-    draft = client.post("/api/plan", json={
-        "target_base_url": shop, "goal": "Check the catalogue response",
-        "max_users": 1, "endpoints": [source],
-    })
+    draft = client.post(
+        "/api/plan",
+        json={
+            "target_base_url": shop,
+            "goal": "Check the catalogue response",
+            "max_users": 1,
+            "endpoints": [source],
+        },
+    )
     assert draft.is_success, draft.text
     model = draft.json()["load_model"]
     good = model["scenarios"][0]["steps"][0]
     assert any(check["kind"] == "json_shape" for check in good["assertions"])
-    generated = client.post(f"/api/plan/{draft.json()['plan_id']}/generate",
-                            json={"tool": "k6", "load_model": model})
+    generated = client.post(f"/api/plan/{draft.json()['plan_id']}/generate", json={"tool": "k6", "load_model": model})
     assert generated.is_success, generated.text
     verification = client.post("/api/preflight", json={"script_id": generated.json()["script_id"]})
     assert verification.is_success and verification.json()["all_ok"], verification.text
 
     bad_schema = json.loads(good["assertions"][-1]["value"])
     bad_schema["properties"]["items"]["items"]["properties"]["id"] = {"type": "string"}
-    wrong = {"name": "Catalogue with wrong ID type", "method": "GET", "path": "/products",
-             "assertions": [{"kind": "json_shape", "value": json.dumps(bad_schema)}]}
+    wrong = {
+        "name": "Catalogue with wrong ID type",
+        "method": "GET",
+        "path": "/products",
+        "assertions": [{"kind": "json_shape", "value": json.dumps(bad_schema)}],
+    }
     result = _run(client, engine, shop, steps=[good, wrong])
     report = result["report"]
     assert report["verdict"]["overall_passed"] is False
@@ -582,36 +660,62 @@ def test_account_catalogue_and_cart_reads_on_real_k6(setup, shop):
     client, engine, *_ = setup
     steps = [
         {
-            "name": "sign up", "method": "POST", "path": "/auth/signup", "once_per_user": True,
-            "body": {"email": "walkthrough-${vu}@practice.test", "password": "Practice-123",
-                     "name": "Walkthrough User"},
+            "name": "sign up",
+            "method": "POST",
+            "path": "/auth/signup",
+            "once_per_user": True,
+            "body": {
+                "email": "walkthrough-${vu}@practice.test",
+                "password": "Practice-123",
+                "name": "Walkthrough User",
+            },
             "assertions": [{"kind": "status", "value": "201"}],
         },
         {
-            "name": "sign in new account", "method": "POST", "path": "/auth/login", "once_per_user": True,
+            "name": "sign in new account",
+            "method": "POST",
+            "path": "/auth/login",
+            "once_per_user": True,
             "body": {"email": "walkthrough-${vu}@practice.test", "password": "Practice-123"},
             "extract": [{"var": "refresh", "source": "json", "path": "refresh_token"}],
         },
         {
-            "name": "refresh session", "method": "POST", "path": "/auth/refresh", "once_per_user": True,
+            "name": "refresh session",
+            "method": "POST",
+            "path": "/auth/refresh",
+            "once_per_user": True,
             "body": {"refresh_token": "${refresh}"},
             "extract": [{"var": "token", "source": "json", "path": "access_token"}],
         },
         {"name": "current account", "method": "GET", "path": "/me", "headers": AUTH},
         {
-            "name": "catalogue page", "method": "GET", "path": "/products", "query_params": {"size": "5"},
+            "name": "catalogue page",
+            "method": "GET",
+            "path": "/products",
+            "query_params": {"size": "5"},
             "extract": [{"var": "item", "source": "json", "path": "items.0.id"}],
         },
         {"name": "product detail", "method": "GET", "path": "/products/${item}"},
-        {"name": "search catalogue", "method": "GET", "path": "/search",
-         "headers": AUTH, "query_params": {"q": "item"}},
+        {
+            "name": "search catalogue",
+            "method": "GET",
+            "path": "/search",
+            "headers": AUTH,
+            "query_params": {"q": "item"},
+        },
         *_journey("1")[1:3],
         {"name": "read cart", "method": "GET", "path": "/carts/${cart_id}", "headers": AUTH},
         {"name": "shop health", "method": "GET", "path": "/health"},
     ]
-    result = _run(client, engine, shop, steps=steps, extra={
-        "load_profile": {"start_users": 1, "stages": [{"duration_seconds": 6, "target_users": 1}]},
-    })
+    result = _run(
+        client,
+        engine,
+        shop,
+        steps=steps,
+        extra={
+            "load_profile": {"start_users": 1, "stages": [{"duration_seconds": 6, "target_users": 1}]},
+        },
+    )
     report = result["report"]
     assert report["verdict"]["overall_passed"] is True, report["verdict"]
     for step in steps:
@@ -626,16 +730,18 @@ def test_authenticated_search_reports_throttling_on_practice_shop(setup, shop):
     login["body"] = {"email": "user001@practice.test", "password": "Practice-123"}
     search = {"name": "search catalogue", "path": "/search", "headers": AUTH, "query_params": {"q": "item"}}
     result = _run(
-        client, engine, shop,
-        scenarios=[{"name": "search", "steps": [login, search],
-                    "think_time": {"min_seconds": 0, "max_seconds": 0}}],
+        client,
+        engine,
+        shop,
+        scenarios=[{"name": "search", "steps": [login, search], "think_time": {"min_seconds": 0, "max_seconds": 0}}],
         extra={
             "test_intent": "rate_limit",
             "load_profile": {
                 "pre_allocated_vus": 25,
                 "stages": [{"duration_seconds": 15, "target_users": 25}],
                 "executor_options": {
-                    "executor": "ramping-arrival-rate", "start_rate": 8,
+                    "executor": "ramping-arrival-rate",
+                    "start_rate": 8,
                     "rate_stages": [{"duration_seconds": 5, "target_rate": rate} for rate in (8, 35, 35)],
                 },
             },

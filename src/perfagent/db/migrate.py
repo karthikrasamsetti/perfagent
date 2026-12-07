@@ -63,7 +63,7 @@ def prepare_database(engine: Engine) -> None:
             conn.commit()
         finally:
             if postgres:
-                conn.rollback()                      # leave no failed transaction behind
+                conn.rollback()  # leave no failed transaction behind
                 conn.execute(text("SELECT set_config('perfagent.org_bypass', 'off', false)"))
                 conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": _ADVISORY_LOCK_KEY})
                 conn.commit()
@@ -80,8 +80,9 @@ def main() -> None:
     prepare_database(engine)
     after = current_revision(engine)
     print(f"database: {safe_url(url)}")
-    print(f"revision: {before or '(none)'} -> {after}" if before != after
-          else f"revision: {after} (already up to date)")
+    print(
+        f"revision: {before or '(none)'} -> {after}" if before != after else f"revision: {after} (already up to date)"
+    )
     engine.dispose()
 
 

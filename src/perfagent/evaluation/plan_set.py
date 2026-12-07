@@ -45,9 +45,18 @@ _LATENCY = {"p50_ms", "p90_ms", "p95_ms", "p99_ms", "avg_ms", "median_ms", "max_
 STRESS_OVERSHOOT = 1.3  # the stress profile deliberately pushes past the requested peak
 
 KNOWN_EXPECTATIONS = (
-    "grounding", "no_blocking_findings", "captures", "auth_header", "checks_on_writes",
-    "think_time", "profile", "weights_sum", "pass_rules", "unique_step_names",
-    "step_order", "max_scenarios",
+    "grounding",
+    "no_blocking_findings",
+    "captures",
+    "auth_header",
+    "checks_on_writes",
+    "think_time",
+    "profile",
+    "weights_sum",
+    "pass_rules",
+    "unique_step_names",
+    "step_order",
+    "max_scenarios",
 )
 
 Planner = Callable[[PlanRequest], object]
@@ -66,8 +75,13 @@ class EvalCase:
         unknown = set(data.get("expect", {})) - set(KNOWN_EXPECTATIONS)
         if unknown:
             raise ValueError(f"Case {data.get('id')!r} has unknown expectations: {', '.join(sorted(unknown))}")
-        return cls(id=data["id"], domain=data.get("domain", ""), description=data.get("description", ""),
-                   request=PlanRequest.model_validate(data["request"]), expect=dict(data.get("expect", {})))
+        return cls(
+            id=data["id"],
+            domain=data.get("domain", ""),
+            description=data.get("description", ""),
+            request=PlanRequest.model_validate(data["request"]),
+            expect=dict(data.get("expect", {})),
+        )
 
 
 @dataclass
@@ -145,6 +159,7 @@ def load_cases(directory: Path | str | None = None) -> list[EvalCase]:
 
 # ---- individual expectations ---------------------------------------------------------
 
+
 def _key(step) -> str:
     return f"{step.method.value} {step.path}"
 
@@ -162,12 +177,16 @@ def _check_captures(model: LoadModel, variables: list[str]) -> list[Check]:
     for var in variables:
         captured_in, problems = None, []
         for scenario in model.scenarios:
-            captured_at = next((i for i, step in enumerate(scenario.steps)
-                                if any(ex.var == var for ex in step.extract or [])), None)
+            captured_at = next(
+                (i for i, step in enumerate(scenario.steps) if any(ex.var == var for ex in step.extract or [])), None
+            )
             used_at = next((i for i, step in enumerate(scenario.steps) if _uses(step, var)), None)
             if used_at is not None and (captured_at is None or used_at <= captured_at):
-                where = (f"captured in step {captured_at + 1}" if captured_at is not None
-                         else "never captured in that journey")
+                where = (
+                    f"captured in step {captured_at + 1}"
+                    if captured_at is not None
+                    else "never captured in that journey"
+                )
                 problems.append(f"“{scenario.name}” uses ${{{var}}} in step {used_at + 1} but it is {where}")
             elif captured_at is not None and captured_in is None:
                 captured_in = f"captured in “{scenario.name}” step {captured_at + 1}"
@@ -187,25 +206,33 @@ def _check_auth_header(model: LoadModel, var: str) -> Check:
 
 
 def _check_writes(model: LoadModel) -> Check:
-    bare = [f"{_key(step)}" for scenario in model.scenarios for step in scenario.steps
-            if step.method.value in _WRITE_METHODS
-            and not step.assertions]
-    return Check("checks_on_writes", not bare,
-                 "every write has a response check" if not bare else f"no response check on: {', '.join(bare)}")
+    bare = [
+        f"{_key(step)}"
+        for scenario in model.scenarios
+        for step in scenario.steps
+        if step.method.value in _WRITE_METHODS and not step.assertions
+    ]
+    return Check(
+        "checks_on_writes",
+        not bare,
+        "every write has a response check" if not bare else f"no response check on: {', '.join(bare)}",
+    )
 
 
 def _rate_based(model: LoadModel) -> bool:
     profile = model.load_profile
     return bool(profile.arrival_rate) or bool(
-        profile.executor_options and profile.executor_options.executor == "ramping-arrival-rate")
+        profile.executor_options and profile.executor_options.executor == "ramping-arrival-rate"
+    )
 
 
 def _check_think_time(model: LoadModel) -> Check:
     if _rate_based(model):
         return Check("think_time", True, "rate-based load sets the pace")
     missing = [sc.name for sc in model.scenarios if sc.think_time.max_seconds <= 0]
-    return Check("think_time", not missing, "every journey pauses" if not missing
-                 else f"no pause in: {', '.join(missing)}")
+    return Check(
+        "think_time", not missing, "every journey pauses" if not missing else f"no pause in: {', '.join(missing)}"
+    )
 
 
 def _check_profile(model: LoadModel, request: PlanRequest) -> Check:
@@ -218,11 +245,15 @@ def _check_profile(model: LoadModel, request: PlanRequest) -> Check:
         if profile.arrival_rate != rate:
             problems.append(f"rate {profile.arrival_rate}, asked {rate}")
         if request.target_request_rate is not None and profile.target_request_rate != request.target_request_rate:
-            problems.append(f"HTTP request rate {profile.target_request_rate}, asked {request.target_request_rate} "
-                            "(without it the rate counts journeys, not requests)")
+            problems.append(
+                f"HTTP request rate {profile.target_request_rate}, asked {request.target_request_rate} "
+                "(without it the rate counts journeys, not requests)"
+            )
         if request.target_iteration_rate is not None and profile.target_request_rate is not None:
-            problems.append(f"HTTP request rate {profile.target_request_rate} set, but the request asked for "
-                            f"{request.target_iteration_rate} journeys per second")
+            problems.append(
+                f"HTTP request rate {profile.target_request_rate} set, but the request asked for "
+                f"{request.target_iteration_rate} journeys per second"
+            )
     else:
         peak, asked = profile.peak_users, request.max_users
         if profile.type != request.profile_type and not (request.stages or request.executor_options):
@@ -258,8 +289,14 @@ def _check_pass_rules(model: LoadModel) -> Check:
 
 
 def _check_unique_names(model: LoadModel) -> Check:
-    dupes = sorted({step.name for sc in model.scenarios for step in sc.steps
-                    if [s.name.strip().lower() for s in sc.steps].count(step.name.strip().lower()) > 1})
+    dupes = sorted(
+        {
+            step.name
+            for sc in model.scenarios
+            for step in sc.steps
+            if [s.name.strip().lower() for s in sc.steps].count(step.name.strip().lower()) > 1
+        }
+    )
     return Check("unique_step_names", not dupes, "all distinct" if not dupes else f"repeated: {', '.join(dupes)}")
 
 
@@ -284,17 +321,27 @@ def score_plan(model: LoadModel, case: EvalCase) -> list[Check]:
         stress = request.profile_type == LoadProfileType.STRESS
         # One check, so the many grounding sub-checks do not outweigh the others.
         # Stress overshoots the peak on purpose; the "profile" expectation judges that.
-        failed = [f"{c.name} ({c.detail})" if c.detail else c.name
-                  for c in evaluate_plan(model, request).checks
-                  if not c.passed and not (stress and c.name == "within_guardrails")]
-        checks.append(Check("grounding", not failed,
-                            "only the supplied requests, target and rules" if not failed
-                            else "; ".join(failed)))
+        failed = [
+            f"{c.name} ({c.detail})" if c.detail else c.name
+            for c in evaluate_plan(model, request).checks
+            if not c.passed and not (stress and c.name == "within_guardrails")
+        ]
+        checks.append(
+            Check(
+                "grounding",
+                not failed,
+                "only the supplied requests, target and rules" if not failed else "; ".join(failed),
+            )
+        )
     if expect.get("no_blocking_findings"):
         errors = blocking(review_plan(model))
-        checks.append(Check("no_blocking_findings", not errors,
-                            "nothing blocks approval" if not errors
-                            else "; ".join(f.message for f in errors[:3])))
+        checks.append(
+            Check(
+                "no_blocking_findings",
+                not errors,
+                "nothing blocks approval" if not errors else "; ".join(f.message for f in errors[:3]),
+            )
+        )
     checks += _check_captures(model, list(expect.get("captures") or []))
     if expect.get("auth_header"):
         checks.append(_check_auth_header(model, expect["auth_header"]))
@@ -318,6 +365,7 @@ def score_plan(model: LoadModel, case: EvalCase) -> list[Check]:
 
 
 # ---- planners and the runner ---------------------------------------------------------
+
 
 def rules_planner(request: PlanRequest) -> LoadModel:
     from perfagent.planner.planner import draft_plan_without_ai
@@ -347,8 +395,9 @@ def run_case(case: EvalCase, planner: Planner) -> CaseResult:
     return CaseResult(case=case, checks=score_plan(model, case))
 
 
-def run_set(planner: Planner = rules_planner, cases: Iterable[EvalCase] | None = None,
-            name: str = "rules") -> SetResult:
+def run_set(
+    planner: Planner = rules_planner, cases: Iterable[EvalCase] | None = None, name: str = "rules"
+) -> SetResult:
     selected = list(cases) if cases is not None else load_cases()
     return SetResult(planner=name, cases=[run_case(case, planner) for case in selected])
 
@@ -371,6 +420,16 @@ def format_table(result: SetResult) -> str:
 
 
 __all__ = [
-    "CASES_DIR", "CaseResult", "EvalCase", "KNOWN_EXPECTATIONS", "SetResult", "format_table",
-    "load_cases", "provider_planner", "rules_planner", "run_case", "run_set", "score_plan",
+    "CASES_DIR",
+    "CaseResult",
+    "EvalCase",
+    "KNOWN_EXPECTATIONS",
+    "SetResult",
+    "format_table",
+    "load_cases",
+    "provider_planner",
+    "rules_planner",
+    "run_case",
+    "run_set",
+    "score_plan",
 ]

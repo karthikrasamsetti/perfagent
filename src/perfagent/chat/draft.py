@@ -35,18 +35,18 @@ class ChatTurn(BaseModel):
     reply: str = Field(
         default="",
         description="A short, friendly reply to the user (1-3 sentences). Confirm what "
-                    "you understood or changed. If something essential is missing, ask "
-                    "for it here — at most two questions per turn.",
+        "you understood or changed. If something essential is missing, ask "
+        "for it here — at most two questions per turn.",
     )
     intent: ChatIntent = Field(
         default_factory=ChatIntent,
         description="The FULL updated draft after this turn: carry over everything from "
-                    "the current draft that the user did not change.",
+        "the current draft that the user did not change.",
     )
     wants_plan: bool = Field(
         default=False,
         description="True only if the user's latest message asks to go ahead and build "
-                    "the plan now (e.g. 'looks good', 'go ahead', 'build it').",
+        "the plan now (e.g. 'looks good', 'go ahead', 'build it').",
     )
 
 
@@ -54,8 +54,8 @@ class ChatTurn(BaseModel):
 class Readiness:
     """Code's verdict on whether the draft is enough to build a plan."""
 
-    missing: list[str] = field(default_factory=list)     # machine keys: target | endpoints
-    prompts: list[str] = field(default_factory=list)     # the matching questions
+    missing: list[str] = field(default_factory=list)  # machine keys: target | endpoints
+    prompts: list[str] = field(default_factory=list)  # the matching questions
     assumed: dict[str, bool] = field(default_factory=dict)  # sizes the user never stated
 
     @property
@@ -65,12 +65,13 @@ class Readiness:
 
 # ---------- normalisation ----------
 
+
 def _normalise_base_url(url: str) -> str:
     url = (url or "").strip().rstrip("/")
     if not url:
         return ""
     if not (url.startswith("http://") or url.startswith("https://")):
-        return ""            # not usable as a target — treated as still missing
+        return ""  # not usable as a target — treated as still missing
     return url
 
 
@@ -103,6 +104,7 @@ def _normalise_endpoints(endpoints: list[ChatEndpoint], base_url: str) -> list[C
 
 # ---------- merge ----------
 
+
 def merge_intent(previous: ChatIntent, new: ChatIntent) -> ChatIntent:
     """Fold this turn's draft into the previous one — deterministically.
 
@@ -123,8 +125,7 @@ def merge_intent(previous: ChatIntent, new: ChatIntent) -> ChatIntent:
         endpoints=endpoints,
         thresholds=new.thresholds if new.thresholds is not None else previous.thresholds,
         max_users=new.max_users if new.max_users > 0 else previous.max_users,
-        duration_seconds=(new.duration_seconds if new.duration_seconds > 0
-                          else previous.duration_seconds),
+        duration_seconds=(new.duration_seconds if new.duration_seconds > 0 else previous.duration_seconds),
         profile_type=new.profile_type or previous.profile_type or LoadProfileType.RAMP,
         needs_clarification=[q.strip() for q in new.needs_clarification if q and q.strip()],
         notes=(new.notes or "").strip(),
@@ -132,6 +133,7 @@ def merge_intent(previous: ChatIntent, new: ChatIntent) -> ChatIntent:
 
 
 # ---------- readiness ----------
+
 
 def assess(intent: ChatIntent) -> Readiness:
     """Decide what's still needed before a plan can be built. Code decides, not the AI."""
@@ -174,6 +176,12 @@ def draft_view(intent: ChatIntent, readiness: Readiness) -> dict:
 
 
 __all__ = [
-    "ChatTurn", "Readiness", "merge_intent", "assess", "draft_view", "has_masked_values",
-    "DEFAULT_USERS", "DEFAULT_DURATION_SECONDS",
+    "ChatTurn",
+    "Readiness",
+    "merge_intent",
+    "assess",
+    "draft_view",
+    "has_masked_values",
+    "DEFAULT_USERS",
+    "DEFAULT_DURATION_SECONDS",
 ]

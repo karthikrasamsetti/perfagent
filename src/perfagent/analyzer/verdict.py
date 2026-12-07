@@ -20,11 +20,25 @@ from perfagent.contracts.load_model import LoadModel
 
 # The metrics the verdict knows how to read from a snapshot.
 _KNOWN_METRICS = {
-    "p50_ms", "p90_ms", "p95_ms", "p99_ms", "avg_ms", "median_ms", "max_ms",
-    "error_rate", "checks_rate",
+    "p50_ms",
+    "p90_ms",
+    "p95_ms",
+    "p99_ms",
+    "avg_ms",
+    "median_ms",
+    "max_ms",
+    "error_rate",
+    "checks_rate",
 }
-_LATENCY_LABELS = {"med": "p50_ms", "p(50)": "p50_ms", "p(90)": "p90_ms",
-                   "p(95)": "p95_ms", "p(99)": "p99_ms", "avg": "avg_ms", "max": "max_ms"}
+_LATENCY_LABELS = {
+    "med": "p50_ms",
+    "p(50)": "p50_ms",
+    "p(90)": "p90_ms",
+    "p(95)": "p95_ms",
+    "p(99)": "p99_ms",
+    "avg": "avg_ms",
+    "max": "max_ms",
+}
 
 
 def _metric_value(snapshot: dict, metric: str) -> float | None:
@@ -38,9 +52,11 @@ def _metric_value(snapshot: dict, metric: str) -> float | None:
         "median_ms": lat.get("p50_ms"),
         "max_ms": lat.get("max_ms"),
         "error_rate": snapshot.get("error_rate"),
-        "checks_rate": (snapshot["checks_passed"] / snapshot["checks_total"]
-                        if snapshot.get("checks_total") and snapshot.get("checks_passed") is not None
-                        else None),
+        "checks_rate": (
+            snapshot["checks_passed"] / snapshot["checks_total"]
+            if snapshot.get("checks_total") and snapshot.get("checks_passed") is not None
+            else None
+        ),
     }
     return mapping.get(metric)
 
@@ -106,35 +122,54 @@ def evaluate(model: LoadModel, snapshot: dict) -> dict:
         if not known:
             # unknown metric name — we cannot check this criterion
             had_unevaluable = True
-            checks.append({
-                "metric": th.metric, "op": th.op, "target": th.value,
-                "actual": None, "passed": None,
-                "reason": "unknown metric — cannot evaluate", **scope,
-            })
+            checks.append(
+                {
+                    "metric": th.metric,
+                    "op": th.op,
+                    "target": th.value,
+                    "actual": None,
+                    "passed": None,
+                    "reason": "unknown metric — cannot evaluate",
+                    **scope,
+                }
+            )
             continue
 
         if actual is None:
             # known metric but not present in the run snapshot
             had_unevaluable = True
-            checks.append({
-                "metric": th.metric, "op": th.op, "target": th.value,
-                "actual": None, "passed": None,
-                "reason": "metric missing from run — cannot evaluate", **scope,
-            })
+            checks.append(
+                {
+                    "metric": th.metric,
+                    "op": th.op,
+                    "target": th.value,
+                    "actual": None,
+                    "passed": None,
+                    "reason": "metric missing from run — cannot evaluate",
+                    **scope,
+                }
+            )
             continue
 
         passed = _compare(actual, th.op, th.value)
-        checks.append({
-            "metric": th.metric, "op": th.op, "target": th.value,
-            "actual": round(actual, 4), "passed": passed, "reason": "", **scope,
-        })
+        checks.append(
+            {
+                "metric": th.metric,
+                "op": th.op,
+                "target": th.value,
+                "actual": round(actual, 4),
+                "passed": passed,
+                "reason": "",
+                **scope,
+            }
+        )
 
     passed_checks = [c for c in checks if c["passed"] is not None]
 
     if not model.thresholds:
-        overall = None                       # nothing to check
+        overall = None  # nothing to check
     elif had_unevaluable:
-        overall = None                       # FAIL-CLOSED: cannot certify PASS
+        overall = None  # FAIL-CLOSED: cannot certify PASS
     elif all(c["passed"] for c in passed_checks):
         overall = True
     else:
@@ -158,8 +193,16 @@ def evaluate_k6_summary(metrics: dict) -> dict:
             reason = "k6 did not provide the threshold outcome" if passed is None else ""
             match = re.fullmatch(r"(.+?)\s*(<=|>=|==|!=|<|>)\s*([-+0-9.eE]+)", expression)
             if not match:
-                checks.append({"metric": f"{metric}: {expression}", "op": "", "target": None,
-                               "actual": None, "passed": passed, "reason": reason})
+                checks.append(
+                    {
+                        "metric": f"{metric}: {expression}",
+                        "op": "",
+                        "target": None,
+                        "actual": None,
+                        "passed": passed,
+                        "reason": reason,
+                    }
+                )
                 continue
             aggregation, op, value = match.groups()
             aggregation = aggregation.strip()
@@ -174,19 +217,30 @@ def evaluate_k6_summary(metrics: dict) -> dict:
             elif base == "checks" and aggregation == "rate":
                 label = "checks_rate"
             elif aggregation == "count" and base in {"http_reqs", "dropped_iterations", "steady_http_requests"}:
-                label = {"steady_http_requests": "Steady-state requests", "http_reqs": "HTTP requests", "dropped_iterations": "Dropped iterations"}[base]
+                label = {
+                    "steady_http_requests": "Steady-state requests",
+                    "http_reqs": "HTTP requests",
+                    "dropped_iterations": "Dropped iterations",
+                }[base]
             actual = values.get(aggregation)
             if actual is None and aggregation == "rate" and "passes" in values:
                 actual = values.get("value")
-            checks.append({"metric": label, "op": op, "target": float(value), "actual": actual,
-                           "passed": passed, "reason": reason,
-                           **(scope if scope and label != raw else {})})
+            checks.append(
+                {
+                    "metric": label,
+                    "op": op,
+                    "target": float(value),
+                    "actual": actual,
+                    "passed": passed,
+                    "reason": reason,
+                    **(scope if scope and label != raw else {}),
+                }
+            )
     unevaluable = any(check["passed"] is None for check in checks)
-    overall = False if any(check["passed"] is False for check in checks) else (
-        True if checks and not unevaluable else None
+    overall = (
+        False if any(check["passed"] is False for check in checks) else (True if checks and not unevaluable else None)
     )
     return {"checks": checks, "has_unevaluable": unevaluable, "overall_passed": overall}
-
 
 
 _SCOPE_TAGS = {"name": "step", "perfagent_endpoint": "step", "journey": "journey", "scenario": "journey"}
@@ -213,8 +267,11 @@ def _split_submetric(metric: str) -> tuple[str, dict | None]:
 def threshold_label(check: dict) -> str:
     """Plain-language name of a pass rule, including the request or journey it covers."""
     metric = check.get("metric", "")
-    label = "Error rate" if metric == "error_rate" else (
-        "Check pass rate" if metric == "checks_rate" else metric.removesuffix("_ms"))
+    label = (
+        "Error rate"
+        if metric == "error_rate"
+        else ("Check pass rate" if metric == "checks_rate" else metric.removesuffix("_ms"))
+    )
     if check.get("step"):
         return f"{label} for request {check['step']!r}"
     if check.get("journey"):

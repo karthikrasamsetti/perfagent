@@ -53,7 +53,7 @@ def test_http_failures_still_count():
         agg.add_point({"metric": "http_reqs", "data": {"value": 1, "tags": {"name": "x"}}})
         agg.add_point({"metric": "http_req_failed", "data": {"value": 1 if i == 0 else 0, "tags": {"name": "x"}}})
     s = agg.snapshot()
-    assert s["error_rate"] == 0.25   # 1 of 4 HTTP-failed
+    assert s["error_rate"] == 0.25  # 1 of 4 HTTP-failed
 
 
 def test_status_codes_and_journey_load_are_reported_from_actual_points():
@@ -79,7 +79,14 @@ def test_status_codes_and_journey_load_are_reported_from_actual_points():
     assert snapshot["observed_peak_vus"] == 3
     assert snapshot["per_endpoint"][0]["status_codes"] == {"200": 1, "503": 1}
     assert snapshot["per_endpoint"][0]["checks_failed"] == 1
-    assert snapshot["per_journey"] == [{
-        "name": "browse", "requests": 2, "failed": 1, "iterations": 2,
-        "dropped_iterations": 1, "checks_failed": 1, "checks_passed": 0,
-    }]
+    assert snapshot["per_journey"] == [
+        {
+            "name": "browse",
+            "requests": 2,
+            "failed": 1,
+            "iterations": 2,
+            "dropped_iterations": 1,
+            "checks_failed": 1,
+            "checks_passed": 0,
+        }
+    ]

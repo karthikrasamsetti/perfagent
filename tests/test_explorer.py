@@ -24,10 +24,7 @@ ACCOUNT = {"email": "user001@practice.test", "password": "Practice-123"}
 
 def _endpoints() -> list[dict]:
     spec = json.dumps(practice.app.openapi())
-    return [
-        {"method": e.method, "path": e.path, "example_body": e.example_body}
-        for e in parse_openapi(spec).endpoints
-    ]
+    return [{"method": e.method, "path": e.path, "example_body": e.example_body} for e in parse_openapi(spec).endpoints]
 
 
 def _explore(shop, **overrides) -> dict:  # noqa: F811
@@ -55,9 +52,7 @@ def test_exploration_learns_the_shop_from_its_spec_and_one_account(shop):  # noq
     assert {"cart_id", "product_id", "order_id", "token"} <= set(result["captured"])
     order = _step(result, "POST /orders")
     assert order["headers"] == {"Authorization": "Bearer ${token}", "Idempotency-Key": "${uuid}"}
-    assert order["body"]["cart_id"] == "${cart_id}" and order["assertions"] == [
-        {"kind": "status", "value": "201"}
-    ]
+    assert order["body"]["cart_id"] == "${cart_id}" and order["assertions"] == [{"kind": "status", "value": "201"}]
     assert _step(result, "POST /carts/{cart_id}/items")["path"] == "/carts/${cart_id}/items"
     assert _step(result, "GET /orders/{order_id}")["path"] == "/orders/${order_id}"
     assert _step(result, "GET /search")["query_params"] == {"q": "test"}
@@ -73,9 +68,7 @@ def test_exploration_learns_the_shop_from_its_spec_and_one_account(shop):  # noq
     ]
     assert [n["path"] for n in result["not_tried"]] == ["/oauth/token", "/practice/reset"]
     outcomes = [record["outcome"] for record in result["records"]]
-    assert any("an Idempotency-Key header" in o for o in outcomes) and any(
-        "cart is empty" in o for o in outcomes
-    )
+    assert any("an Idempotency-Key header" in o for o in outcomes) and any("cart is empty" in o for o in outcomes)
     assert httpx.get(shop + "/practice/stats").json()["created"]["orders"] == 1
 
 
@@ -102,11 +95,7 @@ def test_no_data_is_created_on_production_or_without_permission(shop, overrides,
     skipped = {(n["method"], n["path"]): n["reason"] for n in result["not_tried"]}
     assert "Review sign-in helper" in skipped[("POST", "/oauth/token")]
     assert reason in skipped[("POST", "/orders")] and reason in skipped[("POST", "/carts")]
-    assert not [
-        r
-        for r in result["records"]
-        if r["method"] in ("POST", "PUT", "PATCH") and r["path"] != "/auth/login"
-    ]
+    assert not [r for r in result["records"] if r["method"] in ("POST", "PUT", "PATCH") and r["path"] != "/auth/login"]
 
 
 def test_exploration_stops_at_the_request_limit(shop, monkeypatch):  # noqa: F811
@@ -118,9 +107,7 @@ def test_exploration_stops_at_the_request_limit(shop, monkeypatch):  # noqa: F81
 
 
 def test_masking_hides_secret_fields_but_keeps_shape():
-    assert mask(
-        {"password": "x", "nested": {"api_key": "k", "name": "Asha"}, "Authorization": "Bearer abc"}
-    ) == {
+    assert mask({"password": "x", "nested": {"api_key": "k", "name": "Asha"}, "Authorization": "Bearer abc"}) == {
         "password": "•••",
         "nested": {"api_key": "•••", "name": "Asha"},
         "Authorization": "Bearer •••",
@@ -144,9 +131,7 @@ def test_the_explore_route_is_documented_and_records_activity(setup, shop):  # n
 def test_the_explored_journey_runs_on_real_k6_and_buys_things(setup, shop):  # noqa: F811
     client, engine, *_ = setup
     result = _explore(shop, account_columns=["email", "password"])
-    steps = [
-        step for step in result["journey"]["steps"] if not step["path"].startswith("/practice/")
-    ]
+    steps = [step for step in result["journey"]["steps"] if not step["path"].startswith("/practice/")]
     assert steps[0]["body"] == {"email": "${email}", "password": "${password}"}
     run = _run(client, engine, shop, steps=steps)
     report, stats = run["report"], run["stats"]
@@ -192,13 +177,12 @@ def test_exploring_twice_still_works_because_generated_values_are_fresh(shop):  
         )
     )  # same shop, no reset
     for result in (first, second):
-        assert [f["path"] for f in result["failed"]] == ["/orders/{order_id}/receipt"], result[
-            "failed"
-        ]
+        assert [f["path"] for f in result["failed"]] == ["/orders/{order_id}/receipt"], result["failed"]
     assert httpx.get(shop + "/practice/stats").json()["created"]["orders"] == 2
 
 
 def test_query_and_headers_from_the_tester_are_kept(monkeypatch):
     from perfagent.explorer import ExploreEndpoint
+
     ep = ExploreEndpoint(method="GET", path="/products", query_params={"page": "2"}, headers={"X-QA": "hello"})
     assert ep.query_params == {"page": "2"} and ep.headers == {"X-QA": "hello"}

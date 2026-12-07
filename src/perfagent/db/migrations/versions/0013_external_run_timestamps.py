@@ -1,5 +1,6 @@
 """Record when an external run was first seen running, when its state last changed,
 and which commit the provider actually tested."""
+
 import sqlalchemy as sa
 from alembic import op
 

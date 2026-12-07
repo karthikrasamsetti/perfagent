@@ -35,9 +35,7 @@ def test_admins_add_a_site_and_verify_it_with_the_published_token(hosted, proof)
     assert refused.status_code == 409
 
     proof["https://shop.example.com"] = site["proof_content"] + "\n"
-    verified = hosted(
-        "POST", f"/api/organization/targets/{site['id']}/verify", "founder", acme
-    ).json()
+    verified = hosted("POST", f"/api/organization/targets/{site['id']}/verify", "founder", acme).json()
     assert verified["verified"] is True and "token" not in verified
     with organization(acme):
         assert targets.verified_origins() == ["https://shop.example.com"]
@@ -46,12 +44,7 @@ def test_admins_add_a_site_and_verify_it_with_the_published_token(hosted, proof)
 def test_only_https_site_addresses_are_accepted(hosted):
     acme = _new_org(hosted)
     for url in ("http://shop.example.com", "https://shop.example.com/checkout", "shop.example.com"):
-        assert (
-            hosted(
-                "POST", "/api/organization/targets", "founder", acme, json={"url": url}
-            ).status_code
-            == 422
-        ), url
+        assert hosted("POST", "/api/organization/targets", "founder", acme, json={"url": url}).status_code == 422, url
 
 
 def test_members_see_sites_but_only_admins_manage_them(hosted, proof):
@@ -65,26 +58,14 @@ def test_members_see_sites_but_only_admins_manage_them(hosted, proof):
         json={"url": "https://shop.example.com"},
     ).json()
     listed = hosted("GET", "/api/organization/targets", "dana", acme).json()["targets"]
-    assert [t["origin"] for t in listed] == ["https://shop.example.com"] and "token" not in listed[
-        0
-    ]
+    assert [t["origin"] for t in listed] == ["https://shop.example.com"] and "token" not in listed[0]
     assert (
-        hosted(
-            "POST", "/api/organization/targets", "dana", acme, json={"url": "https://x.example.com"}
-        ).status_code
+        hosted("POST", "/api/organization/targets", "dana", acme, json={"url": "https://x.example.com"}).status_code
         == 403
     )
-    assert (
-        hosted("POST", f"/api/organization/targets/{site['id']}/verify", "dana", acme).status_code
-        == 403
-    )
-    assert (
-        hosted("DELETE", f"/api/organization/targets/{site['id']}", "dana", acme).status_code == 403
-    )
-    assert (
-        hosted("DELETE", f"/api/organization/targets/{site['id']}", "founder", acme).status_code
-        == 200
-    )
+    assert hosted("POST", f"/api/organization/targets/{site['id']}/verify", "dana", acme).status_code == 403
+    assert hosted("DELETE", f"/api/organization/targets/{site['id']}", "dana", acme).status_code == 403
+    assert hosted("DELETE", f"/api/organization/targets/{site['id']}", "founder", acme).status_code == 200
     assert hosted("GET", "/api/organization/targets", "founder", acme).json()["targets"] == []
 
 
@@ -102,17 +83,10 @@ def test_a_verified_site_counts_only_for_its_own_organization(hosted, proof):
     hosted("POST", f"/api/organization/targets/{site['id']}/verify", "founder", acme)
     with organization(other):
         assert targets.verified_origins() == []
-    assert (
-        hosted(
-            "POST", f"/api/organization/targets/{site['id']}/verify", "founder", other
-        ).status_code
-        == 404
-    )
+    assert hosted("POST", f"/api/organization/targets/{site['id']}/verify", "founder", other).status_code == 404
 
 
-@pytest.mark.parametrize(
-    "host", ["localhost", "127.0.0.1", "10.0.0.8", "192.168.1.1", "169.254.169.254", "[::1]"]
-)
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "10.0.0.8", "192.168.1.1", "169.254.169.254", "[::1]"])
 def test_the_proof_is_never_fetched_from_internal_addresses(host):
     with pytest.raises(HTTPException) as refused:
         targets.fetch_proof(f"https://{host}")
@@ -146,19 +120,14 @@ def test_hosted_readiness_accepts_only_verified_sites_and_shows_organization_lim
                 load_model_json=model.model_dump_json(),
             )
         )
-        session.add(
-            ApprovedTargetRow(origin="https://shop.example.com", token="t", created_by="founder")
-        )
+        session.add(ApprovedTargetRow(origin="https://shop.example.com", token="t", created_by="founder"))
         session.commit()
     client = TestClient(api.app)
     script_id = client.post("/api/plan/plan/generate", json={"tool": "k6"}).json()["script_id"]
     monkeypatch.setattr(api, "managed_execution_blocked", lambda: True)
 
     def checks():
-        return {
-            c["name"]: c["ok"]
-            for c in client.get(f"/api/scripts/{script_id}/readiness").json()["checks"]
-        }
+        return {c["name"]: c["ok"] for c in client.get(f"/api/scripts/{script_id}/readiness").json()["checks"]}
 
     assert checks()["Approved origin"] is False  # added but not yet proven
     with get_session() as session:

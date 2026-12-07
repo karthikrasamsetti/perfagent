@@ -28,18 +28,37 @@ MAX_BUCKETS = 120
 MAX_ENDPOINTS = 20
 OTHER_ENDPOINTS = "(other endpoints)"
 
-_TIMELINE_METRICS = {"http_req_duration", "http_reqs", "http_req_failed", "vus", "data_sent",
-                     "data_received", "checks", "iterations"}
+_TIMELINE_METRICS = {
+    "http_req_duration",
+    "http_reqs",
+    "http_req_failed",
+    "vus",
+    "data_sent",
+    "data_received",
+    "checks",
+    "iterations",
+}
 
 
 def _error_status(status: str) -> bool:
-    return status == "0" or (len(status) == 3 and status.isascii() and status.isdecimal()
-                             and 400 <= int(status) <= 599)
+    return status == "0" or (len(status) == 3 and status.isascii() and status.isdecimal() and 400 <= int(status) <= 599)
 
 
 class _Bucket:
-    __slots__ = ("durations", "requests", "failed", "errors", "vus", "sent", "received",
-                 "checks_passed", "checks_failed", "iterations", "endpoints", "cache")
+    __slots__ = (
+        "durations",
+        "requests",
+        "failed",
+        "errors",
+        "vus",
+        "sent",
+        "received",
+        "checks_passed",
+        "checks_failed",
+        "iterations",
+        "endpoints",
+        "cache",
+    )
 
     def __init__(self) -> None:
         self.durations: list[float] = []
@@ -80,12 +99,19 @@ class _Bucket:
     def stats(self) -> dict:
         if self.cache is None:
             values = np.asarray(self.durations, dtype=float) if self.durations else None
-            p50, p95, p99 = ((round(float(v), 2) for v in np.percentile(values, [50, 95, 99]))
-                             if values is not None else (None, None, None))
+            p50, p95, p99 = (
+                (round(float(v), 2) for v in np.percentile(values, [50, 95, 99]))
+                if values is not None
+                else (None, None, None)
+            )
             self.cache = {
-                "p50": p50, "p95": p95, "p99": p99,
-                "endpoints": {name: (requests, round(float(np.percentile(durations, 95)), 2) if durations else None)
-                              for name, (durations, requests) in self.endpoints.items()},
+                "p50": p50,
+                "p95": p95,
+                "p99": p99,
+                "endpoints": {
+                    name: (requests, round(float(np.percentile(durations, 95)), 2) if durations else None)
+                    for name, (durations, requests) in self.endpoints.items()
+                },
             }
         return self.cache
 
@@ -199,28 +225,33 @@ class Timeline:
             return None
         count = self.last_offset // self.width + 1
         points = []
-        endpoints = {name: {"name": name, "requests": [], "p95": []}
-                     for name in self._endpoint_names + [OTHER_ENDPOINTS]}
+        endpoints = {
+            name: {"name": name, "requests": [], "p95": []} for name in self._endpoint_names + [OTHER_ENDPOINTS]
+        }
         for index in range(count):
             bucket = self._buckets.get(index) or _Bucket()
             # The newest bucket may cover only part of its width.
             seconds = self.width if index < count - 1 else self.last_offset - index * self.width + 1
             stats = bucket.stats()
-            points.append({
-                "t": index * self.width,
-                "seconds": seconds,
-                "requests": bucket.requests,
-                "rps": round(bucket.requests / seconds, 2),
-                "p50": stats["p50"], "p95": stats["p95"], "p99": stats["p99"],
-                "vus": bucket.vus,
-                "failed": bucket.failed,
-                "errors": dict(sorted(bucket.errors.items())),
-                "checks_passed": bucket.checks_passed,
-                "checks_failed": bucket.checks_failed,
-                "iterations": bucket.iterations,
-                "sent": bucket.sent,
-                "received": bucket.received,
-            })
+            points.append(
+                {
+                    "t": index * self.width,
+                    "seconds": seconds,
+                    "requests": bucket.requests,
+                    "rps": round(bucket.requests / seconds, 2),
+                    "p50": stats["p50"],
+                    "p95": stats["p95"],
+                    "p99": stats["p99"],
+                    "vus": bucket.vus,
+                    "failed": bucket.failed,
+                    "errors": dict(sorted(bucket.errors.items())),
+                    "checks_passed": bucket.checks_passed,
+                    "checks_failed": bucket.checks_failed,
+                    "iterations": bucket.iterations,
+                    "sent": bucket.sent,
+                    "received": bucket.received,
+                }
+            )
             for name, series in endpoints.items():
                 requests, p95 = stats["endpoints"].get(name, (0, None))
                 series["requests"].append(requests)

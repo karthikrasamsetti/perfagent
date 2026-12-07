@@ -29,8 +29,8 @@ _HIGHER_IS_WORSE = {
     "p95_ms": True,
     "p99_ms": True,
     "avg_ms": True,
-    "rps": False,       # higher throughput is better
-    "requests": None,   # informational only
+    "rps": False,  # higher throughput is better
+    "requests": None,  # informational only
 }
 
 # relative change below this is treated as "same" (noise)
@@ -42,8 +42,8 @@ class MetricDelta:
     metric: str
     current: float
     previous: float
-    pct_change: float        # (current - previous) / previous
-    direction: str           # "better" | "worse" | "same" | "n/a"
+    pct_change: float  # (current - previous) / previous
+    direction: str  # "better" | "worse" | "same" | "n/a"
 
 
 def _classify(metric: str, cur: float, prev: float) -> MetricDelta:
@@ -81,9 +81,11 @@ def compare(current: dict, previous: dict) -> dict:
     # headline = the worst regression, or an all-clear
     if worse:
         top = max(worse, key=lambda d: abs(d.pct_change))
-        headline = (f"Regression: {_label(top.metric)} got "
-                    f"{abs(top.pct_change)*100:.0f}% worse "
-                    f"({_fmt(top.metric, top.previous)} → {_fmt(top.metric, top.current)})")
+        headline = (
+            f"Regression: {_label(top.metric)} got "
+            f"{abs(top.pct_change) * 100:.0f}% worse "
+            f"({_fmt(top.metric, top.previous)} → {_fmt(top.metric, top.current)})"
+        )
     else:
         headline = "No regression vs. the previous run."
 
@@ -92,24 +94,37 @@ def compare(current: dict, previous: dict) -> dict:
         "regressed": regressed,
         "headline": headline,
         "deltas": [
-            {"metric": d.metric, "label": _label(d.metric),
-             "current": d.current, "previous": d.previous,
-             "pct_change": d.pct_change, "direction": d.direction,
-             "current_fmt": _fmt(d.metric, d.current),
-             "previous_fmt": _fmt(d.metric, d.previous)}
+            {
+                "metric": d.metric,
+                "label": _label(d.metric),
+                "current": d.current,
+                "previous": d.previous,
+                "pct_change": d.pct_change,
+                "direction": d.direction,
+                "current_fmt": _fmt(d.metric, d.current),
+                "previous_fmt": _fmt(d.metric, d.previous),
+            }
             for d in deltas
         ],
     }
 
 
 def no_baseline() -> dict:
-    return {"has_previous": False, "regressed": False,
-            "headline": "First run for this plan — no previous run to compare against.",
-            "deltas": []}
+    return {
+        "has_previous": False,
+        "regressed": False,
+        "headline": "First run for this plan — no previous run to compare against.",
+        "deltas": [],
+    }
 
 
-_LABELS = {"error_rate": "Error rate", "p95_ms": "p95 latency",
-           "p99_ms": "p99 latency", "avg_ms": "Avg latency", "rps": "Throughput"}
+_LABELS = {
+    "error_rate": "Error rate",
+    "p95_ms": "p95 latency",
+    "p99_ms": "p99 latency",
+    "avg_ms": "Avg latency",
+    "rps": "Throughput",
+}
 
 
 def _label(m: str) -> str:
@@ -118,7 +133,7 @@ def _label(m: str) -> str:
 
 def _fmt(metric: str, v: float) -> str:
     if metric == "error_rate":
-        return f"{v*100:.2f}%"
+        return f"{v * 100:.2f}%"
     if metric == "rps":
         return f"{v:.2f}/s"
     return f"{v:.4g} ms"
@@ -132,14 +147,15 @@ def refresh_baseline_display(baseline: dict | None) -> dict | None:
     deltas = []
     for delta in baseline.get("deltas", []):
         metric = delta["metric"]
-        deltas.append({**delta, "previous_fmt": _fmt(metric, delta["previous"]),
-                       "current_fmt": _fmt(metric, delta["current"])})
+        deltas.append(
+            {**delta, "previous_fmt": _fmt(metric, delta["previous"]), "current_fmt": _fmt(metric, delta["current"])}
+        )
     result["deltas"] = deltas
     worse = [delta for delta in deltas if delta["direction"] == "worse"]
     if worse:
         top = max(worse, key=lambda delta: abs(delta["pct_change"]))
         result["headline"] = (
-            f"Regression: {top['label']} got {abs(top['pct_change'])*100:.0f}% worse "
+            f"Regression: {top['label']} got {abs(top['pct_change']) * 100:.0f}% worse "
             f"({top['previous_fmt']} → {top['current_fmt']})"
         )
     return result

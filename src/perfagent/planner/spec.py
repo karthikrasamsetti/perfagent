@@ -7,7 +7,18 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from perfagent.contracts.load_model import Assertion, Extract, ExecutorOptions, FilePart, HttpMethod, LoadProfile, LoadProfileType, Scenario, Stage, Threshold
+from perfagent.contracts.load_model import (
+    Assertion,
+    ExecutorOptions,
+    Extract,
+    FilePart,
+    HttpMethod,
+    LoadProfile,
+    LoadProfileType,
+    Scenario,
+    Stage,
+    Threshold,
+)
 
 
 class DetectedCorrelation(BaseModel):
@@ -22,13 +33,14 @@ class DetectedCorrelation(BaseModel):
     from_method: HttpMethod
     from_path: str
     source: Literal["json", "header"] = "json"
-    source_path: str = Field(..., min_length=1, max_length=200,
-                             description="JSON field (dotted) or header name in the earlier response.")
+    source_path: str = Field(
+        ..., min_length=1, max_length=200, description="JSON field (dotted) or header name in the earlier response."
+    )
     used_in: Literal["path", "body", "header"] = "path"
-    field: str = Field(default="", max_length=200,
-                       description="Body field or header name the value is sent in.")
-    header_value: str | None = Field(default=None, max_length=500,
-                                     description="Header value with the placeholder, e.g. 'Bearer ${token}'.")
+    field: str = Field(default="", max_length=200, description="Body field or header name the value is sent in.")
+    header_value: str | None = Field(
+        default=None, max_length=500, description="Header value with the placeholder, e.g. 'Bearer ${token}'."
+    )
 
 
 class EndpointSpec(BaseModel):
@@ -53,8 +65,10 @@ class EndpointSpec(BaseModel):
     content_type: str = Field(default="", max_length=200)
     files: list[FilePart] = Field(default_factory=list, max_length=10)
     extract: list[Extract] | None = Field(
-        default=None, max_length=20,
-        description="Values to capture from this response, as imported (e.g. a JMeter extractor).")
+        default=None,
+        max_length=20,
+        description="Values to capture from this response, as imported (e.g. a JMeter extractor).",
+    )
     evidence_source: Literal["openapi", "postman", "har"] | None = None
     expected_statuses: list[int] | None = Field(default=None, max_length=20)
     response_fields: list[str] | None = Field(default=None, max_length=50)
@@ -112,20 +126,26 @@ class PlanRequest(BaseModel):
     ramp_request_rate: bool = False
     test_intent: Literal["release", "peak", "breaking_point", "spike", "endurance", "rate_limit", "smoke"] | None = None
     success_criteria: list[str] = Field(
-        default_factory=list, max_length=30,
+        default_factory=list,
+        max_length=30,
         description="Business statements the test must prove, one per item, e.g. "
-                    "'checkout returns an order ID at 125 req/s'.")
+        "'checkout returns an order ID at 125 req/s'.",
+    )
     target_iteration_rate: int | None = Field(default=None, ge=1, le=1_000_000)
     stages: list[Stage] | None = Field(default=None, min_length=1, max_length=20)
     executor_options: ExecutorOptions | None = None
     explored_journey: Scenario | None = Field(
         default=None,
         description="A journey built by exploring the API (POST /api/explore). The plan keeps it "
-                    "exactly; the workload settings above still apply.")
+        "exactly; the workload settings above still apply.",
+    )
     explored_journeys: list[Scenario] | None = Field(
-        default=None, min_length=1, max_length=12,
+        default=None,
+        min_length=1,
+        max_length=12,
         description="Several weighted journeys, one per main transaction (POST /api/transactions). "
-                    "Kept exactly; a requests-per-second target is split across them by weight.")
+        "Kept exactly; a requests-per-second target is split across them by weight.",
+    )
 
     @field_validator("success_criteria")
     @classmethod
@@ -136,16 +156,22 @@ class PlanRequest(BaseModel):
         return [value for value in cleaned if value]
 
     @model_validator(mode="after")
-    def validate_workload(self) -> "PlanRequest":
+    def validate_workload(self) -> PlanRequest:
         if self.ramp_request_rate and (not self.target_request_rate or self.duration_seconds < 5):
             raise ValueError("A staged HTTP rate needs a target and at least five seconds.")
         if self.target_iteration_rate is not None and self.target_request_rate is not None:
             raise ValueError("Choose requests per second or journey starts per second.")
         if self.executor_options:
-            if self.stages is not None or self.target_request_rate is not None or self.target_iteration_rate is not None:
+            if (
+                self.stages is not None
+                or self.target_request_rate is not None
+                or self.target_iteration_rate is not None
+            ):
                 raise ValueError("Choose one traffic schedule.")
-            LoadProfile(stages=[Stage(duration_seconds=self.duration_seconds, target_users=self.max_users)],
-                        executor_options=self.executor_options)
+            LoadProfile(
+                stages=[Stage(duration_seconds=self.duration_seconds, target_users=self.max_users)],
+                executor_options=self.executor_options,
+            )
         if self.target_request_rate is not None or self.target_iteration_rate is not None:
             if self.stages is not None or self.profile_type != LoadProfileType.RAMP:
                 raise ValueError("A constant rate target uses a duration instead of VU stages.")
@@ -161,8 +187,17 @@ class PlanRequest(BaseModel):
     def known_thresholds(cls, values: list[Threshold] | None) -> list[Threshold] | None:
         for threshold in values or []:
             metric, value = threshold.metric, threshold.value
-            if metric not in {"error_rate", "checks_rate", "p50_ms", "p90_ms", "p95_ms", "p99_ms",
-                              "avg_ms", "median_ms", "max_ms"} or not isfinite(value):
+            if metric not in {
+                "error_rate",
+                "checks_rate",
+                "p50_ms",
+                "p90_ms",
+                "p95_ms",
+                "p99_ms",
+                "avg_ms",
+                "median_ms",
+                "max_ms",
+            } or not isfinite(value):
                 raise ValueError("Choose a supported threshold metric and a finite limit.")
             if value < 0 or (metric in ("error_rate", "checks_rate") and value > 1):
                 raise ValueError("Latency limits must be nonnegative and error rate must be between 0 and 1.")

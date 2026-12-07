@@ -1,5 +1,6 @@
 """Describe's "What do you need to prove?" intent: stored on the plan, frozen with runs,
 and its requirement templates link to something the plan can measure."""
+
 import json
 import re
 from pathlib import Path
@@ -42,8 +43,12 @@ def test_each_intent_template_links_to_a_requirement(intent):
 
 
 def test_draft_stores_intent_on_plan_and_frozen_run_metadata(client):  # noqa: F811
-    body = {**_plan_body(), "test_intent": "breaking_point", "profile_type": "stress",
-            "success_criteria": INTENT_TEMPLATES["breaking_point"]}
+    body = {
+        **_plan_body(),
+        "test_intent": "breaking_point",
+        "profile_type": "stress",
+        "success_criteria": INTENT_TEMPLATES["breaking_point"],
+    }
     drafted = client.post("/api/plan", json=body)
     assert drafted.status_code == 200, drafted.text
     assert drafted.json()["load_model"]["test_intent"] == "breaking_point"
@@ -55,6 +60,7 @@ def test_draft_stores_intent_on_plan_and_frozen_run_metadata(client):  # noqa: F
     from sqlalchemy.orm import Session
 
     from perfagent.db.models import ScriptSnapshotRow, get_engine
+
     with Session(get_engine()) as s:
         metadata = json.loads(s.get(ScriptSnapshotRow, generated.json()["script_id"]).metadata_json)
     assert metadata["test_intent"] == "breaking_point"

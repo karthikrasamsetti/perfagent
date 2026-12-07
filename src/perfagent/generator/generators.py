@@ -53,13 +53,31 @@ _DATE_OFFSET = re.compile(r"^dateOffset\(\s*(-?\d+)\s*,\s*['\"]?(day|days|hour|h
 _TOKEN = re.compile(r"\$\{([^}]+)\}")
 
 # the set of names/prefixes we treat as generators (vs data columns / corr vars)
-_GENERATOR_PREFIXES = ("uuid", "randomInt", "randomEmail", "randomString",
-                       "timestamp", "utcSeconds", "sequential", "randomFrom", "vu", "iter",
-                       "randomFullName", "randomFirstName", "randomLastName",
-                       "randomCompanyName", "randomCatchPhrase", "randomCity",
-                       "randomStreetAddress", "randomPhone", "randomBic",
-                       "randomBankAccountBic", "randomZipCode", "randomState",
-                       "dateOffset")
+_GENERATOR_PREFIXES = (
+    "uuid",
+    "randomInt",
+    "randomEmail",
+    "randomString",
+    "timestamp",
+    "utcSeconds",
+    "sequential",
+    "randomFrom",
+    "vu",
+    "iter",
+    "randomFullName",
+    "randomFirstName",
+    "randomLastName",
+    "randomCompanyName",
+    "randomCatchPhrase",
+    "randomCity",
+    "randomStreetAddress",
+    "randomPhone",
+    "randomBic",
+    "randomBankAccountBic",
+    "randomZipCode",
+    "randomState",
+    "dateOffset",
+)
 
 
 def is_generator(token: str) -> bool:
@@ -72,7 +90,12 @@ def needs_uuid_import(model) -> bool:
     """Whether any body/path uses ${uuid}. No import is needed any more (built-in crypto)."""
     for sc in model.scenarios:
         for st in sc.steps:
-            blob = st.path + (st.raw_body if st.body_format == "raw" else str(st.body or {})) + str(st.query_params) + str(st.headers)
+            blob = (
+                st.path
+                + (st.raw_body if st.body_format == "raw" else str(st.body or {}))
+                + str(st.query_params)
+                + str(st.headers)
+            )
             for m in _TOKEN.findall(blob):
                 if m.strip() == "uuid":
                     return True
@@ -94,7 +117,8 @@ def generator_js(token: str) -> str | None:
         return f"Math.random().toString(36).slice(2).padEnd({n},'0').slice(0,{n})"
     m = _DATE_OFFSET.match(t)
     if m:
-        n = int(m.group(1)); unit = m.group(2).rstrip("s")
+        n = int(m.group(1))
+        unit = m.group(2).rstrip("s")
         ms = {"day": 86400000, "hour": 3600000, "minute": 60000}[unit]
         return f"new Date(Date.now() + ({n} * {ms})).toISOString()"
     m = _RANDOM_FROM.match(t)
@@ -106,7 +130,7 @@ def generator_js(token: str) -> str | None:
             if re.fullmatch(r"-?\d+(\.\d+)?", p):
                 items.append(p)
             else:
-                items.append('"' + p.strip('"\'') + '"')
+                items.append('"' + p.strip("\"'") + '"')
         arr = "[" + ", ".join(items) + "]"
         return f"{arr}[Math.floor(Math.random() * {len(items)})]"
     return None
@@ -124,9 +148,18 @@ UUID_IMPORT = ""
 _FAKER_NAMES = ("uuid",)  # placeholder; real detection below
 
 _REALISTIC_TOKENS = (
-    "randomFullName", "randomFirstName", "randomLastName", "randomCompanyName",
-    "randomCatchPhrase", "randomCity", "randomStreetAddress", "randomPhone",
-    "randomBic", "randomBankAccountBic", "randomZipCode", "randomState",
+    "randomFullName",
+    "randomFirstName",
+    "randomLastName",
+    "randomCompanyName",
+    "randomCatchPhrase",
+    "randomCity",
+    "randomStreetAddress",
+    "randomPhone",
+    "randomBic",
+    "randomBankAccountBic",
+    "randomZipCode",
+    "randomState",
 )
 
 
@@ -134,7 +167,12 @@ def needs_faker(model) -> bool:
     """True if any body/path uses a realistic generator (so we emit the helpers)."""
     for sc in model.scenarios:
         for st in sc.steps:
-            blob = st.path + (st.raw_body if st.body_format == "raw" else str(st.body or {})) + str(st.query_params) + str(st.headers)
+            blob = (
+                st.path
+                + (st.raw_body if st.body_format == "raw" else str(st.body or {}))
+                + str(st.query_params)
+                + str(st.headers)
+            )
             for m in _TOKEN.findall(blob):
                 base = m.strip().split("(")[0]
                 if base in _REALISTIC_TOKENS:

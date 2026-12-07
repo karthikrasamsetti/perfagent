@@ -1,28 +1,29 @@
 """Project organization; admin aggregates require a server-configured token."""
+
 import hashlib
 import json
-import secrets
 import re
+import secrets
 import time
 from typing import Literal
 from urllib.parse import parse_qsl, urlsplit
 
-from fastapi import Request, Response, APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field, JsonValue, ValidationError, field_validator
 from sqlalchemy import case, func, text
 from sqlalchemy.exc import IntegrityError
 
 from perfagent.analyzer.ci_evidence import CiEvidence, Sample
 from perfagent.analyzer.ci_summary import ci_report_narrative, parse_ci_summary
-from perfagent.providers import build_provider
 from perfagent.api import azure_urls
-from perfagent.api.project_access import project_grants
 from perfagent.api.docs import doc
+from perfagent.api.project_access import project_grants
 from perfagent.config import get_settings
 from perfagent.contracts.load_model import LoadModel, LoadProfile, Threshold
 from perfagent.db import PlanRow, RunResultRow, get_session
-from perfagent.db.models import ExternalRunRow, CiPublisherRow, ProjectRow, WorkloadRow, WorkspaceDraftRow
-from perfagent.gitexport import slugify, ALL_CI
+from perfagent.db.models import CiPublisherRow, ExternalRunRow, ProjectRow, WorkloadRow, WorkspaceDraftRow
+from perfagent.gitexport import ALL_CI, slugify
+from perfagent.providers import build_provider
 
 router = APIRouter()
 
@@ -85,8 +86,9 @@ def _draft_key(session, project_id: str, stage: str, plan_id: str | None, *, loc
 
 
 @router.get("/api/projects/{project_id}/drafts/{stage}", **doc("GET", "/api/projects/{project_id}/drafts/{stage}"))
-def get_workspace_draft(project_id: str, stage: Literal["describe", "review"], response: Response,
-                        plan_id: str | None = None):
+def get_workspace_draft(
+    project_id: str, stage: Literal["describe", "review"], response: Response, plan_id: str | None = None
+):
     response.headers["Cache-Control"] = "no-store"
     with get_session() as session:
         key = _draft_key(session, project_id, stage, plan_id)
@@ -95,8 +97,9 @@ def get_workspace_draft(project_id: str, stage: Literal["describe", "review"], r
 
 
 @router.put("/api/projects/{project_id}/drafts/{stage}", **doc("PUT", "/api/projects/{project_id}/drafts/{stage}"))
-def save_workspace_draft(project_id: str, stage: Literal["describe", "review"], body: WorkspaceDraft,
-                         plan_id: str | None = None):
+def save_workspace_draft(
+    project_id: str, stage: Literal["describe", "review"], body: WorkspaceDraft, plan_id: str | None = None
+):
     payload = json.dumps(body.payload, separators=(",", ":"))
     if len(payload.encode()) > 256_000:
         raise HTTPException(413, "Draft exceeds the 256 KB size limit.")
@@ -121,20 +124,34 @@ def _report_url(value: str) -> str:
     value = value.strip()
     try:
         url = urlsplit(value)
-        if (url.scheme not in {"http", "https"} or not url.hostname or url.username or url.password
-                or url.fragment or any(key.lower() not in {"buildid", "runid", "jobid", "pipelineid"}
-                                       for key, _ in parse_qsl(url.query, keep_blank_values=True))):
+        if (
+            url.scheme not in {"http", "https"}
+            or not url.hostname
+            or url.username
+            or url.password
+            or url.fragment
+            or any(
+                key.lower() not in {"buildid", "runid", "jobid", "pipelineid"}
+                for key, _ in parse_qsl(url.query, keep_blank_values=True)
+            )
+        ):
             raise ValueError
     except ValueError as error:
-        raise HTTPException(422, "Use an HTTP or HTTPS URL without credentials. Only CI run identifiers are allowed in the query.") from error
+        raise HTTPException(
+            422, "Use an HTTP or HTTPS URL without credentials. Only CI run identifiers are allowed in the query."
+        ) from error
     return value
 
 
 @router.post("/api/projects/{project_id}/ci-results", **doc("POST", "/api/projects/{project_id}/ci-results"))
 async def import_ci_result(
-    project_id: str, file: UploadFile = File(...), plan_id: str = Form(max_length=32),
-    target: str = Form(max_length=500), environment: str = Form(max_length=100),
-    release: str = Form(max_length=100), pipeline_url: str = Form(default="", max_length=2048),
+    project_id: str,
+    file: UploadFile = File(...),
+    plan_id: str = Form(max_length=32),
+    target: str = Form(max_length=500),
+    environment: str = Form(max_length=100),
+    release: str = Form(max_length=100),
+    pipeline_url: str = Form(default="", max_length=2048),
 ):
     return await _import_ci_result(project_id, file, plan_id, target, environment, release, pipeline_url)
 
@@ -145,7 +162,9 @@ def mark_ci_interrupted(report, conclusion):
     report["execution"]["provider_conclusion"] = conclusion
     report["verdict"]["overall_passed"] = None
     report.pop("ci_analysis", None)
-    report["narrative"] = ci_report_narrative(report["snapshot"], report["verdict"], status=report.get("status", "finished"))
+    report["narrative"] = ci_report_narrative(
+        report["snapshot"], report["verdict"], status=report.get("status", "finished")
+    )
 
 
 def correct_interrupted_ci_row(row, conclusion):
@@ -158,7 +177,11 @@ def correct_interrupted_ci_row(row, conclusion):
 
 
 def _invalid_summary(error):
-    detail = str(error) if type(error) is ValueError and str(error).startswith(("Expected", "Missing", "Unexpected")) else "Invalid k6 JSON summary."
+    detail = (
+        str(error)
+        if type(error) is ValueError and str(error).startswith(("Expected", "Missing", "Unexpected"))
+        else "Invalid k6 JSON summary."
+    )
     return HTTPException(422, detail)
 
 
@@ -182,10 +205,13 @@ def _parse_ci_artifact(raw: bytes):
         if evidence:
             if sum(item["requests"] for item in evidence["per_endpoint"]) > snapshot["requests"]:
                 raise ValueError("Unexpected CI evidence request total.")
-            snapshot.update(per_endpoint=evidence["per_endpoint"], checks=evidence["checks"],
-                            journey_buckets=evidence["journey_buckets"],
-                            failed_checks_by_scope=evidence["failed_checks_by_scope"],
-                            checks_by_scope=evidence["checks_by_scope"])
+            snapshot.update(
+                per_endpoint=evidence["per_endpoint"],
+                checks=evidence["checks"],
+                journey_buckets=evidence["journey_buckets"],
+                failed_checks_by_scope=evidence["failed_checks_by_scope"],
+                checks_by_scope=evidence["checks_by_scope"],
+            )
     except (ValueError, TypeError, OverflowError, RecursionError) as error:
         raise _invalid_summary(error) from error
     return snapshot, verdict, metrics, evidence
@@ -195,17 +221,23 @@ def _ci_run_id(scope: list, pipeline_url: str, metrics) -> str:
     """Stable run ID: the same pipeline run (or identical metrics) in the same scope is one run."""
     try:
         fingerprint = json.dumps(
-            [*scope, {"pipeline_url": azure_urls.run_key(pipeline_url) or pipeline_url}
-             if pipeline_url else {"metrics": metrics}],
-            sort_keys=True, allow_nan=False,
+            [
+                *scope,
+                {"pipeline_url": azure_urls.run_key(pipeline_url) or pipeline_url}
+                if pipeline_url
+                else {"metrics": metrics},
+            ],
+            sort_keys=True,
+            allow_nan=False,
         )
     except (ValueError, TypeError, OverflowError, RecursionError) as error:
         raise _invalid_summary(error) from error
     return hashlib.sha256(fingerprint.encode()).hexdigest()[:32]
 
 
-async def _import_ci_result(project_id, file, plan_id, target, environment, release, pipeline_url,
-                            *, workload=None, interrupted=None):
+async def _import_ci_result(
+    project_id, file, plan_id, target, environment, release, pipeline_url, *, workload=None, interrupted=None
+):
     target = _report_url(target)
     pipeline_url = _report_url(pipeline_url) if pipeline_url.strip() else ""
     environment, release = environment.strip(), release.strip()
@@ -224,32 +256,60 @@ async def _import_ci_result(project_id, file, plan_id, target, environment, rele
                 session.commit()
             return {"run_id": run_id, "reused": True}
         model = LoadModel.model_validate_json(plan.load_model_json)
-        execution = {"test_name": model.test_name, "mode": "external", "environment": environment,
-                     "release_label": release, "source": "ci_summary", "pipeline_url": pipeline_url}
+        execution = {
+            "test_name": model.test_name,
+            "mode": "external",
+            "environment": environment,
+            "release_label": release,
+            "source": "ci_summary",
+            "pipeline_url": pipeline_url,
+        }
         if evidence:
-            execution.update(ci_evidence_version=1, sampled_percentiles=evidence["sampled_percentiles"],
-                             omitted_labels=evidence["omitted_labels"])
+            execution.update(
+                ci_evidence_version=1,
+                sampled_percentiles=evidence["sampled_percentiles"],
+                omitted_labels=evidence["omitted_labels"],
+            )
         if workload:
-            execution.update(workload_version="github:" + workload["version"],
-                             commit=workload["commit"], script_name="loadtest.js")
+            execution.update(
+                workload_version="github:" + workload["version"], commit=workload["commit"], script_name="loadtest.js"
+            )
             # The verified generated workload ran, so its planned stages describe the timeline.
             from perfagent.api.run_inputs import planned_stages
+
             execution.update(test_intent=model.test_intent, planned_stages=planned_stages(model))
         payload = {
-            "run_id": run_id, "plan_id": plan_id, "target": target, "tool": "k6", "status": "finished",
-            "execution": execution, "snapshot": snapshot, "samples": evidence["samples"] if evidence else [], "verdict": verdict,
+            "run_id": run_id,
+            "plan_id": plan_id,
+            "target": target,
+            "tool": "k6",
+            "status": "finished",
+            "execution": execution,
+            "snapshot": snapshot,
+            "samples": evidence["samples"] if evidence else [],
+            "verdict": verdict,
             "narrative": ci_report_narrative(snapshot, verdict),
         }
         if interrupted:
             mark_ci_interrupted(payload, interrupted)
         outcome = {True: "pass", False: "fail", None: "inconclusive"}[verdict["overall_passed"]]
         latency = snapshot["latency"]
-        session.add(RunResultRow(
-            id=run_id, plan_id=plan_id, target_base_url=target, goal=plan.goal, verdict=outcome,
-            requests=snapshot["requests"], rps=snapshot["rps"], error_rate=snapshot["error_rate"],
-            p95_ms=latency["p95_ms"], p99_ms=latency["p99_ms"] or 0, avg_ms=latency["avg_ms"] or 0,
-            report_json=json.dumps(payload, allow_nan=False),
-        ))
+        session.add(
+            RunResultRow(
+                id=run_id,
+                plan_id=plan_id,
+                target_base_url=target,
+                goal=plan.goal,
+                verdict=outcome,
+                requests=snapshot["requests"],
+                rps=snapshot["rps"],
+                error_rate=snapshot["error_rate"],
+                p95_ms=latency["p95_ms"],
+                p99_ms=latency["p99_ms"] or 0,
+                avg_ms=latency["avg_ms"] or 0,
+                report_json=json.dumps(payload, allow_nan=False),
+            )
+        )
         try:
             session.commit()
         except IntegrityError:
@@ -279,19 +339,27 @@ def _imported_test_name(session, project_id, requested):
         check_test_name(session, project_id, requested)
         return requested
     session.query(ProjectRow).filter_by(id=project_id).with_for_update().one()
-    taken = {(json.loads(row.load_model_json).get("test_name") or row.goal or "").strip().casefold()
-             for row in session.query(PlanRow).filter_by(project_id=project_id)}
+    taken = {
+        (json.loads(row.load_model_json).get("test_name") or row.goal or "").strip().casefold()
+        for row in session.query(PlanRow).filter_by(project_id=project_id)
+    }
     name, number = DEFAULT_IMPORTED_NAME, 2
     while name.casefold() in taken:
         name, number = f"{DEFAULT_IMPORTED_NAME} {number}", number + 1
     return name
 
 
-@router.post("/api/projects/{project_id}/imported-results", **doc("POST", "/api/projects/{project_id}/imported-results"))
+@router.post(
+    "/api/projects/{project_id}/imported-results", **doc("POST", "/api/projects/{project_id}/imported-results")
+)
 async def import_k6_result_artifact(
-    project_id: str, file: UploadFile = File(...), test_name: str = Form(default="", max_length=120),
-    target: str = Form(max_length=500), environment: str = Form(max_length=100),
-    release: str = Form(max_length=100), pipeline_url: str = Form(default="", max_length=2048),
+    project_id: str,
+    file: UploadFile = File(...),
+    test_name: str = Form(default="", max_length=120),
+    target: str = Form(max_length=500),
+    environment: str = Form(max_length=100),
+    release: str = Form(max_length=100),
+    pipeline_url: str = Form(default="", max_length=2048),
 ):
     """Report on a k6 result artifact alone: no plan is reconstructed and no traffic is sent.
 
@@ -318,40 +386,78 @@ async def import_k6_result_artifact(
             return existing
         name = _imported_test_name(session, project_id, test_name)
         labels = [item["name"] for item in evidence["per_endpoint"]] if evidence else []
-        model = LoadModel.model_validate({
-            "target_base_url": target, "test_name": name,
-            # Placeholder only: the artifact does not describe the requests, so none are claimed.
-            "scenarios": [{"name": "imported result", "steps": [{"name": "Imported result (no request plan)", "path": "/"}]}],
-            "load_profile": {"stages": [{"duration_seconds": 1, "target_users": 1}]},
-            "thresholds": [],
-        })
-        plan = PlanRow(project_id=project_id, source_key=IMPORTED_RESULT_KEY + run_id, target_base_url=target,
-                       goal=IMPORTED_RESULT_GOAL, load_model_json=model.model_dump_json())
+        model = LoadModel.model_validate(
+            {
+                "target_base_url": target,
+                "test_name": name,
+                # Placeholder only: the artifact does not describe the requests, so none are claimed.
+                "scenarios": [
+                    {"name": "imported result", "steps": [{"name": "Imported result (no request plan)", "path": "/"}]}
+                ],
+                "load_profile": {"stages": [{"duration_seconds": 1, "target_users": 1}]},
+                "thresholds": [],
+            }
+        )
+        plan = PlanRow(
+            project_id=project_id,
+            source_key=IMPORTED_RESULT_KEY + run_id,
+            target_base_url=target,
+            goal=IMPORTED_RESULT_GOAL,
+            load_model_json=model.model_dump_json(),
+        )
         session.add(plan)
         session.flush()
         execution = {
-            "test_name": name, "mode": "external", "environment": environment, "release_label": release,
-            "source": "ci_summary", "pipeline_url": pipeline_url, "artifact_only": True, "generated": False,
+            "test_name": name,
+            "mode": "external",
+            "environment": environment,
+            "release_label": release,
+            "source": "ci_summary",
+            "pipeline_url": pipeline_url,
+            "artifact_only": True,
+            "generated": False,
             "script_name": "Not recorded (k6 result imported without its script)",
-            "endpoint_summary": (f"{len(labels)} request label{'s' if len(labels) != 1 else ''} reported by k6"
-                                 if labels else "Not recorded in the k6 summary"),
+            "endpoint_summary": (
+                f"{len(labels)} request label{'s' if len(labels) != 1 else ''} reported by k6"
+                if labels
+                else "Not recorded in the k6 summary"
+            ),
         }
         if evidence:
-            execution.update(ci_evidence_version=1, sampled_percentiles=evidence["sampled_percentiles"],
-                             omitted_labels=evidence["omitted_labels"])
+            execution.update(
+                ci_evidence_version=1,
+                sampled_percentiles=evidence["sampled_percentiles"],
+                omitted_labels=evidence["omitted_labels"],
+            )
         payload = {
-            "run_id": run_id, "plan_id": plan.id, "target": target, "tool": "k6", "status": "finished",
-            "execution": execution, "snapshot": snapshot, "samples": evidence["samples"] if evidence else [],
-            "verdict": verdict, "narrative": ci_report_narrative(snapshot, verdict),
+            "run_id": run_id,
+            "plan_id": plan.id,
+            "target": target,
+            "tool": "k6",
+            "status": "finished",
+            "execution": execution,
+            "snapshot": snapshot,
+            "samples": evidence["samples"] if evidence else [],
+            "verdict": verdict,
+            "narrative": ci_report_narrative(snapshot, verdict),
         }
         latency = snapshot["latency"]
-        session.add(RunResultRow(
-            id=run_id, plan_id=plan.id, target_base_url=target, goal=IMPORTED_RESULT_GOAL,
-            verdict={True: "pass", False: "fail", None: "inconclusive"}[verdict["overall_passed"]],
-            requests=snapshot["requests"], rps=snapshot["rps"], error_rate=snapshot["error_rate"],
-            p95_ms=latency["p95_ms"], p99_ms=latency["p99_ms"] or 0, avg_ms=latency["avg_ms"] or 0,
-            report_json=json.dumps(payload, allow_nan=False),
-        ))
+        session.add(
+            RunResultRow(
+                id=run_id,
+                plan_id=plan.id,
+                target_base_url=target,
+                goal=IMPORTED_RESULT_GOAL,
+                verdict={True: "pass", False: "fail", None: "inconclusive"}[verdict["overall_passed"]],
+                requests=snapshot["requests"],
+                rps=snapshot["rps"],
+                error_rate=snapshot["error_rate"],
+                p95_ms=latency["p95_ms"],
+                p99_ms=latency["p99_ms"] or 0,
+                avg_ms=latency["avg_ms"] or 0,
+                report_json=json.dumps(payload, allow_nan=False),
+            )
+        )
         plan_id = plan.id
         try:
             session.commit()
@@ -371,6 +477,7 @@ def analyze_ci_report(run_id: str):
         if report.get("execution", {}).get("source") != "ci_summary":
             raise HTTPException(404, "Imported CI report not found.")
         from perfagent.api.release_policies import release_readiness
+
         decision = release_readiness(session, row, report)
         if report.get("ci_analysis"):
             return {"narrative": report["narrative"]}
@@ -379,7 +486,9 @@ def analyze_ci_report(run_id: str):
     except ValueError as error:
         raise HTTPException(409, "Configure an AI provider to generate report analysis.") from error
     try:
-        narrative = ci_report_narrative(report["snapshot"], report["verdict"], provider, decision=decision, status=report.get("status", "finished"))
+        narrative = ci_report_narrative(
+            report["snapshot"], report["verdict"], provider, decision=decision, status=report.get("status", "finished")
+        )
     except Exception as error:
         raise HTTPException(502, "The AI provider could not generate an analysis. Try again.") from error
     with get_session() as session:
@@ -411,8 +520,12 @@ def _publisher(row):
 def list_ci_publishers(project_id: str):
     with get_session() as session:
         require_project(session, project_id)
-        return {"publishers": [_publisher(row) for row in session.query(CiPublisherRow)
-                               .filter_by(project_id=project_id).order_by(CiPublisherRow.id)]}
+        return {
+            "publishers": [
+                _publisher(row)
+                for row in session.query(CiPublisherRow).filter_by(project_id=project_id).order_by(CiPublisherRow.id)
+            ]
+        }
 
 
 @router.post("/api/projects/{project_id}/ci-publishers", **doc("POST", "/api/projects/{project_id}/ci-publishers"))
@@ -426,8 +539,11 @@ def create_ci_publisher(project_id: str, body: CiPublisherBody, response: Respon
         plan = session.get(PlanRow, body.plan_id)
         if plan is None or plan.project_id != project_id:
             raise HTTPException(404, "Test not found in this project.")
-        row = CiPublisherRow(project_id=project_id, token_hash=hashlib.sha256(token.encode()).hexdigest(),
-                             configuration_json=json.dumps(configuration))
+        row = CiPublisherRow(
+            project_id=project_id,
+            token_hash=hashlib.sha256(token.encode()).hexdigest(),
+            configuration_json=json.dumps(configuration),
+        )
         session.add(row)
         session.flush()
         result = _publisher(row)
@@ -436,7 +552,10 @@ def create_ci_publisher(project_id: str, body: CiPublisherBody, response: Respon
     return {**result, "token": token}
 
 
-@router.delete("/api/projects/{project_id}/ci-publishers/{publisher_id}", **doc("DELETE", "/api/projects/{project_id}/ci-publishers/{publisher_id}"))
+@router.delete(
+    "/api/projects/{project_id}/ci-publishers/{publisher_id}",
+    **doc("DELETE", "/api/projects/{project_id}/ci-publishers/{publisher_id}"),
+)
 def revoke_ci_publisher(project_id: str, publisher_id: str):
     with get_session() as session:
         row = session.get(CiPublisherRow, publisher_id)
@@ -449,7 +568,9 @@ def revoke_ci_publisher(project_id: str, publisher_id: str):
 
 @router.post("/api/ci-publishers/{publisher_id}/results", **doc("POST", "/api/ci-publishers/{publisher_id}/results"))
 async def publish_ci_result(
-    publisher_id: str, file: UploadFile = File(...), release: str = Form(max_length=100),
+    publisher_id: str,
+    file: UploadFile = File(...),
+    release: str = Form(max_length=100),
     pipeline_url: str = Form(default="", max_length=2048),
     authorization: str = Header(default="", max_length=128),
 ):
@@ -462,8 +583,15 @@ async def publish_ci_result(
         if row is None or not secrets.compare_digest(row.token_hash, digest):
             raise HTTPException(401, "Invalid publisher token.")
         project_id, configuration = row.project_id, json.loads(row.configuration_json)
-    result = await import_ci_result(project_id, file, configuration["plan_id"], configuration["target"],
-                                    configuration["environment"], release, pipeline_url)
+    result = await import_ci_result(
+        project_id,
+        file,
+        configuration["plan_id"],
+        configuration["target"],
+        configuration["environment"],
+        release,
+        pipeline_url,
+    )
     with get_session() as session:
         row = session.get(CiPublisherRow, publisher_id)
         if row is not None:
@@ -479,15 +607,21 @@ class TelemetryBody(BaseModel):
     sample: Sample
 
 
-@router.post("/api/ci-publishers/{publisher_id}/telemetry", **doc("POST", "/api/ci-publishers/{publisher_id}/telemetry"))
+@router.post(
+    "/api/ci-publishers/{publisher_id}/telemetry", **doc("POST", "/api/ci-publishers/{publisher_id}/telemetry")
+)
 def publish_telemetry(publisher_id: str, body: TelemetryBody, authorization: str = Header(default="", max_length=128)):
     scheme, _, token = authorization.partition(" ")
     github = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+)/actions/runs/([1-9]\d{0,19})", body.pipeline_url)
     digest = hashlib.sha256(token.encode()).hexdigest()
 
     def authenticated(publisher):
-        return (scheme.lower() == "bearer" and bool(token) and publisher is not None
-                and secrets.compare_digest(publisher.token_hash, digest))
+        return (
+            scheme.lower() == "bearer"
+            and bool(token)
+            and publisher is not None
+            and secrets.compare_digest(publisher.token_hash, digest)
+        )
 
     # Authenticate before taking the SQLite write lock so unauthenticated callers cannot hold it.
     with get_session() as session:
@@ -500,14 +634,35 @@ def publish_telemetry(publisher_id: str, body: TelemetryBody, authorization: str
             raise HTTPException(401, "Invalid publisher token.")
         config = json.loads(publisher.configuration_json)
         azure = azure_urls.run_key(body.pipeline_url)
-        run_number = github[2] if github and config["provider"] == "github" else azure.rsplit("=", 1)[1] if azure and config["provider"] == "azure" else None
+        run_number = (
+            github[2]
+            if github and config["provider"] == "github"
+            else azure.rsplit("=", 1)[1]
+            if azure and config["provider"] == "azure"
+            else None
+        )
         if not run_number or config["environment"] != body.environment:
             raise HTTPException(404, "No matching pipeline run for this publisher.")
-        jobs = session.query(ExternalRunRow).filter_by(project_id=publisher.project_id, plan_id=config["plan_id"],
-                                                        provider_run=run_number).with_for_update()
-        job = next((row for row in jobs if (azure_urls.run_key(row.configuration.get("pipeline_url", "")) == azure if azure else row.configuration.get("repository", "").casefold() == github[1].casefold())
-                    and row.configuration.get("test") == body.test and row.configuration.get("target") == config["target"]
-                    and row.configuration.get("environment") == body.environment), None)
+        jobs = (
+            session.query(ExternalRunRow)
+            .filter_by(project_id=publisher.project_id, plan_id=config["plan_id"], provider_run=run_number)
+            .with_for_update()
+        )
+        job = next(
+            (
+                row
+                for row in jobs
+                if (
+                    azure_urls.run_key(row.configuration.get("pipeline_url", "")) == azure
+                    if azure
+                    else row.configuration.get("repository", "").casefold() == github[1].casefold()
+                )
+                and row.configuration.get("test") == body.test
+                and row.configuration.get("target") == config["target"]
+                and row.configuration.get("environment") == body.environment
+            ),
+            None,
+        )
         if job is None:
             raise HTTPException(404, "No matching pipeline run for this publisher.")
         if job.phase not in {"queued", "in_progress", "waiting", "requested", "pending"}:
@@ -522,8 +677,17 @@ def publish_telemetry(publisher_id: str, body: TelemetryBody, authorization: str
 
 
 def project_dict(project):
-    return {"project_id": project.id, "name": project.name, "description": project.description,
-            "created_at": project.created_at.isoformat(), **{key: value for key, value in json.loads(project.settings_json).items() if key not in {"github_workflows", "github_connection", "azure_pipeline_connection", "regression_schedules"}}}
+    return {
+        "project_id": project.id,
+        "name": project.name,
+        "description": project.description,
+        "created_at": project.created_at.isoformat(),
+        **{
+            key: value
+            for key, value in json.loads(project.settings_json).items()
+            if key not in {"github_workflows", "github_connection", "azure_pipeline_connection", "regression_schedules"}
+        },
+    }
 
 
 def require_project(session, project_id):
@@ -534,8 +698,12 @@ def require_project(session, project_id):
         return project.id
     project = session.get(ProjectRow, "legacy")
     if project is None:
-        project = ProjectRow(id="legacy", name="Imported workspace", description="Existing and unassigned tests",
-                             settings_json='{"framework_name":"perfagent-tests","branch":"main"}')
+        project = ProjectRow(
+            id="legacy",
+            name="Imported workspace",
+            description="Existing and unassigned tests",
+            settings_json='{"framework_name":"perfagent-tests","branch":"main"}',
+        )
         session.add(project)
         session.flush()
     return project.id
@@ -557,28 +725,38 @@ def check_test_name(session, project_id, name, *, plan_id=None):
             continue
         existing = json.loads(row.load_model_json).get("test_name") or row.goal
         if existing and existing.strip().casefold() == key:
-            raise HTTPException(409, "A test with that name already exists in this project. Choose a different test name.")
+            raise HTTPException(
+                409, "A test with that name already exists in this project. Choose a different test name."
+            )
 
 
 def check_project_name(session, name, *, project_id=None):
     if session.get_bind().dialect.name == "postgresql":
         session.execute(text("LOCK TABLE projects IN SHARE ROW EXCLUSIVE MODE"))
-    if any(row.id != project_id and row.name.strip().casefold() == name.casefold()
-           for row in session.query(ProjectRow)):
+    if any(
+        row.id != project_id and row.name.strip().casefold() == name.casefold() for row in session.query(ProjectRow)
+    ):
         raise HTTPException(409, "A project with that name already exists. Choose a different project name.")
 
 
 def summary(session, project_id=None):
-    query = session.query(func.count(RunResultRow.id), func.coalesce(func.sum(RunResultRow.requests), 0),
-                          func.coalesce(func.sum(case((RunResultRow.verdict == "pass", 1), else_=0)), 0))
+    query = session.query(
+        func.count(RunResultRow.id),
+        func.coalesce(func.sum(RunResultRow.requests), 0),
+        func.coalesce(func.sum(case((RunResultRow.verdict == "pass", 1), else_=0)), 0),
+    )
     query = query.join(PlanRow, RunResultRow.plan_id == PlanRow.id)
     tests = session.query(PlanRow)
     if project_id:
         query = query.filter(PlanRow.project_id == project_id)
         tests = tests.filter(PlanRow.project_id == project_id)
     runs, requests, passes = query.one()
-    return {"tests": tests.count(), "runs": runs, "requests": requests,
-            "pass_rate": round(passes / runs * 100, 1) if runs else None}
+    return {
+        "tests": tests.count(),
+        "runs": runs,
+        "requests": requests,
+        "pass_rate": round(passes / runs * 100, 1) if runs else None,
+    }
 
 
 def require_admin(x_perfagent_admin: str | None = Header(default=None)):
@@ -594,8 +772,12 @@ def list_projects(request: Request):
         projects = s.query(ProjectRow)
         if grants is not None and not getattr(grants, "whole_organization", False):
             projects = projects.filter(ProjectRow.id.in_(grants))
-        return {"projects": [{**project_dict(p), "tests": s.query(PlanRow).filter(PlanRow.project_id == p.id).count()}
-                             for p in projects.order_by(ProjectRow.created_at.desc()).all()]}
+        return {
+            "projects": [
+                {**project_dict(p), "tests": s.query(PlanRow).filter(PlanRow.project_id == p.id).count()}
+                for p in projects.order_by(ProjectRow.created_at.desc()).all()
+            ]
+        }
 
 
 @router.post("/api/projects", **doc("POST", "/api/projects"))
@@ -643,19 +825,33 @@ def delete_project(project_id: str):
     Every query is scoped to the current organization, so another organization's project is
     never found (404) and never touched."""
     from sqlalchemy import delete
+
     from perfagent import audit
-    from perfagent.db.models import (ChatSessionRow, IntegrationSettingsRow, ReleasePolicyRow, RunCheckpointRow,
-                                     ScriptRow, ScriptSnapshotRow, ScriptVerificationRow)
+    from perfagent.db.models import (
+        ChatSessionRow,
+        IntegrationSettingsRow,
+        ReleasePolicyRow,
+        RunCheckpointRow,
+        ScriptRow,
+        ScriptSnapshotRow,
+        ScriptVerificationRow,
+    )
+
     with get_session() as s:
         project = s.get(ProjectRow, project_id) if project_id else None
         if project is None:
             raise HTTPException(404, "Project not found")
         name = project.name
         plan_ids = [row.id for row in s.query(PlanRow.id).filter(PlanRow.project_id == project_id)]
-        script_ids = [row.id for row in s.query(ScriptRow.id).filter(ScriptRow.plan_id.in_(plan_ids))] if plan_ids else []
+        script_ids = (
+            [row.id for row in s.query(ScriptRow.id).filter(ScriptRow.plan_id.in_(plan_ids))] if plan_ids else []
+        )
         if script_ids and s.query(RunCheckpointRow.run_id).filter(RunCheckpointRow.script_id.in_(script_ids)).first():
-            raise HTTPException(409, "A run is still in progress in this project. Stop it or wait for it to finish, "
-                                     "then delete the project.")
+            raise HTTPException(
+                409,
+                "A run is still in progress in this project. Stop it or wait for it to finish, "
+                "then delete the project.",
+            )
         if script_ids:
             s.execute(delete(ScriptVerificationRow).where(ScriptVerificationRow.script_id.in_(script_ids)))
             s.execute(delete(ScriptSnapshotRow).where(ScriptSnapshotRow.script_id.in_(script_ids)))
@@ -671,8 +867,12 @@ def delete_project(project_id: str):
         s.execute(delete(ProjectRow).where(ProjectRow.id == project_id))
         s.commit()
     tests = len(plan_ids)
-    audit.record("project.deleted", entity="project", entity_id=project_id,
-                 summary=f"Deleted project {name} with {tests} test{'s' if tests != 1 else ''}")
+    audit.record(
+        "project.deleted",
+        entity="project",
+        entity_id=project_id,
+        summary=f"Deleted project {name} with {tests} test{'s' if tests != 1 else ''}",
+    )
     return {"deleted": project_id, "name": name, "tests": tests}
 
 
@@ -729,9 +929,17 @@ def list_workloads(plan_id: str):
     with get_session() as s:
         if s.get(PlanRow, plan_id) is None:
             raise HTTPException(404, "Test not found")
-        return {"workloads": [{"workload_id": w.id, "name": w.name, "load_profile": json.loads(w.profile_json),
-                               "thresholds": json.loads(w.thresholds_json)}
-                              for w in s.query(WorkloadRow).filter(WorkloadRow.plan_id == plan_id).all()]}
+        return {
+            "workloads": [
+                {
+                    "workload_id": w.id,
+                    "name": w.name,
+                    "load_profile": json.loads(w.profile_json),
+                    "thresholds": json.loads(w.thresholds_json),
+                }
+                for w in s.query(WorkloadRow).filter(WorkloadRow.plan_id == plan_id).all()
+            ]
+        }
 
 
 @router.post("/api/plans/{plan_id}/workloads", **doc("POST", "/api/plans/{plan_id}/workloads"))

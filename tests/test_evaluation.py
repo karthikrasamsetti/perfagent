@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from perfagent.evaluation import evaluate_plan, evaluate_report
 from perfagent.contracts.load_model import (
     LoadModel,
     LoadProfile,
@@ -11,6 +10,7 @@ from perfagent.contracts.load_model import (
     Step,
     Threshold,
 )
+from perfagent.evaluation import evaluate_plan, evaluate_report
 from perfagent.planner.spec import EndpointSpec, PlanRequest
 
 
@@ -31,19 +31,21 @@ def _good_model():
         target_base_url="http://127.0.0.1:8000",
         scenarios=[
             Scenario(name="browse", weight=0.8, steps=[Step(name="v", path="/products")]),
-            Scenario(name="checkout", weight=0.2,
-                     steps=[Step(name="c", method="POST", path="/checkout", body={})]),
+            Scenario(name="checkout", weight=0.2, steps=[Step(name="c", method="POST", path="/checkout", body={})]),
         ],
-        load_profile=LoadProfile(stages=[
-            Stage(duration_seconds=48, target_users=100),
-            Stage(duration_seconds=144, target_users=100),
-            Stage(duration_seconds=48, target_users=0),
-        ]),
+        load_profile=LoadProfile(
+            stages=[
+                Stage(duration_seconds=48, target_users=100),
+                Stage(duration_seconds=144, target_users=100),
+                Stage(duration_seconds=48, target_users=0),
+            ]
+        ),
         thresholds=[Threshold(metric="p95_ms", op="<", value=500)],
     )
 
 
 # ---- plan evaluation ----
+
 
 def test_good_plan_is_fully_grounded():
     ev = evaluate_plan(_good_model(), _request())
@@ -87,25 +89,33 @@ def test_summary_shape():
 
 # ---- report evaluation ----
 
+
 def _snapshot():
     return {
-        "requests": 220, "failed": 0, "error_rate": 0.0, "rps": 2.49,
-        "latency": {"avg_ms": 1.28, "p50_ms": 1.2, "p90_ms": 1.7,
-                    "p95_ms": 1.67, "p99_ms": 1.82, "max_ms": 1.87},
+        "requests": 220,
+        "failed": 0,
+        "error_rate": 0.0,
+        "rps": 2.49,
+        "latency": {"avg_ms": 1.28, "p50_ms": 1.2, "p90_ms": 1.7, "p95_ms": 1.67, "p99_ms": 1.82, "max_ms": 1.87},
         "per_endpoint": [],
     }
 
 
 def _verdict():
-    return {"overall_passed": True, "checks": [
-        {"metric": "p95_ms", "op": "<=", "target": 500, "actual": 1.67, "passed": True},
-        {"metric": "error_rate", "op": "<=", "target": 0.01, "actual": 0.0, "passed": True},
-    ]}
+    return {
+        "overall_passed": True,
+        "checks": [
+            {"metric": "p95_ms", "op": "<=", "target": 500, "actual": 1.67, "passed": True},
+            {"metric": "error_rate", "op": "<=", "target": 0.01, "actual": 0.0, "passed": True},
+        ],
+    }
 
 
 def test_faithful_report_passes():
-    text = ("The test passed. k6 recorded 220 requests at 2.49 requests/sec, 0.00% errors, "
-            "p95 latency 1.67 ms, well under the 500 ms threshold.")
+    text = (
+        "The test passed. k6 recorded 220 requests at 2.49 requests/sec, 0.00% errors, "
+        "p95 latency 1.67 ms, well under the 500 ms threshold."
+    )
     ev = evaluate_report(text, _snapshot(), _verdict())
     assert ev.grounded
     assert ev.hallucinated == 0

@@ -16,17 +16,23 @@ from urllib.parse import parse_qsl
 
 # Headers a browser or client sets by itself; replaying them adds noise or breaks requests.
 _DROP_HEADERS = {
-    "content-length", "host", "connection", "accept-encoding", "priority", "te",
-    "upgrade-insecure-requests", "keep-alive", "transfer-encoding", "expect",
+    "content-length",
+    "host",
+    "connection",
+    "accept-encoding",
+    "priority",
+    "te",
+    "upgrade-insecure-requests",
+    "keep-alive",
+    "transfer-encoding",
+    "expect",
 }
 _DROP_PREFIXES = ("sec-", ":")
 _SECRET_HEADERS = {"authorization", "proxy-authorization", "cookie", "x-api-key", "api-key", "apikey"}
 _SECRET_NAME = re.compile(r"token|secret|api[-_]?key|session|password|auth", re.IGNORECASE)
 
 # A 1x1 transparent PNG and a one-page PDF: small files a server accepts as real ones.
-_SAMPLE_PNG = (
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
-)
+_SAMPLE_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
 _SAMPLE_PDF = (
     "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
     "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
@@ -95,8 +101,11 @@ def classify_body(text: str, content_type: str) -> dict:
         pairs = parse_qsl(text, keep_blank_values=True)
         if pairs and all(re.fullmatch(r"[^=&]+=[^&]*", part) for part in text.split("&")):
             return {"body_format": "form", "example_body": dict(pairs)}
-        return {"body_format": "raw", "raw_body": text,
-                "content_type": content_type or "application/x-www-form-urlencoded"}
+        return {
+            "body_format": "raw",
+            "raw_body": text,
+            "content_type": content_type or "application/x-www-form-urlencoded",
+        }
     return {"body_format": "raw", "raw_body": text, "content_type": content_type}
 
 
@@ -105,8 +114,11 @@ def sample_file(field: str, path: str, mimetype: str = "") -> dict:
     filename = posixpath.basename(path.replace("\\", "/")) or "upload.txt"
     filename = re.sub(r'["\r\n]', "", filename)[:200] or "upload.txt"
     mimetype = (mimetype or mimetypes.guess_type(filename)[0] or "application/octet-stream").strip()
-    part = {"field": re.sub(r'["\r\n]', "", field)[:100] or "file", "filename": filename,
-            "content_type": mimetype[:200]}
+    part = {
+        "field": re.sub(r'["\r\n]', "", field)[:100] or "file",
+        "filename": filename,
+        "content_type": mimetype[:200],
+    }
     if mimetype == "image/png":
         return part | {"content": _SAMPLE_PNG, "encoding": "base64"}
     if mimetype == "application/pdf":

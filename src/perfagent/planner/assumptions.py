@@ -31,31 +31,67 @@ def _load_items(request: PlanRequest, model: LoadModel) -> list[dict]:
     total = duration_text(profile.total_seconds)
     if profile.request_hold:
         ramp, hold = profile.request_hold
-        return [_item(f"Ramp for {ramp} s, hold {profile.target_request_rate} HTTP requests/s for {hold} s, then ramp down.", "you", "load_profile")]
+        return [
+            _item(
+                f"Ramp for {ramp} s, hold {profile.target_request_rate} HTTP requests/s for {hold} s, then ramp down.",
+                "you",
+                "load_profile",
+            )
+        ]
     if request.target_request_rate is not None:
-        return [_item(f"{request.target_request_rate} requests per second for {total}"
-                      + (", from your traffic sample" if request.traffic_sample_rate else "") + ".",
-                      "you", "load_profile")]
+        return [
+            _item(
+                f"{request.target_request_rate} requests per second for {total}"
+                + (", from your traffic sample" if request.traffic_sample_rate else "")
+                + ".",
+                "you",
+                "load_profile",
+            )
+        ]
     if request.target_iteration_rate is not None:
         return [_item(f"{request.target_iteration_rate} journey starts per second for {total}.", "you", "load_profile")]
     if request.executor_options is not None:
-        return [_item(f"The {request.executor_options.executor} schedule with {request.max_users} virtual users "
-                      f"for {total}.", "you", "load_profile")]
+        return [
+            _item(
+                f"The {request.executor_options.executor} schedule with {request.max_users} virtual users for {total}.",
+                "you",
+                "load_profile",
+            )
+        ]
     if request.stages is not None:
-        return [_item(f"The {len(request.stages)} load stage(s) you set, peaking at {request.max_users} virtual "
-                      f"users over {total}.", "you", "load_profile.stages")]
+        return [
+            _item(
+                f"The {len(request.stages)} load stage(s) you set, peaking at {request.max_users} virtual "
+                f"users over {total}.",
+                "you",
+                "load_profile.stages",
+            )
+        ]
     items = [
-        _item(f"Peak of {request.max_users} virtual users.", "you" if "max_users" in given else "default",
-              "load_profile.stages"),
+        _item(
+            f"Peak of {request.max_users} virtual users.",
+            "you" if "max_users" in given else "default",
+            "load_profile.stages",
+        ),
         _item(f"Test length {total}.", "you" if "duration_seconds" in given else "default", "load_profile.stages"),
     ]
     kind = request.profile_type.value
     if "profile_type" in given:
-        items.append(_item(f"The {kind} shape is the test type you chose; PerfAgent sets the stage lengths.",
-                           "you", "load_profile.type"))
+        items.append(
+            _item(
+                f"The {kind} shape is the test type you chose; PerfAgent sets the stage lengths.",
+                "you",
+                "load_profile.type",
+            )
+        )
     else:
-        items.append(_item("The standard ramp: up over the first 20%, steady for 60%, down over the last 20%.",
-                           "default", "load_profile.type"))
+        items.append(
+            _item(
+                "The standard ramp: up over the first 20%, steady for 60%, down over the last 20%.",
+                "default",
+                "load_profile.type",
+            )
+        )
     return items
 
 
@@ -72,33 +108,57 @@ def plan_assumptions(request: PlanRequest, model: LoadModel, drafted_by: str = "
 
     # Journeys and weights.
     if request.target_request_rate is not None:
-        items.append(_item("One journey runs every request in the order given, so the request rate can be held.",
-                           "default", "scenarios"))
+        items.append(
+            _item(
+                "One journey runs every request in the order given, so the request rate can be held.",
+                "default",
+                "scenarios",
+            )
+        )
     elif ai:
         counted = all(ep.call_count for ep in request.endpoints)
-        items.append(_item(
-            f"The AI grouped the requests into {len(model.scenarios)} journey"
-            f"{'s' if len(model.scenarios) != 1 else ''} and chose their weights"
-            + (" using the call counts from the import." if counted else "."), "inferred", "scenarios"))
+        items.append(
+            _item(
+                f"The AI grouped the requests into {len(model.scenarios)} journey"
+                f"{'s' if len(model.scenarios) != 1 else ''} and chose their weights"
+                + (" using the call counts from the import." if counted else "."),
+                "inferred",
+                "scenarios",
+            )
+        )
     else:
         items.append(_item("One journey runs your requests in the order you gave.", "default", "scenarios[0]"))
         for index, scenario in enumerate(model.scenarios):
             if scenario.name == FREQUENT_JOURNEY:
-                items.append(_item(
-                    f"“{FREQUENT_JOURNEY}” repeats the requests that were called far more often than the rest "
-                    f"in the import, at weight {scenario.weight:g} against 1 for the main journey.",
-                    "inferred", f"scenarios[{index}].weight"))
+                items.append(
+                    _item(
+                        f"“{FREQUENT_JOURNEY}” repeats the requests that were called far more often than the rest "
+                        f"in the import, at weight {scenario.weight:g} against 1 for the main journey.",
+                        "inferred",
+                        f"scenarios[{index}].weight",
+                    )
+                )
 
     # Think time.
     for index, scenario in enumerate(model.scenarios):
         low, high = scenario.think_time.min_seconds, scenario.think_time.max_seconds
         pause = f"{seconds_text(low)}–{seconds_text(high)} s" if low != high else f"{seconds_text(low)} s"
         if ai:
-            items.append(_item(f"The AI chose a pause of {pause} between requests in “{scenario.name}”.",
-                               "inferred", f"scenarios[{index}].think_time"))
+            items.append(
+                _item(
+                    f"The AI chose a pause of {pause} between requests in “{scenario.name}”.",
+                    "inferred",
+                    f"scenarios[{index}].think_time",
+                )
+            )
         elif index == 0:
-            items.append(_item(f"Users pause {pause} between requests (the default; change it per journey).",
-                               "default", "scenarios[0].think_time"))
+            items.append(
+                _item(
+                    f"Users pause {pause} between requests (the default; change it per journey).",
+                    "default",
+                    "scenarios[0].think_time",
+                )
+            )
 
     # Bodies and checks, once per distinct request.
     seen: set[tuple[str, str]] = set()
@@ -123,37 +183,59 @@ def plan_assumptions(request: PlanRequest, model: LoadModel, drafted_by: str = "
             elif endpoint.success_status() or endpoint.response_fields or endpoint.correlations:
                 origin = _ORIGIN.get(endpoint.evidence_source or "", "the import")
                 what = ", ".join(_check_text(a) for a in step.assertions)
-                items.append(_item(f"{key[0]} {step.path}: checks {what}, from {origin}"
-                                   + (" and the AI." if ai else "."), "inferred",
-                                   f"scenarios[{si}].steps[{sti}].assertions"))
+                items.append(
+                    _item(
+                        f"{key[0]} {step.path}: checks {what}, from {origin}" + (" and the AI." if ai else "."),
+                        "inferred",
+                        f"scenarios[{si}].steps[{sti}].assertions",
+                    )
+                )
             else:
-                items.append(_item(f"{key[0]} {step.path}: the AI suggested checks; confirm them against a real "
-                                   "response.", "inferred", f"scenarios[{si}].steps[{sti}].assertions"))
+                items.append(
+                    _item(
+                        f"{key[0]} {step.path}: the AI suggested checks; confirm them against a real response.",
+                        "inferred",
+                        f"scenarios[{si}].steps[{sti}].assertions",
+                    )
+                )
             for extract in step.extract or []:
                 items.append(_capture_item(extract, step, endpoints, si, sti))
     if user_bodies:
-        items.append(_item(f"Request bodies for {user_bodies} request{'s' if user_bodies != 1 else ''} are yours.",
-                           "you"))
+        items.append(
+            _item(f"Request bodies for {user_bodies} request{'s' if user_bodies != 1 else ''} are yours.", "you")
+        )
     if ai_bodies:
-        items.append(_item(f"The AI wrote example bodies for {ai_bodies} request{'s' if ai_bodies != 1 else ''}.",
-                           "inferred"))
+        items.append(
+            _item(f"The AI wrote example bodies for {ai_bodies} request{'s' if ai_bodies != 1 else ''}.", "inferred")
+        )
     if user_checks:
         items.append(_item(f"Checks on {user_checks} request{'s' if user_checks != 1 else ''} are yours.", "you"))
     if default_checks:
-        items.append(_item(
-            f"{default_checks} request{'s' if default_checks != 1 else ''} only "
-            f"{'use' if default_checks != 1 else 'uses'} the default check: status 200–399.", "default"))
+        items.append(
+            _item(
+                f"{default_checks} request{'s' if default_checks != 1 else ''} only "
+                f"{'use' if default_checks != 1 else 'uses'} the default check: status 200–399.",
+                "default",
+            )
+        )
 
     # Headers that carry captured values.
     for name, value in (model.headers or {}).items():
         if "${" not in value:
             continue
-        detected = any(link.used_in == "header" and link.field.lower() == name.lower()
-                       for ep in request.endpoints for link in ep.correlations or [])
-        items.append(_item(
-            f"Header {name}: {value} is sent on every request"
-            + (", as seen in the import." if detected else ", because a login token is captured."),
-            "inferred", f"headers.{name}"))
+        detected = any(
+            link.used_in == "header" and link.field.lower() == name.lower()
+            for ep in request.endpoints
+            for link in ep.correlations or []
+        )
+        items.append(
+            _item(
+                f"Header {name}: {value} is sent on every request"
+                + (", as seen in the import." if detected else ", because a login token is captured."),
+                "inferred",
+                f"headers.{name}",
+            )
+        )
 
     # Pass rules.
     if request.thresholds is not None:
@@ -161,9 +243,14 @@ def plan_assumptions(request: PlanRequest, model: LoadModel, drafted_by: str = "
     else:
         rules = " and ".join(threshold_text(th) for th in model.thresholds)
         is_default = {(th.metric, th.op, float(th.value)) for th in model.thresholds} == _DEFAULT_RULES
-        items.append(_item(
-            f"Pass rules: {rules}" + (" (the defaults)." if is_default else ", proposed by the AI and checked by code."),
-            "default" if is_default else "inferred", "thresholds"))
+        items.append(
+            _item(
+                f"Pass rules: {rules}"
+                + (" (the defaults)." if is_default else ", proposed by the AI and checked by code."),
+                "default" if is_default else "inferred",
+                "thresholds",
+            )
+        )
     return items
 
 
@@ -184,10 +271,18 @@ def _capture_item(extract, step, endpoints, si: int, sti: int) -> dict:
         for link in endpoint.correlations or []:
             if link.var == extract.var and link.from_path == step.path and link.from_method == step.method:
                 origin = _ORIGIN.get(endpoint.evidence_source or "", "the import")
-                return _item(f"${{{extract.var}}} is saved from {step.method.value} {step.path} ({where}) and sent "
-                             f"by {endpoint.method.value} {endpoint.path}, as seen in {origin}.", "inferred", field)
-    return _item(f"${{{extract.var}}} is saved from {step.method.value} {step.path} ({where}); confirm the response "
-                 "really has it.", "inferred", field)
+                return _item(
+                    f"${{{extract.var}}} is saved from {step.method.value} {step.path} ({where}) and sent "
+                    f"by {endpoint.method.value} {endpoint.path}, as seen in {origin}.",
+                    "inferred",
+                    field,
+                )
+    return _item(
+        f"${{{extract.var}}} is saved from {step.method.value} {step.path} ({where}); confirm the response "
+        "really has it.",
+        "inferred",
+        field,
+    )
 
 
 __all__ = ["plan_assumptions"]

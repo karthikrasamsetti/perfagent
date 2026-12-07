@@ -1,4 +1,5 @@
 """The local sample target behaves predictably so testers can try every scenario."""
+
 import json
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
@@ -20,8 +21,12 @@ def port():
 
 def call(port, method, path, body=None, headers=None):
     connection = HTTPConnection("127.0.0.1", port, timeout=5)
-    connection.request(method, path, json.dumps(body) if body is not None else None,
-                       {"Content-Type": "application/json", **(headers or {})})
+    connection.request(
+        method,
+        path,
+        json.dumps(body) if body is not None else None,
+        {"Content-Type": "application/json", **(headers or {})},
+    )
     response = connection.getresponse()
     data = json.loads(response.read() or b"null")
     connection.close()

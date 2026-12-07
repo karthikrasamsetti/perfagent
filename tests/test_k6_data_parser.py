@@ -22,10 +22,8 @@ pytestmark = [
 ]
 
 CASES = {
-    "plain": "email,password\nuser001@practice.test,Practice-123\n"
-    "user002@practice.test,Practice-123\n",
-    "quoted": 'name,address,note\n"Rao, Asha","12 MG Road\nBengaluru","She said ""hi"""\n'
-    'plain,"",x\n',
+    "plain": "email,password\nuser001@practice.test,Practice-123\nuser002@practice.test,Practice-123\n",
+    "quoted": 'name,address,note\n"Rao, Asha","12 MG Road\nBengaluru","She said ""hi"""\nplain,"",x\n',
     "windows": "\ufeffid,city\r\n1,Pune\r\n\r\n2,Delhi\r\n",
     "short rows": "a,b,c\n1,2\n4,5,6\n",
     "no final newline": "sku,qty\nA1,2\nB2,3",
@@ -54,9 +52,7 @@ def _k6_rows(text: str, delimiter: str, workdir) -> list[dict]:
 
 
 def _python_rows(text: str, delimiter: str) -> list[dict]:
-    reader = csv.DictReader(
-        io.StringIO(text.removeprefix("\ufeff"), newline=""), delimiter=delimiter, restval=""
-    )
+    reader = csv.DictReader(io.StringIO(text.removeprefix("\ufeff"), newline=""), delimiter=delimiter, restval="")
     return [dict(row) for row in reader]
 
 

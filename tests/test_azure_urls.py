@@ -3,26 +3,32 @@ import pytest
 from perfagent.api import azure_urls
 
 
-@pytest.mark.parametrize("url", [
-    "https://dev.azure.com/sbhargav122002/AI%20Test%20setup",
-    "https://dev.azure.com/sbhargav122002/AI%20Test%20setup/",
-    "https://dev.azure.com/sbhargav122002/AI%20Test%20setup/_build",
-    "https://dev.azure.com/sbhargav122002/AI%20Test%20setup/_build?definitionId=3",
-    "https://sbhargav122002.visualstudio.com/AI%20Test%20setup/_build",
-    "https://sbhargav122002.visualstudio.com/DefaultCollection/AI%20Test%20setup",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://dev.azure.com/sbhargav122002/AI%20Test%20setup",
+        "https://dev.azure.com/sbhargav122002/AI%20Test%20setup/",
+        "https://dev.azure.com/sbhargav122002/AI%20Test%20setup/_build",
+        "https://dev.azure.com/sbhargav122002/AI%20Test%20setup/_build?definitionId=3",
+        "https://sbhargav122002.visualstudio.com/AI%20Test%20setup/_build",
+        "https://sbhargav122002.visualstudio.com/DefaultCollection/AI%20Test%20setup",
+    ],
+)
 def test_project_urls_people_copy_are_accepted(url):
     assert azure_urls.parse_project_url(url) == ("sbhargav122002", "AI Test setup")
 
 
-@pytest.mark.parametrize("url", [
-    "http://dev.azure.com/org/project",                # not https
-    "https://dev.azure.com/org",                       # no project
-    "https://dev.azure.com/org/_settings",             # organization page, not a project
-    "https://user:pw@dev.azure.com/org/project",       # credentials
-    "https://evil.example/org/project",
-    "https://a.b.visualstudio.com/project",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://dev.azure.com/org/project",  # not https
+        "https://dev.azure.com/org",  # no project
+        "https://dev.azure.com/org/_settings",  # organization page, not a project
+        "https://user:pw@dev.azure.com/org/project",  # credentials
+        "https://evil.example/org/project",
+        "https://a.b.visualstudio.com/project",
+    ],
+)
 def test_other_urls_are_refused(url):
     assert azure_urls.parse_project_url(url) is None
 

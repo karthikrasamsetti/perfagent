@@ -18,9 +18,15 @@ STEPPED = stages((10, 5), (20, 5), (10, 10), (20, 10), (10, 20), (20, 20), unit=
 
 
 def _evidence(p95_by_time, intent="breaking_point", status="finished", limited=lambda t: 0.0):
-    payload = {"status": status, "snapshot": {}, "verdict": {},
-               "samples": timeline(90, rps=lambda t: 5 if t <= 30 else 10 if t <= 60 else 20, p95=p95_by_time, limited=limited),
-               "execution": execution(STEPPED, intent)}
+    payload = {
+        "status": status,
+        "snapshot": {},
+        "verdict": {},
+        "samples": timeline(
+            90, rps=lambda t: 5 if t <= 30 else 10 if t <= 60 else 20, p95=p95_by_time, limited=limited
+        ),
+        "execution": execution(STEPPED, intent),
+    }
     return report_evidence(payload)
 
 
@@ -49,35 +55,64 @@ def test_a_partial_run_proposes_repeating_it():
 
 
 def _model(**profile) -> LoadModel:
-    return LoadModel(target_base_url="http://127.0.0.1:8000",
-                     scenarios=[Scenario(name="search", steps=[Step(name="search", method="GET", path="/search")])],
-                     load_profile=LoadProfile(**profile), test_name="Search capacity")
+    return LoadModel(
+        target_base_url="http://127.0.0.1:8000",
+        scenarios=[Scenario(name="search", steps=[Step(name="search", method="GET", path="/search")])],
+        load_profile=LoadProfile(**profile),
+        test_name="Search capacity",
+    )
 
 
 def test_the_follow_up_changes_only_the_load_steps_in_the_same_unit():
     proposal = {"kind": "narrow_limit", "loads": [12, 15, 18]}
-    users = apply_to_model(_model(type=LoadProfileType.RAMP, stages=[Stage(duration_seconds=30, target_users=5)]), proposal)
+    users = apply_to_model(
+        _model(type=LoadProfileType.RAMP, stages=[Stage(duration_seconds=30, target_users=5)]), proposal
+    )
     assert [(s.duration_seconds, s.target_users) for s in users.load_profile.stages] == [
-        (10, 12), (30, 12), (10, 15), (30, 15), (10, 18), (30, 18)]
+        (10, 12),
+        (30, 12),
+        (10, 15),
+        (30, 15),
+        (10, 18),
+        (30, 18),
+    ]
     assert users.test_intent == "breaking_point" and users.scenarios[0].name == "search"
-    rate = apply_to_model(_model(stages=[Stage(duration_seconds=30, target_users=5)], executor_options=ExecutorOptions(
-        executor="ramping-arrival-rate", rate_stages=[RateStage(duration_seconds=30, target_rate=5)])), proposal)
+    rate = apply_to_model(
+        _model(
+            stages=[Stage(duration_seconds=30, target_users=5)],
+            executor_options=ExecutorOptions(
+                executor="ramping-arrival-rate", rate_stages=[RateStage(duration_seconds=30, target_rate=5)]
+            ),
+        ),
+        proposal,
+    )
     assert [s.target_rate for s in rate.load_profile.executor_options.rate_stages] == [12, 12, 15, 15, 18, 18]
-    assert apply_to_model(_model(stages=[Stage(duration_seconds=30, target_users=5)], target_request_rate=10), proposal) is None
+    assert (
+        apply_to_model(_model(stages=[Stage(duration_seconds=30, target_users=5)], target_request_rate=10), proposal)
+        is None
+    )
 
 
 def test_creating_the_follow_up_makes_a_new_draft_and_runs_nothing():
     from perfagent.api import app as appmod
 
     model = _model(type=LoadProfileType.RAMP, stages=[Stage(duration_seconds=30, target_users=5)])
-    report = {"status": "finished", "snapshot": {}, "verdict": {}, "execution": execution(STEPPED, "breaking_point"),
-              "samples": timeline(90, rps=lambda t: 5 if t <= 30 else 10 if t <= 60 else 20,
-                                  p95=lambda t: 90 if t <= 60 else 900)}
+    report = {
+        "status": "finished",
+        "snapshot": {},
+        "verdict": {},
+        "execution": execution(STEPPED, "breaking_point"),
+        "samples": timeline(
+            90, rps=lambda t: 5 if t <= 30 else 10 if t <= 60 else 20, p95=lambda t: 90 if t <= 60 else 900
+        ),
+    }
     with get_session() as session:
         project = ProjectRow(name="Search")
         session.add(project)
         session.flush()
-        plan = PlanRow(project_id=project.id, target_base_url="http://127.0.0.1:8000", load_model_json=model.model_dump_json())
+        plan = PlanRow(
+            project_id=project.id, target_base_url="http://127.0.0.1:8000", load_model_json=model.model_dump_json()
+        )
         session.add(plan)
         session.flush()
         result = RunResultRow(plan_id=plan.id, verdict="fail", report_json=json.dumps(report))
@@ -85,7 +120,9 @@ def test_creating_the_follow_up_makes_a_new_draft_and_runs_nothing():
         session.commit()
         ids = (project.id, plan.id, result.id)
     client = TestClient(appmod.app)
-    assert client.get(f"/api/runs/{ids[2]}/saved-report").json()["evidence"]["next_experiment"]["kind"] == "narrow_limit"
+    assert (
+        client.get(f"/api/runs/{ids[2]}/saved-report").json()["evidence"]["next_experiment"]["kind"] == "narrow_limit"
+    )
     created = client.post(f"/api/runs/{ids[2]}/next-experiment")
     assert created.status_code == 200, created.text
     body = created.json()

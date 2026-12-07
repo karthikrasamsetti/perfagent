@@ -11,11 +11,13 @@ from sqlalchemy.orm import Session
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     from perfagent.db import models as dbmodels
+
     dbmodels._engine = None
-    eng = create_engine(f"sqlite:///{tmp_path/'t.db'}")
+    eng = create_engine(f"sqlite:///{tmp_path / 't.db'}")
     dbmodels.Base.metadata.create_all(eng)
     monkeypatch.setattr(dbmodels, "get_engine", lambda *a, **k: eng)
     from perfagent.api import app as appmod
+
     return TestClient(appmod.app)
 
 
@@ -26,10 +28,13 @@ def test_trend_empty(client):
 
 
 def test_sla_create_list_delete(client):
-    body = {"name": "API SLA", "thresholds": [
-        {"metric": "p95_ms", "op": "<=", "value": 300},
-        {"metric": "error_rate", "op": "<", "value": 0.01},
-    ]}
+    body = {
+        "name": "API SLA",
+        "thresholds": [
+            {"metric": "p95_ms", "op": "<=", "value": 300},
+            {"metric": "error_rate", "op": "<", "value": 0.01},
+        ],
+    }
     r = client.post("/api/sla", json=body)
     assert r.status_code == 200
     sid = r.json()["id"]

@@ -29,6 +29,7 @@ def _ident(text: str, fallback: str) -> str:
 
 def _gen_to_gatling(value: str) -> str:
     """Map our ${...} tokens to Gatling expressions where possible."""
+
     def repl(m):
         tok = m.group(1)
         if tok == "uuid":
@@ -36,6 +37,7 @@ def _gen_to_gatling(value: str) -> str:
         # Gatling EL uses #{var}; for generators we inline session expressions instead.
         base = tok.split("(")[0]
         return "#{" + base + "}"
+
     # For simplicity and determinism, convert ${x} -> #{x} (Gatling EL).
     return re.sub(r"\$\{([^}]+)\}", repl, value)
 
@@ -56,7 +58,7 @@ def _request(step) -> str:
         lines.append('      .header("Content-Type", "application/json")')
         lines.append(f'      .body(StringBody("{body}"))')
     # checks
-    checks = ['status.in(200 to 399)']
+    checks = ["status.in(200 to 399)"]
     for a in getattr(step, "assertions", []) or []:
         if a.kind == "status":
             checks.append(f"status.is({a.value})")
@@ -69,8 +71,6 @@ def _request(step) -> str:
             checks.append(f'jsonPath("{jp}").is("{val}")')
     lines.append("      .check(" + ", ".join(checks) + ")")
     lines.append("    )")
-    # think time
-    lo = step and 1
     return "\n".join(lines)
 
 
@@ -97,17 +97,18 @@ def render_gatling(model: LoadModel, filename: str = "LoadSimulation.scala") -> 
                 chained.append("    ." + b2 if b2.startswith("exec(") else "    " + b2)
             else:
                 chained.append("    " + b2)
-        scn = (f'  val {var} = scenario("{sc.name}")\n' + "\n".join(chained))
+        scn = f'  val {var} = scenario("{sc.name}")\n' + "\n".join(chained)
         scenario_defs.append(scn)
         users = max(1, round(peak * frac))
-        inject_lines.append(
-            f"    {var}.inject(rampUsers({users}).during({ramp}.seconds))")
+        inject_lines.append(f"    {var}.inject(rampUsers({users}).during({ramp}.seconds))")
 
     scenarios = "\n\n".join(scenario_defs)
     injects = ",\n".join(inject_lines)
 
     note = experimental_header("gatling", "//")
-    return note + f'''import io.gatling.core.Predef._
+    return (
+        note
+        + f'''import io.gatling.core.Predef._
 import io.gatling.http.Predef._
 import scala.concurrent.duration._
 
@@ -126,3 +127,4 @@ class LoadSimulation extends Simulation {{
    .maxDuration({total}.seconds)
 }}
 '''
+    )

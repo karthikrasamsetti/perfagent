@@ -90,8 +90,7 @@ def build_turn_prompt(
         labels = ", ".join(_MISSING_LABELS.get(m, m) for m in missing)
         parts.append(f"Essentials still missing before a plan can be built: {labels}.")
     else:
-        parts.append("All essentials are present — a plan can be built whenever the "
-                     "user is happy with the draft.")
+        parts.append("All essentials are present — a plan can be built whenever the user is happy with the draft.")
 
     if history:
         lines = [f"{m.get('role', 'user')}: {m.get('content', '')}" for m in history]

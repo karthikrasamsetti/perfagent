@@ -49,8 +49,11 @@ def _seed(engine, org: str, name: str) -> str:
 
 
 def test_every_customer_table_carries_an_organization():
-    tenant = {mapper.class_.__tablename__ for mapper in TenantMixin.__subclasses__()[0].registry.mappers
-              if issubclass(mapper.class_, TenantMixin)}
+    tenant = {
+        mapper.class_.__tablename__
+        for mapper in TenantMixin.__subclasses__()[0].registry.mappers
+        if issubclass(mapper.class_, TenantMixin)
+    }
     assert len(tenant) == 20
     assert "organizations" not in tenant
 
@@ -150,6 +153,7 @@ def test_api_requests_run_as_the_local_organization(tmp_path, monkeypatch):
     monkeypatch.setattr(dbmodels, "_engine", None)
     monkeypatch.setattr(dbmodels, "get_engine", lambda *_a, **_k: db_engine)
     from perfagent.api import app as appmod
+
     importlib.reload(appmod)
     client = TestClient(appmod.app)
     created = client.post("/api/projects", json={"name": "Local shop"})
@@ -170,10 +174,18 @@ def test_upgrading_keeps_existing_data_in_the_local_organization(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'old.db'}")
     with engine.begin() as conn:
         command.upgrade(migrate.alembic_config(conn), "0014_plan_ai_draft")
-        conn.execute(text("INSERT INTO projects (id, created_at, name, description, settings_json) "
-                          "VALUES ('p1', '2026-11-01 00:00:00', 'Existing shop', '', '{}')"))
-        conn.execute(text("INSERT INTO integration_settings (id, plan_id, updated_at, git_json, jenkins_json) "
-                          "VALUES ('i1', '__last__', '2026-11-01 00:00:00', '{}', '{}')"))
+        conn.execute(
+            text(
+                "INSERT INTO projects (id, created_at, name, description, settings_json) "
+                "VALUES ('p1', '2026-11-01 00:00:00', 'Existing shop', '', '{}')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO integration_settings (id, plan_id, updated_at, git_json, jenkins_json) "
+                "VALUES ('i1', '__last__', '2026-11-01 00:00:00', '{}', '{}')"
+            )
+        )
     prepare_database(engine)
     with Session(engine) as session:
         assert [(p.name, p.org_id) for p in session.scalars(select(ProjectRow))] == [("Existing shop", "local")]
@@ -198,7 +210,11 @@ def test_postgres_refuses_other_organizations_rows_even_without_the_orm_filter(e
         assert names == ["Bank"]
         assert session.execute(text("UPDATE projects SET name = 'Hijacked' WHERE name = 'Shop'")).rowcount == 0
         with pytest.raises(Exception, match="row-level security"):
-            session.execute(text("INSERT INTO projects (id, created_at, name, description, settings_json, org_id) "
-                                 "VALUES ('x', now(), 'Forged', '', '{}', 'acme')"))
+            session.execute(
+                text(
+                    "INSERT INTO projects (id, created_at, name, description, settings_json, org_id) "
+                    "VALUES ('x', now(), 'Forged', '', '{}', 'acme')"
+                )
+            )
     with unscoped(), Session(engine) as session:
         assert sorted(session.execute(text("SELECT name FROM projects")).scalars()) == ["Bank", "Shop"]

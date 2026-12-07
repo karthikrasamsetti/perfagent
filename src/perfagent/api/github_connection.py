@@ -5,10 +5,10 @@ import hashlib
 import hmac
 import json
 import os
-import stat
-import tempfile
 import re
 import secrets
+import stat
+import tempfile
 import time
 from pathlib import Path
 from urllib.parse import quote, urlencode, urlsplit
@@ -48,16 +48,20 @@ def _b64(value: bytes) -> str:
 def _deployment():
     settings = get_settings()
     callback = urlsplit(settings.perfagent_github_app_callback)
-    if (settings.perfagent_github_app_id > 0
-            and re.fullmatch(r"[a-z0-9-]+", settings.perfagent_github_app_slug)
-            and settings.perfagent_github_app_client_id
-            and settings.perfagent_github_app_client_secret.get_secret_value()
-            and settings.perfagent_github_app_private_key.get_secret_value()
-            and callback.hostname and not (callback.query or callback.fragment or callback.username)
-            and callback.path == CALLBACK
-            and (callback.scheme == "https" or (
-                callback.scheme == "http" and callback.hostname in {"localhost", "127.0.0.1"}
-            ))):
+    if (
+        settings.perfagent_github_app_id > 0
+        and re.fullmatch(r"[a-z0-9-]+", settings.perfagent_github_app_slug)
+        and settings.perfagent_github_app_client_id
+        and settings.perfagent_github_app_client_secret.get_secret_value()
+        and settings.perfagent_github_app_private_key.get_secret_value()
+        and callback.hostname
+        and not (callback.query or callback.fragment or callback.username)
+        and callback.path == CALLBACK
+        and (
+            callback.scheme == "https"
+            or (callback.scheme == "http" and callback.hostname in {"localhost", "127.0.0.1"})
+        )
+    ):
         return settings
     return None
 
@@ -83,8 +87,9 @@ def _api(method, url, token=None, **kwargs):
 def _app_jwt(settings):
     now = int(time.time())
     header = _b64(b'{"alg":"RS256","typ":"JWT"}')
-    payload = _b64(json.dumps({"iat": now - 60, "exp": now + 300,
-                               "iss": str(settings.perfagent_github_app_id)}).encode())
+    payload = _b64(
+        json.dumps({"iat": now - 60, "exp": now + 300, "iss": str(settings.perfagent_github_app_id)}).encode()
+    )
     message = f"{header}.{payload}"
     try:
         pem = settings.perfagent_github_app_private_key.get_secret_value().replace("\\n", "\n")
@@ -140,8 +145,13 @@ def _repository_name(value):
     try:
         parsed = urlsplit(value.strip())
         repo = parsed.path.strip("/").removesuffix(".git")
-        if (parsed.scheme != "https" or parsed.netloc.lower() != "github.com"
-                or parsed.query or parsed.fragment or not REPO.fullmatch(repo)):
+        if (
+            parsed.scheme != "https"
+            or parsed.netloc.lower() != "github.com"
+            or parsed.query
+            or parsed.fragment
+            or not REPO.fullmatch(repo)
+        ):
             raise ValueError
         return repo
     except ValueError as error:
@@ -162,16 +172,23 @@ def _check_token(project_id, repo, token, save):
     return {"repository": name, "saved": save, "actions_read": True}
 
 
-@router.post("/api/projects/{project_id}/github-connection/token",
-             **doc("POST", "/api/projects/{project_id}/github-connection/token"))
+@router.post(
+    "/api/projects/{project_id}/github-connection/token",
+    **doc("POST", "/api/projects/{project_id}/github-connection/token"),
+)
 async def check_token_connection(project_id: str, request: Request):
     require_local_execution()
     # Manual parsing keeps credentials out of request-validation error payloads.
     try:
         body = await request.json()
         url, token, save = body["repository_url"], body["token"], body["save"]
-        if (not isinstance(url, str) or len(url) > 500 or not isinstance(token, str)
-                or not re.fullmatch(r"[A-Za-z0-9_]{10,512}", token) or type(save) is not bool):
+        if (
+            not isinstance(url, str)
+            or len(url) > 500
+            or not isinstance(token, str)
+            or not re.fullmatch(r"[A-Za-z0-9_]{10,512}", token)
+            or type(save) is not bool
+        ):
             raise ValueError
     except (KeyError, ValueError, TypeError) as error:
         raise HTTPException(422, "Enter a repository URL and valid GitHub token.") from error
@@ -191,9 +208,12 @@ def connection_token(connection, repository):
     if settings is None:
         raise HTTPException(409, "The GitHub App is unavailable. Reconnect GitHub in Integrations.")
     installation = connection["installation_id"]
-    data = _api("POST", f"{API}/app/installations/{installation}/access_tokens",
-                _app_jwt(settings), json={"repository_ids": [connection["repository_id"]],
-                                         "permissions": {"actions": "write"}})
+    data = _api(
+        "POST",
+        f"{API}/app/installations/{installation}/access_tokens",
+        _app_jwt(settings),
+        json={"repository_ids": [connection["repository_id"]], "permissions": {"actions": "write"}},
+    )
     if not isinstance(data.get("token"), str) or not data["token"]:
         raise HTTPException(502, "GitHub did not issue an installation credential.")
     return data["token"]
@@ -203,31 +223,38 @@ def receipt_key(connection=None):
     if connection and "sealed_token" in connection:
         return _credential_key()
     settings = get_settings()
-    return (settings.perfagent_github_app_client_secret.get_secret_value()
-            or settings.perfagent_github_token.get_secret_value()).encode()
+    return (
+        settings.perfagent_github_app_client_secret.get_secret_value()
+        or settings.perfagent_github_token.get_secret_value()
+    ).encode()
 
 
 def _state_signature(value):
-    return hmac.new(receipt_key(), b"perfagent-github-connect:" + value.encode(),
-                    hashlib.sha256).hexdigest()
+    return hmac.new(receipt_key(), b"perfagent-github-connect:" + value.encode(), hashlib.sha256).hexdigest()
 
 
-@router.get("/api/projects/{project_id}/github-connection",
-             **doc("GET", "/api/projects/{project_id}/github-connection"))
+@router.get(
+    "/api/projects/{project_id}/github-connection", **doc("GET", "/api/projects/{project_id}/github-connection")
+)
 def connection_status(project_id: str):
     require_local_execution()
     saved = _project(project_id).get(CONNECTION)
     settings = _deployment()
-    return {"available": settings is not None,
-            "legacy": settings is None and bool(get_settings().perfagent_github_token.get_secret_value()),
-            "repository": saved["repository"] if saved else None,
-            "method": ("token" if "sealed_token" in saved else "app") if saved else None,
-            "install_url": f"https://github.com/apps/{settings.perfagent_github_app_slug}/installations/new"
-            if settings else None}
+    return {
+        "available": settings is not None,
+        "legacy": settings is None and bool(get_settings().perfagent_github_token.get_secret_value()),
+        "repository": saved["repository"] if saved else None,
+        "method": ("token" if "sealed_token" in saved else "app") if saved else None,
+        "install_url": f"https://github.com/apps/{settings.perfagent_github_app_slug}/installations/new"
+        if settings
+        else None,
+    }
 
 
-@router.get("/api/projects/{project_id}/github-connection/workflows",
-             **doc("GET", "/api/projects/{project_id}/github-connection/workflows"))
+@router.get(
+    "/api/projects/{project_id}/github-connection/workflows",
+    **doc("GET", "/api/projects/{project_id}/github-connection/workflows"),
+)
 def connection_workflows(project_id: str):
     require_local_execution()
     connection = _project(project_id).get(CONNECTION)
@@ -235,14 +262,19 @@ def connection_workflows(project_id: str):
         raise HTTPException(409, "Connect GitHub first.")
     repo = connection["repository"]
     token = connection_token(connection, repo)
-    result = _api("GET", f"{API}/repos/{repo}/actions/workflows", token,
-                  params={"per_page": 100})
-    return {"workflows": [{"name": row["name"], "file": row["path"].rsplit("/", 1)[-1]}
-                         for row in result.get("workflows", []) if row.get("state") == "active"]}
+    result = _api("GET", f"{API}/repos/{repo}/actions/workflows", token, params={"per_page": 100})
+    return {
+        "workflows": [
+            {"name": row["name"], "file": row["path"].rsplit("/", 1)[-1]}
+            for row in result.get("workflows", [])
+            if row.get("state") == "active"
+        ]
+    }
 
 
-@router.post("/api/projects/{project_id}/github-connection",
-             **doc("POST", "/api/projects/{project_id}/github-connection"))
+@router.post(
+    "/api/projects/{project_id}/github-connection", **doc("POST", "/api/projects/{project_id}/github-connection")
+)
 def start_connection(project_id: str, body: ConnectBody):
     require_local_execution()
     _project(project_id)
@@ -255,15 +287,26 @@ def start_connection(project_id: str, body: ConnectBody):
     nonce = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(48)
     payload = _b64(json.dumps([project_id, repository, nonce, verifier, int(time.time()) + 600]).encode())
-    query = urlencode({"client_id": settings.perfagent_github_app_client_id,
-                       "redirect_uri": settings.perfagent_github_app_callback, "state": nonce,
-                       "code_challenge": _b64(hashlib.sha256(verifier.encode()).digest()),
-                       "code_challenge_method": "S256"})
+    query = urlencode(
+        {
+            "client_id": settings.perfagent_github_app_client_id,
+            "redirect_uri": settings.perfagent_github_app_callback,
+            "state": nonce,
+            "code_challenge": _b64(hashlib.sha256(verifier.encode()).digest()),
+            "code_challenge_method": "S256",
+        }
+    )
     response = JSONResponse({"authorization_url": "https://github.com/login/oauth/authorize?" + query})
     response.headers["Cache-Control"] = "no-store"
-    response.set_cookie(COOKIE, payload + "." + _state_signature(payload), httponly=True, samesite="lax",
-                        secure=settings.perfagent_github_app_callback.startswith("https:"),
-                        path=CALLBACK, max_age=600)
+    response.set_cookie(
+        COOKIE,
+        payload + "." + _state_signature(payload),
+        httponly=True,
+        samesite="lax",
+        secure=settings.perfagent_github_app_callback.startswith("https:"),
+        path=CALLBACK,
+        max_age=600,
+    )
     return response
 
 
@@ -276,20 +319,29 @@ def finish_connection(request: Request, state: str = "", code: str = ""):
         if not settings or not payload or not hmac.compare_digest(signature, _state_signature(payload)):
             raise ValueError
         project_id, repository, nonce, verifier, expiry = json.loads(
-            base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+            base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
+        )
         if expiry < time.time() or not state.isascii() or not hmac.compare_digest(state, nonce):
             raise ValueError
     except (ValueError, TypeError) as error:
-        raise HTTPException(400, "This connection request expired or is invalid. Start again in Integrations.") from error
+        raise HTTPException(
+            400, "This connection request expired or is invalid. Start again in Integrations."
+        ) from error
     outcome = "connected"
     try:
         if not code:
             raise HTTPException(403, "GitHub authorization was cancelled.")
-        user = _api("POST", "https://github.com/login/oauth/access_token", data={
-            "client_id": settings.perfagent_github_app_client_id,
-            "client_secret": settings.perfagent_github_app_client_secret.get_secret_value(),
-            "code": code, "redirect_uri": settings.perfagent_github_app_callback, "code_verifier": verifier,
-        })
+        user = _api(
+            "POST",
+            "https://github.com/login/oauth/access_token",
+            data={
+                "client_id": settings.perfagent_github_app_client_id,
+                "client_secret": settings.perfagent_github_app_client_secret.get_secret_value(),
+                "code": code,
+                "redirect_uri": settings.perfagent_github_app_callback,
+                "code_verifier": verifier,
+            },
+        )
         token = user.get("access_token")
         if not isinstance(token, str) or not token:
             raise HTTPException(403, "GitHub authorization was unavailable.")
@@ -299,15 +351,17 @@ def finish_connection(request: Request, state: str = "", code: str = ""):
         installation = _api("GET", f"{API}/repos/{repository}/installation", _app_jwt(settings))
         if type(repo.get("id")) is not int or type(installation.get("id")) is not int:
             raise HTTPException(502, "GitHub did not return valid repository and installation IDs.")
-        connection = {"repository": repository, "repository_id": repo["id"],
-                      "installation_id": installation["id"]}
+        connection = {"repository": repository, "repository_id": repo["id"], "installation_id": installation["id"]}
         connection_token(connection, repository)
         _save_connection(project_id, connection)
     except HTTPException:
         outcome = "unavailable"
     callback = urlsplit(settings.perfagent_github_app_callback)
-    response = RedirectResponse(f"{callback.scheme}://{callback.netloc}/projects/{quote(project_id, safe='')}"
-                                f"/integrations?setup=github&connection={outcome}", status_code=303)
+    response = RedirectResponse(
+        f"{callback.scheme}://{callback.netloc}/projects/{quote(project_id, safe='')}"
+        f"/integrations?setup=github&connection={outcome}",
+        status_code=303,
+    )
     response.delete_cookie(COOKIE, path=CALLBACK)
     response.headers["Referrer-Policy"] = "no-referrer"
     return response
@@ -328,8 +382,9 @@ def _save_connection(project_id, connection):
         session.commit()
 
 
-@router.delete("/api/projects/{project_id}/github-connection",
-             **doc("DELETE", "/api/projects/{project_id}/github-connection"))
+@router.delete(
+    "/api/projects/{project_id}/github-connection", **doc("DELETE", "/api/projects/{project_id}/github-connection")
+)
 def disconnect(project_id: str):
     require_local_execution()
     with get_session() as session:

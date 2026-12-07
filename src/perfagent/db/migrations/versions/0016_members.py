@@ -24,7 +24,9 @@ def upgrade():
         op.create_table(
             "memberships",
             sa.Column("id", sa.String(length=32), primary_key=True),
-            sa.Column("org_id", sa.String(length=32), sa.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False),
+            sa.Column(
+                "org_id", sa.String(length=32), sa.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+            ),
             sa.Column("user_id", sa.String(length=32), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
             sa.Column("role", sa.String(length=20), nullable=False),
             sa.Column("created_at", sa.DateTime(), nullable=False),
@@ -36,7 +38,9 @@ def upgrade():
         op.create_table(
             "invitations",
             sa.Column("id", sa.String(length=32), primary_key=True),
-            sa.Column("org_id", sa.String(length=32), sa.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False),
+            sa.Column(
+                "org_id", sa.String(length=32), sa.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+            ),
             sa.Column("email", sa.String(length=255), nullable=False),
             sa.Column("role", sa.String(length=20), nullable=False),
             sa.Column("token_hash", sa.String(length=64), nullable=False, unique=True),

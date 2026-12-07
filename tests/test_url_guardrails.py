@@ -10,8 +10,8 @@ from perfagent.guardrails import redact, restore
 
 def test_url_host_masked_path_kept():
     r = redact("call https://api.stripe.com/v1/charges now")
-    assert "api.stripe.com" not in r.text      # host masked
-    assert "/v1/charges" in r.text             # path kept (AI needs it)
+    assert "api.stripe.com" not in r.text  # host masked
+    assert "/v1/charges" in r.text  # path kept (AI needs it)
     assert "<HOST_1>" in r.text
     # host is reversible -> restored in reports
     assert "api.stripe.com" in restore(r.text, r.mapping)
@@ -19,9 +19,9 @@ def test_url_host_masked_path_kept():
 
 def test_url_query_secret_stripped_one_way():
     r = redact("GET https://api.acme.com/pay?token=SECRET123&amount=50")
-    assert "SECRET123" not in r.text           # secret gone
-    assert "amount=50" in r.text               # non-secret query param kept
-    assert "api.acme.com" not in r.text        # host masked
+    assert "SECRET123" not in r.text  # secret gone
+    assert "amount=50" in r.text  # non-secret query param kept
+    assert "api.acme.com" not in r.text  # host masked
     # query secret is one-way: never restored
     assert "SECRET123" not in restore(r.text, r.mapping)
 

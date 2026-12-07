@@ -26,8 +26,12 @@ def gate_report(report: object, *, environment: str | None = None, release: str 
     if status == "blocked":
         return 1
     verdict = report.get("verdict")
-    if (status == "ready" and isinstance(verdict, dict) and verdict.get("overall_passed") is True
-            and (not external or execution.get("workload_version"))):
+    if (
+        status == "ready"
+        and isinstance(verdict, dict)
+        and verdict.get("overall_passed") is True
+        and (not external or execution.get("workload_version"))
+    ):
         return 0
     return 2
 

@@ -23,8 +23,7 @@ from tests.test_git_export import SECRET, _all_text, _model
 
 
 def _build(root, **kw):
-    args = dict(framework_name="fw", test_name="checkout", model=_model(), plan_id="a" * 32,
-                script_id="b" * 32)
+    args = dict(framework_name="fw", test_name="checkout", model=_model(), plan_id="a" * 32, script_id="b" * 32)
     args.update(kw)
     return build_framework(root, **args)
 
@@ -32,8 +31,15 @@ def _build(root, **kw):
 def test_layout_has_lib_config_and_validation(tmp_path):
     res = _build(tmp_path, model=_model(environment="staging"))
     fw = tmp_path / "fw"
-    for rel in ["lib/config.js", "lib/http.js", "lib/data.js", "config/dev.json", "config/staging.json",
-                "scripts/validate-tests.sh", "environments/staging.env"]:
+    for rel in [
+        "lib/config.js",
+        "lib/http.js",
+        "lib/data.js",
+        "config/dev.json",
+        "config/staging.json",
+        "scripts/validate-tests.sh",
+        "environments/staging.env",
+    ]:
         assert (fw / rel).is_file(), rel
         assert f"fw/{rel}" in res.files
     config = json.loads((fw / "config/dev.json").read_text())
@@ -59,7 +65,7 @@ def test_exported_script_uses_lib_config_and_keeps_secret_wiring(tmp_path):
 def test_single_file_script_is_unchanged_and_both_versions_are_recognised():
     model = _model()
     legacy, _, _ = render_export_script(model)
-    assert "lib/config.js" not in legacy            # downloads and local runs stay one file
+    assert "lib/config.js" not in legacy  # downloads and local runs stay one file
     wired, _, _, uses_config = render_framework_script(model)
     assert uses_config and wired != legacy
     assert export_script_variants(model) == [wired, legacy]
@@ -69,14 +75,13 @@ def test_single_file_script_is_unchanged_and_both_versions_are_recognised():
 def test_config_is_created_once_and_readme_is_regenerated(tmp_path):
     _build(tmp_path)
     config = tmp_path / "fw/config/dev.json"
-    config.write_text('{"budgets": {"errors": ["rate<0.5"]}}\n')        # team edits it
+    config.write_text('{"budgets": {"errors": ["rate<0.5"]}}\n')  # team edits it
     _build(tmp_path, test_name="browse")
     assert config.read_text() == '{"budgets": {"errors": ["rate<0.5"]}}\n'
     readme = (tmp_path / "fw/README.md").read_text()
     assert readme.startswith(README_MARKER)
-    assert "- `browse`" in readme and "- `checkout`" in readme        # list is current
-    for phrase in ("## Layout", "## Tiers", "run-tests.sh all dev smoke", "validate-tests.sh",
-                   "config/<env>.json"):
+    assert "- `browse`" in readme and "- `checkout`" in readme  # list is current
+    for phrase in ("## Layout", "## Tiers", "run-tests.sh all dev smoke", "validate-tests.sh", "config/<env>.json"):
         assert phrase in readme
 
 
@@ -109,7 +114,7 @@ def test_github_workflow_validates_before_running_and_keeps_inputs(tmp_path):
     assert validate < run
     assert job["steps"][validate]["run"] == 'sh scripts/validate-tests.sh "$TEST" "$PERF_ENV" "$PERF_TIER"'
     assert job["steps"][run]["run"] == 'sh scripts/run-tests.sh "$TEST" "$PERF_ENV" "$PERF_TIER"'
-    assert 'Path("lib").rglob' in text                                # identity covers lib/ and config/
+    assert 'Path("lib").rglob' in text  # identity covers lib/ and config/
 
 
 def test_azure_pipeline_validates_before_running_with_secrets(tmp_path):
@@ -146,6 +151,7 @@ def test_validate_script_is_valid_posix_sh(tmp_path):
 
 # ------------------------------------------------- real k6 (skipped when not installed)
 
+
 def _k6():
     from perfagent.runner.k6_binary import find_k6
 
@@ -157,16 +163,29 @@ def _k6():
 
 def _inspect(fw_dir, k6, **env):
     run_env = {"PATH": os.environ.get("PATH", ""), "PERF_HEADER_AUTHORIZATION": "fixture", **env}
-    proc = subprocess.run([k6, "inspect", "--include-system-env-vars", "tests/checkout/loadtest.js"],
-                          cwd=fw_dir, env=run_env, capture_output=True, text=True, timeout=60)
+    proc = subprocess.run(
+        [k6, "inspect", "--include-system-env-vars", "tests/checkout/loadtest.js"],
+        cwd=fw_dir,
+        env=run_env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     return proc.returncode, (json.loads(proc.stdout) if proc.returncode == 0 else proc.stderr)
 
 
 @pytest.mark.skipif(_k6() is None, reason="k6 is not installed")
 def test_k6_applies_tiers_and_config(tmp_path):
     k6 = _k6()
-    _build(tmp_path, model=_model(thresholds=[
-        {"metric": "p95_ms", "op": "<", "value": 800}, {"metric": "error_rate", "op": "<", "value": 0.05}]))
+    _build(
+        tmp_path,
+        model=_model(
+            thresholds=[
+                {"metric": "p95_ms", "op": "<", "value": 800},
+                {"metric": "error_rate", "op": "<", "value": 0.05},
+            ]
+        ),
+    )
     fw = tmp_path / "fw"
 
     code, load = _inspect(fw, k6)
@@ -179,7 +198,7 @@ def test_k6_applies_tiers_and_config(tmp_path):
     assert code == 0, smoke
     assert smoke["scenarios"]["browse"]["executor"] == "constant-vus"
     assert smoke["scenarios"]["browse"]["vus"] == 1 and smoke["scenarios"]["browse"]["duration"] == "30s"
-    assert set(smoke["thresholds"]) == {"errors"}                     # error budgets only
+    assert set(smoke["thresholds"]) == {"errors"}  # error budgets only
 
     config = fw / "config/dev.json"
     data = json.loads(config.read_text())
@@ -194,7 +213,7 @@ def test_k6_applies_tiers_and_config(tmp_path):
     code, error = _inspect(fw, k6, PERF_TIER="bogus")
     assert code != 0 and "Unknown PERF_TIER" in error
 
-    config.unlink()                                                    # no config: the plan applies
+    config.unlink()  # no config: the plan applies
     code, plain = _inspect(fw, k6)
     assert code == 0 and plain["scenarios"]["browse"]["stages"][0]["target"] == 10
 
@@ -205,10 +224,17 @@ def test_validate_script_runs_k6_inspect(tmp_path):
     _build(tmp_path)
     fw = tmp_path / "fw"
     env = {"PATH": os.path.dirname(k6) + os.pathsep + os.environ.get("PATH", "")}
-    ok = subprocess.run(["sh", "scripts/validate-tests.sh", "all", "dev", "smoke"], cwd=fw, capture_output=True,
-                        text=True, timeout=120, env={**env, "PERF_HEADER_AUTHORIZATION": "fixture"})
+    ok = subprocess.run(
+        ["sh", "scripts/validate-tests.sh", "all", "dev", "smoke"],
+        cwd=fw,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={**env, "PERF_HEADER_AUTHORIZATION": "fixture"},
+    )
     assert ok.returncode == 0, ok.stdout + ok.stderr
     assert "VALID    checkout (environment: dev, tier: smoke)" in ok.stdout
-    missing = subprocess.run(["sh", "scripts/validate-tests.sh", "all", "dev"], cwd=fw, capture_output=True,
-                             text=True, timeout=120, env=env)
+    missing = subprocess.run(
+        ["sh", "scripts/validate-tests.sh", "all", "dev"], cwd=fw, capture_output=True, text=True, timeout=120, env=env
+    )
     assert missing.returncode == 1 and "INVALID  checkout" in missing.stdout

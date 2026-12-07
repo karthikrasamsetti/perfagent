@@ -16,8 +16,8 @@ from starlette.concurrency import run_in_threadpool
 
 from perfagent.api.access import require_local_execution
 from perfagent.api.docs import doc
-from perfagent.api.github_connection import CONNECTION, _deployment, connection_token, receipt_key
 from perfagent.api.external_runs import record_dispatch, update_run
+from perfagent.api.github_connection import CONNECTION, _deployment, connection_token, receipt_key
 from perfagent.api.github_prelaunch import inspect_workload
 from perfagent.api.projects import _import_ci_result
 from perfagent.api.provider_errors import UpstreamError, rate_limited, retry_after
@@ -96,8 +96,10 @@ def _validate_configuration(configured: dict) -> dict:
     for name in ("script_path", "environment_path"):
         path = configured.get(name)
         if path:
-            if len(path) > 500 or any(segment in {"", ".", ".."} or not re.fullmatch(r"[A-Za-z0-9_.-]+", segment)
-                                      for segment in path.split("/")):
+            if len(path) > 500 or any(
+                segment in {"", ".", ".."} or not re.fullmatch(r"[A-Za-z0-9_.-]+", segment)
+                for segment in path.split("/")
+            ):
                 raise HTTPException(422, "Use repository-relative script and environment paths with simple file names.")
             result[name] = path
     artifact = configured.get("artifact") or _default_artifact(configured["workflow"])
@@ -109,21 +111,39 @@ def _validate_configuration(configured: dict) -> dict:
 def _github_request(method: str, path: str, *, allowed=(200, 204), token=None, **kwargs) -> httpx.Response:
     token = token or get_settings().perfagent_github_token.get_secret_value()
     try:
-        response = httpx.request(method, "https://api.github.com/repos/" + path, timeout=10,
-                                 headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
-                                          "X-GitHub-Api-Version": "2026-03-10"}, **kwargs)
+        response = httpx.request(
+            method,
+            "https://api.github.com/repos/" + path,
+            timeout=10,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2026-03-10",
+            },
+            **kwargs,
+        )
     except httpx.RequestError as error:
-        raise UpstreamError(502, "GitHub could not be reached. Check Actions before retrying a dispatch.",
-                            upstream=None) from error
+        raise UpstreamError(
+            502, "GitHub could not be reached. Check Actions before retrying a dispatch.", upstream=None
+        ) from error
     if response.status_code not in allowed:
         code = response.status_code
         if code == 404:
-            raise UpstreamError(404, "GitHub could not find this repository, workflow, run, or artifact, or access is unavailable.",
-                                upstream=404)
+            raise UpstreamError(
+                404,
+                "GitHub could not find this repository, workflow, run, or artifact, or access is unavailable.",
+                upstream=404,
+            )
         if rate_limited(response):
-            raise UpstreamError(502, "GitHub rate limited PerfAgent. Wait before retrying.",
-                                upstream=429, retry_after=retry_after(response))
-        raise UpstreamError(502, f"GitHub returned HTTP {code}. Check the workflow and token permissions.", upstream=code)
+            raise UpstreamError(
+                502,
+                "GitHub rate limited PerfAgent. Wait before retrying.",
+                upstream=429,
+                retry_after=retry_after(response),
+            )
+        raise UpstreamError(
+            502, f"GitHub returned HTTP {code}. Check the workflow and token permissions.", upstream=code
+        )
     return response
 
 
@@ -133,9 +153,12 @@ def _verify_workflow(config: dict, token=None) -> None:
         response = _github_request("GET", f"{repo}/actions/workflows/{workflow}", allowed=(200,), token=token)
     except HTTPException as error:
         if error.status_code == 404:
-            raise HTTPException(404, f'GitHub could not find workflow "{config["workflow"]}" in '
-                                f'{repo}. Select a listed workflow, check .github/workflows on the '
-                                'default branch, or verify that the connection can read Actions.') from error
+            raise HTTPException(
+                404,
+                f'GitHub could not find workflow "{config["workflow"]}" in '
+                f"{repo}. Select a listed workflow, check .github/workflows on the "
+                "default branch, or verify that the connection can read Actions.",
+            ) from error
         raise
     try:
         if response.json().get("state") != "active":
@@ -144,9 +167,10 @@ def _verify_workflow(config: dict, token=None) -> None:
         raise HTTPException(502, "GitHub returned invalid workflow details.") from error
 
 
-
-@router.put("/api/projects/{project_id}/github-workflows/{plan_id}",
-            **doc("PUT", "/api/projects/{project_id}/github-workflows/{plan_id}"))
+@router.put(
+    "/api/projects/{project_id}/github-workflows/{plan_id}",
+    **doc("PUT", "/api/projects/{project_id}/github-workflows/{plan_id}"),
+)
 def save_github_workflow(project_id: str, plan_id: str, body: WorkflowConnection):
     require_local_execution()
     config = _validate_configuration({key: value.strip() for key, value in body.model_dump().items()})
@@ -191,7 +215,9 @@ def github_execution_option(plan_id: str):
     return {"configuration": config}
 
 
-@router.get("/api/plans/{plan_id}/github-actions/prelaunch", **doc("GET", "/api/plans/{plan_id}/github-actions/prelaunch"))
+@router.get(
+    "/api/plans/{plan_id}/github-actions/prelaunch", **doc("GET", "/api/plans/{plan_id}/github-actions/prelaunch")
+)
 def github_prelaunch(plan_id: str, script_id: str | None = None):
     configured = _configuration(plan_id)
     if not configured:
@@ -206,7 +232,10 @@ def dispatch_github_run(plan_id: str, body: LaunchBody):
     if configured is None:
         raise HTTPException(409, "GitHub Actions is not configured for this test.")
     config, connection = configured
-    if body.expected_mapping and hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest() != body.expected_mapping:
+    if (
+        body.expected_mapping
+        and hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest() != body.expected_mapping
+    ):
         raise HTTPException(409, "The reviewed workflow mapping changed.")
     checked = inspect_workload(plan_id, config, _token(config, connection), _github_request, script_id=body.script_id)
     if body.expected_commit and checked["commit"] != body.expected_commit:
@@ -224,14 +253,27 @@ def dispatch_github_run(plan_id: str, body: LaunchBody):
         inputs["commit"] = tracked["pinned_commit"] = checked["commit"]
     tracking_id = record_dispatch(plan_id, tracked, body.release.strip())
     try:
-        response = _github_request("POST", f"{repo}/actions/workflows/{workflow}/dispatches",
-                                   json={"ref": config["ref"], "inputs": inputs}, token=_token(config, connection))
+        response = _github_request(
+            "POST",
+            f"{repo}/actions/workflows/{workflow}/dispatches",
+            json={"ref": config["ref"], "inputs": inputs},
+            token=_token(config, connection),
+        )
     except HTTPException as exc:
         update_run(tracking_id, phase="dispatch_error", detail=str(exc.detail)[:500])
         raise
     if response.status_code == 204:
-        update_run(tracking_id, phase="accepted", detail="GitHub accepted dispatch without returning a run ID. Open Actions to inspect it.")
-        return {"tracking_id": tracking_id, "run_id": None, "url": f"https://github.com/{repo}/actions", "status": "accepted"}
+        update_run(
+            tracking_id,
+            phase="accepted",
+            detail="GitHub accepted dispatch without returning a run ID. Open Actions to inspect it.",
+        )
+        return {
+            "tracking_id": tracking_id,
+            "run_id": None,
+            "url": f"https://github.com/{repo}/actions",
+            "status": "accepted",
+        }
     try:
         run_id = response.json()["workflow_run_id"]
         if type(run_id) is not int or run_id <= 0:
@@ -241,11 +283,18 @@ def dispatch_github_run(plan_id: str, body: LaunchBody):
         update_run(tracking_id, phase="dispatch_error", detail=message)
         raise HTTPException(502, message) from error
     update_run(tracking_id, provider_run=str(run_id), phase="queued", detail="", next_check=time.time())
-    return {"tracking_id": tracking_id, "run_id": run_id, "url": f"https://github.com/{repo}/actions/runs/{run_id}", "status": "queued",
-            "receipt": _receipt(plan_id, run_id, config, body.release.strip(), connection)}
+    return {
+        "tracking_id": tracking_id,
+        "run_id": run_id,
+        "url": f"https://github.com/{repo}/actions/runs/{run_id}",
+        "status": "queued",
+        "receipt": _receipt(plan_id, run_id, config, body.release.strip(), connection),
+    }
 
 
-@router.get("/api/plans/{plan_id}/github-actions/{run_id}", **doc("GET", "/api/plans/{plan_id}/github-actions/{run_id}"))
+@router.get(
+    "/api/plans/{plan_id}/github-actions/{run_id}", **doc("GET", "/api/plans/{plan_id}/github-actions/{run_id}")
+)
 def github_run_status(plan_id: str, run_id: int):
     configured = _configuration(plan_id)
     if configured is None or run_id <= 0:
@@ -266,9 +315,13 @@ def _run_status(config, connection, run_id):
             not workflow.isdecimal() and (payload.get("path", "").split("@", 1)[0] != f".github/workflows/{workflow}")
         ):
             raise HTTPException(404, "GitHub workflow run not found.")
-        return {"run_id": run_id, "url": f"https://github.com/{repo}/actions/runs/{run_id}",
-                "status": payload["status"], "conclusion": payload.get("conclusion"),
-                "commit": payload.get("head_sha")}
+        return {
+            "run_id": run_id,
+            "url": f"https://github.com/{repo}/actions/runs/{run_id}",
+            "status": payload["status"],
+            "conclusion": payload.get("conclusion"),
+            "commit": payload.get("head_sha"),
+        }
     except (KeyError, AttributeError, TypeError, ValueError) as error:
         raise HTTPException(502, "GitHub returned an unreadable run status.") from error
 
@@ -292,8 +345,13 @@ def _download_summary(repo: str, artifact_id: int, filename: str, token=None) ->
     except ValueError as error:
         raise HTTPException(502, "GitHub returned an invalid artifact download address.") from error
     hostname = parsed.hostname or ""
-    if (parsed.scheme != "https" or parsed.username or parsed.password or port not in (None, 443)
-            or not hostname.endswith((".actions.githubusercontent.com", ".blob.core.windows.net"))):
+    if (
+        parsed.scheme != "https"
+        or parsed.username
+        or parsed.password
+        or port not in (None, 443)
+        or not hostname.endswith((".actions.githubusercontent.com", ".blob.core.windows.net"))
+    ):
         raise HTTPException(502, "GitHub returned an unsupported artifact download address.")
     archive = io.BytesIO()
     try:
@@ -319,13 +377,19 @@ def _download_summary(repo: str, artifact_id: int, filename: str, token=None) ->
                     pass
             return zipped.read(entries[0]), workload
     except httpx.HTTPError as error:
-        raise UpstreamError(502, "The GitHub artifact could not be downloaded or read.",
-                            upstream=getattr(getattr(error, "response", None), "status_code", None)) from error
+        raise UpstreamError(
+            502,
+            "The GitHub artifact could not be downloaded or read.",
+            upstream=getattr(getattr(error, "response", None), "status_code", None),
+        ) from error
     except (zipfile.BadZipFile, RuntimeError, NotImplementedError) as error:
         raise HTTPException(502, "The GitHub artifact could not be downloaded or read.") from error
 
 
-@router.post("/api/plans/{plan_id}/github-actions/{run_id}/import", **doc("POST", "/api/plans/{plan_id}/github-actions/{run_id}/import"))
+@router.post(
+    "/api/plans/{plan_id}/github-actions/{run_id}/import",
+    **doc("POST", "/api/plans/{plan_id}/github-actions/{run_id}/import"),
+)
 async def import_github_run(plan_id: str, run_id: int, body: ImportBody):
     configured = _configuration(plan_id)
     if configured is None:
@@ -351,11 +415,17 @@ async def _import_run(plan_id, run_id, config, connection, release, status):
 
     def matching_artifacts(name: str):
         response = _github_request(
-            "GET", artifact_path, allowed=(200,), token=token,
+            "GET",
+            artifact_path,
+            allowed=(200,),
+            token=token,
             params={"name": name, "per_page": 100},
         )
-        return [artifact for artifact in response.json()["artifacts"]
-                if artifact["name"] == name and not artifact["expired"]]
+        return [
+            artifact
+            for artifact in response.json()["artifacts"]
+            if artifact["name"] == name and not artifact["expired"]
+        ]
 
     try:
         candidates = await run_in_threadpool(matching_artifacts, configured_name)
@@ -369,7 +439,8 @@ async def _import_run(plan_id, run_id, config, connection, release, status):
         if default_name and default_name != configured_name:
             expected += f' or "{default_name}"'
         raise HTTPException(
-            422, (f"GitHub reported {interrupted}. " if interrupted else "")
+            422,
+            (f"GitHub reported {interrupted}. " if interrupted else "")
             + f"No unique, unexpired artifact named {expected} was found. Check the GitHub run.",
         ) from error
     with get_session() as session:
@@ -389,7 +460,15 @@ async def _import_run(plan_id, run_id, config, connection, release, status):
         and workload["commit"] in {status.get("commit"), config.get("pinned_commit")} - {None}
     ):
         workload = None
-    result = await _import_ci_result(project_id, UploadFile(io.BytesIO(raw), filename=filename), plan_id,
-                                     config["target"], config["environment"],
-                                     release or f"GitHub run {run_id}", status["url"], workload=workload, interrupted=interrupted)
+    result = await _import_ci_result(
+        project_id,
+        UploadFile(io.BytesIO(raw), filename=filename),
+        plan_id,
+        config["target"],
+        config["environment"],
+        release or f"GitHub run {run_id}",
+        status["url"],
+        workload=workload,
+        interrupted=interrupted,
+    )
     return {**result, "project_id": project_id, "commit": workload["commit"] if workload else None}

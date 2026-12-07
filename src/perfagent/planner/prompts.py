@@ -78,7 +78,8 @@ Return only the structured LoadModel. Do not add commentary.
 def evidence_lines(endpoint: EndpointSpec) -> list[str]:
     """Plain-text evidence for one endpoint (field names and counts only, never values)."""
     origin = {"openapi": "OpenAPI spec", "postman": "Postman collection", "har": "recording"}.get(
-        endpoint.evidence_source or "", "import")
+        endpoint.evidence_source or "", "import"
+    )
     out = []
     if endpoint.expected_statuses:
         out.append(f"expects status {', '.join(map(str, endpoint.expected_statuses))} ({origin})")
@@ -88,8 +89,10 @@ def evidence_lines(endpoint: EndpointSpec) -> list[str]:
         out.append(f"seen {endpoint.call_count} time{'s' if endpoint.call_count != 1 else ''} in the {origin}")
     for link in endpoint.correlations or []:
         where = f"{link.used_in} {link.field}".strip()
-        out.append(f"sends ${{{link.var}}} in {where} from {link.from_method.value} {link.from_path} "
-                   f"response {'header' if link.source == 'header' else 'field'} {link.source_path}")
+        out.append(
+            f"sends ${{{link.var}}} in {where} from {link.from_method.value} {link.from_path} "
+            f"response {'header' if link.source == 'header' else 'field'} {link.source_path}"
+        )
     return out
 
 
@@ -97,11 +100,12 @@ def build_user_prompt(request: PlanRequest) -> str:
     lines: list[str] = []
     lines.append(f"Target base URL: {request.target_base_url}")
     lines.append(f"Goal: {request.goal}")
-    lines.append(f"Guard rails: max_users={request.max_users}, "
-                 f"duration_seconds={request.duration_seconds}")
+    lines.append(f"Guard rails: max_users={request.max_users}, duration_seconds={request.duration_seconds}")
     if request.target_request_rate is not None:
-        lines.append(f"Schedule {request.target_request_rate} HTTP requests per second. "
-                     "Use one journey with all supplied endpoints in the supplied order.")
+        lines.append(
+            f"Schedule {request.target_request_rate} HTTP requests per second. "
+            "Use one journey with all supplied endpoints in the supplied order."
+        )
     elif request.target_iteration_rate is not None:
         lines.append(f"Schedule {request.target_iteration_rate} journey starts per second in total.")
     lines.append("")

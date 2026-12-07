@@ -53,7 +53,7 @@ def test_groups_are_described_and_all_used(schema):
     used = {op["tags"][0] for _, _, op in _operations(schema)}
     declared = [t["name"] for t in schema["tags"]]
     assert declared == [t["name"] for t in docs.TAGS]
-    assert used == set(declared)                      # no empty group, no unknown group
+    assert used == set(declared)  # no empty group, no unknown group
     assert all(len(t["description"]) > 20 for t in schema["tags"])
 
 
@@ -79,20 +79,32 @@ def test_access_levels_match_what_the_endpoint_does(schema):
     assert ops[("POST", "/api/jenkins/trigger")]["x-access"] == "integrate"
     assert ops[("GET", "/api/health")]["x-access"] == "read"
     # every DELETE and every plan/script-creating call changes stored data
-    for key in [("DELETE", "/api/sla/{sla_id}"), ("POST", "/api/plan"),
-                ("POST", "/api/plan/{plan_id}/generate"), ("POST", "/api/data")]:
+    for key in [
+        ("DELETE", "/api/sla/{sla_id}"),
+        ("POST", "/api/plan"),
+        ("POST", "/api/plan/{plan_id}/generate"),
+        ("POST", "/api/data"),
+    ]:
         assert ops[key]["x-access"] == "write", key
 
 
 def test_ai_endpoints_are_flagged(schema):
     ops = {(m, p): op for m, p, op in _operations(schema)}
-    for key in [("POST", "/api/plan"), ("POST", "/api/dynamize"),
-                ("POST", "/api/suggest-checks"), ("POST", "/api/chat/sessions"),
-                ("POST", "/api/chat/sessions/{session_id}/messages")]:
+    for key in [
+        ("POST", "/api/plan"),
+        ("POST", "/api/dynamize"),
+        ("POST", "/api/suggest-checks"),
+        ("POST", "/api/chat/sessions"),
+        ("POST", "/api/chat/sessions/{session_id}/messages"),
+    ]:
         assert ops[key]["x-uses-ai"] is True and "Uses AI" in ops[key]["description"], key
-    for key in [("POST", "/api/request-preview"), ("POST", "/api/load-profile"),
-                ("POST", "/api/plan/{plan_id}/generate"), ("POST", "/api/preflight"),
-                ("POST", "/api/scripts/{script_id}/run")]:
+    for key in [
+        ("POST", "/api/request-preview"),
+        ("POST", "/api/load-profile"),
+        ("POST", "/api/plan/{plan_id}/generate"),
+        ("POST", "/api/preflight"),
+        ("POST", "/api/scripts/{script_id}/run"),
+    ]:
         assert ops[key]["x-uses-ai"] is False, key
 
 
@@ -100,4 +112,4 @@ def test_api_metadata(schema):
     assert schema["info"]["title"] == docs.API_TITLE
     assert schema["info"]["version"] == __version__ != "0.1.0"
     assert "Access levels" in schema["info"]["description"]
-    assert "/" not in schema["paths"]                 # the UI page is not an API endpoint
+    assert "/" not in schema["paths"]  # the UI page is not an API endpoint

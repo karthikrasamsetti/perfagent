@@ -51,15 +51,17 @@ def client(tmp_path, monkeypatch):
     from perfagent.db import models as dbmodels
 
     dbmodels._engine = None  # reset cached engine
-    db_url = f"sqlite:///{tmp_path/'test.db'}"
+    db_url = f"sqlite:///{tmp_path / 'test.db'}"
     monkeypatch.setattr(dbmodels, "get_engine", lambda *_a, **_k: _make_engine(db_url))
 
     # Import the app fresh and stub the provider factory.
     from perfagent.api import app as appmod
+
     importlib.reload(appmod)
     monkeypatch.setattr(appmod, "build_provider", lambda *_a, **_k: FakeProvider())
 
     from fastapi.testclient import TestClient
+
     return TestClient(appmod.app)
 
 
@@ -67,6 +69,7 @@ def _make_engine(db_url):
     from sqlalchemy import create_engine
 
     from perfagent.db.models import Base
+
     eng = create_engine(db_url)
     Base.metadata.create_all(eng)
     return eng
@@ -144,6 +147,7 @@ def test_unknown_tool_rejected(client):
 
 def test_smoke_plan_falls_back_when_ai_cannot_validate(client, monkeypatch):
     from instructor.core.exceptions import InstructorRetryException
+
     from perfagent.api import app as appmod
 
     class UnusableProvider(FakeProvider):
@@ -151,13 +155,19 @@ def test_smoke_plan_falls_back_when_ai_cannot_validate(client, monkeypatch):
             raise InstructorRetryException("Invalid provider draft", n_attempts=3, total_usage=None)
 
     monkeypatch.setattr(appmod, "build_provider", UnusableProvider)
-    response = client.post("/api/plan", json={
-        "target_base_url": "http://127.0.0.1:8010", "goal": "Smoke test", "test_intent": "smoke",
-        "max_users": 1, "duration_seconds": 10,
-        "success_criteria": ["No errors", "p95 under 2000 ms"],
-        "thresholds": [{"metric": "p95_ms", "op": "<=", "value": 2000}],
-        "endpoints": [{"method": "GET", "path": "/health"}],
-    })
+    response = client.post(
+        "/api/plan",
+        json={
+            "target_base_url": "http://127.0.0.1:8010",
+            "goal": "Smoke test",
+            "test_intent": "smoke",
+            "max_users": 1,
+            "duration_seconds": 10,
+            "success_criteria": ["No errors", "p95 under 2000 ms"],
+            "thresholds": [{"metric": "p95_ms", "op": "<=", "value": 2000}],
+            "endpoints": [{"method": "GET", "path": "/health"}],
+        },
+    )
     assert response.is_success, response.text
     draft = response.json()
     assert draft["drafted_by"] == "rules" and draft["ai_draft"] is None
@@ -183,13 +193,19 @@ def _guided_design():
         "independent_files": True,
         "expected_status": 201,
         "response_field": "order.id",
-        "rate": 5, "ramp_up": 2, "hold": 5, "ramp_down": 3, "users": 5,
-        "p95_ms": 500, "error_percent": 1,
+        "rate": 5,
+        "ramp_up": 2,
+        "hold": 5,
+        "ramp_down": 3,
+        "users": 5,
+        "p95_ms": 500,
+        "error_percent": 1,
     }
 
 
 def test_guided_post_keeps_review_and_approved_script_on_the_same_data(client):
     import json
+
     from perfagent.db import get_session
     from perfagent.db.models import ScriptSnapshotRow
 
@@ -217,6 +233,7 @@ def test_guided_post_keeps_review_and_approved_script_on_the_same_data(client):
     assert preview.status_code == 200, preview.text
     assert "branch-one" not in preview.text and "Pune" not in preview.text
     import re
+
     body = preview.json()["steps"][0]["requests"][0]["body"]
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", body["requested_at"])
     assert client.post(f"/api/plan/{plan_id}/generate", json={"tool": "k6", "load_model": stale}).status_code == 409
@@ -227,8 +244,10 @@ def test_guided_post_keeps_review_and_approved_script_on_the_same_data(client):
     with get_session() as session:
         rows = json.loads(session.get(ScriptSnapshotRow, result.json()["script_id"]).data_content)
     assert {(row["guided_value_1"], row["guided_value_2"], row["guided_value_3"]) for row in rows} == {
-        ("branch-one", "Pune", "001"), ("branch-one", "Bengaluru", "002"),
-        ("branch-two", "Pune", "001"), ("branch-two", "Bengaluru", "002"),
+        ("branch-one", "Pune", "001"),
+        ("branch-one", "Bengaluru", "002"),
+        ("branch-two", "Pune", "001"),
+        ("branch-two", "Bengaluru", "002"),
     }
     updated = client.post(url, data={**form, "draft_id": plan_id, "base_revision": plan["guided_post_revision"]})
     assert updated.status_code == 200 and updated.json()["plan_id"] == plan_id
@@ -236,27 +255,38 @@ def test_guided_post_keeps_review_and_approved_script_on_the_same_data(client):
     assert saved["approval_pending"]
     assert saved["describe"]["files"]["file_b"]["fields"] == ["city", "code"]
     assert [item["script_id"] for item in saved["scripts"]] == [result.json()["script_id"]]
-    assert client.post(url, data={**form, "draft_id": plan_id, "base_revision": plan["guided_post_revision"]}).status_code == 409
+    assert (
+        client.post(url, data={**form, "draft_id": plan_id, "base_revision": plan["guided_post_revision"]}).status_code
+        == 409
+    )
     second = client.post(f"/api/plan/{plan_id}/generate", json={"tool": "k6"})
     assert second.status_code == 200 and second.json()["script_id"] != result.json()["script_id"]
     saved = client.get(f"/api/plans/{plan_id}").json()
     assert not saved["approval_pending"] and len(saved["scripts"]) == 2
 
 
-@pytest.mark.parametrize("overrides,expected", [
-    ({"independent_files": False}, "Confirm the files are independent"),
-    ({"target": "https://secret@localhost"}, "without credentials"),
-    ({"path": "//other.example"}, "endpoint path"),
-    ({"body": {"field": "${randomFrom(a,b)}"}, "bindings": []}, "source picker"),
-])
+@pytest.mark.parametrize(
+    "overrides,expected",
+    [
+        ({"independent_files": False}, "Confirm the files are independent"),
+        ({"target": "https://secret@localhost"}, "without credentials"),
+        ({"path": "//other.example"}, "endpoint path"),
+        ({"body": {"field": "${randomFrom(a,b)}"}, "bindings": []}, "source picker"),
+    ],
+)
 def test_guided_post_rejects_invalid_inputs(client, overrides, expected):
     import json
 
     project = client.post("/api/projects", json={"name": "Guided practice"}).json()
     url = f"/api/projects/{project['project_id']}/guided-post"
-    response = client.post(url, data={
-        "test_name": "Unsafe draft", "design": json.dumps(_guided_design() | overrides),
-    }, files={"file_a": ("branches.csv", b"code\na"), "file_b": ("destinations.csv", b"city,code\nPune,001")})
+    response = client.post(
+        url,
+        data={
+            "test_name": "Unsafe draft",
+            "design": json.dumps(_guided_design() | overrides),
+        },
+        files={"file_a": ("branches.csv", b"code\na"), "file_b": ("destinations.csv", b"city,code\nPune,001")},
+    )
     assert response.status_code == 422
     assert expected in response.json()["detail"]
 
@@ -301,20 +331,29 @@ def test_guided_post_real_k6_reports_business_checks(client, monkeypatch, omit_o
             target_url = f"http://127.0.0.1:{server.server_port}"
             project = client.post("/api/projects", json={"name": "Local POST fixture", "target_url": target_url}).json()
             design = _guided_design() | {"target": target_url}
-            draft = client.post(f"/api/projects/{project['project_id']}/guided-post", data={
-                "test_name": "Local POST evidence", "design": json.dumps(design),
-            }, files={
-                "file_a": ("branches.csv", b"code\nalpha\nbeta"),
-                "file_b": ("destinations.csv", b"city,code\nPune,001\nBengaluru,002"),
-            })
+            draft = client.post(
+                f"/api/projects/{project['project_id']}/guided-post",
+                data={
+                    "test_name": "Local POST evidence",
+                    "design": json.dumps(design),
+                },
+                files={
+                    "file_a": ("branches.csv", b"code\nalpha\nbeta"),
+                    "file_b": ("destinations.csv", b"city,code\nPune,001\nBengaluru,002"),
+                },
+            )
             assert draft.status_code == 200, draft.text
             plan_id = draft.json()["plan_id"]
             generated = client.post(f"/api/plan/{plan_id}/generate", json={"tool": "k6"})
             assert generated.status_code == 200, generated.text
             assert bodies == []
-            sample = client.post(f"/api/projects/{project['project_id']}/describe/sample", data={
-                "confirmed": True, "design": json.dumps(design | {"bindings": []}),
-            })
+            sample = client.post(
+                f"/api/projects/{project['project_id']}/describe/sample",
+                data={
+                    "confirmed": True,
+                    "design": json.dumps(design | {"bindings": []}),
+                },
+            )
             assert sample.status_code == 200 and sample.json()["response_fields"] == ["order.id"]
             assert len(bodies) == 1
             bodies.clear()
@@ -326,18 +365,21 @@ def test_guided_post_real_k6_reports_business_checks(client, monkeypatch, omit_o
                 status = client.get(f"/api/runs/{run_id}").json()["status"]
                 if status in {"finished", "error", "stopped"}:
                     break
-                sleep(.2)
+                sleep(0.2)
             else:
                 client.post(f"/api/runs/{run_id}/stop")
                 pytest.fail("Guided POST k6 run did not finish.")
             report = client.get(f"/api/runs/{run_id}/report").json()
             assert status == "finished", report
             assert len(bodies) > 2
-            assert all((request["destination"]["city"], request["destination"]["zip"]) in {
-                ("Pune", "001"), ("Bengaluru", "002")
-            } for request in bodies)
-            assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", request["requested_at"])
-                       for request in bodies)
+            assert all(
+                (request["destination"]["city"], request["destination"]["zip"])
+                in {("Pune", "001"), ("Bengaluru", "002")}
+                for request in bodies
+            )
+            assert all(
+                re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", request["requested_at"]) for request in bodies
+            )
             assert report["verdict"]["overall_passed"] is not omit_order_id
             business_check = next(check for check in report["snapshot"]["checks"] if "order.id" in check["name"])
             assert (business_check["failed"] > 0) is omit_order_id
@@ -366,7 +408,9 @@ def test_guided_post_ai_suggestions_are_redacted_and_do_not_create_a_plan(client
             return response_model(rate=50, question="How many seconds should the workload hold?")
 
     monkeypatch.setattr(appmod, "build_provider", lambda: GuardedProvider(NotesProvider()))
-    response = client.post("/api/guided-post/notes", json={"notes": "Reach 50 requests/s. Contact user@practice.example."})
+    response = client.post(
+        "/api/guided-post/notes", json={"notes": "Reach 50 requests/s. Contact user@practice.example."}
+    )
     assert response.status_code == 200, response.text
     assert response.json()["rate"] == 50
     assert response.json()["hold"] is None
@@ -374,13 +418,16 @@ def test_guided_post_ai_suggestions_are_redacted_and_do_not_create_a_plan(client
         assert session.query(PlanRow).count() == 0
 
 
-@pytest.mark.parametrize("notes,rate,status,field", [
-    ("Reach 50 requests/s. Expect HTTP 201 and order.id.", 50, 201, "order.id"),
-    ("Reach 50 users or 50 journeys/s. Check order.id.", None, None, "order.id"),
-    ("Reach 25–50 req/s. Expect status 202 and order.id.", None, None, "order.id"),
-    ("Reach 50 req/s normally and 75 req/s at peak. Expect status 201 or 202.", None, None, None),
-    ("Reach 75 req/s. Expect HTTP status 201 and order.id.value.", None, 201, None),
-])
+@pytest.mark.parametrize(
+    "notes,rate,status,field",
+    [
+        ("Reach 50 requests/s. Expect HTTP 201 and order.id.", 50, 201, "order.id"),
+        ("Reach 50 users or 50 journeys/s. Check order.id.", None, None, "order.id"),
+        ("Reach 25–50 req/s. Expect status 202 and order.id.", None, None, "order.id"),
+        ("Reach 50 req/s normally and 75 req/s at peak. Expect status 201 or 202.", None, None, None),
+        ("Reach 75 req/s. Expect HTTP status 201 and order.id.value.", None, 201, None),
+    ],
+)
 def test_guided_notes_ground_throughput_and_checks(client, monkeypatch, notes, rate, status, field):
     from perfagent.api import app as appmod
 
@@ -400,20 +447,35 @@ def test_guided_notes_ground_throughput_and_checks(client, monkeypatch, notes, r
 def test_describe_import_reads_curl_and_openapi_without_retaining_credentials(client):
     import json
 
-    imported = client.post("/api/describe/import", files={
-        "file": ("request.curl", b"""curl http://127.0.0.1:8010/auth/signup --json '{"name":"Practice","password":"test-only-password"}'"""),
-    })
+    imported = client.post(
+        "/api/describe/import",
+        files={
+            "file": (
+                "request.curl",
+                b"""curl http://127.0.0.1:8010/auth/signup --json '{"name":"Practice","password":"test-only-password"}'""",
+            ),
+        },
+    )
     assert imported.status_code == 200, imported.text
     assert imported.json()["target"] == "http://127.0.0.1:8010"
     request = imported.json()["requests"][0]
     assert request["method"] == "POST" and request["path"] == "/auth/signup"
     assert request["body_redacted"] and "test-only-password" not in imported.text
-    denied = client.post("/api/describe/import", files={"file": (
-        "request.curl", b"curl http://127.0.0.1:8010/me -H 'Authorization: Bearer secret-value'",
-    )})
+    denied = client.post(
+        "/api/describe/import",
+        files={
+            "file": (
+                "request.curl",
+                b"curl http://127.0.0.1:8010/me -H 'Authorization: Bearer secret-value'",
+            )
+        },
+    )
     assert denied.status_code == 422 and "secret-value" not in denied.text
-    spec = {"openapi": "3.1.0", "servers": [{"url": "http://127.0.0.1:8010/v1"}],
-            "paths": {"/health": {"get": {"responses": {"200": {"description": "OK"}}}}}}
+    spec = {
+        "openapi": "3.1.0",
+        "servers": [{"url": "http://127.0.0.1:8010/v1"}],
+        "paths": {"/health": {"get": {"responses": {"200": {"description": "OK"}}}}},
+    }
     result = client.post("/api/describe/import", files={"file": ("api.json", json.dumps(spec))})
     assert result.status_code == 200, result.text
     assert result.json()["requests"][0]["path"] == "/v1/health"
@@ -424,12 +486,20 @@ def test_describe_get_drafts_without_a_body_or_probe(client):
 
     project = client.post("/api/projects", json={"name": "Read-only practice"}).json()
     design = _guided_design() | {
-        "method": "GET", "path": "/health", "body": {}, "bindings": [],
-        "response_field": "", "expected_status": 200,
+        "method": "GET",
+        "path": "/health",
+        "body": {},
+        "bindings": [],
+        "response_field": "",
+        "expected_status": 200,
     }
-    response = client.post(f"/api/projects/{project['project_id']}/guided-post", data={
-        "test_name": "Health", "design": json.dumps(design),
-    })
+    response = client.post(
+        f"/api/projects/{project['project_id']}/guided-post",
+        data={
+            "test_name": "Health",
+            "design": json.dumps(design),
+        },
+    )
     assert response.status_code == 200, response.text
     plan_id = response.json()["plan_id"]
     plan = client.get(f"/api/plans/{plan_id}").json()["load_model"]
@@ -440,6 +510,7 @@ def test_describe_get_drafts_without_a_body_or_probe(client):
 
 def test_describe_sample_sends_once_and_reports_only_response_shape(client, monkeypatch):
     import json
+
     import httpx
 
     from perfagent.planner import sample_request as sample_module
@@ -451,17 +522,30 @@ def test_describe_sample_sends_once_and_reports_only_response_shape(client, monk
         assert request.method == "POST"
         assert request.url == "http://127.0.0.1:8010/orders"
         assert json.loads(request.content)["branch"] == "example"
-        return httpx.Response(201, headers={"Content-Type": "application/json"}, stream=httpx.ByteStream(
-            b'{"id":"private-id","token":"private-token"}',
-        ))
+        return httpx.Response(
+            201,
+            headers={"Content-Type": "application/json"},
+            stream=httpx.ByteStream(
+                b'{"id":"private-id","token":"private-token"}',
+            ),
+        )
 
     original = httpx.Client
-    monkeypatch.setattr(sample_module.httpx, "Client", lambda **kwargs: original(
-        transport=httpx.MockTransport(target), **kwargs,
-    ))
-    project = client.post("/api/projects", json={
-        "name": "Sample practice", "target_url": "http://127.0.0.1:8010",
-    }).json()
+    monkeypatch.setattr(
+        sample_module.httpx,
+        "Client",
+        lambda **kwargs: original(
+            transport=httpx.MockTransport(target),
+            **kwargs,
+        ),
+    )
+    project = client.post(
+        "/api/projects",
+        json={
+            "name": "Sample practice",
+            "target_url": "http://127.0.0.1:8010",
+        },
+    ).json()
     endpoint = f"/api/projects/{project['project_id']}/describe/sample"
     design = _guided_design() | {"body": {"branch": "example"}, "bindings": [], "response_field": ""}
     no_confirmation = client.post(endpoint, data={"design": json.dumps(design)})
@@ -477,7 +561,6 @@ def test_describe_sample_sends_once_and_reports_only_response_shape(client, monk
     assert result.json()["request_preview"] == {"method": "POST", "path": "/orders", "body": {"branch": "[masked]"}}
     assert result.json()["response_preview"] == {"id": "[masked]"}
     assert "example" not in result.text and "token" not in result.text
-
 
 
 def test_describe_corrects_get_to_post_on_same_test(client):
@@ -499,8 +582,9 @@ def test_describe_corrects_get_to_post_on_same_test(client):
     assert saved["describe"]["design"]["method"] == "POST"
     model = saved["load_model"]
     model["thresholds"][0]["value"] = 450
-    checkpoint = client.put(f"/api/projects/{project_id}/drafts/review?plan_id={identifier}",
-                           json={"payload": {"model": model}})
+    checkpoint = client.put(
+        f"/api/projects/{project_id}/drafts/review?plan_id={identifier}", json={"payload": {"model": model}}
+    )
     assert checkpoint.status_code == 200
     assert client.get(f"/api/plans/{identifier}").json()["review_draft"]["model"]["thresholds"][0]["value"] == 450
     assert client.post(f"/api/plan/{identifier}/generate", json={"tool": "k6", "load_model": model}).status_code == 200
@@ -509,18 +593,22 @@ def test_describe_corrects_get_to_post_on_same_test(client):
 
 def test_run_activity_returns_scoped_local_checkpoint_and_saved_report(client, monkeypatch):
     import json
+    from types import SimpleNamespace
 
     from perfagent.api import app as appmod
     from perfagent.api.run_checkpoints import record_launch
     from perfagent.db import RunResultRow, get_session
     from perfagent.db.models import RunCheckpointRow
-    from types import SimpleNamespace
 
     project_id = client.post("/api/projects", json={"name": "Live project"}).json()["project_id"]
     other_id = client.post("/api/projects", json={"name": "Other project"}).json()["project_id"]
-    plan = client.post(f"/api/projects/{project_id}/guided-post", data={
-        "test_name": "Local run activity", "design": json.dumps(_guided_design() | {"bindings": []}),
-    }).json()["plan_id"]
+    plan = client.post(
+        f"/api/projects/{project_id}/guided-post",
+        data={
+            "test_name": "Local run activity",
+            "design": json.dumps(_guided_design() | {"bindings": []}),
+        },
+    ).json()["plan_id"]
     script_id = client.post(f"/api/plan/{plan}/generate", json={"tool": "k6"}).json()["script_id"]
     record_launch("local-active", script_id, "http://127.0.0.1:8010", {"test_name": "Local run activity"})
     state = SimpleNamespace(status="running")
@@ -534,8 +622,14 @@ def test_run_activity_returns_scoped_local_checkpoint_and_saved_report(client, m
     assert client.get("/api/runs", params=query).json()["active_runs"][0]["stage"] == "collecting"
     with get_session() as session:
         session.delete(session.get(RunCheckpointRow, "local-active"))
-        session.add(RunResultRow(id="local-active", plan_id=plan, verdict="pass",
-                                 report_json='{"status":"finished","execution":{"mode":"full"}}'))
+        session.add(
+            RunResultRow(
+                id="local-active",
+                plan_id=plan,
+                verdict="pass",
+                report_json='{"status":"finished","execution":{"mode":"full"}}',
+            )
+        )
         session.commit()
     ready = client.get("/api/runs", params=query).json()
     assert ready["active_runs"] == [] and ready["runs"][0]["run_id"] == "local-active"
@@ -557,19 +651,39 @@ def test_current_verify_and_start_reject_a_stale_plan_revision(client):
     recalibrated["thresholds"][0]["value"] = 300
     replacement = client.post(f"/api/plan/{plan_id}/generate", json={"tool": "k6", "load_model": recalibrated})
     assert replacement.status_code == 200 and replacement.json()["script_id"] != script
-    assert client.post("/api/preflight", json={"script_id": script, "expected_plan_revision": revision}).status_code == 409
+    assert (
+        client.post("/api/preflight", json={"script_id": script, "expected_plan_revision": revision}).status_code == 409
+    )
     script = replacement.json()["script_id"]
     resaved = client.post(route, data={**form, "draft_id": plan_id, "design": json.dumps(design | {"rate": 6})})
     assert resaved.status_code == 200
-    assert client.post("/api/preflight", json={"script_id": script, "expected_plan_revision": revision}).status_code == 409
+    assert (
+        client.post("/api/preflight", json={"script_id": script, "expected_plan_revision": revision}).status_code == 409
+    )
     assert client.post(f"/api/scripts/{script}/run", json={"expected_plan_revision": revision}).status_code == 409
 
 
 def test_plan_review_counts_attached_data_columns(client):
     """A file attached in Review but not yet saved into the plan supplies its ${column} values."""
-    model = {"target_base_url": "https://shop.example.test", "load_profile": {"stages": [{"duration_seconds": 10, "target_users": 1}]},
-             "scenarios": [{"name": "Sign in", "weight": 1, "steps": [{"name": "Login", "method": "POST", "path": "/login",
-                            "body": {"email": "${email}"}, "assertions": [{"kind": "status", "op": "eq", "value": "200"}]}]}]}
+    model = {
+        "target_base_url": "https://shop.example.test",
+        "load_profile": {"stages": [{"duration_seconds": 10, "target_users": 1}]},
+        "scenarios": [
+            {
+                "name": "Sign in",
+                "weight": 1,
+                "steps": [
+                    {
+                        "name": "Login",
+                        "method": "POST",
+                        "path": "/login",
+                        "body": {"email": "${email}"},
+                        "assertions": [{"kind": "status", "op": "eq", "value": "200"}],
+                    }
+                ],
+            }
+        ],
+    }
     without = client.post("/api/plan-review", json={"load_model": model}).json()
     assert without["errors"] >= 1
     attached = client.post("/api/plan-review", json={"load_model": model, "data_columns": ["email", "password"]}).json()

@@ -44,12 +44,25 @@ build-backend = "hatchling.build"
 packages = ["src/perfagent"]
 
 [tool.ruff]
-line-length = 100
+line-length = 120
 target-version = "py311"
+extend-exclude = ["src/perfagent/web/spa"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
-ignore = ["UP017", "UP042"]
+# E501: line length is the formatter's job; UP017/UP042: keep timezone.utc and str-Enum style.
+ignore = ["E501", "UP017", "UP042"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI declares request parameters with these calls as defaults.
+extend-immutable-calls = ["fastapi.File", "fastapi.Form", "fastapi.Query", "fastapi.Depends", "fastapi.Body", "fastapi.Header"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests import pytest fixtures by name, which ruff reads as redefinitions or unused imports.
+"tests/**" = ["F811", "F401"]
+
+[tool.ruff.format]
+quote-style = "double"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

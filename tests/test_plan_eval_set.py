@@ -186,9 +186,13 @@ def test_provider_planner_is_scored_and_failures_do_not_crash():
 
 def test_unknown_expectation_is_rejected():
     with pytest.raises(ValueError, match="unknown expectations"):
-        EvalCase.from_dict({"id": "x", "request": {"target_base_url": "http://a.test",
-                                                  "endpoints": [{"path": "/"}]},
-                            "expect": {"made_up": True}})
+        EvalCase.from_dict(
+            {
+                "id": "x",
+                "request": {"target_base_url": "http://a.test", "endpoints": [{"path": "/"}]},
+                "expect": {"made_up": True},
+            }
+        )
 
 
 def test_cli_prints_a_table_and_writes_json(tmp_path, capsys):

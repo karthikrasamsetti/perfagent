@@ -72,9 +72,10 @@ def _indent(text: str, spaces: int) -> str:
 
 
 def github(ctx: dict) -> str:
-    secrets = "".join(
-        f"      {s}: ${{{{ secrets.{s} }}}}\n" for s in ctx["secrets"]
-    ) or "      # no secrets needed by the current tests\n"
+    secrets = (
+        "".join(f"      {s}: ${{{{ secrets.{s} }}}}\n" for s in ctx["secrets"])
+        or "      # no secrets needed by the current tests\n"
+    )
     install = _sub(_INSTALL_K6, **ctx) + "\nsudo mv /tmp/@@K6_DIR@@/k6 /usr/local/bin/k6\nk6 version"
     body = """\
 # Managed by PerfAgent - regenerated on every export of the '@@FW@@' framework.
@@ -184,8 +185,7 @@ jobs:
           path: @@FW@@/results/
 """
     out = body.replace("@@SECRETS@@", secrets).replace("@@INSTALL@@", _indent(install, 10))
-    return _sub(out, fw=ctx["fw"], k6_version=ctx["k6_version"],
-                k6_dir=ctx["k6_tar"].removesuffix(".tar.gz"))
+    return _sub(out, fw=ctx["fw"], k6_version=ctx["k6_version"], k6_dir=ctx["k6_tar"].removesuffix(".tar.gz"))
 
 
 def jenkins(ctx: dict) -> str:
@@ -227,11 +227,15 @@ Copy-Item -Force (Join-Path $tmp '{win_dir}/k6.exe') $exe
 Remove-Item -Recurse -Force $tmp
 & $exe version"""
     unix_run = f"""sh 'PATH="$WORKSPACE/{k6_dir}:$PATH" sh scripts/run-tests.sh "$TEST" "$PERF_ENV"'"""
-    win_run = (f"""powershell '$env:PATH = (Join-Path $env:WORKSPACE "{k6_dir}") + ";" + $env:PATH; """
-               """& ./scripts/run-tests.ps1 -Test $env:TEST -Environment $env:PERF_ENV; exit $LASTEXITCODE'""")
+    win_run = (
+        f"""powershell '$env:PATH = (Join-Path $env:WORKSPACE "{k6_dir}") + ";" + $env:PATH; """
+        """& ./scripts/run-tests.ps1 -Test $env:TEST -Environment $env:PERF_ENV; exit $LASTEXITCODE'"""
+    )
     unix_validate = f"""sh 'PATH="$WORKSPACE/{k6_dir}:$PATH" sh scripts/validate-tests.sh "$TEST" "$PERF_ENV"'"""
-    win_validate = (f"""powershell '$env:PATH = (Join-Path $env:WORKSPACE "{k6_dir}") + ";" + $env:PATH; """
-                    """& ./scripts/run-tests.ps1 -Test $env:TEST -Environment $env:PERF_ENV -Validate; exit $LASTEXITCODE'""")
+    win_validate = (
+        f"""powershell '$env:PATH = (Join-Path $env:WORKSPACE "{k6_dir}") + ";" + $env:PATH; """
+        """& ./scripts/run-tests.ps1 -Test $env:TEST -Environment $env:PERF_ENV -Validate; exit $LASTEXITCODE'"""
+    )
     run_steps = (
         "script {\n"
         "  if (isUnix()) {\n"
@@ -292,9 +296,11 @@ pipeline {
   }
 }
 """
-    out = (body.replace("@@UNIX_INSTALL@@", _indent(unix_install, 12))
-               .replace("@@WIN_INSTALL@@", _indent(win_install, 12))
-               .replace("@@RUN@@", _indent(run_block, 10)))
+    out = (
+        body.replace("@@UNIX_INSTALL@@", _indent(unix_install, 12))
+        .replace("@@WIN_INSTALL@@", _indent(win_install, 12))
+        .replace("@@RUN@@", _indent(run_block, 10))
+    )
     return _sub(out, fw=ctx["fw"])
 
 
@@ -389,8 +395,7 @@ steps:
       artifact: perf-results-@@FW@@
 """
     out = body.replace("@@INSTALL@@", _indent(install, 6)).replace("@@SECRETS@@\n", secrets)
-    return _sub(out, fw=ctx["fw"], k6_version=ctx["k6_version"],
-                k6_dir=ctx["k6_tar"].removesuffix(".tar.gz"))
+    return _sub(out, fw=ctx["fw"], k6_version=ctx["k6_version"], k6_dir=ctx["k6_tar"].removesuffix(".tar.gz"))
 
 
 def gitlab(ctx: dict) -> str:
@@ -432,13 +437,13 @@ def readme(fw: str, tests: list[str], secrets: list[str], ci: list[str]) -> str:
     secret_lines = "\n".join(f"- `{s}`" for s in secrets) or "- none for the current tests"
     ci_files = {
         "github": f"- **GitHub Actions:** `.github/workflows/perf-{fw}.yml` (Actions tab > Run workflow; "
-                  "choose the test, environment and tier)",
+        "choose the test, environment and tier)",
         "jenkins": f"- **Jenkins:** set the job's Script Path to `{fw}/ci/Jenkinsfile` "
-                   "(parameters `TEST`, `PERF_ENV`, `PERF_TIER`)",
+        "(parameters `TEST`, `PERF_ENV`, `PERF_TIER`)",
         "azure": f"- **Azure DevOps:** new pipeline from `{fw}/ci/azure-pipelines.yml` "
-                 "(parameters test, environment, tier, agent pool)",
+        "(parameters test, environment, tier, agent pool)",
         "gitlab": f"- **GitLab:** `include: local: '{fw}/ci/gitlab-ci.yml'` in your root `.gitlab-ci.yml` "
-                  "(variables `TEST`, `PERF_ENV`, `PERF_TIER`)",
+        "(variables `TEST`, `PERF_ENV`, `PERF_TIER`)",
     }
     ci_lines = "\n".join(ci_files[c] for c in ci if c in ci_files) or "- none selected at the last export"
     return f"""{README_MARKER}

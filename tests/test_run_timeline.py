@@ -47,7 +47,7 @@ def test_real_k6_series_adds_up_to_the_run_totals():
     assert [p["t"] for p in points] == list(range(len(points)))
 
     assert sum(p["requests"] for p in points) == snapshot["requests"] == 192
-    assert sum(p["failed"] for p in points) == 128          # the 404s and the 401s
+    assert sum(p["failed"] for p in points) == 128  # the 404s and the 401s
     assert sum(p["checks_passed"] + p["checks_failed"] for p in points) == snapshot["checks_total"]
     assert sum(p["checks_passed"] for p in points) == snapshot["checks_passed"]
     assert sum(p["sent"] for p in points) == snapshot["bytes_sent"]
@@ -121,7 +121,9 @@ def test_partial_last_bucket_reports_its_real_rate():
 
 def test_timestamps_out_of_order_bad_or_in_other_formats():
     timeline = Timeline()
-    timeline.add_point({"metric": "http_reqs", "data": {"time": "2026-12-03T10:00:05.123456789Z", "value": 1, "tags": {}}})
+    timeline.add_point(
+        {"metric": "http_reqs", "data": {"time": "2026-12-03T10:00:05.123456789Z", "value": 1, "tags": {}}}
+    )
     timeline.add_point({"metric": "http_reqs", "data": {"time": "2026-12-03T10:00:04.9Z", "value": 1, "tags": {}}})
     timeline.add_point({"metric": "http_reqs", "data": {"time": "2026-12-03T15:30:07+05:30", "value": 1, "tags": {}}})
     timeline.add_point({"metric": "http_reqs", "data": {"time": "yesterday", "value": 1, "tags": {}}})
@@ -165,7 +167,6 @@ def test_latency_histogram_keeps_outliers_out_of_the_bins():
     assert sum(histogram["counts"]) == 198
     single = latency_histogram([42.0])
     assert sum(single["counts"]) + single["over"] == 1
-
 
 
 def test_latency_histogram_preserves_single_fractional_sample():

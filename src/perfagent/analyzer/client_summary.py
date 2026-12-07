@@ -19,9 +19,7 @@ from perfagent.analyzer.trace import trace_html
 
 # The page's only script: the Print button. The security policy allows exactly this script
 # (by its hash) and nothing else, like the full report, which allows no script at all.
-PRINT_SCRIPT = (
-    "document.querySelector('.print').addEventListener('click', function () { window.print(); });"
-)
+PRINT_SCRIPT = "document.querySelector('.print').addEventListener('click', function () { window.print(); });"
 PRINT_HASH = "sha256-" + base64.b64encode(hashlib.sha256(PRINT_SCRIPT.encode()).digest()).decode()
 
 INTENT_QUESTIONS = {
@@ -56,26 +54,20 @@ def _number(value, digits: int = 0) -> str:
 def render_client_summary(payload: dict, evidence: dict, *, prepared_for: str, run_id: str) -> str:
     esc = html.escape
     summary = evidence.get("stakeholder_summary") or {}
-    tone = summary.get("tone") or (
-        "pass" if (payload.get("verdict") or {}).get("overall_passed") else "fail"
-    )
+    tone = summary.get("tone") or ("pass" if (payload.get("verdict") or {}).get("overall_passed") else "fail")
     mark = {"pass": "✓", "fail": "✕"}.get(tone, "!")
     snapshot = payload.get("snapshot") or {}
     latency = snapshot.get("latency") or {}
     execution = payload.get("execution") or {}
     question = evidence.get("question") or {}
     intent = question.get("intent") or execution.get("test_intent") or ""
-    asked = INTENT_QUESTIONS.get(
-        intent, question.get("text") or "How did the site perform under load?"
-    )
+    asked = INTENT_QUESTIONS.get(intent, question.get("text") or "How did the site perform under load?")
     site = urlsplit(payload.get("target") or "").netloc or payload.get("target", "")
     when = datetime.now(timezone.utc).strftime("%d %B %Y")
     capacity = evidence.get("capacity") or {}
     duration = execution.get("duration_seconds")
     criteria = evidence.get("success_criteria") or []
-    endpoints = sorted(snapshot.get("per_endpoint") or [], key=lambda e: -(e.get("p95_ms") or 0))[
-        :8
-    ]
+    endpoints = sorted(snapshot.get("per_endpoint") or [], key=lambda e: -(e.get("p95_ms") or 0))[:8]
     nxt = evidence.get("next_experiment") or {}
     reasons = "".join(f"<li>{esc(plain(r))}</li>" for r in summary.get("reasons") or [])
     numbers = [

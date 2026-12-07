@@ -40,9 +40,7 @@ def build_provider(settings: Settings | None = None) -> LLMProvider:
         )
 
     else:
-        raise ValueError(
-            f"unknown llm_provider {settings.llm_provider!r}; use 'openai' or 'anthropic'"
-        )
+        raise ValueError(f"unknown llm_provider {settings.llm_provider!r}; use 'openai' or 'anthropic'")
 
     # Wrap once — protects both the planner and the reporter automatically.
     return GuardedProvider(provider)

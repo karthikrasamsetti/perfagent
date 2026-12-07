@@ -10,14 +10,14 @@ steps reference as ${var} (e.g. capture a login token, reuse it on protected cal
 
 from __future__ import annotations
 
-from enum import Enum
 import json
 import re
+from enum import Enum
 from typing import Literal
 
-from perfagent.contracts.response_shape import response_shape
-
 from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
+
+from perfagent.contracts.response_shape import response_shape
 
 
 def _omit_defaults(data, model, defaults: dict) -> dict:
@@ -60,27 +60,27 @@ class Extract(BaseModel):
     path: str = Field(
         ...,
         description="json: dotted path, supports arrays e.g. 'data[0].id'; "
-                    "header: the header name e.g. 'X-Auth-Token'; "
-                    "cookie: the cookie name e.g. 'session'; "
-                    "regex: a pattern with one capture group, e.g. 'token=([A-Za-z0-9]+)'.",
+        "header: the header name e.g. 'X-Auth-Token'; "
+        "cookie: the cookie name e.g. 'session'; "
+        "regex: a pattern with one capture group, e.g. 'token=([A-Za-z0-9]+)'.",
     )
 
     pick: Literal["value", "random"] = Field(
         default="value",
         description="json only: 'value' saves the field at path; 'random' treats path as a "
-                    "list (empty path = the whole body) and saves a random item from it.",
+        "list (empty path = the whole body) and saves a random item from it.",
     )
     item_field: str = Field(
         default="",
         max_length=200,
         description="With pick='random': the field to save from the chosen item, e.g. 'id'. "
-                    "Empty saves the whole item.",
+        "Empty saves the whole item.",
     )
 
     inferred: bool = Field(
         default=False,
         description="True when PerfAgent guessed this capture from names alone, with no sample "
-                    "response or API description to confirm the field. Review asks to confirm it.",
+        "response or API description to confirm the field. Review asks to confirm it.",
     )
 
     @model_serializer(mode="wrap")
@@ -129,8 +129,9 @@ class Assertion(BaseModel):
     @classmethod
     def known_kind(cls, v: str) -> str:
         if v not in {"status", "json_path", "body_contains", "not_contains", "response_time", "json_shape"}:
-            raise ValueError("kind must be status, json_path, body_contains, "
-                             "not_contains, response_time, or json_shape")
+            raise ValueError(
+                "kind must be status, json_path, body_contains, not_contains, response_time, or json_shape"
+            )
         return v
 
     @field_validator("op")
@@ -176,10 +177,8 @@ class WaitUntil(Assertion):
     max_attempts; a k6 check records whether the condition was met.
     """
 
-    max_attempts: int = Field(default=10, ge=2, le=100,
-                              description="Most requests to send before giving up.")
-    interval_seconds: float = Field(default=1.0, ge=0, le=60,
-                                    description="Pause between attempts, in seconds.")
+    max_attempts: int = Field(default=10, ge=2, le=100, description="Most requests to send before giving up.")
+    interval_seconds: float = Field(default=1.0, ge=0, le=60, description="Pause between attempts, in seconds.")
 
     @model_validator(mode="after")
     def check_condition(self) -> WaitUntil:
@@ -219,8 +218,9 @@ class FilePart(BaseModel):
     such as a small PNG. The generated k6 script sends it with ``http.file``.
     """
 
-    field: str = Field(default="file", min_length=1, max_length=100,
-                       description="Form field name the server reads the file from.")
+    field: str = Field(
+        default="file", min_length=1, max_length=100, description="Form field name the server reads the file from."
+    )
     filename: str = Field(default="upload.txt", min_length=1, max_length=200)
     content_type: str = Field(default="application/octet-stream", max_length=200)
     content: str = Field(default="", description="The file content: text, or base64 when encoding is 'base64'.")
@@ -235,6 +235,7 @@ class FilePart(BaseModel):
         if self.encoding == "base64":
             import base64
             import binascii
+
             try:
                 size = len(base64.b64decode(self.content, validate=True))
             except (binascii.Error, ValueError) as exc:
@@ -270,7 +271,7 @@ class Step(BaseModel):
     graphql_query: str = Field(
         default="",
         description="If set, this step is a GraphQL request: the body is sent as "
-                    "{query, variables}. The method should be POST.",
+        "{query, variables}. The method should be POST.",
     )
     headers: dict[str, str] = Field(default_factory=dict)
     query_params: dict[str, str] = Field(default_factory=dict)
@@ -278,55 +279,75 @@ class Step(BaseModel):
     body_format: Literal["json", "form", "multipart", "raw"] = Field(
         default="json",
         description="How the body is sent: 'json' (application/json), 'form' "
-                    "(application/x-www-form-urlencoded, for classic login forms), "
-                    "'multipart' (multipart/form-data: body fields as text parts plus "
-                    "`files`) or 'raw' (`raw_body` sent as is, e.g. XML, with `content_type`).",
+        "(application/x-www-form-urlencoded, for classic login forms), "
+        "'multipart' (multipart/form-data: body fields as text parts plus "
+        "`files`) or 'raw' (`raw_body` sent as is, e.g. XML, with `content_type`).",
     )
     raw_body: str = Field(
-        default="", max_length=200_000,
+        default="",
+        max_length=200_000,
         description="For body_format 'raw': the exact text sent, e.g. an XML document. "
-                    "May contain ${name} placeholders.")
+        "May contain ${name} placeholders.",
+    )
     content_type: str = Field(
-        default="", max_length=200,
-        description="For body_format 'raw': the Content-Type sent, e.g. 'application/xml'. "
-                    "Defaults to text/plain.")
+        default="",
+        max_length=200,
+        description="For body_format 'raw': the Content-Type sent, e.g. 'application/xml'. Defaults to text/plain.",
+    )
     files: list[FilePart] = Field(
-        default_factory=list, max_length=10,
-        description="For body_format 'multipart': the files sent with the text fields.")
+        default_factory=list,
+        max_length=10,
+        description="For body_format 'multipart': the files sent with the text fields.",
+    )
     run_once: bool = Field(
         default=False,
         description="Run this step once before the test (k6 setup()) instead of every "
-                    "iteration, and share what it captures with every virtual user. "
-                    "Only the first steps of a journey can run once, e.g. a login.",
+        "iteration, and share what it captures with every virtual user. "
+        "Only the first steps of a journey can run once, e.g. a login.",
     )
     once_per_user: bool = Field(
         default=False,
         description="Run this step once per virtual user, on its first iteration, and keep "
-                    "what it captures for that user's later iterations. Each virtual user "
-                    "signs in with its own data-file row (row number = user number), so "
-                    "users do not share one account. Only the first steps of a journey.",
+        "what it captures for that user's later iterations. Each virtual user "
+        "signs in with its own data-file row (row number = user number), so "
+        "users do not share one account. Only the first steps of a journey.",
     )
 
     wait_until: WaitUntil | None = Field(
         default=None,
         description="Send this request again until a condition on its response holds, "
-                    "e.g. an order's status becomes 'completed'.",
+        "e.g. an order's status becomes 'completed'.",
     )
-    repeat: int = Field(default=1, ge=1, le=100,
-                        description="Send this request this many times in a row (a simple loop).")
+    repeat: int = Field(
+        default=1, ge=1, le=100, description="Send this request this many times in a row (a simple loop)."
+    )
 
     @model_serializer(mode="wrap")
     def serialize_step(self, serialize):
-        return _omit_defaults(serialize(self), self, {"body_format": "json", "run_once": False, "once_per_user": False, "query_params": {}, "headers": {}, "think_time": None,
-                                                      "raw_body": "", "content_type": "", "files": [],
-
-                                                      "wait_until": None, "repeat": 1})
+        return _omit_defaults(
+            serialize(self),
+            self,
+            {
+                "body_format": "json",
+                "run_once": False,
+                "once_per_user": False,
+                "query_params": {},
+                "headers": {},
+                "think_time": None,
+                "raw_body": "",
+                "content_type": "",
+                "files": [],
+                "wait_until": None,
+                "repeat": 1,
+            },
+        )
 
     @model_validator(mode="after")
     def check_repeat(self) -> Step:
         if self.wait_until is not None and self.repeat > 1:
-            raise ValueError(f"Step {self.name!r} either repeats a set number of times or waits "
-                             "until a condition holds, not both.")
+            raise ValueError(
+                f"Step {self.name!r} either repeats a set number of times or waits until a condition holds, not both."
+            )
         return self
 
     @property
@@ -345,7 +366,9 @@ class Step(BaseModel):
             raise ValueError("A GraphQL step sends JSON; it cannot send a file upload or raw text.")
         if self.body_format == "multipart":
             if any(isinstance(value, (dict, list)) for value in (self.body or {}).values()):
-                raise ValueError("A file upload's text fields can only hold simple values, not nested objects or lists.")
+                raise ValueError(
+                    "A file upload's text fields can only hold simple values, not nested objects or lists."
+                )
         elif self.files:
             raise ValueError("Files can only be sent with a multipart (file upload) body.")
         if self.body_format != "raw" and (self.raw_body or self.content_type):
@@ -379,14 +402,16 @@ class Scenario(BaseModel):
         if any(step.run_once and step.once_per_user for step in self.steps):
             raise ValueError(
                 f"In journey {self.name!r}, a step runs either once for the whole test or once "
-                "per virtual user, not both.")
+                "per virtual user, not both."
+            )
         # Order: run-once-for-the-test steps, then once-per-user steps, then the rest.
         rank = [0 if step.run_once else 1 if step.once_per_user else 2 for step in self.steps]
         if rank != sorted(rank) or rank[-1] != 2:
             raise ValueError(
                 f"In journey {self.name!r}, steps that run once must come first (once for the "
                 "test, then once per user), and at least one step must still run on every "
-                "iteration.")
+                "iteration."
+            )
         return self
 
     @property
@@ -446,10 +471,15 @@ class ExecutorOptions(BaseModel):
 class LoadProfile(BaseModel):
     type: LoadProfileType = LoadProfileType.RAMP
     stages: list[Stage] = Field(..., min_length=1)
-    arrival_rate: int | None = Field(default=None, ge=1, le=1_000_000,
-                                    description="Constant arrival numerator. HTTP rate goals use a time unit of one second per request in the journey.")
-    target_request_rate: int | None = Field(default=None, ge=1, le=1_000_000,
-                                            description="HTTP requests per second for one ordered k6 journey.")
+    arrival_rate: int | None = Field(
+        default=None,
+        ge=1,
+        le=1_000_000,
+        description="Constant arrival numerator. HTTP rate goals use a time unit of one second per request in the journey.",
+    )
+    target_request_rate: int | None = Field(
+        default=None, ge=1, le=1_000_000, description="HTTP requests per second for one ordered k6 journey."
+    )
     pre_allocated_vus: int = Field(default=10, ge=1, le=1_000_000)
     graceful_stop_seconds: int = Field(default=30, ge=0, le=3600)
     start_users: int = Field(default=0, ge=0, le=1_000_000)
@@ -468,16 +498,24 @@ class LoadProfile(BaseModel):
         options = self.executor_options
         if not options:
             return self
-        if self.arrival_rate or (self.target_request_rate and options.executor != "ramping-arrival-rate") or len(self.stages) != 1 or not self.peak_users:
+        if (
+            self.arrival_rate
+            or (self.target_request_rate and options.executor != "ramping-arrival-rate")
+            or len(self.stages) != 1
+            or not self.peak_users
+        ):
             raise ValueError("This executor uses one duration and one positive VU allocation.")
-        if self.target_request_rate and (options.start_rate != 0 or [s.target_rate for s in options.rate_stages] !=
-                                         [self.target_request_rate, self.target_request_rate, 0]):
+        if self.target_request_rate and (
+            options.start_rate != 0
+            or [s.target_rate for s in options.rate_stages] != [self.target_request_rate, self.target_request_rate, 0]
+        ):
             raise ValueError("Staged HTTP traffic must ramp to the target, hold it, then return to zero.")
         if options.executor == "shared-iterations" and options.iterations < self.peak_users:
             raise ValueError("Shared iterations must be at least the number of virtual users.")
-        if options.executor == "ramping-arrival-rate" and sum(
-            stage.duration_seconds for stage in options.rate_stages
-        ) != self.total_seconds:
+        if (
+            options.executor == "ramping-arrival-rate"
+            and sum(stage.duration_seconds for stage in options.rate_stages) != self.total_seconds
+        ):
             raise ValueError("Arrival-rate stages must add up to the test duration.")
         return self
 
@@ -529,17 +567,13 @@ class Threshold(BaseModel):
     metric: str = Field(..., description="e.g. 'p95_ms', 'error_rate', 'checks_rate'.")
     op: str = Field(..., description="Comparison operator: '<', '<=', '>', '>='.")
     value: float
-    step: str = Field(default="", max_length=200,
-                      description="Apply the rule to one request only (its step name).")
-    journey: str = Field(default="", max_length=200,
-                         description="Apply the rule to one journey only (its name).")
-    abort_on_fail: bool = Field(default=False,
-                                description="Stop the test early when this rule fails.")
+    step: str = Field(default="", max_length=200, description="Apply the rule to one request only (its step name).")
+    journey: str = Field(default="", max_length=200, description="Apply the rule to one journey only (its name).")
+    abort_on_fail: bool = Field(default=False, description="Stop the test early when this rule fails.")
 
     @model_serializer(mode="wrap")
     def serialize_threshold(self, serialize):
-        return _omit_defaults(serialize(self), self,
-                              {"step": "", "journey": "", "abort_on_fail": False})
+        return _omit_defaults(serialize(self), self, {"step": "", "journey": "", "abort_on_fail": False})
 
     @field_validator("op")
     @classmethod
@@ -556,7 +590,8 @@ class Threshold(BaseModel):
             if name and (_TAG_UNSAFE.search(name) or name != name.strip()):
                 raise ValueError(
                     f"A {label} name used in a pass rule cannot contain commas or curly braces, "
-                    "or start or end with a space. Rename it first.")
+                    "or start or end with a space. Rename it first."
+                )
         if self.metric == "checks_rate" and not 0 <= self.value <= 1:
             raise ValueError("A check pass-rate limit must be between 0 and 1 (for example 0.99).")
         return self
@@ -574,8 +609,8 @@ class DataFile(BaseModel):
     row_mode: str = Field(
         default="random",
         description="How rows are handed to requests: 'random' (any row, repeats "
-                    "possible), 'sequential' (in file order, starting again at the "
-                    "top) or 'unique' (each row once; the test stops when rows run out).",
+        "possible), 'sequential' (in file order, starting again at the "
+        "top) or 'unique' (each row once; the test stops when rows run out).",
     )
 
     @field_validator("row_mode")
@@ -629,24 +664,28 @@ class ClientCredentialsAuth(BaseModel):
     """
 
     kind: Literal["client_credentials"] = "client_credentials"
-    token_url: str = Field(..., min_length=1, max_length=2000,
-                           description="Token endpoint: a path on the target (/oauth/token) or a full URL.")
+    token_url: str = Field(
+        ...,
+        min_length=1,
+        max_length=2000,
+        description="Token endpoint: a path on the target (/oauth/token) or a full URL.",
+    )
     client_id: str = Field(..., min_length=1, max_length=500)
     client_secret: str = Field(..., min_length=1, max_length=2000)
     scope: str = Field(default="", max_length=1000)
     send_credentials: Literal["body", "basic"] = Field(
         default="body",
         description="'body' sends client_id and client_secret as form fields; 'basic' sends "
-                    "them in an HTTP Basic Authorization header.")
+        "them in an HTTP Basic Authorization header.",
+    )
     token_field: str = Field(default="access_token", min_length=1, max_length=200)
     expires_field: str = Field(default="expires_in", max_length=200)
     default_lifetime_seconds: int = Field(
-        default=300, ge=1, le=86_400,
-        description="Token lifetime to assume when the response does not say.")
+        default=300, ge=1, le=86_400, description="Token lifetime to assume when the response does not say."
+    )
     refresh_before_seconds: int = Field(default=30, ge=0, le=3600)
     var: str = Field(default="token", description="Saved-value name, usable as ${token}.")
-    add_header: bool = Field(default=True,
-                             description="Send 'Authorization: Bearer <token>' with every request.")
+    add_header: bool = Field(default=True, description="Send 'Authorization: Bearer <token>' with every request.")
 
     @field_validator("var")
     @classmethod
@@ -678,18 +717,31 @@ class LoadModel(BaseModel):
     test_intent: TestIntent | None = None
     headers: dict[str, str] = Field(default_factory=dict)
     auth: ClientCredentialsAuth | None = Field(
-        default=None, description="Optional sign-in helper that fetches and refreshes a token.")
+        default=None, description="Optional sign-in helper that fetches and refreshes a token."
+    )
     environment: str = Field(default="", description="Environment label (dev/staging/prod).")
     insecure_tls: bool = Field(default=False, description="Skip TLS verification (test hosts only).")
     request_timeout_seconds: int | None = Field(
-        default=None, ge=1, le=600,
-        description="How long one request may take before it is counted as failed. "
-                    "Defaults to 60 seconds.")
+        default=None,
+        ge=1,
+        le=600,
+        description="How long one request may take before it is counted as failed. Defaults to 60 seconds.",
+    )
 
     @model_serializer(mode="wrap")
     def serialize_model(self, serialize):
-        return _omit_defaults(serialize(self), self, {"request_timeout_seconds": None, "success_criteria": [], "test_intent": None, "auth": None,
-                                                         "guided_post_bindings": None, "guided_post_revision": None})
+        return _omit_defaults(
+            serialize(self),
+            self,
+            {
+                "request_timeout_seconds": None,
+                "success_criteria": [],
+                "test_intent": None,
+                "auth": None,
+                "guided_post_bindings": None,
+                "guided_post_revision": None,
+            },
+        )
 
     @property
     def iteration_time_unit_seconds(self) -> int:

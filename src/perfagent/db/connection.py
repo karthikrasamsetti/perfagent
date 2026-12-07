@@ -31,7 +31,7 @@ _PG_DRIVER = "postgresql+psycopg"
 def normalise_url(url: str | None) -> URL:
     """Parse a database URL, sending any Postgres spelling to the psycopg 3 driver."""
     parsed = make_url((url or "").strip() or DEFAULT_SQLITE_URL)
-    backend = parsed.get_backend_name()            # 'postgresql' | 'sqlite' | ...
+    backend = parsed.get_backend_name()  # 'postgresql' | 'sqlite' | ...
     if backend in ("postgresql", "postgres"):
         parsed = parsed.set(drivername=_PG_DRIVER)
     return parsed
@@ -62,7 +62,7 @@ def build_engine(url: str | None, *, pool_size: int = 5) -> Engine:
         return create_engine(
             parsed,
             echo=False,
-            pool_pre_ping=True,                 # survive a database restart
+            pool_pre_ping=True,  # survive a database restart
             pool_size=pool_size,
             max_overflow=pool_size,
             pool_recycle=1800,
@@ -75,11 +75,12 @@ def build_engine(url: str | None, *, pool_size: int = 5) -> Engine:
 
 # ---------- write-time sanitising (applies to every table) ----------
 
+
 def _sanitise(mapper: Mapper, _connection, target) -> None:
     """Make string values safe for Postgres before they are written."""
     for column in mapper.columns:
         if not isinstance(column.type, String):
-            continue                              # String covers Text too
+            continue  # String covers Text too
         key = mapper.get_property_by_column(column).key
         value = getattr(target, key, None)
         if not isinstance(value, str):
@@ -98,5 +99,12 @@ def install_sanitiser(base) -> None:
     event.listen(base, "before_update", _sanitise, propagate=True)
 
 
-__all__ = ["DEFAULT_SQLITE_URL", "normalise_url", "is_postgres", "safe_url", "libpq_url",
-           "build_engine", "install_sanitiser"]
+__all__ = [
+    "DEFAULT_SQLITE_URL",
+    "normalise_url",
+    "is_postgres",
+    "safe_url",
+    "libpq_url",
+    "build_engine",
+    "install_sanitiser",
+]

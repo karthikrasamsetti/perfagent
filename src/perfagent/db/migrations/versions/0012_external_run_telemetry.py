@@ -4,6 +4,7 @@ That draft had an ``import_status`` column and no ``latest_telemetry``. Database
 already stamped 0011 never re-ran the corrected migration, so align them here.
 Fresh databases created by the final 0011 are left unchanged.
 """
+
 import sqlalchemy as sa
 from alembic import op
 

@@ -111,8 +111,7 @@ def _forms(base: str) -> set[str]:
 
 
 def _segments(path: str) -> list[str]:
-    return [seg.lower() for seg in path.split("?")[0].strip("/").split("/")
-            if seg and "{" not in seg]
+    return [seg.lower() for seg in path.split("?")[0].strip("/").split("/") if seg and "{" not in seg]
 
 
 def _uses(step: Step) -> list[str]:
@@ -139,21 +138,20 @@ def _token_capture(var: str, fields: list[str]) -> Extract:
         for field in fields:
             if field == name or field.endswith("." + name):
                 return Extract(var=var, path=_clean(field))
-    return Extract(var=var, path=var if var.lower() in {"token", "access_token", "jwt"} else "token",
-                   inferred=True)
+    return Extract(var=var, path=var if var.lower() in {"token", "access_token", "jwt"} else "token", inferred=True)
 
 
 def _id_capture(var: str, base: str, step: Step, fields: list[str]) -> Extract:
     forms = _forms(base)
     names = (var, base + "Id", base + "_id", "id")
-    for field in fields:                       # exact field, top level or nested
+    for field in fields:  # exact field, top level or nested
         last = field.split(".")[-1]
         parent = field.split(".")[-2] if "." in field else ""
         if last in names[:3] or (last == "id" and (not parent or parent.split("[")[0] in forms | {"data", "result"})):
             return Extract(var=var, path=_clean(field))
     is_list = step.method.value == "GET"
     if is_list:
-        for field in fields:                   # a documented list of items with ids
+        for field in fields:  # a documented list of items with ids
             head = field.split("[")[0].split(".")[0]
             if head in forms | set(_LIST_FIELDS) and field.endswith(".id"):
                 return Extract(var=var, path=head, pick="random", item_field="id")
@@ -171,7 +169,7 @@ def _producer_for(var: str, earlier: list[Step]) -> Step | None:
     forms = _forms(base)
     for step in reversed(earlier):
         if var in _uses(step):
-            continue                            # it consumes the value, so it cannot be the source
+            continue  # it consumes the value, so it cannot be the source
         if forms & set(_segments(step.path)):
             return step
     return None
@@ -184,12 +182,15 @@ def _keep_tester_flow(model: LoadModel, order: dict) -> None:
     if len(order) < 2 or len(model.scenarios) < 2:
         return
     flow = sorted(order, key=order.get)
-    keys = lambda sc: [(st.method.value, st.path) for st in sc.steps]
+
+    def keys(sc):
+        return [(st.method.value, st.path) for st in sc.steps]
+
     if any([k for k in keys(sc) if k in order] == flow for sc in model.scenarios):
         return
-    found = {k: st for sc in model.scenarios for st, k in zip(sc.steps, keys(sc))}
+    found = {k: st for sc in model.scenarios for st, k in zip(sc.steps, keys(sc), strict=True)}
     if any(k not in found for k in flow):
-        return                                  # the draft left a request out entirely
+        return  # the draft left a request out entirely
     target = next((sc for sc in model.scenarios if flow[-1] in keys(sc)), None)
     if target is None:
         return
@@ -219,9 +220,12 @@ def infer_captures(model: LoadModel, request: PlanRequest) -> None:
     endpoints = _endpoint_map(request)
     columns = set(model.data_file.fields) if model.data_file else set()
     order = {(ep.method.value, ep.path): i for i, ep in enumerate(request.endpoints)}
-    passes_values = any(not is_generator(var) for ep in request.endpoints
-                        for var in _VAR.findall(ep.path + json.dumps(ep.example_body or {})))
-    if passes_values:                           # a chain of requests, not independent ones
+    passes_values = any(
+        not is_generator(var)
+        for ep in request.endpoints
+        for var in _VAR.findall(ep.path + json.dumps(ep.example_body or {}))
+    )
+    if passes_values:  # a chain of requests, not independent ones
         _keep_tester_flow(model, order)
     for scenario in model.scenarios:
         _restore_tester_order(scenario, order)
@@ -232,14 +236,20 @@ def infer_captures(model: LoadModel, request: PlanRequest) -> None:
                     continue
                 producer = _producer_for(var, scenario.steps[:index])
                 if producer is None:
-                    continue                    # Review reports it as a value with no source
+                    continue  # Review reports it as a value with no source
                 endpoint = endpoints.get((producer.method.value, producer.path))
                 fields = _known_fields(producer, endpoint)
-                capture = (_token_capture(var, fields) if var.lower() in _TOKEN_VARS
-                           else _id_capture(var, _base_noun(var) or var, producer, fields))
+                capture = (
+                    _token_capture(var, fields)
+                    if var.lower() in _TOKEN_VARS
+                    else _id_capture(var, _base_noun(var) or var, producer, fields)
+                )
                 producer.extract.append(capture)
-                if (capture.pick == "value" and capture.source == "json"
-                        and not any(a.kind == "json_path" and a.path == capture.path for a in producer.assertions)):
+                if (
+                    capture.pick == "value"
+                    and capture.source == "json"
+                    and not any(a.kind == "json_path" and a.path == capture.path for a in producer.assertions)
+                ):
                     producer.assertions.append(Assertion(kind="json_path", op="exists", path=capture.path))
                 available.add(var)
             available.update(extract.var for extract in step.extract or [])
@@ -256,7 +266,7 @@ def _sign_in_token(model: LoadModel, endpoints) -> None:
     if captured & _TOKEN_VARS:
         return
     for scenario in model.scenarios:
-        for index, step in enumerate(scenario.steps[:-1]):
+        for step in scenario.steps[:-1]:
             if step.method.value == "POST" and _SIGN_IN.search(step.path.split("?")[0]):
                 endpoint = endpoints.get((step.method.value, step.path))
                 capture = _token_capture("token", _known_fields(step, endpoint))
@@ -288,8 +298,7 @@ def frequent_journey(request: PlanRequest, steps: list[Step], think_time) -> Sce
     if request.target_request_rate is not None or len(eps) < 2 or any(ep.call_count is None for ep in eps):
         return None
     base = min(ep.call_count for ep in eps)
-    frequent = [i for i, ep in enumerate(eps)
-                if ep.method.value == "GET" and ep.call_count >= max(3, 2 * base)]
+    frequent = [i for i, ep in enumerate(eps) if ep.method.value == "GET" and ep.call_count >= max(3, 2 * base)]
     if not frequent or len(frequent) == len(eps):
         return None
 
@@ -316,10 +325,19 @@ def frequent_journey(request: PlanRequest, steps: list[Step], think_time) -> Sce
                 stack.append(j)
     extra = sum((eps[i].call_count - base) / base for i in frequent) / len(frequent)
     return Scenario(
-        name=FREQUENT_JOURNEY, weight=max(1.0, round(extra, 1)), think_time=think_time.model_copy(),
+        name=FREQUENT_JOURNEY,
+        weight=max(1.0, round(extra, 1)),
+        think_time=think_time.model_copy(),
         steps=[steps[i].model_copy(deep=True) for i in sorted(needed)],
     )
 
 
-__all__ = ["FREQUENT_JOURNEY", "apply_correlations", "apply_evidence", "apply_evidence_checks", "ensure_write_checks",
-           "frequent_journey", "infer_captures"]
+__all__ = [
+    "FREQUENT_JOURNEY",
+    "apply_correlations",
+    "apply_evidence",
+    "apply_evidence_checks",
+    "ensure_write_checks",
+    "frequent_journey",
+    "infer_captures",
+]
