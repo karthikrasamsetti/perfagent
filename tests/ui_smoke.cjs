@@ -1236,6 +1236,12 @@ async function main(){
    await evaluate("showView('history');const reports=document.querySelector('.project-reports');reports.open=true;[...reports.querySelectorAll('button')].find(button=>button.textContent.includes('Recover interrupted')).click()");
    await pause(160);
    await check('Test Library recovery shows how many interrupted reports it saved', "document.getElementById('projectRunRecoveryStatus').textContent==='1 interrupted run recovered.'");
+   await check('Git framework panel says Save to Git needs no token', "document.getElementById('libraryPushAccess').dataset.access==='saved'&&!document.getElementById('libraryPushAccess').hidden");
+   showScriptHistoryFixture=true;
+   await evaluate("document.querySelector('[data-git-test=\"plan-a\"]').click()");await pause(400);
+   await check('Save to Git on a test row opens the test with the Git dialog', "currentPlanId==='plan-a'&&currentScriptId==='version-latest'&&document.getElementById('gitDialog').open");
+   showScriptHistoryFixture=false;
+   await evaluate("document.getElementById('gitDialog').close();showView('history')");await pause(150);
 
  }
  dashboardDelay=spaMode?350:0;

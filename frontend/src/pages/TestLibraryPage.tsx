@@ -17,17 +17,25 @@ export function TestLibraryPage() {
     <section className="view" id="view-history">
       <div className="viewwrap project-workspace">
         <header className="project-workspace-intro workspace-page-heading">
-          <button className="btn ghost sm" onClick={handlers.h97}>All projects</button>
-          <h2 id="libraryProjectName">Project workspace</h2>
-          <p id="libraryProjectDescription" />
-          <div className="btnrow">
-            <button className="btn" onClick={handlers.h4}><Icon name="add" /> Create test</button>
-            {document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed' &&
-              <button className="btn ghost" type="button" onClick={event => void restoreWorkspaceDraft('describe', event.currentTarget)}>Resume Describe draft</button>}
-            {resultImportAvailable() &&
-              <button className="btn ghost" type="button" onClick={openResultImport}>Import k6 result</button>}
-            <button className="btn ghost" onClick={handlers.h8}>Dashboard</button>
-            <button className="btn ghost" onClick={handlers.h9}>Project settings</button>
+          <nav className="project-workspace-crumbs" aria-label="Project">
+            <button className="btn ghost sm" onClick={handlers.h97}>All projects</button>
+            <span className="project-workspace-links">
+              <button className="btn ghost sm" onClick={handlers.h8}>Dashboard</button>
+              <button className="btn ghost sm" onClick={handlers.h9}>Project settings</button>
+            </span>
+          </nav>
+          <div className="project-workspace-title">
+            <div>
+              <h2 id="libraryProjectName">Project workspace</h2>
+              <p id="libraryProjectDescription" />
+            </div>
+            <div className="btnrow">
+              {document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed' &&
+                <button className="btn ghost" type="button" onClick={event => void restoreWorkspaceDraft('describe', event.currentTarget)}>Resume Describe draft</button>}
+              {resultImportAvailable() &&
+                <button className="btn ghost" type="button" onClick={openResultImport}>Import k6 result</button>}
+              <button className="btn" onClick={handlers.h4}><Icon name="add" /> Create test</button>
+            </div>
           </div>
           <p id="projectDraftStatus" className="statusline draft-status" role="status" />
         </header>
@@ -53,9 +61,12 @@ export function TestLibraryPage() {
           <section className="card project-framework" aria-labelledby="projectFrameworkTitle">
             <h3 id="projectFrameworkTitle">Git framework</h3>
             <dl className="project-framework-config" id="libraryFrameworkConfig" />
-            <h4>Export layout preview</h4>
-            <p className="hint">Based on saved tests. Use Import / sync Git to inspect the repository.</p>
-            <div id="libraryFrameworkTree" className="project-framework-tree" />
+            <p className="project-framework-access" id="libraryPushAccess" hidden />
+            <details className="project-framework-layout">
+              <summary>Folder layout</summary>
+              <p className="hint">Built from the saved tests. Use Import / sync Git to inspect the repository itself.</p>
+              <div id="libraryFrameworkTree" className="project-framework-tree" />
+            </details>
             <div className="btnrow">
               <button className="btn ghost sm" onClick={handlers.h6}>Import / sync Git</button>
               <button className="btn ghost sm" onClick={handlers.h5}>Import script</button>

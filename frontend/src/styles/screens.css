@@ -376,3 +376,31 @@
 .app .project-push-form { display: grid; gap: 8px; margin-top: 12px; max-width: 520px; }
 .app .project-push-form .btnrow { margin: 0; }
 .app .project-push-access .statusline:empty { display: none; }
+
+/* ---------- Tests: a compact project header, roomier rows, a slim Git panel ---------- */
+.app .project-workspace-intro { padding: 0 0 16px; border: 0; border-bottom: 1px solid var(--pa-rule); border-radius: 0; box-shadow: none; background: transparent; }
+.app .project-workspace-crumbs { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.app .project-workspace-crumbs .btn { border-color: transparent; background: transparent; box-shadow: none; padding-inline: 8px; }
+.app .project-workspace-crumbs > .btn { margin-left: -8px; }
+.app .project-workspace-links { display: flex; gap: 4px; }
+.app .project-workspace-title { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-top: 8px; }
+.app .project-workspace-intro h2 { margin: 0; font: 600 26px/1.2 var(--pa-font-condensed); letter-spacing: 0; }
+.app .project-workspace-intro p { margin: 4px 0 0; }
+.app .project-workspace-title .btnrow { margin: 0; }
+.app .project-workspace-grid { grid-template-columns: minmax(0, 1fr) minmax(260px, 320px); }
+.app .project-test-actions { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.app .project-test-secondary { gap: 2px; flex-wrap: nowrap; }
+.app .project-test-secondary button { white-space: nowrap; }
+.app .project-test-list td { padding-block: 12px; vertical-align: middle; }
+.app .project-framework-config { grid-template-columns: 1fr; gap: 0; margin: 12px 0; border: 1px solid var(--pa-rule); border-radius: 10px; }
+.app .project-framework-config > div { padding: 8px 12px; }
+.app .project-framework-config > div + div { border-top: 1px solid var(--pa-rule); }
+.app .project-framework-config dt { font-weight: 400; font-size: 12.5px; color: var(--pa-muted); }
+.app .project-framework-config dd { color: var(--pa-ink); font-weight: 600; }
+.app .project-framework-access { margin: 0 0 12px; padding: 8px 12px; border-left: 3px solid var(--pa-rule); background: var(--pa-surface-2); border-radius: 0 8px 8px 0; font-size: 13.5px; }
+.app .project-framework-access[data-access="saved"] { border-left-color: var(--pa-pass); }
+.app .project-framework-access[data-access="token"] { border-left-color: var(--pa-caution); }
+.app .project-framework-layout > summary { cursor: pointer; font-weight: 600; color: var(--pa-trace-text); font-size: 14px; }
+.app .project-framework-layout[open] > summary { margin-bottom: 8px; }
+@media (max-width: 1100px) { .app .project-workspace-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) { .app .project-test-actions { flex-wrap: wrap; } }
