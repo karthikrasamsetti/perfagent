@@ -12,6 +12,7 @@ import { initializeDisabled } from '../components/initializeDisabled'
 
 import { TrafficImport } from '../components/TrafficImport'
 import { ExplorePanel } from '../components/describe/ExplorePanel'
+import { ManualBench, ManualChoice } from '../components/describe/ManualDescribe'
 import { CurlImport } from '../components/describe/CurlImport'
 import { TEST_INTENTS, TEST_INTENT_ORDER } from '../workspace/testIntents'
 import { ApprovalSummary } from "../components/review/ApprovalSummary"
@@ -159,14 +160,15 @@ return <>
 <div role="tabpanel" aria-labelledby="modeManualBtn" id={"modeManual"}>
 <div className="describe-older">
 {/* One Manual form (owner, 2026-12-08). Kept as an always-open <details> so the controller's IDs and hooks stay the same. */}
+<ManualChoice single={guidedAvailable} />
 <details id="describeAdvanced" className="describe-advanced describe-manual" open>
 <summary>Requests and workloads</summary>
+<div className="manual-layout">
+<div className="manual-main">
 <label className="manual-name">Test name<input id="manualTestName" placeholder="Suggested from the goal if left empty" maxLength={120} /></label>
-<p className={"hint"}>
-{"Choose what the test should prove, list the requests in the order a user sends them, then set the traffic and pass rules."}
-</p>
+<section className="manual-section" aria-labelledby="manualStep1">
 <fieldset className="intent-picker" aria-describedby="draftTestIntentHint">
-  <legend>What do you need to prove?</legend>
+  <legend id="manualStep1"><span className="manual-step-no" aria-hidden="true">1</span>What should it prove?</legend>
   <p className="hint" id="draftTestIntentHint">Pick the question this test should answer. PerfAgent sets a starting workload and requirement lines you can edit below.</p>
   <div className="intent-options">
     {TEST_INTENT_ORDER.map(id => { const intent = TEST_INTENTS[id]; return (
@@ -189,8 +191,10 @@ return <>
     <button type="button" className="btn ghost sm" id="draftTestIntentClear" hidden onClick={clearTestIntent}>Clear choice</button>
   </div>
 </fieldset>
+</section>
+<section className="manual-section" aria-labelledby="manualStep2">
 <div className="describe-section">
-  <h3>Target and journey</h3>
+  <h3 id="manualStep2"><span className="manual-step-no" aria-hidden="true">2</span>Target and requests</h3>
   <div className="grid2">
     <div className="field">
       <label htmlFor="target">Target URL</label>
@@ -201,11 +205,6 @@ return <>
       <input id="goal" placeholder="e.g. Check product search during normal traffic" />
     </div>
   </div>
-</div>
-<div className="field">
-  <label htmlFor="draftCheckGoal">What must be true for this release? <span className="muted">(optional, one requirement per line)</span></label>
-  <textarea id="draftCheckGoal" aria-describedby="draftCheckGoalHint" rows={3} placeholder={"Checkout returns an order ID at 125 req/s\nCheckout p95 under 800 ms\nError rate below 1%"} />
-  <small id="draftCheckGoalHint">PerfAgent links each line to a response check, pass rule or traffic target. Review shows any line it could not measure, and the report gives each line its own outcome.</small>
 </div>
 <div className="describe-endpoints">
   <div className="section-header">
@@ -221,10 +220,12 @@ return <>
   <div className="note info" id="importInfo" style={{display: 'none'}} role="status" />
   <div id="endpoints" />
   <button type="button" className="btn ghost sm" onClick={handlers.h24}><Icon name="add" /> Add request</button>
-  <ExplorePanel />
+  <details className="manual-explore"><summary>Try them on my site</summary><ExplorePanel /></details>
 </div>
+</section>
+<section className="manual-section" aria-labelledby="manualStep3">
 <div className="describe-section describe-load" onInput={updateDescribeWorkload} onChange={updateDescribeWorkload}>
-  <h3>Traffic and duration</h3>
+  <h3 id="manualStep3"><span className="manual-step-no" aria-hidden="true">3</span>Traffic</h3>
   <fieldset className="traffic-presets" aria-describedby="trafficPresetsHint"><legend>Choose a starting workload</legend>
     <p className="hint" id="trafficPresetsHint">Choosing what to prove above already sets one. Use these to fine-tune; your choice above stays.</p>
     {Object.entries({Smoke:'1 user · 10 seconds',Average:'10 users · 1 minute',Stress:'20 users · 2 minutes',Spike:'20 users · 1 minute',Soak:'5 users · 10 minutes'}).map(([name,detail])=><button className="btn ghost" key={name} type="button" onClick={()=>applyDescribePreset(name)}><strong>{name}</strong><small>{detail}</small></button>)}
@@ -251,18 +252,6 @@ return <>
       <input id="duration" type="number" min={1} step={1} defaultValue={60} required />
     </div>
   </div>
-  <div className="describe-schedule-summary">
-    <strong>k6 executor</strong>
-    <output id="describeWorkloadValues">50 VUs · 60 s</output>
-    <span className="schedule-users">ramping-vus · Changes the number of concurrent users over time.</span>
-    <span className="schedule-rate">constant-arrival-rate · Schedules journey starts from your request target.</span>
-    <span className="schedule-journeys">constant-arrival-rate · Schedules the same number of journey starts each second.</span>
-    <span className="schedule-steady">constant-vus · Keeps concurrent users steady.</span>
-    <span className="schedule-arrival">ramping-arrival-rate · Changes the journey start rate by stage.</span>
-    <span className="schedule-shared">shared-iterations · Shares a fixed number of journeys across users.</span>
-    <span className="schedule-per-user">per-vu-iterations · Gives every user a fixed number of journeys.</span>
-  </div>
-  <TrafficImport onApply={applyTrafficRate} />
   <div className="grid2 describe-vu-only">
     <div className="field">
       <label htmlFor="profileType">Load profile</label>
@@ -327,9 +316,30 @@ return <>
     <label htmlFor="maxUsers"><span className="describe-user-label">Virtual users</span><span className="describe-open-label">Preallocated virtual users</span></label>
     <input id="maxUsers" type="number" min={1} max={1000000} step={1} defaultValue={50} required />
   </div>
+  <details className="manual-more"><summary>More traffic settings</summary>
+  <div className="describe-schedule-summary">
+    <strong>k6 executor</strong>
+    <output id="describeWorkloadValues">50 VUs · 60 s</output>
+    <span className="schedule-users">ramping-vus · Changes the number of concurrent users over time.</span>
+    <span className="schedule-rate">constant-arrival-rate · Schedules journey starts from your request target.</span>
+    <span className="schedule-journeys">constant-arrival-rate · Schedules the same number of journey starts each second.</span>
+    <span className="schedule-steady">constant-vus · Keeps concurrent users steady.</span>
+    <span className="schedule-arrival">ramping-arrival-rate · Changes the journey start rate by stage.</span>
+    <span className="schedule-shared">shared-iterations · Shares a fixed number of journeys across users.</span>
+    <span className="schedule-per-user">per-vu-iterations · Gives every user a fixed number of journeys.</span>
+  </div>
+  <TrafficImport onApply={applyTrafficRate} />
+  </details>
 </div>
-<details className="field">
-  <summary>Pass rules (optional)</summary>
+</section>
+<section className="manual-section" aria-labelledby="manualStep4">
+<div className="describe-section">
+  <h3 id="manualStep4"><span className="manual-step-no" aria-hidden="true">4</span>Must pass</h3>
+<div className="field">
+  <label htmlFor="draftCheckGoal">What must be true for this release? <span className="muted">(optional, one requirement per line)</span></label>
+  <textarea id="draftCheckGoal" aria-describedby="draftCheckGoalHint" rows={3} placeholder={"Checkout returns an order ID at 125 req/s\nCheckout p95 under 800 ms\nError rate below 1%"} />
+  <small id="draftCheckGoalHint">PerfAgent links each line to a response check, pass rule or traffic target. Review shows any line it could not measure, and the report gives each line its own outcome.</small>
+</div>
   <div className="grid2">
     <div className="field">
       <label htmlFor="draftP95">Maximum p95 latency (ms)</label>
@@ -341,7 +351,12 @@ return <>
     </div>
   </div>
   <p className="hint">Leave both blank to get suggested rules.</p>
-</details>
+</div>
+</section>
+</div>
+<aside className="manual-rail" aria-label="Your test so far">
+<h3 className="ds-rail-title">Your test so far</h3>
+<ManualBench />
 <div className={"btnrow"}>
 <button className={"btn"} id={"planBtn"} onClick={handlers.h25}>
 {"Review test plan"}
@@ -355,10 +370,11 @@ return <>
 <div className={"statusline"} id={"planStatus"} role="status">
 
 </div>
+</aside>
+</div>
 </details>
 {guidedAvailable && <details id="describeSingle" className="describe-single">
 <summary>One request with a data file</summary>
-<p className="hint">For a single request whose fields come from CSV columns, with one sample request before Review.</p>
 <GuidedPostForm />
 </details>}
 </div>

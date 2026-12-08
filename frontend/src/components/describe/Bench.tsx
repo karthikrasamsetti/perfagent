@@ -15,6 +15,10 @@ type Props = {
 
 const W = 240, H = 64, TOP = 14
 
+/** Load over time per purpose or schedule, 0..9 per step. */
+export const LOAD_SHAPES: Record<string, number[]> = { ramp: [2, 5, 8, 8, 8, 8, 5, 2], stress: [2, 3, 4, 5, 6, 7, 8, 9], spike: [2, 2, 2, 9, 9, 2, 2, 2],
+  soak: [6, 6, 6, 6, 6, 6, 6, 6], smoke: [3, 3, 3, 3], rate: [1, 3, 5, 7, 9, 9, 9, 9, 7, 3], steps: [3, 3, 3, 6, 6, 6, 9, 9, 9] }
+
 function trace(shape: number[]) {
   const max = Math.max(...shape, 1)
   const step = W / Math.max(shape.length - 1, 1)

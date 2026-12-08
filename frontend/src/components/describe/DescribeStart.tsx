@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { requestJson } from '../../api/client'
 import { currentProjectEnvironment, currentProjectId, currentTestName, draftFromDescribe } from '../../workspace/controller'
-import { Bench } from './Bench'
+import { Bench, LOAD_SHAPES } from './Bench'
 import { ExplorePanel } from './ExplorePanel'
 import { testSentence } from '../../workspace/testSentence'
 import { bodyWithSources, parseBody, RequestPanel, withSuggested, type DataFile, type Step as PanelStep } from './RequestPanel'
@@ -56,8 +56,7 @@ function splitPath(raw: string): { path: string, query_params?: Record<string, s
   return Object.keys(params).length ? { path: path || '/', query_params: params } : { path: path || '/' }
 }
 
-const SHAPES: Record<string, number[]> = { ramp: [2, 5, 8, 8, 8, 8, 5, 2], stress: [2, 3, 4, 5, 6, 7, 8, 9], spike: [2, 2, 2, 9, 9, 2, 2, 2],
-  soak: [6, 6, 6, 6, 6, 6, 6, 6], smoke: [3, 3, 3, 3], rate: [1, 3, 5, 7, 9, 9, 9, 9, 7, 3], steps: [3, 3, 3, 6, 6, 6, 9, 9, 9] }
+const SHAPES = LOAD_SHAPES
 function shapeKey(intent: TestIntent): string {
   const w = TEST_INTENTS[intent].workload
   return w.kind === 'rate' ? 'rate' : w.kind === 'arrival-steps' ? 'steps' : w.preset === 'Smoke' ? 'smoke'
