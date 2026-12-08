@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { confirmedSteps, missingColumns, newTestDraftKey, siteKindFor, stepFromRead, withValueTokens } from './describeRead'
+import { confirmedSteps, missingColumns, newTestDraftKey, siteKindFor, stateFromPlan, stepFromRead, withValueTokens } from './describeRead'
 import { bodyWithSources, withSuggested, type DataFile } from './requestSources'
 
 const account: DataFile = { data_file_id: 'd1', filename: 'test-account.csv', fields: ['email', 'password'], row_count: 1, sample_rows: [], mode: 'random' }
@@ -72,5 +72,41 @@ describe('trying the journey on the site', () => {
     expect(siteKindFor('UAT')).toBe('staging')
     expect(siteKindFor('pre-prod')).toBe('staging')
     expect(siteKindFor('')).toBe('test')
+  })
+})
+
+describe('reopening a saved test on Quick start', () => {
+  const plan = {
+    test_name: 'Planned peak products to orders', target_base_url: 'http://shop.test', goal: 'Sale traffic', test_intent: 'peak',
+    scenarios: [
+      { steps: [{ method: 'POST', path: '/auth/login', body: { email: '${email}', password: '${password}' } },
+        { method: 'GET', path: '/products', query_params: { page: '1' }, headers: { Authorization: 'Bearer ${token}' } }] },
+      { steps: [{ method: 'POST', path: '/auth/login', body: { email: '${email}', password: '${password}' } },
+        { method: 'POST', path: '/orders', body: { cart_id: '${cart_id}' }, headers: { 'Idempotency-Key': '${uuid}' } }] }],
+    load_profile: { stages: [{ duration_seconds: 60, target_users: 20 }, { duration_seconds: 240, target_users: 50 }], target_request_rate: 80 },
+    thresholds: [{ metric: 'p95_ms', op: '<', value: 900 }, { metric: 'error_rate', op: '<', value: 0.01 }],
+    data_file: { data_file_id: 'd1', filename: 'test-account.csv', fields: ['email', 'password'], row_count: 1, row_mode: 'random' },
+  }
+
+  it('keeps the journey in order once, without sign-in headers, and the traffic and limits', () => {
+    const q = stateFromPlan(plan)!
+    const steps = q.steps as ReturnType<typeof stepFromRead>[]
+    expect(steps.map(s => s.method + ' ' + s.path)).toEqual(['POST /auth/login', 'GET /products?page=1', 'POST /orders'])
+    expect(steps[1].headers).toEqual([])
+    expect(steps[2].headers).toEqual([['Idempotency-Key', '${uuid}']])
+    expect(JSON.parse(steps[0].body)).toEqual({ email: '${email}', password: '${password}' })
+    expect([q.purpose, q.rate, q.users, q.seconds]).toEqual(['peak', 80, 50, 300])
+    expect(q.must).toBe('p95 under 900 ms\nError rate below 1%')
+    expect((q.data as { fields: string[] }).fields).toEqual(['email', 'password'])
+  })
+
+  it('prefers the written success criteria over rebuilt limits', () => {
+    expect(stateFromPlan({ ...plan, success_criteria: [{ text: 'Sustains 80 req/s' }, 'p95 under 900 ms'] })!.must).toBe('Sustains 80 req/s\np95 under 900 ms')
+  })
+
+  it('leaves tests Quick start cannot show to the Manual form', () => {
+    expect(stateFromPlan({ ...plan, test_intent: null })).toBeNull()
+    expect(stateFromPlan({ ...plan, scenarios: [{ steps: [{ method: 'POST', path: '/upload', body_format: 'multipart' }] }] })).toBeNull()
+    expect(stateFromPlan({ ...plan, scenarios: [{ steps: [{ method: 'POST', path: '/graphql', graphql_query: '{ a }' }] }] })).toBeNull()
   })
 })

@@ -394,7 +394,7 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
     ("GET", "/api/projects/{project_id}/drafts/{stage}"): _e(
         "Planning",
         "Read workspace draft",
-        "Restore a saved local Describe or Review draft without changing its approved plan.",
+        "Restore a saved Describe, Review or Quick start draft without changing its approved plan.",
     ),
     ("PUT", "/api/projects/{project_id}/drafts/{stage}"): _e(
         "Planning",

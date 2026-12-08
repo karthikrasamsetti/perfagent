@@ -103,6 +103,16 @@ def test_workspace_drafts_are_scoped_and_leave_the_approved_plan_intact(setup):
     assert client.get(f"/api/projects/{payments}/drafts/review?plan_id=plan").status_code == 404
     assert client.get("/api/plans/plan").json() == original
 
+    # Quick start keeps its page state per test, so the test reopens as left in any browser.
+    quick = f"/api/projects/{commerce}/drafts/quick?plan_id=plan"
+    assert client.get(quick).json()["draft"] is None
+    state = {"name": "Checkout", "steps": [{"method": "GET", "path": "/products"}], "leftOut": []}
+    assert client.put(quick, json={"payload": state}).status_code == 200
+    assert client.get(quick).json()["draft"] == state
+    assert client.get(url).json()["draft"] == review
+    assert client.get(f"/api/projects/{payments}/drafts/quick?plan_id=plan").status_code == 404
+    assert client.get(f"/api/projects/{commerce}/drafts/quick").status_code == 404
+
 
 def test_import_k6_ci_result_is_scoped_deduplicated_and_reportable(setup):
     client, _, _, _, _ = setup

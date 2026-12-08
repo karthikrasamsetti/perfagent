@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 ## Unreleased (develop)
 
 ### Added
+- **Describe: try before Review, reopen anything:** Try them on my site uses the test account and marks requests that worked as Confirmed. Quick start is saved with the test, so a saved test reopens on the page it was made on, in any browser.
 - **Describe that works from plain notes:** New test opens Describe directly. Notes such as "people browse products, add to cart and order" find the API description on the project's own site, pick the matching requests in a working order with ids passed between steps, explain each choice, and list what was left out. A test-account card replaces hidden `<…REDACTED>` values. Unfinished tests survive a reload.
 - **Dark theme:** System, Light or Dark from the header or the account menu. A designed dark palette (layers, tuned status colours, readable actions), not an inversion; charts follow the theme.
 - **Dashboard redesign:** the release decision leads, one strip of measurements, the trend with the requirement line, comparable runs as one panel, and a side column for running work and what needs attention. Filters open as a popover.

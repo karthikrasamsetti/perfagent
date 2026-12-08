@@ -52,3 +52,45 @@ export function siteKindFor(environment: string): 'test' | 'staging' | 'producti
   if (/prod|live/i.test(environment)) return 'production'
   return 'test'
 }
+
+type PlanStep = { method: string, path: string, body?: unknown, headers?: Record<string, string>, query_params?: Record<string, string>,
+  graphql_query?: string, body_format?: string, files?: unknown[] }
+export type SavedPlan = { test_name?: string, target_base_url?: string, goal?: string, test_intent?: string | null,
+  scenarios?: { steps?: PlanStep[] }[], load_profile?: { stages?: { duration_seconds?: number, target_users?: number }[],
+    target_request_rate?: number | null, arrival_rate?: number | null, pre_allocated_vus?: number },
+  thresholds?: { metric: string, op: string, value: number }[], success_criteria?: (string | { text?: string })[],
+  data_file?: { data_file_id?: string | null, filename: string, fields: string[], row_count?: number, row_mode?: string } | null }
+
+const INTENTS = ['release', 'peak', 'breaking_point', 'spike', 'endurance', 'rate_limit', 'smoke']
+const SIGN_IN_HEADER = /^(authorization|cookie)$/i
+
+/** A saved test as Quick start state, so it reopens on the page it was made on. Null when the test
+ * has something Quick start cannot show (GraphQL, form or file uploads, other methods): the Manual form opens instead. */
+export function stateFromPlan(plan: SavedPlan): Record<string, unknown> | null {
+  if (!plan.test_intent || !INTENTS.includes(plan.test_intent)) return null
+  const seen = new Set<string>(), steps: Step[] = []
+  for (const s of (plan.scenarios || []).flatMap(journey => journey.steps || [])) {
+    if (!METHODS.includes(s.method as Step['method']) || s.graphql_query || s.files?.length || (s.body_format && s.body_format !== 'json')) return null
+    const query = new URLSearchParams(s.query_params || {}).toString()
+    const path = s.path + (query ? (s.path.includes('?') ? '&' : '?') + query : '')
+    if (seen.has(s.method + ' ' + path)) continue
+    seen.add(s.method + ' ' + path)
+    const headers = Object.fromEntries(Object.entries(s.headers || {}).filter(([k]) => !SIGN_IN_HEADER.test(k)))
+    steps.push(stepFromRead({ method: s.method, path, body: s.body ?? null, headers, why: '' }))
+  }
+  if (!steps.length) return null
+  const profile = plan.load_profile || {}, stages = profile.stages || []
+  const users = Math.max(0, ...stages.map(st => st.target_users || 0)) || profile.pre_allocated_vus || 1
+  const seconds = stages.reduce((sum, st) => sum + (st.duration_seconds || 0), 0) || 60
+  const criteria = (plan.success_criteria || []).map(c => typeof c === 'string' ? c : c.text || '').filter(Boolean)
+  const rules = (plan.thresholds || []).map(t => t.metric === 'error_rate'
+    ? (t.value === 0 ? 'No errors' : `Error rate below ${+(t.value * 100).toPrecision(6)}%`)
+    : /^p\d+_ms$/.test(t.metric) ? `${t.metric.replace('_ms', '')} under ${t.value} ms` : '').filter(Boolean)
+  const file = plan.data_file
+  return {
+    name: plan.test_name || '', target: plan.target_base_url || '', purpose: plan.test_intent, steps,
+    must: (criteria.length ? criteria : rules).join('\n'), rate: profile.target_request_rate || profile.arrival_rate || 50, users, seconds,
+    data: file?.data_file_id ? { data_file_id: file.data_file_id, filename: file.filename, fields: file.fields, row_count: file.row_count || 0, sample_rows: [], mode: file.row_mode || 'random' } : null,
+    setupNotes: plan.goal || '', text: plan.goal || '', found: true, drafted: true, fromPlan: true,
+  }
+}

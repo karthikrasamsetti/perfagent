@@ -134,7 +134,7 @@ export function DescribeStart() {
       setRate(Number(q.rate) || 50); setUsers(Number(q.users) || 1); setSeconds(Number(q.seconds) || 10)
       setData((q.data as DataFile) || null); setSetupNotes(String(q.setupNotes || '')); setWhy(String(q.why || ''))
       setText(String(q.text || '')); setLeftOut((q.leftOut as LeftOut[]) || []); setNeeds((q.needs as Need[]) || [])
-      setFound(q.found === false ? null : [{ ok: true, text: 'Opened as you left it.' }])
+      setFound(q.found === false ? null : [{ ok: true, text: q.fromPlan ? 'Opened from the saved test.' : 'Opened as you left it.' }])
       setConfirmed(new Set(['question', 'requests', 'traffic', 'must'] as Card[]))
       setOpenStep(null); setEditing(null); setError('')
       drafted.current = Boolean(q.drafted)
