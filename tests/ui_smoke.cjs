@@ -1818,7 +1818,10 @@ async function main(){
   await evaluate("document.getElementById('modeQuickBtn').click()");
   await check('Quick start shows the new page and is remembered for the next test', "getComputedStyle(document.getElementById('modeQuick')).display==='block'&&localStorage.getItem('perfagent:describe-mode')==='quick'");
   await evaluate("setMode('manual')");
-  await check('Describe opens one form with advanced controls collapsed', "document.querySelector('#modeManual .guided-post').offsetWidth>0&&!document.getElementById('describeAdvanced').open&&document.querySelector('#panel1 .modeswitch').offsetWidth>0");
+  await check('Manual opens one form: the requests list open, the one-request form collapsed below', "document.getElementById('describeAdvanced').open&&document.getElementById('endpoints').offsetWidth>0&&!document.getElementById('describeSingle').open&&!document.querySelector('#modeManual .guided-post').checkVisibility()&&document.querySelector('#panel1 .modeswitch').offsetWidth>0");
+  await check('Manual has one Review test plan button and a test name field', "document.getElementById('planBtn').textContent==='Review test plan'&&!!document.getElementById('manualTestName')&&[...document.querySelectorAll('#modeManual button')].filter(b=>b.checkVisibility()&&b.textContent==='Review test plan').length===1");
+  await check('Describe modes are labelled Recommended and Beta, with Manual in between', "[...document.querySelectorAll('#panel1 .modeswitch .modebtn')].filter(b=>!b.hidden&&b.style.display!=='none').map(b=>b.textContent).slice(0,3).join('|')==='Quick startRecommended|Manual form|ConversationBeta'||[...document.querySelectorAll('#panel1 .modeswitch .modebtn')].slice(0,3).map(b=>b.id).join()==='modeQuickBtn,modeManualBtn,modeConvBtn'");
+  await evaluate("document.getElementById('describeSingle').open=true");
   // Describe redesign (P2): one start box, what PerfAgent found, five cards, then Review as a summary.
   if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('.describe-older').style.display='none';window.scrollTo(0,0)");await capture('describe-new-top');await evaluate("document.querySelector('.describe-older').style.display=''");}
   await evaluate("setMode('quick')");
@@ -1892,7 +1895,7 @@ async function main(){
   await evaluate("document.querySelector('.ds-card[data-card=traffic] > button').click()");
   await evaluate(`(()=>{const t=document.getElementById('describeStartInput');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'https://typed.fixture.test/catalogue');t.dispatchEvent(new Event('input',{bubbles:true}))})()`);await pause(1100);
   await check('A URL is read as it is typed, without clicking Read input', "document.querySelector('.ds-card[data-card=requests]').textContent.includes('/catalogue')&&document.querySelector('.ds-found').textContent.includes('One address')");
-  await evaluate("setMode('manual')");
+  await evaluate("setMode('manual');document.getElementById('describeSingle').open=true");
   await evaluate(`(()=>{
     const form=document.querySelector('#modeManual .guided-post');
     const input=form.querySelector('textarea');

@@ -57,13 +57,13 @@ return <>
 </h2>
 <div className={"modeswitch"} role={"tablist"} aria-label={"How to start"}>
 <button className={"modebtn"} role={"tab"} aria-controls="modeQuick" id={"modeQuickBtn"} onClick={() => setMode('quick', true)} hidden={!guidedAvailable}>
-{"Quick start"}
-</button>
-<button className={"modebtn"} role={"tab"} aria-controls="modeConv" id={"modeConvBtn"} onClick={handlers.h13} style={{"display": "none"} as CSSProperties}>
-{"Conversation"}
+{"Quick start"}<span className="mode-tag is-recommended">Recommended</span>
 </button>
 <button className={"modebtn active"} role={"tab"} aria-controls="modeManual" id={"modeManualBtn"} onClick={handlers.h14}>
 {"Manual form"}
+</button>
+<button className={"modebtn"} role={"tab"} aria-controls="modeConv" id={"modeConvBtn"} onClick={handlers.h13} style={{"display": "none"} as CSSProperties}>
+{"Conversation"}<span className="mode-tag">Beta</span>
 </button>
 <button className={"modebtn"} role={"tab"} aria-controls="modeScript" id={"modeScriptBtn"} onClick={handlers.h15}>
 {"Import script"}
@@ -158,12 +158,12 @@ return <>
 </div>
 <div role="tabpanel" aria-labelledby="modeManualBtn" id={"modeManual"}>
 <div className="describe-older">
-{guidedAvailable && <GuidedPostForm />}
-<details id="describeAdvanced" className="describe-advanced" open={!guidedAvailable || undefined}>
-<summary>Advanced requests and workloads</summary>
-<button type="button" className="btn ghost sm" onClick={() => setMode('conv')} hidden id="describeConversation">Open planning conversation</button>
+{/* One Manual form (owner, 2026-12-08). Kept as an always-open <details> so the controller's IDs and hooks stay the same. */}
+<details id="describeAdvanced" className="describe-advanced describe-manual" open>
+<summary>Requests and workloads</summary>
+<label className="manual-name">Test name<input id="manualTestName" placeholder="Suggested from the goal if left empty" maxLength={120} /></label>
 <p className={"hint"}>
-{"Describe the user journey, choose the requests it needs, then set the traffic and pass rules."}
+{"Choose what the test should prove, list the requests in the order a user sends them, then set the traffic and pass rules."}
 </p>
 <fieldset className="intent-picker" aria-describedby="draftTestIntentHint">
   <legend>What do you need to prove?</legend>
@@ -276,7 +276,7 @@ return <>
   </div>
   <div className="field describe-rate-only">
     <label htmlFor="draftRequestRate">Target requests per second</label>
-    <input id="draftRequestRate" type="number" min={1} max={1000000} step={1} placeholder="15" />
+    <input id="draftRequestRate" type="number" min={1} max={1000000} step={1} placeholder="15" onInput={event => { delete event.currentTarget.dataset.suggested }} />
     <details><summary>Calculate from a previous peak</summary>
       <label>Previous peak (req/s)<input id="historicalPeakRate" type="number" min="0.01" step="any" placeholder="50" /></label>
       <label>Expected traffic multiplier<input id="peakRateMultiplier" type="number" min="0.01" step="any" defaultValue="2.5" /></label>
@@ -344,7 +344,7 @@ return <>
 </details>
 <div className={"btnrow"}>
 <button className={"btn"} id={"planBtn"} onClick={handlers.h25}>
-{"Draft test plan"}
+{"Review test plan"}
 </button>
 {localDrafts && <button type="button" className="btn ghost" onClick={event => void saveWorkspaceDraft('describe', event.currentTarget)}>Save Describe draft</button>}
 <span className={"hint"} style={{"margin": "0"} as CSSProperties}>
@@ -356,6 +356,11 @@ return <>
 
 </div>
 </details>
+{guidedAvailable && <details id="describeSingle" className="describe-single">
+<summary>One request with a data file</summary>
+<p className="hint">For a single request whose fields come from CSV columns, with one sample request before Review.</p>
+<GuidedPostForm />
+</details>}
 </div>
 </div>
 <div role="tabpanel" aria-labelledby="modeScriptBtn" id={"modeScript"} style={{"display": "none"} as CSSProperties}>

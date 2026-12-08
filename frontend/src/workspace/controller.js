@@ -29,7 +29,7 @@ export function updateTestFocus(n){
   const title=n===5||historical ? reportContext?.testName : (n===1 ? newTestName : planModel?.test_name || newTestName);
   document.getElementById('focusTestName').textContent=title || 'Test workspace';
   const target=n===5||historical ? reportContext?.target : n>1 ? planModel?.target_base_url : document.getElementById('modeManual')?.offsetWidth ?
-    (document.getElementById('describeAdvanced')?.open ? document.getElementById('target')?.value.trim() : document.getElementById('guidedPostTarget')?.value.trim()) : '';
+    (document.getElementById('describeSingle')?.open ? document.getElementById('guidedPostTarget')?.value.trim() : document.getElementById('target')?.value.trim()) : '';
   const focusTarget=document.getElementById('focusTarget');
   focusTarget.hidden=!target;
   focusTarget.textContent=target ? 'Target · '+target : '';
@@ -109,7 +109,8 @@ function hydrateDescribe(){
     error_percent:(planModel.thresholds?.find(rule=>rule.metric==='error_rate')?.value??.01)*100,
   };
   describeHydratedId=currentPlanId;
-  document.getElementById('describeAdvanced').open=false;
+  // A plan made with the one-request form reopens in that form.
+  const single=document.getElementById('describeSingle'); if(single) single.open=true;
   document.querySelector('#panel1 .modeswitch').style.display='inline-flex';
   document.getElementById('modeHint').hidden=false;
   setMode('manual');
@@ -188,7 +189,7 @@ export function verifyExecutionPlanId(){
 
 /* ---------- step 1 mode toggle (chat / manual) ---------- */
 const MODES={
-  conv:  ['modeConv','modeConvBtn','Talk it through with the AI. It asks for what it needs and builds the plan with you.'],
+  conv:  ['modeConv','modeConvBtn','In beta: talk it through with the AI. It asks for what it needs and builds the plan with you. Check the plan carefully in Review.'],
   quick: ['modeQuick','modeQuickBtn','Paste a URL, cURL commands or notes, or drop a file. PerfAgent suggests the whole test; you change anything.'],
   manual:['modeManual','modeManualBtn','Enter the target and endpoints yourself; the AI drafts the plan from them.'],
   script:['modeScript','modeScriptBtn','Already have a k6 script? Upload or paste it and go straight to validating and running it — no AI planning.'],
@@ -251,8 +252,7 @@ async function initConversation(){
   let cfg; try{ cfg=await convApi('/config'); }catch(e){ return; }
   if(!cfg.enabled) return;                       // switched off -> the other three tabs
   document.getElementById('modeConvBtn').style.display='';
-  const shortcut=document.getElementById('describeConversation');
-  if(shortcut) shortcut.hidden=false;
+  // Conversation has its own tab (Beta); the Manual form no longer links to it.
   document.getElementById('convInput').addEventListener('keydown', e=>{
     if(e.key==='Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); convSend(); }
   }, {signal:workspaceEvents.signal});
@@ -721,8 +721,11 @@ export function applyTestIntent(intent){
     if(workload.kind==='rate'){
       set('draftSchedule','rate');
       document.getElementById('draftRampRate').checked=true;
-      // Point the tester at the seasonal calculator when no target is set yet.
+      // No target yet: suggest the same starting rate as Quick start, and open the calculator
+      // so the tester can work it out from a previous peak instead.
       if(!document.getElementById('draftRequestRate').value){
+        set('draftRequestRate',SUGGESTED_PEAK_RATE);
+        document.getElementById('draftRequestRate').dataset.suggested='true';
         const calculator=document.getElementById('historicalPeakRate')?.closest('details');
         if(calculator)calculator.open=true;
       }
@@ -741,8 +744,9 @@ export function applyTestIntent(intent){
   const status=document.getElementById('draftTestIntentStatus');
   if(status)status.textContent=info.label+' selected. Workload set to '+info.workloadSummary+'. '+
     (replace?'Requirement lines added below; edit them to match your release.':'Your requirement lines were kept.')+
-    (workload.kind==='rate'&&!document.getElementById('draftRequestRate').value?' Enter or calculate the target requests per second.':'');
+    (workload.kind==='rate'&&document.getElementById('draftRequestRate').dataset.suggested==='true'?' Suggested '+SUGGESTED_PEAK_RATE+' requests per second; change it or calculate it from a previous peak.':'');
 }
+const SUGGESTED_PEAK_RATE=50;   // the same starting rate Quick start suggests
 export function clearTestIntent(){
   document.getElementById('draftTestIntent').value='';
   const box=document.getElementById('draftCheckGoal');
@@ -1027,6 +1031,7 @@ async function doPlan(explored){
       if(executorOptions.rate_stages.reduce((sum,stage)=>sum+stage.duration_seconds,0)!==duration)
         throw Error('Arrival-rate stages must add up to the test duration.');
     }
+    newTestName=document.getElementById('manualTestName')?.value.trim()||newTestName;
     const body={project_id:currentProject.project_id,test_name:newTestName,environment:currentProject.environment||'',target_base_url:target,
       goal:[document.getElementById('goal').value.trim(),document.getElementById('draftCheckGoal').value.trim()].filter(Boolean).join('\n'),
       success_criteria:document.getElementById('draftCheckGoal').value.split('\n').map(line=>line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/,'').trim()).filter(Boolean).slice(0,30),
@@ -5001,7 +5006,7 @@ function startNamedTest(){
   syncTestIntentChoice();
   document.getElementById('draftTestIntentStatus').textContent='';
   document.getElementById('draftRampRate').checked=true;
-  delete document.getElementById('draftRequestRate').dataset.trafficRate;
+  delete document.getElementById('draftRequestRate').dataset.trafficRate;delete document.getElementById('draftRequestRate').dataset.suggested;
   document.getElementById('draftSchedule').value='users';
   for(const id of ['draftRequestRate','draftJourneyRate','draftRampUp','draftHold','draftRampDown']) document.getElementById(id).value='';
   for(const id of ['maxUsers','duration']){ const input=document.getElementById(id); input.value=input.defaultValue; }   // not a saved test's load
@@ -5014,7 +5019,9 @@ function startNamedTest(){
   const guided=Boolean(document.getElementById('guidedPostTarget'));
   document.querySelector('#panel1 .modeswitch').style.display='inline-flex';
   document.getElementById('modeHint').hidden=false;
-  document.getElementById('describeAdvanced').open=!guided;
+  document.getElementById('describeAdvanced').open=true;
+  { const single=document.getElementById('describeSingle'); if(single) single.open=false; }
+  { const field=document.getElementById('manualTestName'); if(field) field.value=name; }
   document.getElementById('modeScriptBtn').style.display='none';document.getElementById('modeGitBtn').style.display='none';
   setMode(preferredDescribeMode());goStep(1);
 }

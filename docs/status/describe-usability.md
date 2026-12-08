@@ -152,3 +152,16 @@ Two decisions taken while building, for the owner to confirm:
 - A request on another site gets no API search: the test starts from that one request.
 
 Still open from the findings: D10 (label the three modes, fix Manual) and the rest of D11 are Phase 3. Trying the journey before Review is Phase 2.
+
+## Manual form (2026-12-08)
+
+Real use with the sale journey found:
+
+| # | What happened | Fix |
+| --- | --- | --- |
+| M1 | Manual was two forms stacked: a one-request form with its own notes box and **Review test plan**, and a collapsed multi-request form with its own purpose, traffic and pass rules and a different button, **Draft test plan**. The journey worked only in the hidden form. | The owner chose one form. The requests list is open, with a test name field and one **Review test plan** button. The one-request CSV form sits below, collapsed. |
+| M2 | Planned peak left requests per second empty, and drafting failed with "must be a whole number". | 50 is suggested, as in Quick start, and the calculator stays open. |
+| M3 | `/carts/{cart_id}/items` failed with "Endpoint coverage mismatch". | Path parameters become `${name}` when the request reaches the planner. |
+| M4 | "Open planning conversation" was inside Manual. | Removed; Conversation is its own tab, marked Beta. |
+
+After the fixes, the sale journey built by hand reaches Review with `token` and `cart_id` captured.
