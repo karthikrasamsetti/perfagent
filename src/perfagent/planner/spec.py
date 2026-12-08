@@ -156,6 +156,10 @@ class PlanRequest(BaseModel):
         description="Several weighted journeys, one per main transaction (POST /api/transactions). "
         "Kept exactly; a requests-per-second target is split across them by weight.",
     )
+    data_file_id: str | None = Field(
+        default=None, max_length=64, description="An uploaded data file (POST /api/data) the plan reads values from."
+    )
+    data_row_mode: str | None = Field(default=None, max_length=20)
 
     @field_validator("success_criteria")
     @classmethod

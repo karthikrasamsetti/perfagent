@@ -1101,7 +1101,8 @@ export async function draftFromDescribe(fields, dataFile=undefined, quickState=u
   if(!name) throw new Error('Enter a test name.');
   if(pollTimer||runStarting) throw new Error('Finish or stop the active run before drafting a test.');
   newTestName=name;
-  const body={...fields,project_id:currentProject.project_id,test_name:name,environment:currentProject.environment||''};
+  const body={...fields,project_id:currentProject.project_id,test_name:name,environment:currentProject.environment||'',
+    ...(dataFile?.data_file_id?{data_file_id:dataFile.data_file_id,data_row_mode:dataFile.mode||'random'}:{})};
   const j=await requestJson('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   applyDraftedPlan(j);
   if(dataFile){

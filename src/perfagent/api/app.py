@@ -1123,6 +1123,12 @@ def create_plan(request: PlanRequest) -> dict:
         project_id = require_project(s, request.project_id)
         if request.project_id:
             check_test_name(s, project_id, plan.load_model.test_name or request.goal)
+        if request.data_file_id:
+            # The data file chosen while describing is part of the test, not only of the open page.
+            data_row = s.get(DataFileRow, request.data_file_id)
+            if data_row is None:
+                raise HTTPException(404, "Data file not found. Attach it again.")
+            plan.load_model.data_file = _attach_data_file(plan.load_model, data_row, request.data_row_mode)
         row = PlanRow(
             project_id=project_id,
             id=plan.id,

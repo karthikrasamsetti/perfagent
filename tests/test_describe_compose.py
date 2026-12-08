@@ -281,6 +281,28 @@ def test_an_uploaded_account_file_never_shows_the_password_back(client):
     assert "Secret-123" not in reply.text
 
 
+def test_the_account_file_chosen_while_describing_is_saved_with_the_test(client):
+    data = client.post(
+        "/api/data", files={"file": ("test-account.csv", b"email,password\nqa@shop.test,Secret-123\n", "text/csv")}
+    ).json()
+    body = {
+        "test_name": "Signed in",
+        "target_base_url": "http://127.0.0.1:8010",
+        "endpoints": [
+            {"method": "POST", "path": "/auth/login", "example_body": {"email": "${email}", "password": "${password}"}}
+        ],
+        "max_users": 1,
+        "duration_seconds": 10,
+    }
+    reply = client.post("/api/plan", json={**body, "data_file_id": data["data_file_id"], "data_row_mode": "unique"})
+    assert reply.status_code == 200, reply.text
+    saved = client.get(f"/api/plans/{reply.json()['plan_id']}").json()["load_model"]["data_file"]
+    assert saved["data_file_id"] == data["data_file_id"]
+    assert saved["fields"] == ["email", "password"] and saved["row_mode"] == "unique"
+    missing = client.post("/api/plan", json={**body, "test_name": "Other", "data_file_id": "nope"})
+    assert missing.status_code == 404
+
+
 @pytest.mark.parametrize(
     ("typed", "planned"),
     [
