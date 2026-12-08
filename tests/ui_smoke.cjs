@@ -1170,7 +1170,7 @@ async function main(){
  await check('Breaking point fills a stepped workload and requirement lines', "document.querySelector('input[name=\"draftTestIntentChoice\"][value=\"breaking_point\"]').checked&&document.getElementById('draftSchedule').value==='users'&&document.getElementById('profileType').value==='stress'&&document.getElementById('draftCheckGoal').value.split('\\n').length>=2&&document.getElementById('draftCheckGoal').value.includes('p95 under 800 ms')");
  await evaluate("document.getElementById('planBtn').click()");await pause(250);
  checks.push({name:'Describe sends the test intent with its workload and requirement lines',
-  result:lastPlanRequest?.test_intent==='breaking_point'&&lastPlanRequest?.profile_type==='stress'&&lastPlanRequest?.success_criteria?.includes('Error rate below 1%'),
+  result:lastPlanRequest?.test_intent==='breaking_point'&&!lastPlanRequest?.draft_id&&lastPlanRequest?.profile_type==='stress'&&lastPlanRequest?.success_criteria?.includes('Error rate below 1%'),
   detail:{intent:lastPlanRequest?.test_intent,profile:lastPlanRequest?.profile_type,requirements:lastPlanRequest?.success_criteria,feedback:await evaluate("document.getElementById('planStatus').textContent")}});
  if(process.env.PERFAGENT_UI_TRACE)console.error(JSON.stringify(checks.at(-1)));
  await check('Review states the question the test answers', "document.getElementById('planSummary').textContent.includes('How much load can we take before requirements break?')");
@@ -1859,6 +1859,8 @@ async function main(){
     const quickOn="document.getElementById('modeQuickBtn').getAttribute('aria-selected')==='true'";
     await evaluate(`openPlan('reopen-a',${saved('reopen-a',model('Saved peak',[{name:'sign in',method:'POST',path:'/auth/login',body:{email:'${email}',password:'${password}'}},{name:'list',method:'GET',path:'/products',headers:{Authorization:'Bearer ${token}'}}]))}).then(()=>goStep(1))`);await pause(400);
     await check('A saved test without a page copy reopens on Quick start, rebuilt from its plan', `${quickOn}&&[...document.querySelectorAll('.ds-step')].map(b=>b.textContent.replace(/ ✓$/,'')).join('|')==='POST/auth/login|GET/products'&&document.querySelector('.ds-name input').value==='Saved peak'&&document.querySelector('.ds-found').textContent.includes('Opened from the saved test')&&document.querySelector('.ds-card[data-card=must]').textContent.includes('p95 under 800 ms')`);
+    await evaluate("document.getElementById('describeStartReview').click()");await pause(400);
+    checks.push({name:'Reviewing a reopened test updates that test instead of making a copy',result:lastPlanRequest?.draft_id==='reopen-a'&&lastPlanRequest?.test_name==='Saved peak',detail:{draft:lastPlanRequest?.draft_id}});
     workspaceDrafts.set('/api/projects/project-a/drafts/quick?plan_id=reopen-b',{name:'Kept peak',target:'http://shop.fixture.test',purpose:'peak',steps:[{method:'GET',path:'/kept',body:'',sources:{},checks:[],headers:[],why:{},reason:'Your notes mention kept.'}],
       must:'No errors',rate:20,users:5,seconds:60,data:null,setupNotes:'',why:'',leftOut:[{method:'DELETE',path:'/kept/{id}',reason:'Deletes or resets data on the site'}],needs:[],drafted:true});
     await evaluate(`openPlan('reopen-b',${saved('reopen-b',model('Kept peak',[{name:'other',method:'GET',path:'/other'}]))}).then(()=>goStep(1))`);await pause(400);
