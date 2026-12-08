@@ -577,10 +577,16 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Draft a plan from the form",
         "The AI drafts a plan (journeys, weights, think times, thresholds) from the "
         "target, goal, load size and endpoints given. Code then forces the target, the "
-        "load shape and sane thresholds. The plan is saved and returned for review.",
+        "load shape and sane thresholds. The plan is saved and returned for review. "
+        "With `draft_id` (a saved test in the same project) the test is updated in place as a "
+        "new revision and keeps its name; send `base_revision` to refuse (409) when it changed "
+        "elsewhere. A re-draft is refused (409) while a run of the test is in progress, and "
+        "returns 404 when the test is not in this project. Earlier scripts and runs keep the "
+        "revision they used; the new revision needs approval before it runs.",
         "write",
         True,
-        "`plan_id`, `load_model`, `evaluation` (grounding checks), `guardrail` (what was "
+        "`plan_id`, `load_model`, `revision` (the test's revision, or null for a first draft), "
+        "`evaluation` (grounding checks), `guardrail` (what was "
         "redacted), `rationale` (how the plan applies load, from the plan itself), "
         "`assumptions` (list of `text`, `source` you/inferred/default, optional `field`), "
         "`findings`, `usage`.",

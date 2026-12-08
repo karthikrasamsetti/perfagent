@@ -1066,13 +1066,49 @@ def api_transactions(body: TransactionsRequest) -> dict:
         raise HTTPException(422, str(exc)) from exc
 
 
+def _plan_has_active_run(session, plan_id: str) -> bool:
+    """True while a run of one of this plan's scripts holds a checkpoint (launched and not yet reported)."""
+    return (
+        session.query(RunCheckpointRow.run_id)
+        .join(ScriptRow, ScriptRow.id == RunCheckpointRow.script_id)
+        .filter(ScriptRow.plan_id == plan_id)
+        .first()
+        is not None
+    )
+
+
+def _redraft_target(session, project_id: str, request: PlanRequest) -> PlanRow:
+    """Lock the saved test a re-draft updates, after the same checks the guided re-draft makes."""
+    row = session.query(PlanRow).filter_by(id=request.draft_id).with_for_update().one_or_none()
+    if row is None or row.project_id != project_id:
+        raise HTTPException(404, "This test was not found in this project. It may have been deleted.")
+    if is_imported_result_plan(row):
+        raise HTTPException(409, "This test only holds an imported k6 result. Create a new test instead.")
+    saved = LoadModel.model_validate_json(row.load_model_json)
+    if saved.guided_post_bindings is not None:
+        raise HTTPException(409, "This test was saved from the guided form. Change it there.")
+    if request.base_revision and request.base_revision != saved.guided_post_revision:
+        raise HTTPException(409, "This test changed in another tab. Reopen it before saving.")
+    if _plan_has_active_run(session, row.id):
+        raise HTTPException(
+            409, "A run of this test is in progress. Stop it or wait for it to finish, then draft again."
+        )
+    return row
+
+
 @app.post("/api/plan", **doc("POST", "/api/plan"))
 def create_plan(request: PlanRequest) -> dict:
-    """AI drafts a LoadModel from the endpoints, saved; returns it for review."""
-    if request.project_id and request.test_name.strip():
+    """AI drafts a LoadModel from the endpoints, saved; returns it for review.
+
+    With `draft_id` the saved test is updated in place as a new revision (a fresh
+    `load_model.guided_post_revision`); its earlier scripts, snapshots and runs are untouched."""
+    if request.draft_id or (request.project_id and request.test_name.strip()):
+        # Refuse early, before spending AI tokens; repeated under the write lock below.
         with get_session() as s:
-            require_project(s, request.project_id)
-            check_test_name(s, request.project_id, request.test_name)
+            early_project = require_project(s, request.project_id)
+            if request.draft_id:
+                _redraft_target(s, early_project, request)
+            check_test_name(s, early_project, request.test_name, plan_id=request.draft_id)
     try:
         provider = build_provider()
     except ValueError:
@@ -1121,34 +1157,48 @@ def create_plan(request: PlanRequest) -> dict:
     with get_session() as s:
         begin_name_write(s)
         project_id = require_project(s, request.project_id)
-        if request.project_id:
-            check_test_name(s, project_id, plan.load_model.test_name or request.goal)
+        previous = _redraft_target(s, project_id, request) if request.draft_id else None
+        if previous is not None:
+            # A re-draft is a new revision of the same test: scripts and runs keep the snapshot they used.
+            plan.id = previous.id
+            old_model = LoadModel.model_validate_json(previous.load_model_json)
+            if old_model.target_base_url == plan.load_model.target_base_url:
+                # Headers and sign-in set in Review stay with the test on the same site, as in the guided re-draft.
+                plan.load_model.headers = {**plan.load_model.headers, **old_model.headers}
+                plan.load_model.auth = old_model.auth or plan.load_model.auth
+            plan.load_model.script_filename = old_model.script_filename
+            plan.load_model.guided_post_revision = uuid.uuid4().hex
+        if request.project_id or previous is not None:
+            check_test_name(s, project_id, plan.load_model.test_name or request.goal, plan_id=request.draft_id)
         if request.data_file_id:
             # The data file chosen while describing is part of the test, not only of the open page.
             data_row = s.get(DataFileRow, request.data_file_id)
             if data_row is None:
                 raise HTTPException(404, "Data file not found. Attach it again.")
             plan.load_model.data_file = _attach_data_file(plan.load_model, data_row, request.data_row_mode)
-        row = PlanRow(
-            project_id=project_id,
-            id=plan.id,
-            target_base_url=plan.load_model.target_base_url,
-            goal=request.goal,
-            load_model_json=plan.load_model.model_dump_json(),
-            review_sources_json=json.dumps(review_sources),
-            # Kept unchanged so Review can show "Changes from the AI draft".
-            ai_draft_json=plan.load_model.model_dump_json() if provider else None,
-        )
+        row = previous or PlanRow(project_id=project_id, id=plan.id)
+        row.target_base_url = plan.load_model.target_base_url
+        row.goal = request.goal
+        row.load_model_json = plan.load_model.model_dump_json()
+        row.review_sources_json = json.dumps(review_sources)
+        # Kept unchanged so Review can show "Changes from the AI draft".
+        row.ai_draft_json = plan.load_model.model_dump_json() if provider else None
         s.add(row)
+        if previous is not None:
+            # Review edits saved against the earlier revision no longer apply.
+            review_draft = s.get(WorkspaceDraftRow, (project_id, f"review:{row.id}"))
+            if review_draft is not None:
+                s.delete(review_draft)
         s.commit()
 
     _u = _usage_summary(provider) if provider else {}
     audit.record(
-        "plan.created",
+        "plan.updated" if request.draft_id else "plan.created",
         entity="plan",
         entity_id=plan.id,
         target=plan.load_model.target_base_url,
-        summary=(
+        summary=("Re-drafted as a new revision: " if request.draft_id else "")
+        + (
             f"Drafted a plan from {len(kept)} explored journey{'s' if len(kept) != 1 else ''}"
             if kept
             else f"AI drafted a plan with {len(plan.load_model.scenarios)} scenario{'s' if len(plan.load_model.scenarios) != 1 else ''}"
@@ -1169,6 +1219,7 @@ def create_plan(request: PlanRequest) -> dict:
         "provider": "exploration" if kept else provider.name if provider else "rules",
         "drafted_by": "exploration" if kept else "ai" if provider else "rules",
         "load_model": plan.load_model.model_dump(),
+        "revision": plan.load_model.guided_post_revision,
         "ai_draft": plan.load_model.model_dump(mode="json") if provider else None,
         "review_sources": review_sources,
         "guardrail": _summarize_redactions(redaction_counts),
