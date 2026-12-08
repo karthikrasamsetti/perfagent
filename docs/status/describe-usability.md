@@ -106,13 +106,15 @@ Review is then available without editing any JSON. Work is saved from the first 
 - Explore starts with the composed journey; a step that worked changes from *Suggested* to *Confirmed*.
 - Quick state is saved on the server. A new `stateFromPlan` lets older plans open on the same page.
 
-### Phase 3: one Describe page
+### Phase 3: three clear ways in (owner decision, 2026-12-08)
 
-Quick start becomes the only Describe page:
+The owner wants all three Describe modes kept, each clearly labelled:
 
-- The mode tabs and the Create a test form go. The manual form stays mounted but hidden while code still uses it.
-- Saved conversations are kept.
-- The rest of D11 gets fixed.
+- **Quick start**, marked *Recommended*. It stays the default.
+- **Manual form**, kept and fixed. It needs its own real-use pass, just as Quick start had.
+- **Conversation**, marked *Beta*.
+
+The old Create a test name form still goes (New test already skips it), and the rest of D11 gets fixed.
 
 ### Tests
 
@@ -149,4 +151,4 @@ Two decisions taken while building, for the owner to confirm:
 - An address typed in the notes is the test's target, as before. Discovery reads only the project's saved site, never another one.
 - A request on another site gets no API search: the test starts from that one request.
 
-Still open from the findings: D10 (three tabs) and the rest of D11 are Phase 3. Trying the journey before Review is Phase 2.
+Still open from the findings: D10 (label the three modes, fix Manual) and the rest of D11 are Phase 3. Trying the journey before Review is Phase 2.
