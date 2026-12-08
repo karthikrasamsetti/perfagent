@@ -2,6 +2,7 @@
 
 import json
 from contextlib import contextmanager
+from datetime import datetime
 from io import BytesIO
 from types import SimpleNamespace
 from zipfile import ZipFile
@@ -473,3 +474,39 @@ def test_readiness_reads_the_load_an_imported_script_sets(setup):
     ).json()
     bare = client.get("/api/scripts/" + silent["script_id"] + "/readiness").json()["execution"]
     assert bare["load_source"] == "script" and bare["duration_seconds"] is None and bare["peak_users"] is None
+
+
+def test_project_list_shows_each_projects_latest_run(setup):
+    client, engine, _, _, _ = setup
+    shop = project(client, "Shop")
+    project(client, "Quiet")
+    script = {"filename": "checkout.js", "content": "export default function(){}"}
+    plan = client.post(
+        "/api/scripts/upload", json={**script, "project_id": shop["project_id"], "test_name": "Checkout"}
+    ).json()
+    with Session(engine) as s:
+        s.add(
+            RunResultRow(
+                id="old",
+                plan_id=plan["plan_id"],
+                requests=5,
+                verdict="pass",
+                report_json="{}",
+                created_at=datetime(2026, 1, 1),
+            )
+        )
+        s.add(
+            RunResultRow(
+                id="new",
+                plan_id=plan["plan_id"],
+                requests=5,
+                verdict="fail",
+                report_json="{}",
+                created_at=datetime(2026, 2, 1),
+            )
+        )
+        s.commit()
+
+    listed = {p["name"]: p for p in client.get("/api/projects").json()["projects"]}
+    assert listed["Shop"]["last_run"] == {"verdict": "fail", "at": "2026-02-01T00:00:00"}
+    assert listed["Quiet"]["last_run"] is None

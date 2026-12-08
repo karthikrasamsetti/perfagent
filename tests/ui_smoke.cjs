@@ -3,7 +3,7 @@ const http=require('http'),fs=require('fs'),os=require('os'),path=require('path'
 const spaMode=process.env.PERFAGENT_UI_MODE!=='legacy';
 const webRoot=path.resolve('src/perfagent/web/spa');
 const html=fs.readFileSync(spaMode?path.join(webRoot,'index.html'):'src/perfagent/web/index.html');
-const projects=[{project_id:'project-a',name:'Commerce',description:'Shop tests',framework_name:'commerce',repo_url:'https://github.com/org/shop.git',branch:'performance',target_url:'http://fixture.test',environment:'staging',tests:3},{project_id:'project-b',name:'Payments',description:'Invoice tests',framework_name:'payments',branch:'main',environment:'staging',tests:1}];
+const projects=[{project_id:'project-a',name:'Commerce',description:'Shop tests',framework_name:'commerce',repo_url:'https://github.com/org/shop.git',branch:'performance',target_url:'http://fixture.test',environment:'staging',tests:3,last_run:{verdict:'fail',at:'2026-11-30T10:00:00'}},{project_id:'project-b',name:'Payments',description:'Invoice tests',framework_name:'payments',branch:'main',environment:'staging',tests:1}];
 const runs=[
  {run_id:'saved-a',plan_id:'plan-a',project_id:'project-a',created_at:'2026-11-18T10:00:00',target:'https://example.test',verdict:'pass',p95_ms:120,error_rate:.01,requests:100,rps:20,test_name:'Product browsing',script_name:'products.js',mode:'full',endpoint_summary:'GET /products'},
  {run_id:'saved-b',plan_id:'plan-b',project_id:'project-a',created_at:'2026-11-19T10:00:00',target:'https://second.test',verdict:'fail',p95_ms:240,error_rate:.04,requests:200,rps:25,test_name:'Checkout flow',script_name:'checkout.js',mode:'full',endpoint_summary:'POST /checkout'},
@@ -683,7 +683,8 @@ async function main(){
  await check('Starts at Projects','document.getElementById("view-projects").classList.contains("show")');
  if(spaMode){
  await check('App typography loads from same-origin font assets', "document.fonts.ready.then(()=>[...document.fonts].some(face=>face.family.includes('IBM Plex Sans')&&face.status==='loaded'))");
- await check('Project library is visible', "document.querySelector('.projects-intro h2').textContent==='Performance workspace'&&Boolean(document.querySelector('.project-card-meta'))");
+ await check('Project library is visible', "document.querySelector('.projects-intro h2').textContent==='Projects'&&Boolean(document.querySelector('.project-card-meta'))");
+ await check('Project cards show the latest run and the target host', "(()=>{const card=[...document.querySelectorAll('.project-card')].find(c=>c.querySelector('h3').textContent==='Commerce');const other=[...document.querySelectorAll('.project-card')].find(c=>c.querySelector('h3').textContent==='Payments');return card.dataset.verdict==='fail'&&card.querySelector('.project-card-verdict').textContent==='Failed'&&card.querySelector('.project-card-target').textContent==='fixture.test'&&other.querySelector('.project-card-verdict').textContent==='No runs yet'})()");
  await check('Project search narrows and restores the library', `(()=>{
    const field=document.getElementById('projectSearch');field.value='Payments';field.dispatchEvent(new Event('input',{bubbles:true}));
    const filtered=[...document.querySelectorAll('#projectCards .project-card:not([hidden])')].map(card=>card.querySelector('h3').textContent);

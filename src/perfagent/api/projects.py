@@ -774,10 +774,26 @@ def list_projects(request: Request):
             projects = projects.filter(ProjectRow.id.in_(grants))
         return {
             "projects": [
-                {**project_dict(p), "tests": s.query(PlanRow).filter(PlanRow.project_id == p.id).count()}
+                {
+                    **project_dict(p),
+                    "tests": s.query(PlanRow).filter(PlanRow.project_id == p.id).count(),
+                    "last_run": _last_run(s, p.id),
+                }
                 for p in projects.order_by(ProjectRow.created_at.desc()).all()
             ]
         }
+
+
+def _last_run(session, project_id: str) -> dict | None:
+    """The project's most recent saved run, for the project list: its verdict and when."""
+    row = (
+        session.query(RunResultRow.verdict, RunResultRow.created_at)
+        .join(PlanRow, PlanRow.id == RunResultRow.plan_id)
+        .filter(PlanRow.project_id == project_id)
+        .order_by(RunResultRow.created_at.desc())
+        .first()
+    )
+    return {"verdict": row.verdict or "none", "at": row.created_at.isoformat()} if row else None
 
 
 @router.post("/api/projects", **doc("POST", "/api/projects"))

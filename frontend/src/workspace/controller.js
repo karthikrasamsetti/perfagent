@@ -4814,6 +4814,12 @@ export function filterProjects(){
   status.hidden=!query||!cards.length;
   status.textContent=matches?matches+' matching '+(matches===1?'project':'projects'):'No matching projects.';
 }
+function projectRunWhen(at){
+  const then=new Date(at);if(Number.isNaN(then.getTime()))return '';
+  const days=Math.floor((Date.now()-then.getTime())/86400000);
+  if(days<1)return 'Today';if(days===1)return 'Yesterday';if(days<30)return days+' days ago';
+  return then.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
+}
 export async function loadProjects(){
   const cards=document.getElementById('projectCards');
   const feedback=document.getElementById('projectsFeedback');
@@ -4832,11 +4838,18 @@ export async function loadProjects(){
     document.getElementById('projectPicker').value=currentProject?.project_id||'';
     cards.innerHTML=projects.map(p=>{
       const initials=p.name.trim().split(/\s+/).slice(0,2).map(word=>word[0]).join('').toUpperCase();
-      return '<article class="card project-card"><div class="project-card-mark" aria-hidden="true">'+esc(initials)+'</div>'+
-        '<h3>'+esc(p.name)+'</h3>'+(p.description?'<p>'+esc(p.description)+'</p>':'')+
+      const last=p.last_run;
+      const verdict=last?({pass:'Passed',fail:'Failed',inconclusive:'Inconclusive'}[last.verdict]||'Ran'):'No runs yet';
+      const target=p.target_url?(()=>{try{return new URL(p.target_url).host}catch{return p.target_url}})():'';
+      return '<article class="card project-card" data-verdict="'+esc(last?.verdict||'none')+'">'+
+        '<header class="project-card-head"><div class="project-card-mark" aria-hidden="true">'+esc(initials)+'</div>'+
+        '<div><h3>'+esc(p.name)+'</h3>'+(target?'<p class="project-card-target">'+esc(target)+'</p>':'')+'</div></header>'+
+        (p.description?'<p class="project-card-desc">'+esc(p.description)+'</p>':'')+
         '<dl class="project-card-meta"><div><dt>Tests</dt><dd>'+esc(p.tests??0)+'</dd></div>'+
-        '<div><dt>Environment</dt><dd>'+esc(p.environment||'Unset')+'</dd></div></dl>'+
-        '<button class="btn ghost" data-project-id="'+esc(p.project_id)+'">Open project <span aria-hidden="true">→</span></button></article>';
+        '<div><dt>Environment</dt><dd>'+esc(p.environment||'Unset')+'</dd></div>'+
+        '<div class="project-card-last"><dt>Last run</dt><dd><span class="project-card-verdict">'+esc(verdict)+'</span>'+
+        (last?'<small>'+esc(projectRunWhen(last.at))+'</small>':'')+'</dd></div></dl>'+
+        '<button class="btn ghost" data-project-id="'+esc(p.project_id)+'">Open '+esc(p.name)+'</button></article>';
     }).join('')||'<div class="card"><p>No projects yet. Create a project or import a framework to get started.</p></div>';
     document.querySelectorAll('#projectCards [data-project-id]').forEach(button=>button.onclick=()=>selectProject(button.dataset.projectId));
     filterProjects();

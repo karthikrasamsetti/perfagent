@@ -14,8 +14,8 @@ return <>
 <div className={"viewwrap"}>
 <section className="projects-intro" aria-label="Project actions">
   <div>
-    <h2>Performance workspace</h2>
-    <p>Group tests, environments, and run history by application.</p>
+    <h2>Projects</h2>
+    <p>Each project groups one application's tests, environments and run history.</p>
   </div>
   <div className="btnrow">
     <button className="btn" onClick={handlers.h0}><Icon name="add" /> Create project</button>

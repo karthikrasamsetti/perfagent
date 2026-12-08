@@ -12,6 +12,7 @@ const project = {
   project_id: demoProjectId, name: 'Commerce Demo', framework_name: 'commerce',
   description: 'Example workloads and releases for a storefront checkout.',
   target_url: target, environment: 'staging', branch: 'main', ci: [],
+  last_run: { verdict: 'pass', at: '2026-11-24T09:30:00Z' },
 }
 const script = {
   script_id: 'checkout-script', tool: 'k6', filename: 'checkout.js', source: 'generated',
