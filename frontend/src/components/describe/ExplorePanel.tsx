@@ -73,8 +73,10 @@ function Record({ record, index }: { record: ExploreRecord; index: number }) {
 type Input = { target: string; endpoints: unknown[] }
 /** Explore the requests once each. Without props it reads the older Describe form; the new
  * Describe page passes its own requests and drafts through its own handlers. */
-export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions, account: given, accountColumns, siteKind, allowWrites, onResult }: {
+export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions, account: given, accountColumns, siteKind, allowWrites, onResult, useJourney }: {
   input?: () => Input, onUseJourney?: (journey: unknown) => Promise<string>,
+  /** The journey button's words when it keeps the steps on the page instead of opening Review. */
+  useJourney?: { label: string, busy: string, hint: string },
   onUseTransactions?: (journeys: unknown[], rate: number | null) => Promise<string>,
   /** The test account from the Describe page, so the tester does not type it twice. */
   account?: { user: string, password: string },
@@ -189,8 +191,8 @@ export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions
             </li>))}</ol>
           <div className="explore-use">
             <button type="button" className="btn" id="exploreUseJourney" disabled={drafting} onClick={() => void draftFromJourney()}>
-              {drafting ? 'Opening Review…' : 'Use this journey'}</button>
-            <small>Opens Review with these steps and your traffic settings. Nothing runs until you approve.</small>
+              {drafting ? useJourney?.busy ?? 'Opening Review…' : useJourney?.label ?? 'Use this journey'}</button>
+            <small>{useJourney?.hint ?? 'Opens Review with these steps and your traffic settings. Nothing runs until you approve.'}</small>
           </div>
           {draftError && <p className="note err" role="alert" id="exploreDraftError">{draftError}</p>}
           <TransactionsPanel journey={result.journey} endpoints={explored} onUse={onUseTransactions} />
