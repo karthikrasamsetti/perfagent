@@ -308,3 +308,12 @@
   .transactions-ignored li { grid-template-columns: 1fr auto; }
   .transactions-ignored span { grid-column: 1; }
 }
+
+/* Verify checklist results: neutral surface with a 3 px status rule, not a filled block.
+   The check's own icon already says pass or fail (docs/development/ui-rules.md). */
+.app .verify-checklist :is(.note, .verify-result) { background: var(--pa-surface-2); color: var(--pa-ink); border: 1px solid var(--pa-rule); border-left: 3px solid var(--pa-rule); }
+.app .verify-checklist .note.ok { border-left-color: var(--pa-pass); }
+.app .verify-checklist .note.warn { border-left-color: var(--pa-caution); }
+.app .verify-checklist .note.err { border-left-color: var(--pa-breach); }
+.app .verify-checklist .note :is(b, strong) { color: var(--pa-ink); }
+.app .verify-checklist .note.ok > b:first-child { color: var(--pa-pass-text); }

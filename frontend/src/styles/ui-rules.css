@@ -78,6 +78,9 @@ dialog, .app dialog { box-shadow: var(--pa-elev-3); }
 /* Nested radius: a 12px card with 4px inner padding holds 8px items (12 - 4) */
 .app .card .note, .app .card pre, .app .card .verify-check { border-radius: var(--pa-radius-control); }
 :focus-visible { outline: 2px solid var(--pa-trace); outline-offset: 2px; }
+/* Headings and regions that receive focus after navigation (tabindex="-1") are not controls:
+   no ring, so moving between pages does not draw a box around the whole area. */
+[tabindex="-1"]:focus-visible { outline: none; }
 
 /* ---------- Motion: one curve, colour and transform only ---------- */
 .app .btn, .app .sb-item, .ds-chip, .ds-option, .app .card { transition: background-color .15s var(--pa-ease), border-color .15s var(--pa-ease), color .15s var(--pa-ease), box-shadow .15s var(--pa-ease); }

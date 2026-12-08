@@ -107,10 +107,12 @@ function RunDetail({ endpoint }: { endpoint: string }) {
         <div><dt>CI outcome</dt><dd>{run.conclusion ? conclusionLabels[run.conclusion] || run.conclusion : 'Pending'}</dd></div>
         <div><dt>Report</dt><dd>{run.report_id ? 'Ready' : run.status === 'import_failed' ? 'Not received' : stage === 'collecting' ? 'Collecting' : 'Pending'}</dd></div>
       </dl>
+      {/* With no runner telemetry there is only one sentence to say: keep it here, not in its own card. */}
+      {!run.latest_telemetry && <ExternalTelemetry sample={run.latest_telemetry} live={false} />}
     </section>
-    <section className="card" aria-label="Runner measurements">
+    {run.latest_telemetry && <section className="card" aria-label="Runner measurements">
       <ExternalTelemetry sample={run.latest_telemetry} live={!isSettled(run) && run.status !== 'completed'} />
-    </section>
+    </section>}
   </div>
 }
 

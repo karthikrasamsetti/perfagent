@@ -125,3 +125,10 @@
   .guided-table tr { padding: 8px 0; border-bottom: 1px solid var(--pa-rule); }
   .guided-table th, .guided-table td { border-bottom: 0; padding: 2px 12px; }
 }
+
+/* Hints read as hints: labels are bold, their explanations are not. */
+.guided-field small, .guided-check small, .guided-site small { font-weight: 400; }
+/* File pickers in the product's own button style instead of the browser default. */
+.guided-field input[type="file"] { padding: 6px; font: 400 14px var(--pa-font-sans); color: var(--pa-muted); background: var(--pa-surface); border: 1px dashed var(--pa-rule); border-radius: 8px; cursor: pointer; }
+.guided-field input[type="file"]::file-selector-button { margin-right: 12px; padding: 6px 12px; font: 600 13px var(--pa-font-sans); color: var(--pa-trace-text); background: var(--pa-surface); border: 1px solid var(--pa-trace-ring); border-radius: 6px; cursor: pointer; }
+.guided-field input[type="file"]:hover::file-selector-button { background: var(--pa-trace-tint); }
