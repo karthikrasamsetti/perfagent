@@ -4,12 +4,12 @@
  * the older forms (controller.draftFromDescribe). Plan: docs/status/plan-describe-redesign.md */
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { requestJson } from '../../api/client'
-import { currentProjectId, currentTestName, draftFromDescribe } from '../../workspace/controller'
+import { currentProjectEnvironment, currentProjectId, currentTestName, draftFromDescribe } from '../../workspace/controller'
 import { ExplorePanel } from './ExplorePanel'
 import { bodyWithSources, parseBody, RequestPanel, withSuggested, type DataFile, type Step as PanelStep } from './RequestPanel'
 import './describeStart.css'
 import { machineHint, purposeFromWords, readNotes, thresholdsFrom } from './describeRules'
-import { missingColumns, newTestDraftKey, stepFromRead, suggestTestName, withValueTokens, type LeftOut, type Need, type ReadResult } from './describeRead'
+import { confirmedSteps, missingColumns, newTestDraftKey, siteKindFor, stepFromRead, suggestTestName, withValueTokens, type LeftOut, type Need, type ReadResult } from './describeRead'
 export { machineHint, purposeFromWords } from './describeRules'
 import {
   intentTemplateText, TEST_INTENT_ORDER, TEST_INTENTS, type TestIntent,
@@ -107,6 +107,8 @@ export function DescribeStart() {
   const [leftOut, setLeftOut] = useState<LeftOut[]>([])
   const [needs, setNeeds] = useState<Need[]>([])
   const [account, setAccount] = useState({ email: '', password: '' })
+  // Kept in memory only (never saved in the browser draft) so Try them on my site can sign in.
+  const [tryAccount, setTryAccount] = useState<{ user: string, password: string } | undefined>()
   const [projectId, setProjectId] = useState(currentProjectId())
   const dataInput = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -132,7 +134,7 @@ export function DescribeStart() {
       setRate(Number(q.rate) || 50); setUsers(Number(q.users) || 1); setSeconds(Number(q.seconds) || 10)
       setData((q.data as DataFile) || null); setSetupNotes(String(q.setupNotes || '')); setWhy(String(q.why || ''))
       setText(String(q.text || '')); setLeftOut((q.leftOut as LeftOut[]) || []); setNeeds((q.needs as Need[]) || [])
-      setFound(q.found === false ? null : [{ ok: true, text: 'Opened as you left it.' }])
+      setFound(q.found === false ? null : [{ ok: true, text: q.fromPlan ? 'Opened from the saved test.' : 'Opened as you left it.' }])
       setConfirmed(new Set(['question', 'requests', 'traffic', 'must'] as Card[]))
       setOpenStep(null); setEditing(null); setError('')
       drafted.current = Boolean(q.drafted)
@@ -417,7 +419,7 @@ export function DescribeStart() {
 
       <div className="ds-card" data-card="requests"><h4>Requests</h4>
         <div><p className="ds-journey">{steps.length ? steps.map((s, i) => [i > 0 && <span key={'a' + i} className="ds-arrow" aria-hidden="true">→</span>, <button key={i} type="button" className="ds-step" aria-pressed={openStep === i} onClick={() => setOpenStep(openStep === i ? null : i)}
-            title="Open this request: body, data and checks"><code>{s.method}</code>{s.path || '/'}{s.checks.length > 0 && <small> · {s.checks.length} check{s.checks.length === 1 ? '' : 's'}</small>}</button>]) : <span className="hint">No requests yet</span>}{suggested('requests')}</p>
+            title={s.confirmed ? 'Worked on your site. Open this request: body, data and checks' : 'Open this request: body, data and checks'} data-confirmed={s.confirmed || undefined}><code>{s.method}</code>{s.path || '/'}{s.confirmed && <span className="ds-confirmed" aria-label="worked on your site"> ✓</span>}{s.checks.length > 0 && <small> · {s.checks.length} check{s.checks.length === 1 ? '' : 's'}</small>}</button>]) : <span className="hint">No requests yet</span>}{steps.length > 0 && steps.every(st => st.confirmed) ? <span className="ds-confirmed-tag">Confirmed on your site</span> : suggested('requests')}</p>
           {uses.length > 0 && <p className="ds-saves">Uses {uses.join(' · ')}</p>}
           {steps.some(st => st.reason) && <details className="ds-why ds-reasons"><summary>Why these requests?</summary>
             <ol>{steps.map((st, i) => <li key={i}><code>{st.method}</code> {st.path}<span>{st.reason || 'Added by you.'}</span></li>)}</ol></details>}
@@ -448,7 +450,13 @@ export function DescribeStart() {
               if (!steps.length) throw new Error('Add the requests to try first.')
               return { target: origin, endpoints: steps.map(s => ({ method: s.method, ...splitPath(s.path), example_body: parseBody(s.body),
                 ...(s.headers.some(([k]) => k.trim()) ? { headers: Object.fromEntries(s.headers.filter(([k]) => k.trim())) } : {}) })) }
-            }} onUseJourney={journey => review({ explored_journey: journey })}
+            }} account={tryAccount} accountColumns={data?.fields} siteKind={siteKindFor(currentProjectEnvironment())}
+              allowWrites={steps.some(st => st.method !== 'GET')}
+              onResult={result => {
+                const ok = confirmedSteps(steps, result.records)
+                setSteps(current => current.map((st, i) => ({ ...st, confirmed: ok.has(i) })))
+              }}
+              onUseJourney={journey => review({ explored_journey: journey })}
               onUseTransactions={(journeys, rate) => review({ explored_journeys: journeys, ...(rate ? { target_iteration_rate: rate, max_users: Math.max(users, rate * 2) } : {}) })} />
           </details>
         </div>}
@@ -461,7 +469,7 @@ export function DescribeStart() {
             const columns = needs.find(n => n.kind === 'account')?.columns ?? ['email', 'password']
             const values: Record<string, string> = { email: account.email, username: account.email, password: account.password }
             const csv = columns.join(',') + '\n' + columns.map(c => cell(values[c] ?? '')).join(',') + '\n'
-            void uploadData(new File([csv], 'test-account.csv', { type: 'text/csv' })).then(() => setAccount({ email: '', password: '' }))
+            void uploadData(new File([csv], 'test-account.csv', { type: 'text/csv' })).then(() => { setTryAccount({ user: account.email, password: account.password }); setAccount({ email: '', password: '' }) })
           }}>
             <p id="dsAccountTitle"><strong>Needs a test account</strong> Signing in is part of this test. Use an account made for testing, or attach a CSV with
               {' '}{needs.flatMap(n => n.columns).join(' and ')} columns so each virtual user signs in as its own account.</p>

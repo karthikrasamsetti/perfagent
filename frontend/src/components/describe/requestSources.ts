@@ -9,6 +9,8 @@ export type Step = { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: 
   sources: Record<string, Source>, checks: Check[], headers: [string, string][], why: Record<string, string>,
   /** Why PerfAgent suggested this request (Describe read). */
   reason?: string,
+  /** The request worked when PerfAgent tried it on the site. */
+  confirmed?: boolean,
   /** What the API description says about the reply; passed to the planner so it can capture values. */
   evidence?: StepEvidence }
 export type StepEvidence = { description?: string, response_fields?: string[], expected_statuses?: number[],

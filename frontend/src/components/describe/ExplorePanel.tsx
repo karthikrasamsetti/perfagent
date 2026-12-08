@@ -3,7 +3,7 @@ import { ApiError, requestJson } from '../../api/client'
 import { describeRequests, planFromExploration } from '../../workspace/controller'
 import { TransactionsPanel } from './TransactionsPanel'
 
-type SiteKind = 'test' | 'staging' | 'production'
+export type SiteKind = 'test' | 'staging' | 'production'
 interface ExploreRecord {
   method: string; path: string; url: string; status: number | null; ms?: number; outcome?: string
   request: { headers: Record<string, string>; query: Record<string, string>; body: unknown }
@@ -14,7 +14,7 @@ interface JourneyStep {
   name: string; method: string; path: string; once_per_user?: boolean
   extract?: { var: string }[]; headers?: Record<string, string>
 }
-interface Exploration {
+export interface Exploration {
   requests_sent: number; worked: number; records: ExploreRecord[]; captured: string[]
   failed: Skipped[]; not_tried: Skipped[]; journey: { name: string; steps: JourneyStep[] } | null
   site_kind: SiteKind; writes_allowed: boolean
@@ -73,14 +73,21 @@ function Record({ record, index }: { record: ExploreRecord; index: number }) {
 type Input = { target: string; endpoints: unknown[] }
 /** Explore the requests once each. Without props it reads the older Describe form; the new
  * Describe page passes its own requests and drafts through its own handlers. */
-export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions }: {
+export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions, account: given, accountColumns, siteKind, allowWrites, onResult }: {
   input?: () => Input, onUseJourney?: (journey: unknown) => Promise<string>,
   onUseTransactions?: (journeys: unknown[], rate: number | null) => Promise<string>,
+  /** The test account from the Describe page, so the tester does not type it twice. */
+  account?: { user: string, password: string },
+  /** Account fields that are data-file columns: the journey sends ${column} for them. */
+  accountColumns?: string[],
+  /** Starting choices from the project (its environment) and the journey (writes it needs). */
+  siteKind?: SiteKind, allowWrites?: boolean,
+  onResult?: (result: Exploration) => void,
 } = {}) {
-  const [site, setSite] = useState<SiteKind>('test')
-  const [writes, setWrites] = useState(false)
-  const [user, setUser] = useState('')
-  const [password, setPassword] = useState('')
+  const [site, setSite] = useState<SiteKind>(siteKind ?? 'test')
+  const [writes, setWrites] = useState(allowWrites ?? false)
+  const [user, setUser] = useState(given?.user ?? '')
+  const [password, setPassword] = useState(given?.password ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState<Exploration | null>(null)
@@ -107,11 +114,14 @@ export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions
     if (password) account.password = password
     setBusy(true)
     try {
-      setResult(await requestJson<Exploration>('/api/explore', {
+      const found = await requestJson<Exploration>('/api/explore', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ target_base_url: input.target, endpoints: input.endpoints, account,
+          ...(accountColumns?.length ? { account_columns: accountColumns.filter(c => c in account) } : {}),
           site_kind: site, allow_writes: writesAllowed }),
-      }))
+      })
+      setResult(found)
+      onResult?.(found)
     } catch (problem) {
       setResult(null)
       setError(problem instanceof ApiError ? problem.message : 'The requests could not be tried. Check the target and try again.')

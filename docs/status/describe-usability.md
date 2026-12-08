@@ -165,3 +165,10 @@ Real use with the sale journey found:
 | M4 | "Open planning conversation" was inside Manual. | Removed; Conversation is its own tab, marked Beta. |
 
 After the fixes, the sale journey built by hand reaches Review with `token` and `cart_id` captured.
+
+## Phase 2 result (2026-12-08)
+
+- Try them on my site uses the Describe account, site kind and journey; tried on the practice shop: 6 requests sent, 5 worked, every step Confirmed.
+- Quick start state is kept with the test on the server; a test drafted, cleared from the browser and reopened came back "as you left it".
+- Older tests open on Quick start rebuilt from the plan; tests Quick start cannot show open on Manual.
+- Not done: `/api/explore` project-origin check (still an owner question). Re-drafting a reopened test with the same name is refused (409); needs a "replace this test's draft" route.

@@ -10,6 +10,7 @@ import { plannedLoadArea } from './plannedLoad'
 import { resolveRoute } from '../routing/routes'
 import { maxTrafficBytes, summarizeTraffic } from './trafficSummary'
 import { renderCapacityReport } from './capacityReport'
+import { stateFromPlan } from '../components/describe/describeRead'
 import { renderReportTrace } from './reportTrace'
 import { hasRunCharts, renderRunCharts } from './runCharts'
 import { journeyRouteOptions, normalizedJourneyWeights } from './journeyWeights'
@@ -76,6 +77,20 @@ function fillManualFromPlan(){
   setMode('manual');
 }
 
+/** A saved test opens on Quick start: as it was left (saved with the test), or rebuilt from the plan.
+ * Tests Quick start cannot show stay on the Manual form, which fillManualFromPlan has filled. */
+async function reopenOnQuickStart(planId){
+  const projectId=planProjectId||currentProject?.project_id;
+  let quick=null;
+  try{ if(projectId) quick=(await requestJson(workspaceDraftUrl('quick',projectId,planId),{cache:'no-store'})).draft; }catch{}
+  if(currentPlanId!==planId||describeHydratedId!==planId) return;   // the tester moved on
+  quick=quick||stateFromPlan(planModel||{});
+  if(!quick) return;
+  try{ localStorage.setItem('perfagent:quick:'+planId,JSON.stringify(quick)); }catch{}
+  setMode('quick');
+  window.dispatchEvent(new CustomEvent('perfagent:restore-quick',{detail:quick}));
+}
+
 function hydrateDescribe(){
   let quick=null;
   try{ quick=currentPlanId?JSON.parse(localStorage.getItem('perfagent:quick:'+currentPlanId)||'null'):null; }catch{}
@@ -88,7 +103,7 @@ function hydrateDescribe(){
     return;
   }
   if(currentPlanId && planModel && planModel.guided_post_bindings == null && describeHydratedId!==currentPlanId){
-    describeHydratedId=currentPlanId; fillManualFromPlan(); return;
+    describeHydratedId=currentPlanId; fillManualFromPlan(); void reopenOnQuickStart(currentPlanId); return;
   }
   if(!currentPlanId || planModel?.guided_post_bindings == null) return;
   newTestName=planModel.test_name||newTestName;
@@ -780,7 +795,7 @@ const describeDraftFields=[
 
 function workspaceDraftUrl(stage,projectId=currentProject?.project_id,planId=currentPlanId){
   return '/api/projects/'+encodeURIComponent(projectId)+'/drafts/'+stage+
-    (stage==='review'?'?plan_id='+encodeURIComponent(planId):'');
+    (stage!=='describe'?'?plan_id='+encodeURIComponent(planId):'');
 }
 
 export async function saveWorkspaceDraft(stage,button){
@@ -898,7 +913,7 @@ export function planFromExploration(journey){ return doPlan(journey); }
 /** Draft the plan from one weighted journey per main transaction (G3), then open Review. */
 export function planFromTransactions(journeys){ return doPlan({journeys}); }
 
-let savedDescribe=null, describeHydratedId=null, savedGuidedReview=null;
+let savedDescribe=null, describeHydratedId=null, savedGuidedReview=null, planProjectId=null;
 
 /* Unsaved Review edits: the browser asks before a reload or close loses them. Approve and
    "Save Review draft" count as saved. */
@@ -1047,6 +1062,7 @@ async function doPlan(explored){
     const j=await requestJson('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     status.textContent='Draft received · Preparing Review…';
     applyDraftedPlan(j);
+    describeHydratedId=j.plan_id;          // Back returns to the Manual form as the tester left it
     status.textContent='';
     goStep(2);
     if(moveFocus&&document.activeElement===document.body) document.querySelector('.step.active')?.focus({preventScroll:true});
@@ -1058,7 +1074,7 @@ async function doPlan(explored){
 
 /** Load a drafted plan into Review (shared by the Describe forms). */
 function applyDraftedPlan(j){
-    currentPlanId=j.plan_id; planModel=j.load_model; planRationale=(j.drafted_by==='exploration'?'Built from the requests that worked when PerfAgent tried them, in the order that worked. ':j.drafted_by==='rules'?'Drafted from your requests in the order given. ':'')+(j.rationale||'');
+    currentPlanId=j.plan_id; planModel=j.load_model; planProjectId=currentProject?.project_id||null; planRationale=(j.drafted_by==='exploration'?'Built from the requests that worked when PerfAgent tried them, in the order that worked. ':j.drafted_by==='rules'?'Drafted from your requests in the order given. ':'')+(j.rationale||'');
     draftEvidence={id:currentPlanId,original:j.ai_draft,assumptions:j.assumptions||[]};
     setReviewSources(j.review_sources);
     document.getElementById('importNote').style.display='none';
@@ -1094,7 +1110,12 @@ export async function draftFromDescribe(fields, dataFile=undefined, quickState=u
     planModel.data_file={data_file_id:dataFile.data_file_id,filename:dataFile.filename,fields:dataFile.fields,row_count:dataFile.row_count||0,row_mode:dataRowMode};
     renderPlanForm();
   }
-  if(quickState){ try{ localStorage.setItem('perfagent:quick:'+j.plan_id,JSON.stringify(quickState)); }catch{} }
+  if(quickState){
+    try{ localStorage.setItem('perfagent:quick:'+j.plan_id,JSON.stringify(quickState)); }catch{}
+    // Also kept with the test, so it reopens as left in another browser.
+    requestJson(workspaceDraftUrl('quick',currentProject.project_id,j.plan_id),{method:'PUT',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({payload:quickState})}).catch(()=>{});
+  }
   describeHydratedId=j.plan_id;          // Back returns to Quick start as the tester left it
   goStep(2);
   loadPlans();
@@ -1111,6 +1132,7 @@ export function attachDescribeDataFile(file){
 /** The test name chosen when the test was created, for the new Describe page. */
 export function currentTestName(){ return newTestName||''; }
 export function currentProjectId(){ return currentProject?.project_id||''; }
+export function currentProjectEnvironment(){ return currentProject?.environment||''; }
 
 function showGuardrail(g){
   const b=document.getElementById('guardrailBadge'); b.style.display='inline-flex';
@@ -2321,7 +2343,7 @@ async function gitImport(fi,ti){
   st.className='statusline'; st.textContent=`Importing ${f.name}/${t.test}…`;
   try{
     const j=await gitPost('/api/git/import',{...gitSource(), project_id:currentProject?.project_id,framework_path:f.path, test:t.test, secrets, expected_commit:gitScan.commit});
-    currentPlanId=j.plan_id; planModel=j.load_model; planRationale=''; currentScriptId=null;
+    currentPlanId=j.plan_id; planModel=j.load_model; planProjectId=currentProject?.project_id||null; planRationale=''; currentScriptId=null;
     const toolSel=document.getElementById('tool'); if([...toolSel.options].some(o=>o.value==='k6')) toolSel.value='k6';
     applyIntegrations(j.plan_id);
     renderPlanForm(); renderRawFromModel();      // headers + data file are read from the plan
@@ -4055,7 +4077,7 @@ async function openPlan(id, saved, step){
   document.getElementById('scriptOut').style.display='';
   document.getElementById('reviewDraftStatus').textContent='';
   if(currentPlanId!==id) describeHydratedId=null;
-  savedDescribe=j.describe||null;
+  savedDescribe=j.describe||null; planProjectId=j.project_id||null;
   currentPlanId=id; planModel=j.review_draft?.model||j.load_model; newTestName=planModel.test_name||newTestName; planRationale=''; draftEvidence={id,original:j.ai_draft,assumptions:j.assumptions||[]}; setReviewSources(j.review_sources);
   renderPlanForm(); renderRawFromModel();
   if(j.review_draft?.dataFileId) await attachStoredDataFile(j.review_draft.dataFileId);

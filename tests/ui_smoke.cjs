@@ -1835,8 +1835,31 @@ async function main(){
   await check('Signing in asks for a test account before Review', "!!document.querySelector('.ds-account input[type=password]')&&document.querySelector('.ds-footer').textContent.includes('Add a test account for signing in')");
   await evaluate(`(()=>{const set=(q,v)=>{const e=document.querySelector(q);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}))};set('.ds-account input[type=email]','qa@fixture.test');set('.ds-account input[type=password]','fixture-pass');document.querySelector('.ds-account button[type=submit]').click()})()`);await pause(400);
   await check('A test account clears the account to-do without editing JSON', "!document.querySelector('.ds-account')&&!document.querySelector('.ds-footer').textContent.includes('test account')");
+  await evaluate("[...document.querySelectorAll('.ds-card[data-card=requests] button')].find(b=>b.textContent==='Try them on my site').click()");await pause(150);
+  await check('Try them on my site starts with the test account and allows writes for a journey that creates data', "document.getElementById('exploreUser')?.value==='qa@fixture.test'&&!!document.getElementById('explorePassword')?.value&&document.getElementById('exploreWrites')?.checked===true");
+  await evaluate("document.getElementById('exploreRun').click()");await pause(400);
+  await check('Requests that worked on the site are marked Confirmed; the rest stay Suggested', "[...document.querySelectorAll('.ds-step')].map(b=>!!b.dataset.confirmed).join()==='false,false,false,false,true'&&!document.querySelector('.ds-confirmed-tag')");
+  checks.push({name:'Trying the journey sends the Describe test account',result:lastExploreRequest?.account?.email==='qa@fixture.test'&&lastExploreRequest.account.password==='fixture-pass'});
+  await evaluate("[...document.querySelectorAll('.ds-card[data-card=requests] button')].find(b=>b.textContent==='Done')?.click()");await pause(50);
   await evaluate("document.querySelector('.ds-left-out li:nth-child(2) button').click()");await pause(50);
   await check('Add puts a left-out request at the end of the journey', "[...document.querySelectorAll('.ds-step')].pop().textContent.startsWith('GET/search')&&document.querySelector('.ds-left-out summary').textContent==='Left out (1)'");
+  // Reopening a saved test (docs/status/describe-usability.md phase 2): Quick start as left, or rebuilt from the plan.
+  {
+    const model=(name,steps,intent='peak')=>({test_name:name,target_base_url:'http://shop.fixture.test',goal:'Sale traffic',test_intent:intent,
+      scenarios:[{name:'Buy',weight:1,steps}],load_profile:{type:'ramp',stages:[{duration_seconds:120,target_users:30}],target_request_rate:40},
+      thresholds:[{metric:'p95_ms',op:'<',value:800}],success_criteria:[]});
+    const saved=(id,m)=>JSON.stringify({plan_id:id,project_id:'project-a',load_model:m,scripts:[]});
+    const quickOn="document.getElementById('modeQuickBtn').getAttribute('aria-selected')==='true'";
+    await evaluate(`openPlan('reopen-a',${saved('reopen-a',model('Saved peak',[{name:'sign in',method:'POST',path:'/auth/login',body:{email:'${email}',password:'${password}'}},{name:'list',method:'GET',path:'/products',headers:{Authorization:'Bearer ${token}'}}]))}).then(()=>goStep(1))`);await pause(400);
+    await check('A saved test without a page copy reopens on Quick start, rebuilt from its plan', `${quickOn}&&[...document.querySelectorAll('.ds-step')].map(b=>b.textContent.replace(/ ✓$/,'')).join('|')==='POST/auth/login|GET/products'&&document.querySelector('.ds-name input').value==='Saved peak'&&document.querySelector('.ds-found').textContent.includes('Opened from the saved test')&&document.querySelector('.ds-card[data-card=must]').textContent.includes('p95 under 800 ms')`);
+    workspaceDrafts.set('/api/projects/project-a/drafts/quick?plan_id=reopen-b',{name:'Kept peak',target:'http://shop.fixture.test',purpose:'peak',steps:[{method:'GET',path:'/kept',body:'',sources:{},checks:[],headers:[],why:{},reason:'Your notes mention kept.'}],
+      must:'No errors',rate:20,users:5,seconds:60,data:null,setupNotes:'',why:'',leftOut:[{method:'DELETE',path:'/kept/{id}',reason:'Deletes or resets data on the site'}],needs:[],drafted:true});
+    await evaluate(`openPlan('reopen-b',${saved('reopen-b',model('Kept peak',[{name:'other',method:'GET',path:'/other'}]))}).then(()=>goStep(1))`);await pause(400);
+    await check('A saved test reopens on Quick start exactly as left, from the copy kept with the test', `${quickOn}&&[...document.querySelectorAll('.ds-step')].map(b=>b.textContent).join()==='GET/kept'&&document.querySelector('.ds-left-out summary').textContent==='Left out (1)'`);
+    await evaluate(`openPlan('reopen-c',${saved('reopen-c',model('Upload test',[{name:'upload',method:'POST',path:'/upload',body_format:'multipart',files:[{field:'file',filename:'a.png'}]}]))}).then(()=>goStep(1))`);await pause(400);
+    await check('A saved test Quick start cannot show opens on the Manual form instead', "document.getElementById('modeManualBtn').getAttribute('aria-selected')==='true'&&document.querySelector('#endpoints [aria-label=\"Endpoint path\"]').value==='/upload'");
+    await evaluate("setMode('quick')");
+  }
   await evaluate("localStorage.removeItem('perfagent:quick:new:project-a');window.dispatchEvent(new CustomEvent('perfagent:reset-guided-post',{detail:{name:'Guided sample',projectId:'project-a',target:'',notes:''}}))");await pause(100);
   await evaluate(`(()=>{const t=document.getElementById('describeStartInput');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'Smoke test https://shop.fixture.test/products/list');t.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('describeStartRead').click()})()`);await pause(400);
   await check('Reading a URL finds the site and request, picks a purpose from the words, and sends nothing', `(()=>{const f=document.querySelector('.ds-found').textContent;const cards=[...document.querySelectorAll('.ds-card')].map(c=>c.dataset.card).join();

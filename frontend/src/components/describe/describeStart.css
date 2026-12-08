@@ -146,3 +146,8 @@ button.ds-step:hover, button.ds-step[aria-pressed="true"] { border-color: var(--
 /* Notes are prose, not code */
 .ds-drop textarea { font-family: inherit; }
 .ds-reasons.ds-why[open] { max-width: 760px; }
+
+/* Tried on the site: a step that worked, and a journey where every step worked. */
+.ds-step[data-confirmed] { border-color: var(--pa-pass-ring); }
+.ds-confirmed { color: var(--pa-pass); font-weight: 700; }
+.ds-confirmed-tag { display: inline-block; margin-left: 8px; font-size: 11.5px; font-weight: 600; color: var(--pa-pass-text); background: var(--pa-pass-tint); border-radius: 999px; padding: 1px 8px; vertical-align: 1px; }

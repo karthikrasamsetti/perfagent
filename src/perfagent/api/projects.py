@@ -80,14 +80,14 @@ def _draft_key(session, project_id: str, stage: str, plan_id: str | None, *, loc
     if stage == "describe" and plan_id is None:
         return stage
     plan = session.get(PlanRow, plan_id) if plan_id and len(plan_id) <= 32 else None
-    if stage != "review" or plan is None or plan.project_id != project_id:
+    if stage not in ("review", "quick") or plan is None or plan.project_id != project_id:
         raise HTTPException(404, "Draft test not found")
-    return f"review:{plan_id}"
+    return f"{stage}:{plan_id}"
 
 
 @router.get("/api/projects/{project_id}/drafts/{stage}", **doc("GET", "/api/projects/{project_id}/drafts/{stage}"))
 def get_workspace_draft(
-    project_id: str, stage: Literal["describe", "review"], response: Response, plan_id: str | None = None
+    project_id: str, stage: Literal["describe", "review", "quick"], response: Response, plan_id: str | None = None
 ):
     response.headers["Cache-Control"] = "no-store"
     with get_session() as session:
@@ -98,7 +98,7 @@ def get_workspace_draft(
 
 @router.put("/api/projects/{project_id}/drafts/{stage}", **doc("PUT", "/api/projects/{project_id}/drafts/{stage}"))
 def save_workspace_draft(
-    project_id: str, stage: Literal["describe", "review"], body: WorkspaceDraft, plan_id: str | None = None
+    project_id: str, stage: Literal["describe", "review", "quick"], body: WorkspaceDraft, plan_id: str | None = None
 ):
     payload = json.dumps(body.payload, separators=(",", ":"))
     if len(payload.encode()) > 256_000:
