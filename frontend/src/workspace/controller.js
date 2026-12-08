@@ -3289,11 +3289,10 @@ async function loadAudit(background=false){
   if(!background)refreshUsage();
   try{
     const response=await fetch('/api/audit?limit=100'); if(!response.ok)throw Error('Request failed ('+response.status+')'); const j=await response.json();
-    const colors={'plan.created':'var(--pa-info-text)','plan.approved':'var(--pa-caution-text)','script.generated':'var(--pa-pass-text)',
-      'script.downloaded':'var(--pa-muted)','run.started':'var(--pa-caution-text)','run.finished':'var(--pa-pass-text)'};
     if(!loading.accept(j.events||[]))return;
     loading.body.innerHTML=(j.events||[]).map(e=>{
-      const c=e.action==='release.budget_breached'?'var(--pa-breach-text)':colors[e.action]||'var(--pa-muted)';
+      // Status colour only where it means a failure (docs/development/ui-rules.md); every other action reads as plain text.
+      const c=e.action==='release.budget_breached'?'var(--pa-breach-text)':'var(--pa-ink)';
       const alertLink=e.report_project_id && e.action==='release.budget_breached'
         ? ' <a href="/projects/'+encodeURIComponent(e.report_project_id)+'/runs/'+encodeURIComponent(e.entity_id)+'">Open report</a>' : '';
       const tok = e.tokens ? (e.tokens.toLocaleString()+' tok'+(e.cost_usd?(' · $'+e.cost_usd.toFixed(4)):'')) : '';
