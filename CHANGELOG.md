@@ -22,6 +22,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 - **Contributor tooling:** ESLint for the frontend; ruff formatting and linting in CI; pre-commit hooks, Dependabot, issue and pull-request templates; `CONTRIBUTING.md` and `SECURITY.md`.
 
 ### Changed
+- **Server log:** every line has a time, including the web server's start, stop and request lines (they had none).
 - **Guided tour:** Help works during the tour, and the Run stop fits on phones.
 - **Planner:** finds where each sent value comes from, and marks guesses for the tester to confirm. AI planner evaluation 100% (was 88%); rules planner 100% (was 80%).
 - **Python dependencies updated:** anthropic 2, openai 3.65, FastAPI 0.165, SQLAlchemy 2.1, Pydantic 2.14, pytest 9.
