@@ -1,23 +1,25 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { requestJson } from '../../api/client'
 import { editPlan, getReviewState, useReviewState } from '../../workspace/planStore'
 import type { Plan } from '../../workspace/reviewModel'
 
 type Proposal = { proposed: Plan, changes: { label: string }[], explanation: string }
-export function PlanAssistant() {
+/** Ask PerfAgent to change the plan. `bar`: always open as one line (the Review summary). */
+export function PlanAssistant({ bar = false }: { bar?: boolean } = {}) {
   const { planId, plan, draftEvidence } = useReviewState()
   return planId && plan ? <div key={planId}>
     {!!draftEvidence?.assumptions.length && <details><summary>Draft assumptions</summary><ul>{draftEvidence.assumptions.map((item,i)=><li key={i}><strong>{item.source}</strong> · {item.text}</li>)}</ul></details>}
-    <ProposalEditor id={planId} plan={plan} originalDraft={draftEvidence?.original} />
+    <ProposalEditor id={planId} plan={plan} originalDraft={draftEvidence?.original} bar={bar} />
   </div> : null
 }
 
-function ProposalEditor({ id, plan, originalDraft }: { id: string, plan: Plan, originalDraft?: Plan }) {
+function ProposalEditor({ id, plan, originalDraft, bar }: { id: string, plan: Plan, originalDraft?: Plan, bar?: boolean }) {
   const [instruction, setInstruction] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [proposal, setProposal] = useState<Proposal | null>(null)
   const [original, setOriginal] = useState('')
+  const askId = useId()
   const inFlight = useRef(false)   // a double click must not start a second paid AI call
   async function propose() {
     if (inFlight.current) return
@@ -56,6 +58,21 @@ function ProposalEditor({ id, plan, originalDraft }: { id: string, plan: Plan, o
     }
     setProposal(null)
   }
+  const result = <>
+    <p role="status">{message}</p>
+    {proposal && <><ul>{proposal.changes.map((change,i) => <li key={i}>{change.label}</li>)}</ul>
+      <div className="btnrow"><button className="btn" onClick={accept}>Accept changes</button><button className="btn ghost" onClick={() => {setProposal(null);setMessage('Proposal discarded.')}}>Reject changes</button></div></>}
+  </>
+  if (bar) return <div className="plan-assistant-bar">
+    <form onSubmit={event => { event.preventDefault(); if (instruction.trim() && !busy) void propose() }}>
+      <label className="sr-only" htmlFor={askId}>Requested change</label>
+      <textarea id={askId} rows={1} maxLength={2000} value={instruction} onChange={e => setInstruction(e.target.value)}
+        onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey || !event.shiftKey)) { event.preventDefault(); if (instruction.trim() && !busy) void propose() } }}
+        placeholder="For example: run 100 requests per second for 10 minutes, or check order_id after checkout" />
+      <button type="submit" className="btn" disabled={busy || !instruction.trim()}>{busy ? 'Preparing…' : 'Preview changes'}</button>
+    </form>
+    {result}
+  </div>
   return <details className="card"><summary>Ask AI to change this plan</summary>
     <label className="field">Requested change<textarea maxLength={2000} value={instruction} onChange={e => setInstruction(e.target.value)} placeholder="Add a check for order_id after checkout" /></label>
     <button type="button" className="btn ghost" disabled={busy || !instruction.trim()} onClick={propose}>{busy ? 'Preparing proposal…' : 'Preview changes'}</button>

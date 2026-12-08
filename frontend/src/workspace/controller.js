@@ -1059,7 +1059,8 @@ async function doPlan(explored){
     const moveFocus=document.activeElement===button;
     setWorkflowBusy(button,true);
     status.className='statusline info'; status.textContent='Inputs checked · Drafting your test plan…';
-    const j=await requestJson('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const kept=planModel?.data_file?.data_file_id&&redraftFields().draft_id?{data_file_id:planModel.data_file.data_file_id,data_row_mode:planModel.data_file.row_mode||'random'}:{};
+    const j=await requestJson('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,...kept,...redraftFields()})});
     status.textContent='Draft received · Preparing Review…';
     applyDraftedPlan(j);
     describeHydratedId=j.plan_id;          // Back returns to the Manual form as the tester left it
@@ -1094,6 +1095,14 @@ function refreshServerStamp(planId){
 }
 
 /** Draft a test plan from the new Describe page, then open Review. Throws a readable message. */
+/** Drafting again from Describe for the test that is open updates that test as a new revision
+ * (owner decision 2026-12-08). Tests made with the one-request form are re-drafted there. */
+function redraftFields(){
+  if(!currentPlanId||!planModel||planModel.guided_post_bindings!=null) return {};
+  if(planProjectId&&currentProject&&planProjectId!==currentProject.project_id) return {};
+  return {draft_id:currentPlanId,...(planModel.guided_post_revision?{base_revision:planModel.guided_post_revision}:{})};
+}
+
 /** @param {Record<string, unknown>} fields @param {any} [dataFile] @param {any} [quickState] */
 export async function draftFromDescribe(fields, dataFile=undefined, quickState=undefined){
   if(!currentProject) throw new Error('Choose a project first.');
@@ -1101,7 +1110,8 @@ export async function draftFromDescribe(fields, dataFile=undefined, quickState=u
   if(!name) throw new Error('Enter a test name.');
   if(pollTimer||runStarting) throw new Error('Finish or stop the active run before drafting a test.');
   newTestName=name;
-  const body={...fields,project_id:currentProject.project_id,test_name:name,environment:currentProject.environment||''};
+  const body={...fields,project_id:currentProject.project_id,test_name:name,environment:currentProject.environment||'',
+    ...(dataFile?.data_file_id?{data_file_id:dataFile.data_file_id,data_row_mode:dataFile.mode||'random'}:{}),...redraftFields()};
   const j=await requestJson('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   applyDraftedPlan(j);
   if(dataFile){
@@ -5830,7 +5840,7 @@ export async function initialize(){
   if(n<4&&document.querySelector('#view-create.show #panel5.show')){void openReportStep(n);return;}
   const describeForm=document.querySelector('#view-create.show #panel1.show .guided-post[data-edited="true"]');
   if(describeForm&&n>1){describeForm.requestSubmit();return;}
-  if(n===3&&planModel?.guided_post_revision&&document.querySelector('#view-create.show #panel2.show')&&
+  if(n===3&&planModel?.guided_post_bindings!=null&&planModel?.guided_post_revision&&document.querySelector('#view-create.show #panel2.show')&&
      JSON.stringify(reviewCheckpoint())!==savedGuidedReview){
     document.getElementById('genStatus').textContent='Approve these Review changes before using Verify.';
     return;

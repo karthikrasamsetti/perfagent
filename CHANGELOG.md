@@ -14,7 +14,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
   - The test appears as five editable cards.
   - Each request has a panel for where its values come from, checks from a real reply, and headers.
   - Templates, a readiness footer and a machine-size hint.
-- **Review summary first:** Review opens as a summary, with **Edit full plan**. **Ask PerfAgent to change it** is on the summary.
+- **Review summary first:** Review opens on the plan as one sentence, a **Before you approve** checklist with fixes in place (open the step, attach test data), and what we send and how load is applied. **Summary | Full plan** is remembered. **Ask PerfAgent to change it** is always open on the summary. The full plan shows issues once as quiet rows, one Must pass table that says which requirement each rule proves, jump links inside the step editor, and rarely used tools under **Journey tools**.
 - **Clearer Try one request:** the confirmation says it reaches the real server, and AI can suggest checks from the masked reply.
 - **Advanced steps:** wait-until steps, repeats, random item from a list, OAuth client credentials with token refresh, and form, multipart and XML bodies.
 - **Run charts** in the workspace report, the live run and the HTML report.
@@ -23,6 +23,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 - **Contributor tooling:** ESLint for the frontend; ruff formatting and linting in CI; pre-commit hooks, Dependabot, issue and pull-request templates; `CONTRIBUTING.md` and `SECURITY.md`.
 
 ### Changed
+- **Login token header:** a header on every request that uses the login token no longer marks the login step *Must fix* in the browser before the server review answers; it is a *Check*, as the server says.
 - **Describe modes labelled:** Quick start is *Recommended*, Manual form comes next, Conversation is *Beta*.
 - **Manual form is one form:** test name, purpose, the list of requests, traffic and pass rules, with one **Review test plan** button. The one-request form with CSV fields is below it under "One request with a data file".
 - **Planned peak suggests 50 requests per second** in the Manual form as well (it was left empty and blocked drafting).

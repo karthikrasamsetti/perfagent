@@ -16,6 +16,7 @@ function Criteria() {
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
+  const [linking, setLinking] = useState<Set<number>>(new Set())
   if (!plan) return null
   const criteria = plan.success_criteria || []
   const labels = new Map(catalog.map(item => [item.ref, item]))
@@ -69,7 +70,9 @@ function Criteria() {
               </li>
             })}
           </ul>}
-          {available.length > 0 && <select aria-label={'Link evidence for: ' + item.text} value=""
+          {available.length > 0 && status === 'covered' && !linking.has(index) && <button type="button" className="btn ghost sm criterion-more"
+            onClick={() => setLinking(new Set(linking).add(index))}>Link another check or rule</button>}
+          {available.length > 0 && (status !== 'covered' || linking.has(index)) && <select aria-label={'Link evidence for: ' + item.text} value=""
             onChange={event => {
               const ref = event.target.value
               if (ref) edit(list => { list[index].links = [...list[index].links, ref] })
@@ -95,25 +98,37 @@ function Criteria() {
   </div>
 }
 
+/** One Must pass table: each pass rule, what it applies to, and the requirement it proves.
+ *  The rules are edited in "Load & pass rules"; this is the read-out before approval. */
 export function ApprovalSummary() {
   const { plan, requirements } = useReviewState()
   if (!plan) return null
   const rules = requirements.filter(rule => !rule.kind || rule.kind === 'threshold')
+  const criteria = plan.success_criteria || []
+  const proves = (id: string) => criteria.filter(item => item.links.includes(id)).map(item => item.text)
   const checks = plan.scenarios.flatMap(journey => journey.steps.flatMap(step =>
     (step.assertions || []).map(check => ({ step: step.name || step.path, label: checkChip(check) }))))
   return <section aria-label="Approval summary">
     <Criteria />
-    <h4>Pass rules</h4>
-    <div className="table-scroll"><table><thead><tr><th>Applies to</th><th>Measure</th><th>Pass rule</th></tr></thead>
+    <div className="section-header must-pass-head">
+      <h4>Pass rules</h4>
+      <button type="button" className="btn ghost sm" onClick={() => {
+        const panel = document.getElementById('reviewWorkloadTitle')?.closest('section')?.querySelector('details.review-editor') as HTMLDetailsElement | null
+        if (panel) { panel.open = true; panel.scrollIntoView({ block: 'start', behavior: 'smooth' }) }
+      }}>Edit pass rules</button>
+    </div>
+    <div className="table-scroll"><table className="must-pass"><thead><tr><th>Applies to</th><th>Measure</th><th>Pass rule</th><th>Proves</th></tr></thead>
       <tbody>{rules.map((rule, index) => {
         const percent = ['error_rate', 'checks_rate'].includes(rule.metric)
         const unit = percent ? '%' : rule.metric.endsWith('_ms') ? ' ms' : ''
+        const what = proves(rule.ref ?? '')
         return <tr key={rule.id + index} data-requirement={rule.id}><td>{rule.step ? 'Request · ' + rule.step : rule.journey ? 'Journey · ' + rule.journey : 'Whole test'}</td>
           <td>{rule.metric.replace(/_ms$/, '').replaceAll('_', ' ')}</td>
-          <td>{rule.op} {Number(((rule.target ?? 0) * (percent ? 100 : 1)).toPrecision(8))}{unit}</td></tr>
+          <td>{rule.op} {Number(((rule.target ?? 0) * (percent ? 100 : 1)).toPrecision(8))}{unit}</td>
+          <td className={what.length ? '' : 'muted'}>{what.length ? what.join('; ') : 'No requirement yet'}</td></tr>
       })}</tbody></table></div>
     {!rules.length && <p className="hint">Validated pass rules appear here when available.</p>}
-    <details><summary>Response expectations ({checks.length})</summary>
+    <details><summary>Response checks in this plan ({checks.length})</summary>
       {checks.length ? <ul>{checks.map((item, index) => <li key={index}><strong>{item.step}</strong> · {item.label}</li>)}</ul>
         : <p>Only default HTTP checks are configured. Add a response expectation if success depends on returned data.</p>}
     </details>

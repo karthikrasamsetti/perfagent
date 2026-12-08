@@ -156,6 +156,22 @@ class PlanRequest(BaseModel):
         description="Several weighted journeys, one per main transaction (POST /api/transactions). "
         "Kept exactly; a requests-per-second target is split across them by weight.",
     )
+    data_file_id: str | None = Field(
+        default=None, max_length=64, description="An uploaded data file (POST /api/data) the plan reads values from."
+    )
+    data_row_mode: str | None = Field(default=None, max_length=20)
+    draft_id: str | None = Field(
+        default=None,
+        max_length=64,
+        description="A saved test (plan_id) in the same project to update as a new revision instead of "
+        "creating a new test. Earlier scripts and runs keep the revision they were made from.",
+    )
+    base_revision: str | None = Field(
+        default=None,
+        max_length=32,
+        description="The revision the tester started from (the plan's load_model.guided_post_revision). "
+        "Refused with 409 when the saved test has moved on since.",
+    )
 
     @field_validator("success_criteria")
     @classmethod

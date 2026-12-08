@@ -202,8 +202,10 @@ export function analyzePlan(plan: Plan, options: { dataColumns?: string[], heade
         message: `Assigned ${assigned} of ${target} HTTP requests/s. Set a rate for every journey in Journey settings.`})
     }
   }
+  const headerReported = new Set<string>()
   const steps = plan.scenarios.map((journey, si) => {
     const savedAt = new Map<string, number>()
+    const capturedAt = (name: string) => journey.steps.findIndex(step => (step.extract || []).some(capture => capture.var === name))
     const insights: StepInsight[] = journey.steps.map((step, sti) => {
       const uses: ValueUse[] = []
       const problems: string[] = []
@@ -213,7 +215,18 @@ export function analyzePlan(plan: Plan, options: { dataColumns?: string[], heade
           if (GEN_NAMES.has(generator)) uses.push({ token, destination, kind: 'generated' })
           else if (token === signIn && !savedAt.has(token)) uses.push({ token, destination, kind: 'signin' })
           else if (savedAt.has(token)) uses.push({ token, destination, kind: 'captured', fromStep: savedAt.get(token)! + 1 })
-          else if (everywhere.has(token)) {
+          else if (everywhere.has(token) && destination.startsWith('header ') && !(destination.slice(7) in (step.headers || {}))
+            && capturedAt(token) >= sti) {
+            // A header on every request that uses a value this journey saves (the login token):
+            // requests before the save send it empty, which is normal for a login request. Same as the server review.
+            uses.push({ token, destination, kind: 'later' })
+            const key = destination + '|' + token
+            if (!headerReported.has(key)) {
+              headerReported.add(key)
+              findings.push({ severity: 'warning', code: 'header_before_capture', scenario: si, step: sti, label: step.name || step.path || 'Request',
+                message: `Header ${destination.slice(7)} uses \${${token}}, saved in step ${capturedAt(token) + 1} of “${journey.name}”. Requests before that step send the header empty, which is normal for a login request.` })
+            }
+          } else if (everywhere.has(token)) {
             uses.push({ token, destination, kind: 'later' })
             problems.push(token + ' in the ' + destination + ' is only saved by a later step or another journey, so it would be sent empty here.')
           } else if (columns.has(token)) uses.push({ token, destination, kind: 'dataset' })

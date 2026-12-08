@@ -61,6 +61,15 @@ export function StepEditor({ state, si, sti, insight }: Props) {
       </div>
       <span className="review-step-state" data-status={status}><span className="status-dot" data-status={status} aria-hidden="true" />{STATUS_LABEL[status]}</span>
     </header>
+    <nav className="review-step-jump" aria-label="Parts of this step">
+      {([['reviewStepName', 'Request'], ['reviewStepSends', 'What it sends'], ['reviewStepChecks', `Checks (${(step.assertions || []).length})`],
+        ['reviewStepSaves', `Saved values (${(step.extract || []).length})`], ['reviewStepJourney', 'Journey']] as const).map(([id, label]) =>
+        <button key={id} type="button" onClick={() => {
+          const target = document.getElementById(id)
+          target?.closest('.review-step-part, .review-step-grid, fieldset')?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+          if (target instanceof HTMLElement && target.matches('input, select, textarea')) target.focus({ preventScroll: true })
+        }}>{label}</button>)}
+    </nav>
     {own.length > 0 && <ul className="review-step-findings">
       {own.map((item, index) => <li key={index} className="review-finding" data-severity={item.severity}>
         <span className="finding-badge">{FINDING_LABEL[item.severity] || item.severity}</span> <span>{item.message}</span>
@@ -103,7 +112,7 @@ export function StepEditor({ state, si, sti, insight }: Props) {
     </div>}
 
     <div className="review-step-part">
-      <h5>What it sends</h5>
+      <h5 id="reviewStepSends">What it sends</h5>
       <details><summary>Request execution options</summary>
         {(['query_params','headers'] as const).map(field=><label key={field}>{field==='headers'?'Request headers':'Query parameters'} (JSON object)
           <textarea key={JSON.stringify(requestOptions[field])} defaultValue={JSON.stringify(requestOptions[field])} onBlur={event=>{
@@ -170,7 +179,7 @@ export function StepEditor({ state, si, sti, insight }: Props) {
     </div>
 
     <div className="review-step-part">
-      <h5>Checks on the response</h5>
+      <h5 id="reviewStepChecks">Checks on the response</h5>
       <ul className="plan-chips" aria-label="Checks">
         {(step.assertions || []).length
           ? (step.assertions || []).map((check, index) => <li key={index} className="plan-chip" data-kind="check">{checkChip(check)}</li>)
@@ -189,7 +198,7 @@ export function StepEditor({ state, si, sti, insight }: Props) {
     </div>
 
     <div className="review-step-part">
-      <h5>Values saved for later steps</h5>
+      <h5 id="reviewStepSaves">Values saved for later steps</h5>
       {insight && insight.captures.length > 0 && <ul className="plan-chips" aria-label="Saved values">
         {insight.captures.map(capture => <li key={capture.name} className="plan-chip" data-kind="saves">{captureChip(capture)}</li>)}
       </ul>}
@@ -224,7 +233,7 @@ export function StepEditor({ state, si, sti, insight }: Props) {
         onClick={() => { if (delStep(si, sti)) selectStep(si, Math.max(0, sti - 1)) }}>Remove this step</button>
     </div>
 
-    <fieldset className="review-journey-settings">
+    <fieldset className="review-journey-settings" id="reviewStepJourney">
       <legend>Journey “{journey.name || 'Journey'}” · applies to all its steps</legend>
       {journeyFindings.map((item, index) => <p key={index} className="review-finding" data-severity={item.severity}>
         <span className="finding-badge">{FINDING_LABEL[item.severity] || item.severity}</span> <span>{item.message}</span></p>)}

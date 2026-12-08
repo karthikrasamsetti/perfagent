@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { requestJson } from '../api/client'
 
 /* Status bar (D1): the facts that decide whether work can go ahead: where you are working,
@@ -59,8 +59,19 @@ export function StatusBar() {
     return () => { controller.abort(); document.removeEventListener('visibilitychange', refresh) }
   }, [demo])
 
+  // Sticky action bars sit just above this bar, so they need its real height (it wraps on phones).
+  const bar = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const el = bar.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const root = document.documentElement
+    const observer = new ResizeObserver(() => root.style.setProperty('--pa-statusbar-h', el.offsetHeight + 'px'))
+    observer.observe(el)
+    return () => { observer.disconnect(); root.style.removeProperty('--pa-statusbar-h') }
+  }, [])
+
   return (
-    <footer className="statusbar" aria-label="Workspace status">
+    <footer ref={bar} className="statusbar" aria-label="Workspace status">
       <ul>
         {items.map(item => (
           <li key={item.key} className={`statusbar-item statusbar-${item.tone}`} title={item.detail}>

@@ -47,8 +47,7 @@
 
   .wrap{max-width:1120px;margin:20px auto 60px;padding:0 24px}
   .panel{display:none}
-  .panel.show{display:block;animation:fade .2s ease}
-  @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  .panel.show{display:block}
 
   .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px;
         box-shadow:var(--shadow);margin-bottom:16px}
@@ -160,7 +159,7 @@
   .rv-shape{font-size:12px;color:var(--muted);margin:8px 0 2px}
   .rv-more{margin-top:8px;font-size:13px}
   .rv-more>summary{cursor:pointer;color:var(--teal-d);font-weight:600;font-size:12.5px;user-select:none}
-  .rv-actions{position:sticky;bottom:0;z-index:5;background:var(--pa-surface);
+  .rv-actions{position:sticky;bottom:var(--pa-statusbar-h,0px);z-index:5;background:var(--pa-surface);
         border-top:1px solid var(--line);margin:16px -24px -24px;padding:12px 24px;border-radius:0 0 var(--radius) var(--radius);
         box-shadow:0 -6px 14px -10px rgba(20,30,26,.25)}
   .rv-actions-row{display:flex;align-items:center;gap:12px}
@@ -395,7 +394,7 @@
            position:sticky;top:0;z-index:40}
   .maintop h1{margin:0;font-size:15px;font-weight:650;letter-spacing:-.01em}
   .maintop .sub{font-size:12px;color:var(--muted)}
-  .view{display:none;animation:fade .2s ease}
+  .view{display:none}
   .view.show{display:block}
   .viewwrap{max-width:1120px;margin:24px auto 60px;padding:0 24px;width:100%}
   .mobnav{display:none}
@@ -524,3 +523,62 @@
 .describe-single { margin-top: 24px; border-top: 1px solid var(--pa-rule); padding-top: 12px; }
 .describe-single > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--pa-trace-text, var(--pa-trace)); }
 .describe-single[open] > summary { margin-bottom: 8px; }
+
+/* ---------- Manual form, Describe and Review redesign P2 (docs/status/describe-review-redesign.md) ---------- */
+#modeManual { container-type: inline-size; }
+.manual-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 4px 0 20px; }
+.app .manual-choice-card { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 4px 12px; align-items: start; text-align: left;
+  width: 100%; padding: 16px; border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-card); background: var(--pa-surface);
+  box-shadow: var(--pa-elev-1); cursor: pointer; color: var(--pa-ink); font: inherit; min-height: 0; height: auto; }
+.manual-choice-card strong { font-size: 15px; line-height: 1.3; }
+.manual-choice-card > span:last-child { grid-column: 2; font-size: 13px; line-height: 1.45; color: var(--pa-text-2); font-weight: 400; }
+.manual-choice-mark { grid-row: 1 / span 2; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; border: 1.5px solid var(--pa-rule); background: var(--pa-surface); }
+.app .manual-choice-card:hover { border-color: var(--pa-trace-ring); }
+.app .manual-choice-card[aria-checked="true"] { border-color: var(--pa-trace); box-shadow: 0 0 0 3px var(--pa-trace-tint), var(--pa-elev-2); }
+.manual-choice-card[aria-checked="true"] .manual-choice-mark { border: 5px solid var(--pa-trace); }
+.manual-choice-card[aria-checked="true"] strong { color: var(--pa-trace-text); }
+.manual-choice-card:focus-visible { outline: 2px solid var(--pa-trace); outline-offset: 2px; }
+/* The choice cards replace the one-request form's own disclosure. */
+.manual-choice ~ .describe-single { margin-top: 0; border-top: 0; padding-top: 0; }
+.manual-choice ~ .describe-single > summary { display: none; }
+
+.manual-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: start; }
+.manual-main { display: grid; gap: 16px; min-width: 0; }
+.manual-section { border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-card); background: var(--pa-surface); box-shadow: var(--pa-elev-1); padding: 20px 24px; min-width: 0; }
+.manual-section > fieldset, .manual-section > .describe-section, .manual-section .describe-endpoints { margin: 0; padding: 0; border: 0; }
+.manual-section > .describe-section + .describe-endpoints { margin-top: 16px; }
+.manual-section legend, .manual-section h3 { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; padding: 0; font-size: 18px; line-height: 1.3; font-weight: 600; color: var(--pa-ink); }
+.manual-step-no { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; flex: none; font-size: 13px; font-weight: 600;
+  background: var(--pa-frame); color: #fff; font-variant-numeric: tabular-nums; }
+:root[data-theme="dark"] .manual-step-no { background: var(--pa-surface-3); }
+.manual-main > .manual-name { max-width: 520px; margin: 0; }
+.manual-explore, .manual-more { margin-top: 16px; border-top: 1px dashed var(--pa-rule); padding-top: 12px; }
+.manual-explore > summary, .manual-more > summary { cursor: pointer; font-weight: 600; color: var(--pa-trace-text, var(--pa-trace)); font-size: 14px; }
+.manual-explore[open] > summary, .manual-more[open] > summary { margin-bottom: 12px; }
+.manual-rail { display: grid; gap: 16px; align-content: start; padding: 16px; border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-panel, 16px);
+  background: var(--pa-surface); box-shadow: var(--pa-elev-2); min-width: 0; }
+.manual-rail .btnrow { display: grid; gap: 8px; margin: 0; }
+.manual-rail #planBtn { width: 100%; justify-content: center; }
+.manual-rail .statusline { margin: 0; }
+.manual-rail .statusline:empty { display: none; }
+@container (min-width: 980px) {
+  .manual-layout { grid-template-columns: minmax(0, 1fr) 320px; }
+  .manual-rail { position: sticky; top: 16px; }
+}
+@container (max-width: 979px) {
+  .manual-rail { position: sticky; bottom: var(--pa-statusbar-h, 0px); z-index: 4; padding: 12px 16px; }
+  .manual-rail .bench, .manual-rail .ds-rail-title, .manual-rail .btnrow .hint { display: none; }
+  .manual-rail .btnrow { grid-template-columns: auto auto; justify-content: start; }
+  .manual-rail #planBtn { width: auto; }
+}
+@container (max-width: 560px) {
+  .manual-choice-card { padding: 12px; grid-template-columns: 18px minmax(0, 1fr); }
+  .manual-choice-card > span:last-child { display: none; }
+  .manual-section { padding: 16px; }
+}
+.manual-section .intent-options { grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+.manual-section .intent-card { padding: 12px 14px; box-shadow: none; }
+.manual-section .intent-card:not(:has(input:checked)) .intent-detail { display: none; }
+.manual-section .intent-card .intent-question { font-size: 13.5px; }
+.describe-rate-only > label:has(#draftRampRate) { display: flex; gap: 8px; align-items: center; font-weight: 400; }
+.describe-rate-only > label #draftRampRate { width: auto; margin: 0; }
