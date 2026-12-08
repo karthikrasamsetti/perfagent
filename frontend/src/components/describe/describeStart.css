@@ -55,10 +55,6 @@
 .plan-summary-journey ol { margin: 4px 0 8px; padding-left: 20px; display: grid; gap: 4px; }
 .plan-summary-journey li .hint { display: block; }
 .plan-summary-journey code { color: var(--pa-trace-text, var(--pa-trace)); font-weight: 600; }
-.plan-summary-findings { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0 0; font-weight: 600; color: var(--pa-pass-text); }
-.plan-summary-findings.is-blocking { color: var(--pa-breach-text); }
-.plan-summary-always { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted, var(--pa-muted)); width: auto; }
-.plan-summary-always input { width: auto; margin: 0; }
 button.ds-step { cursor: pointer; font: inherit; font-size: 13px; color: inherit; width: auto; }
 button.ds-step:hover, button.ds-step[aria-pressed="true"] { border-color: var(--pa-trace, var(--pa-trace)); box-shadow: 0 0 0 2px #efecfe; }
 .ds-card > .btnrow { margin: 0; }
@@ -101,7 +97,6 @@ button.ds-step:hover, button.ds-step[aria-pressed="true"] { border-color: var(--
 .ds-machine { color: var(--ink, var(--pa-ink)); }
 .ds-explore { margin-top: 8px; border-top: 1px dashed var(--line, var(--pa-rule)); padding-top: 8px; }
 .ds-explore > summary { cursor: pointer; font-weight: 600; color: var(--pa-trace-text, var(--pa-trace)); }
-.plan-summary-ask h3 { margin-top: 0; }
 /* Inside the Describe card the start page's sections are flat panels, not cards in a card. */
 .describe-start .card { box-shadow: none; border: 1px solid var(--line, var(--pa-rule)); border-radius: 14px; padding: 16px 20px; background: var(--pa-surface); }
 .describe-start .ds-box { background: linear-gradient(180deg, var(--pa-surface-2), var(--pa-surface) 60%); border-color: var(--pa-trace-ring); }
@@ -283,3 +278,53 @@ button.ds-step:hover, button.ds-step[aria-pressed="true"] { box-shadow: 0 0 0 2p
 .ds-account .btn { justify-self: start; }
 .ds-main { grid-template-columns: minmax(0, 1fr); }
 .ds-name input { min-width: 0; }
+
+/* Review summary (P3): the sentence on the bench with a verdict rule, the "Before you approve"
+ * checklist with fixes in place, two equal panels, and Ask PerfAgent as an always-open bar. */
+.plan-summary { display: grid; gap: 16px; container-type: inline-size; }
+.plan-summary-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.plan-summary-name { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: 15px; }
+.plan-summary-view { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--pa-surface-2); border: 1px solid var(--line, var(--pa-rule)); }
+.app .plan-summary-view button { width: auto; border: 0; background: none; padding: 6px 14px; border-radius: 7px; font: inherit; font-size: 13px; font-weight: 600; color: var(--muted, var(--pa-muted)); cursor: pointer; box-shadow: none; }
+.app .plan-summary-view button[aria-pressed="true"] { background: var(--pa-surface); color: var(--ink, var(--pa-ink)); box-shadow: 0 1px 2px rgb(17 25 43 / .12), 0 0 0 1px var(--line, var(--pa-rule)); }
+.plan-summary-view button:focus-visible { outline: 2px solid var(--pa-trace); outline-offset: 1px; }
+.plan-summary-bench { position: relative; border-radius: var(--pa-radius-card, 12px); overflow: hidden; }
+.plan-summary-bench::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; z-index: 1; background: var(--pa-pass); }
+.plan-summary-bench[data-verdict="caution"]::before { background: var(--pa-caution); }
+.plan-summary-bench[data-verdict="breach"]::before { background: var(--pa-breach); }
+.plan-summary-bench .bench { border-radius: 0; }
+.plan-summary-bench .bench-sentence { font-size: 16px; line-height: 1.55; }
+@container (min-width: 760px) {
+  .plan-summary-bench .bench { grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); align-items: center; column-gap: 24px; }
+}
+.plan-checklist { border: 1px solid var(--line, var(--pa-rule)); border-radius: var(--pa-radius-card, 12px); padding: 16px 20px; background: var(--pa-surface); }
+.plan-checklist h3 { margin: 0; font-size: 16px; }
+.plan-checklist > .hint { margin: 4px 0 8px; }
+.plan-checklist ul { list-style: none; margin: 0; padding: 0; }
+.plan-check { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line, var(--pa-rule)); }
+.plan-check:first-child { border-top: 0; }
+.plan-check-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--pa-pass); box-shadow: 0 0 0 3px var(--pa-pass-tint); }
+.plan-check[data-verdict="caution"] .plan-check-dot { background: var(--pa-caution); box-shadow: 0 0 0 3px var(--pa-caution-tint); }
+.plan-check[data-verdict="breach"] .plan-check-dot { background: var(--pa-breach); box-shadow: 0 0 0 3px var(--pa-breach-tint); }
+.plan-check-text { font-size: 14px; overflow-wrap: anywhere; }
+.plan-check-text > span { color: var(--muted, var(--pa-muted)); }
+.plan-check[data-verdict="breach"] .plan-check-text > strong { color: var(--pa-breach-text); }
+.plan-check-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.plan-check-actions .btn { margin: 0; }
+@container (max-width: 560px) {
+  .plan-check { grid-template-columns: 10px minmax(0, 1fr); }
+  .plan-check-actions { grid-column: 2; justify-content: flex-start; }
+}
+.plan-summary-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+@container (min-width: 760px) { .plan-summary-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.plan-summary-grid > .guided-review-card { margin: 0; height: 100%; box-sizing: border-box; }
+.plan-summary-sub { margin: 16px 0 4px; font-size: 14px; }
+.plan-summary-ask { border: 1px solid var(--pa-trace-ring, var(--line)); border-radius: var(--pa-radius-card, 12px); padding: 12px 16px; background: linear-gradient(180deg, var(--pa-surface-2), var(--pa-surface)); }
+.plan-summary-ask h3 { margin: 0 0 8px; font-size: 14px; }
+.plan-assistant-bar form { display: flex; gap: 8px; align-items: flex-start; }
+.plan-assistant-bar textarea { flex: 1; min-width: 0; min-height: 40px; margin: 0; resize: vertical; }
+.app .plan-assistant-bar form .btn { width: auto; margin: 0; white-space: nowrap; }
+.plan-assistant-bar p[role="status"]:empty { display: none; }
+.plan-assistant-bar p[role="status"] { margin: 8px 0 0; font-size: 13.5px; }
+@container (max-width: 480px) { .plan-assistant-bar form { flex-direction: column; align-items: stretch; } .plan-assistant-bar textarea { min-height: 72px; } }
+.review-card:has(> .plan-summary[data-compact="true"]) > #reviewFindings { display: none; }
