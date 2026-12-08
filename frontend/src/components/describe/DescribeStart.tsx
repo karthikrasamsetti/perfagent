@@ -7,6 +7,7 @@ import { requestJson } from '../../api/client'
 import { currentProjectEnvironment, currentProjectId, currentTestName, draftFromDescribe } from '../../workspace/controller'
 import { Bench, LOAD_SHAPES } from './Bench'
 import { ExplorePanel } from './ExplorePanel'
+import { measurability } from '../../workspace/criteriaHint'
 import { testSentence } from '../../workspace/testSentence'
 import { bodyWithSources, parseBody, RequestPanel, withSuggested, type DataFile, type Step as PanelStep } from './RequestPanel'
 import './describeStart.css'
@@ -42,12 +43,6 @@ const PRESETS: Record<string, [string, number, number, string | null]> = {
 }
 
 
-
-/** Requirement wording the planner can link to a check or pass rule (planner/criteria.py). */
-function measurable(line: string, hasRate: boolean) {
-  if (/req\/s|requests? (a|per) second|throughput|sustains?/i.test(line)) return hasRate   // only against a rate target
-  return /p\d\d|percentile|latency|response time|error|status|429|exists|returns/i.test(line)
-}
 
 /** "/products?page=2" → path "/products" and query { page: "2" } (the API keeps them apart). */
 function splitPath(raw: string): { path: string, query_params?: Record<string, string> } {
@@ -548,7 +543,12 @@ export function DescribeStart() {
 
       <div className="ds-card" data-card="must"><h4>Must pass{suggested('must')}</h4>
         <div><ul className="ds-must">{ruleLines.map((line, i) => <li key={i}>{line}
-          {measurable(line, intent.workload.kind === 'rate') ? <span className="ds-linked">will be measured</span> : <span className="ds-unlinked">may not be measured; Review will say</span>}</li>)}</ul></div>{editButton('must')}
+          {(() => {
+            const how = measurability(line, intent.workload.kind === 'rate' ? rate : null)
+            return how === 'measured' ? <span className="ds-linked">will be measured</span>
+              : how === 'response' ? <span className="ds-unlinked">needs a response check; Review links it</span>
+                : <span className="ds-unlinked">no number to measure; add one such as "p95 under 800 ms"</span>
+          })()}</li>)}</ul></div>{editButton('must')}
         {editing === 'must' && <div className="ds-editor"><textarea aria-label="Requirements, one per line" value={must} onChange={event => setMust(event.target.value)} />
           <p className="hint">One requirement per line, in plain words. PerfAgent links each to a check or pass rule; Review shows any it cannot measure.</p></div>}
       </div>
