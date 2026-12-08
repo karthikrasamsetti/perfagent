@@ -392,7 +392,7 @@ def test_api_git_needs_repo_and_token(api):
     r = api.post(f"/api/scripts/{sid}/export/git", json=names)
     assert r.status_code == 400 and "repository URL" in r.json()["detail"]
     r = api.post(f"/api/scripts/{sid}/export/git", json={**names, "repo_url": "https://github.com/org/repo.git"})
-    assert r.status_code == 400 and "access token" in r.json()["detail"]
+    assert r.status_code == 400 and "no saved push access" in r.json()["detail"]
 
 
 TOKEN = "ghp_THIS_IS_A_TEST_TOKEN_123456"

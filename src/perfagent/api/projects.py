@@ -23,6 +23,7 @@ from perfagent.contracts.load_model import LoadModel, LoadProfile, Threshold
 from perfagent.db import PlanRow, RunResultRow, get_session
 from perfagent.db.models import CiPublisherRow, ExternalRunRow, ProjectRow, WorkloadRow, WorkspaceDraftRow
 from perfagent.gitexport import ALL_CI, slugify
+from perfagent.gitexport.publisher import normalise_repo_url
 from perfagent.providers import build_provider
 
 router = APIRouter()
@@ -676,17 +677,20 @@ def publish_telemetry(publisher_id: str, body: TelemetryBody, authorization: str
     return {"accepted": True}
 
 
+# Settings the server keeps for itself: never returned by the project API, and kept when the
+# project form is saved (the form never sends them). Some hold sealed credentials.
+RESERVED_KEYS = frozenset(
+    {"github_workflows", "github_connection", "azure_pipeline_connection", "regression_schedules", "git_push"}
+)
+
+
 def project_dict(project):
     return {
         "project_id": project.id,
         "name": project.name,
         "description": project.description,
         "created_at": project.created_at.isoformat(),
-        **{
-            key: value
-            for key, value in json.loads(project.settings_json).items()
-            if key not in {"github_workflows", "github_connection", "azure_pipeline_connection", "regression_schedules"}
-        },
+        **{key: value for key, value in json.loads(project.settings_json).items() if key not in RESERVED_KEYS},
     }
 
 
@@ -822,9 +826,12 @@ def update_project(project_id: str, body: ProjectBody):
             check_project_name(s, body.name, project_id=project_id)
         settings = body.model_dump(exclude={"name", "description"})
         existing = json.loads(row.settings_json)
-        for key in ("github_workflows", "github_connection", "azure_pipeline_connection", "regression_schedules"):
-            if key in existing:
-                settings[key] = existing[key]
+        for key in RESERVED_KEYS & existing.keys():
+            settings[key] = existing[key]
+        # Saved push access belongs to one repository: a new repository URL forgets it.
+        push = settings.get("git_push")
+        if push and normalise_repo_url(push.get("repo_url")) != normalise_repo_url(body.repo_url):
+            del settings["git_push"]
         try:
             settings["framework_name"] = slugify(body.framework_name or body.name, "framework name")
         except ValueError as e:

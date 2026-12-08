@@ -2090,9 +2090,10 @@ async function applyIntegrations(planId){
 }
 function showSaved(id, saved, section){
   const el=document.getElementById(id);
-  if(!saved){ el.style.display='none'; el.innerHTML=''; return; }
-  el.style.display='inline';
-  el.innerHTML=`· saved details loaded — just enter your token · <a href="#" onclick="forgetIntegrations('${section}');return false">Forget saved details</a>`;
+  if(!saved){ el.hidden=true; el.style.display='none'; el.innerHTML=''; return; }
+  el.hidden=false; el.style.display='';
+  el.innerHTML=(section==='git'?'The destination from the last save is filled in. ':'· saved details loaded — just enter your token · ')+
+    `<a href="#" onclick="forgetIntegrations('${section}');return false">${section==='git'?'Forget it':'Forget saved details'}</a>`;
 }
 async function forgetIntegrations(section){
   if(!confirm(`Forget the saved ${section==='git'?'Git':'Jenkins'} details for this plan (and the last-used defaults)? Tokens were never saved.`)) return;
@@ -2218,6 +2219,7 @@ async function jenkinsStop(){
 
 /* ---------- save to Git ---------- */
 function setGitExport(enabled, reason){
+  const open=document.getElementById('gitOpenBtn'); if(open) open.disabled=!enabled;
   document.getElementById('gitBtn').disabled=!enabled;
   document.getElementById('gitZipBtn').disabled=!enabled;
   const st=document.getElementById('gitStatus');
@@ -2247,17 +2249,71 @@ function exportReady(st){
   return b;
 }
 function secretsNote(list){ return list&&list.length ? ' Add these as CI secrets: '+list.join(', ')+'.' : ''; }
+/* The Save to Git dialog: the destination comes from the project, push access from Project settings. */
+let gitAccess=null, gitTokenForced=false;
+export function normalizeRepo(url){
+  return String(url||'').trim().replace(/\/+$/,'').replace(/\.git$/i,'').replace(/^(\w+:\/\/[^/]+)/,host=>host.toLowerCase());
+}
+function gitNeedsToken(){
+  const repo=document.getElementById('gitRepo').value.trim();
+  if(!repo.startsWith('https://')) return false;
+  if(gitTokenForced||!gitAccess?.via) return true;
+  return normalizeRepo(repo)!==normalizeRepo(gitAccess.repo_url);
+}
+function defaultCommitMessage(){
+  const fw=document.getElementById('gitFw').value.trim()||'framework', test=document.getElementById('gitTest').value.trim()||'test';
+  return `perf(${fw}): update ${test}`+(currentPlanId?` (plan ${currentPlanId.slice(0,8)})`:'');
+}
+export function refreshGitDialog(){
+  const val=id=>document.getElementById(id).value.trim();
+  const rows=[['Repository',val('gitRepo')||'Not set'],['Branch',val('gitBranch')||'main'],['Folder',(val('gitFw')||'…')+'/tests/'+(val('gitTest')||'…')]];
+  document.getElementById('gitDestination').innerHTML=rows.map(([k,v])=>'<div><dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd></div>').join('');
+  if(!val('gitRepo')) document.getElementById('gitChange').open=true;
+  const needs=gitNeedsToken(), access=document.getElementById('gitAccess');
+  const settings=currentProject?'<a href="/projects/'+encodeURIComponent(currentProject.project_id)+'/settings">Project settings</a>':'Project settings';
+  const repo=val('gitRepo');
+  access.dataset.access=needs?'token':(repo.startsWith('https://')?'saved':'ssh');
+  access.innerHTML=!repo.startsWith('https://')?(repo?'SSH address: your machine\'s SSH key is used.':'')
+    :!needs?(gitAccess.via==='github_connection'?"Pushes with this project's GitHub connection.":'Pushes with the push access saved in '+settings+'.')
+    :gitTokenForced?'The saved push access was refused. Enter a one-time token, or replace it in '+settings+'.'
+    :gitAccess?.via?'Saved push access is for '+esc(gitAccess.repo_url)+'. Enter a one-time token for this repository.'
+    :'Save push access once in '+settings+', or enter a one-time token.';
+  document.getElementById('gitTokenField').hidden=!needs;
+  const message=document.getElementById('gitMessage');
+  if(message.dataset.edited!=='true') message.value=defaultCommitMessage();
+}
+export async function openGitDialog(){
+  const dialog=document.getElementById('gitDialog');
+  gitTokenForced=false; gitAccess=null;
+  document.getElementById('gitMessage').dataset.edited='false';
+  refreshGitDialog();
+  if(!dialog.open) dialog.showModal();
+  if(currentProject&&document.documentElement.dataset.demo!=='true'){
+    try{ gitAccess=await requestJson('/api/projects/'+encodeURIComponent(currentProject.project_id)+'/git-push'); }catch(e){ gitAccess=null; }
+    if(dialog.open) refreshGitDialog();
+  }
+}
+export function closeGitDialog(){ document.getElementById('gitDialog').close(); }
+export function gitDialogClosed(){
+  document.getElementById('gitToken').value='';
+  document.getElementById('gitOpenBtn')?.focus();
+}
 async function exportGit(){
   const st=document.getElementById('gitStatus'); const b=exportReady(st); if(!b) return;
-  if(!b.repo_url){ st.className='statusline err'; st.textContent='Enter the Git repository URL.'; return; }
+  if(!b.repo_url){ st.className='statusline err'; st.textContent='Enter the Git repository URL.'; document.getElementById('gitChange').open=true; return; }
   const token=document.getElementById('gitToken').value.trim();
-  if(b.repo_url.startsWith('https://')&&!token){ st.className='statusline err'; st.textContent='Enter an access token that can push to this repository.'; return; }
-  b.git_token=token||null;
+  if(gitNeedsToken()&&!token){ st.className='statusline err'; st.textContent='Enter a one-time token that can push to this repository.'; document.getElementById('gitToken').focus(); return; }
+  b.git_token=gitNeedsToken()?token:null;
+  const message=document.getElementById('gitMessage').value.trim();
+  if(message) b.commit_message=message;
   st.className='statusline'; st.textContent='Pushing to Git…';
   const btn=document.getElementById('gitBtn'); btn.disabled=true;
   try{
     const r=await fetch(`/api/scripts/${currentScriptId}/export/git`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
-    const j=await r.json(); if(!r.ok) throw new Error(j.detail||'export failed');
+    const j=await r.json();
+    if(r.status===409&&!b.git_token){ gitTokenForced=true; refreshGitDialog(); document.getElementById('gitToken').focus(); }
+    if(!r.ok) throw new Error(typeof j.detail==='string'?j.detail:'export failed');
+    document.getElementById('gitToken').value='';
     applyIntegrations(currentPlanId);
     st.className='statusline ok';
     st.textContent=(j.changed ? `Committed ${j.commit.slice(0,8)} to ${j.branch}: ${j.framework}/tests/${j.test}.` : `No changes — ${j.framework}/tests/${j.test} is already up to date on ${j.branch}.`)
@@ -3843,6 +3899,8 @@ async function rerunReport(){
     for(const id of ['runBtn','preflightBtn','validateBtn','dlBtn']){
       document.getElementById(id).disabled=false;
     }
+    setGitExport((scripts.find(item=>item.script_id===scriptId)?.tool||'k6')==='k6','');
+    applyIntegrations(currentPlanId);
     document.getElementById('validateResult').style.display='none';
     document.getElementById('scriptMeta').textContent='Saved script from '+(context.testName||'this report');
     const release=document.getElementById('releaseLabel');

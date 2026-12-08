@@ -1,6 +1,7 @@
 import { Link, useLocation } from 'react-router'
 import { ProjectPresets } from '../components/ProjectPresets'
 import { ProjectDelete } from '../components/ProjectDelete'
+import { ProjectPushAccess } from '../components/ProjectPushAccess'
 import { resolveRoute } from '../routing/routes'
 import { Icon } from '../components/Icon'
 import type { CSSProperties } from 'react'
@@ -12,16 +13,6 @@ const route = resolveRoute(pathname)
 return <>
 <section className={"view show"} id={"view-projects"}>
 <div className={"viewwrap"}>
-<section className="projects-intro" aria-label="Project actions">
-  <div>
-    <h2>Projects</h2>
-    <p>Each project groups one application's tests, environments and run history.</p>
-  </div>
-  <div className="btnrow">
-    <button className="btn" onClick={handlers.h0}><Icon name="add" /> Create project</button>
-    <button className="btn ghost" onClick={handlers.h1}><Icon name="git" /> Import from Git</button>
-  </div>
-</section>
 <div id={"projectForm"} className={"card"} style={{"display": "none"} as CSSProperties}>
 <h2 id={"projectFormTitle"} tabIndex={-1}>
 {"Create project"}
@@ -126,6 +117,7 @@ return <>
 
 </div>
 </div>
+{route.kind === 'settings' && route.projectId && document.documentElement.dataset.demo !== 'true' && <ProjectPushAccess key={'push-' + route.projectId} projectId={route.projectId} />}
 {route.kind === 'settings' && route.projectId && <ProjectPresets key={route.projectId} projectId={route.projectId} />}
 {route.kind === 'settings' && route.projectId && document.documentElement.dataset.demo !== 'true' && <ProjectDelete key={'delete-' + route.projectId} projectId={route.projectId} />}
 <div id={"activeProject"} className={"card"} style={{"display": "none"} as CSSProperties}>
@@ -186,9 +178,15 @@ return <>
 </div>
 <div className="section-header project-library-heading">
   <h2 className="section-heading">Project library</h2>
-  <div className="project-library-search">
-    <label className="sr-only" htmlFor="projectSearch">Search projects</label>
-    <input type="search" id="projectSearch" placeholder="Search projects" onInput={filterProjects} />
+  <div className="project-library-tools">
+    <div className="project-library-search">
+      <label className="sr-only" htmlFor="projectSearch">Search projects</label>
+      <input type="search" id="projectSearch" placeholder="Search projects" onInput={filterProjects} />
+    </div>
+    <div className="btnrow project-library-actions" aria-label="Project actions" role="group">
+    <button className="btn" onClick={handlers.h0}><Icon name="add" /> Create project</button>
+    <button className="btn ghost" onClick={handlers.h1}><Icon name="git" /> Import from Git</button>
+  </div>
   </div>
 </div>
 <p className="muted" id="projectSearchStatus" role="status" hidden />

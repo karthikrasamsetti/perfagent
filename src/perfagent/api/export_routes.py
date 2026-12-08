@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import json
 import tempfile
+import unicodedata
 import zipfile
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import select
 
 from perfagent import audit, integrations
+from perfagent.api import git_push_access
 from perfagent.api.docs import doc
 from perfagent.config import get_settings
 from perfagent.contracts.load_model import LoadModel
@@ -26,7 +28,7 @@ from perfagent.db import DataFileRow, PlanRow, ScriptRow, get_session
 from perfagent.db.models import ProjectRow, ScriptSnapshotRow
 from perfagent.generator import render
 from perfagent.gitexport import ALL_CI, ExportError, GitTarget, build_framework, publish, slugify
-from perfagent.gitexport.publisher import GitPublishError
+from perfagent.gitexport.publisher import GitAuthError, GitPublishError
 
 router = APIRouter()
 
@@ -38,24 +40,24 @@ class ExportBody(BaseModel):
     test_name: str = Field("", description="Test folder name, e.g. 'checkout-peak'")
     repo_url: str = ""  # https://... or git@host:org/repo.git
     branch: str = "main"
-    # Access token typed in the UI. SecretStr keeps it out of logs, reprs and error
-    # messages; it is used for this one push and never stored.
+    # One-time access token typed in the UI. SecretStr keeps it out of logs, reprs and
+    # error messages; it is used for this one push and never stored. Without it, https
+    # pushes use the project's saved push access (api/git_push_access.py).
     git_token: SecretStr | None = None
     ci: list[str] = Field(default_factory=lambda: list(ALL_CI))
     include_data: bool = False  # commit the test-data file (off by default)
     data_file_id: str | None = None
-    commit_message: str | None = None
+    commit_message: str | None = Field(None, max_length=2000)
 
 
-def _inherit_project(script_id, body):
+def _inherit_project(script_id, body) -> tuple[str, dict] | None:
+    """Fill unset fields from the script's project; returns (project_id, settings) or None."""
     with get_session() as s:
         script = s.get(ScriptRow, script_id)
         plan = s.get(PlanRow, script.plan_id) if script else None
         project = s.get(ProjectRow, plan.project_id) if plan and plan.project_id else None
         if project is None:
-            return
-        import json
-
+            return None
         settings = json.loads(project.settings_json)
         body.framework_name = body.framework_name or settings.get("framework_name", "")
         body.repo_url = body.repo_url or settings.get("repo_url", "")
@@ -66,6 +68,7 @@ def _inherit_project(script_id, body):
         frozen = s.get(ScriptSnapshotRow, script_id)
         model = LoadModel.model_validate_json(frozen.load_model_json if frozen else plan.load_model_json)
         body.test_name = body.test_name or model.test_name or plan.id[:8]
+        return project.id, settings
 
 
 def _load(script_id: str, body: ExportBody) -> tuple[LoadModel, str, tuple[str, str] | None]:
@@ -130,6 +133,14 @@ def _build(repo: Path, script_id: str, body: ExportBody, model, plan_id, data):
     )
 
 
+def _commit_message(value: str | None, default: str) -> str:
+    """The user's commit message, or the default when it is empty."""
+    text = (value or "").replace("\r\n", "\n")
+    if any(ch not in "\n\t" and unicodedata.category(ch) == "Cc" for ch in text):
+        raise HTTPException(status_code=400, detail="The commit message can't contain control characters.")
+    return text.strip() or default
+
+
 def _display_repo(url: str) -> str:
     """Repository URL for logs: never includes credentials (they're rejected anyway)."""
     return url.split("@")[-1] if url.startswith("https://") else url
@@ -144,19 +155,29 @@ def export_settings() -> dict:
 
 @router.post("/api/scripts/{script_id}/export/git", **doc("POST", "/api/scripts/{script_id}/export/git"))
 def export_git(script_id: str, body: ExportBody) -> dict:
-    _inherit_project(script_id, body)
+    project = _inherit_project(script_id, body)
     st = get_settings()
     try:
         fw, test = slugify(body.framework_name, "framework name"), slugify(body.test_name, "test name")
     except ExportError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    custom_message = _commit_message(body.commit_message, "")
     repo_url = body.repo_url.strip()
     token = body.git_token.get_secret_value().strip() if body.git_token else ""
     if not repo_url:
         raise HTTPException(status_code=400, detail="enter the Git repository URL")
+    # Credential order: the one-time token, then the project's saved push access, then
+    # its GitHub token connection (same repository, push permission checked).
+    source = "one_time" if token else None
+    if not token and repo_url.startswith("https://") and project is not None:
+        found = git_push_access.push_credential(project[0], project[1], repo_url)
+        if found:
+            token, source = found
     if repo_url.startswith("https://") and not token:
-        raise HTTPException(status_code=400, detail="enter an access token that can push to this repository")
-
+        raise HTTPException(
+            status_code=400,
+            detail="This project has no saved push access. Save it in Project settings or enter a one-time token.",
+        )
     model, plan_id, data = _load(script_id, body)
     target = GitTarget(
         repo_url=repo_url,
@@ -174,11 +195,22 @@ def export_git(script_id: str, body: ExportBody) -> dict:
         built["result"] = res
         return res.files
 
-    message = body.commit_message or f"perf({fw}): add/update test '{test}' (plan {plan_id[:8]})"
+    message = custom_message or f"perf({fw}): add/update test '{test}' (plan {plan_id[:8]})"
     try:
         pub = publish(target, build, message)
     except ExportError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    except GitAuthError as e:
+        if not source:  # SSH or local: no token of ours was refused
+            raise HTTPException(status_code=502, detail=str(e)) from e
+        audit.record(
+            "git.push_auth_failed",
+            entity="script",
+            entity_id=script_id,
+            summary=f"Push to {_display_repo(repo_url)} was refused ({source.replace('_', ' ')} credential)",
+        )
+        detail = git_push_access.NO_LONGER_WORKS if source != "one_time" else git_push_access.REFUSED
+        raise HTTPException(status_code=409, detail=detail) from e
     except GitPublishError as e:
         raise HTTPException(status_code=502, detail=str(e)) from e
 

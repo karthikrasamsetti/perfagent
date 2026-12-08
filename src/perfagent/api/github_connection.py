@@ -168,7 +168,11 @@ def _check_token(project_id, repo, token, save):
     _api("GET", f"{API}/repos/{repo}/actions/workflows", token, params={"per_page": 1})
     if save:
         sealed = Fernet(_credential_key()).encrypt(token.encode()).decode()
-        _save_connection(project_id, {"repository": name, "sealed_token": sealed})
+        connection = {"repository": name, "sealed_token": sealed}
+        if (details.get("permissions") or {}).get("push") is True:
+            # Lets Git export push with this credential (api/git_push_access.py).
+            connection["push"] = True
+        _save_connection(project_id, connection)
     return {"repository": name, "saved": save, "actions_read": True}
 
 

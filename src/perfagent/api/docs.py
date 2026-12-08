@@ -316,6 +316,31 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Remove the project repository connection and its saved workflow mappings.",
         "write",
     ),
+    ("GET", "/api/projects/{project_id}/git-push"): _e(
+        "Git",
+        "Read saved Git push access",
+        "Whether the project can push to its saved repository without a one-time token: through "
+        "saved push access, or through its GitHub token connection when that token can push. "
+        "Never returns the token.",
+        returns="`repo_url`, `saved`, `checked_at`, `via` (`saved`, `github_connection` or null), `push_checked`.",
+    ),
+    ("PUT", "/api/projects/{project_id}/git-push"): _e(
+        "Git",
+        "Save Git push access",
+        'Checks that an access token (`{"token": ...}`) can push to the project\'s saved https '
+        "repository, then stores it encrypted for later pushes from this project. github.com "
+        "tokens need push permission; other hosts must be in GIT_ALLOWED_HOSTS. The token is "
+        "never returned.",
+        "integrate",
+        returns="the same fields as reading saved Git push access.",
+    ),
+    ("DELETE", "/api/projects/{project_id}/git-push"): _e(
+        "Git",
+        "Remove saved Git push access",
+        "Forgets the project's saved push access. Pushes then need a one-time token again.",
+        "write",
+        returns="the same fields as reading saved Git push access.",
+    ),
     ("PUT", "/api/projects/{project_id}/github-workflows/{plan_id}"): _e(
         "Integrations",
         "Save GitHub execution mapping",
@@ -969,7 +994,9 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Save a test to Git",
         "Builds a ready-to-run performance framework around the approved k6 test (test, "
         "config, CI pipeline file, README) and commits and pushes it to the repository "
-        "and branch given. The access token is used for this call only and never stored.",
+        "and branch given. A one-time `git_token` is used for this call only and never stored; "
+        "without one, https pushes use the project's saved push access for its own repository. "
+        "`commit_message` (optional, up to 2000 characters) replaces the default message.",
         "integrate",
         returns="`framework`, `test`, `repo_url`, `branch`, `commit`, "
         "`changed`, `files`, `required_secrets`, `warnings`.",
