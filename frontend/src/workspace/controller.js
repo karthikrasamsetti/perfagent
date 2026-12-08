@@ -1111,6 +1111,7 @@ export function attachDescribeDataFile(file){
 /** The test name chosen when the test was created, for the new Describe page. */
 export function currentTestName(){ return newTestName||''; }
 export function currentProjectId(){ return currentProject?.project_id||''; }
+export function currentProjectEnvironment(){ return currentProject?.environment||''; }
 
 function showGuardrail(g){
   const b=document.getElementById('guardrailBadge'); b.style.display='inline-flex';

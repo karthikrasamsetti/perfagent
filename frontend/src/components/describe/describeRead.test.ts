@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { missingColumns, newTestDraftKey, stepFromRead, withValueTokens } from './describeRead'
+import { confirmedSteps, missingColumns, newTestDraftKey, siteKindFor, stepFromRead, withValueTokens } from './describeRead'
 import { bodyWithSources, withSuggested, type DataFile } from './requestSources'
 
 const account: DataFile = { data_file_id: 'd1', filename: 'test-account.csv', fields: ['email', 'password'], row_count: 1, sample_rows: [], mode: 'random' }
@@ -49,5 +49,28 @@ describe('Suggested test name', () => {
       .map(path => stepFromRead({ method: 'POST', path, body: null, headers: {}, why: '' }))
     expect(suggestTestName('Planned peak', steps)).toBe('Planned peak products to orders')
     expect(suggestTestName('Smoke', steps.slice(1, 2))).toBe('Smoke products')
+  })
+})
+
+describe('trying the journey on the site', () => {
+  const steps = ['/auth/login', '/products', '/carts/${cart_id}/items', '/orders']
+    .map(path => stepFromRead({ method: path === '/products' ? 'GET' : 'POST', path, body: null, headers: {}, why: '' }))
+
+  it('confirms only the steps that worked, ignoring query strings', () => {
+    const got = confirmedSteps(steps, [
+      { method: 'POST', path: '/auth/login', status: 200 },
+      { method: 'GET', path: '/products?page=1', status: 200 },
+      { method: 'POST', path: '/orders', status: 409 },
+      { method: 'POST', path: '/carts/${cart_id}/items', status: null },
+    ])
+    expect([...got]).toEqual([0, 1])
+  })
+
+  it('reads the kind of site from the project environment', () => {
+    expect(siteKindFor('Production')).toBe('production')
+    expect(siteKindFor('live')).toBe('production')
+    expect(siteKindFor('UAT')).toBe('staging')
+    expect(siteKindFor('pre-prod')).toBe('staging')
+    expect(siteKindFor('')).toBe('test')
   })
 })

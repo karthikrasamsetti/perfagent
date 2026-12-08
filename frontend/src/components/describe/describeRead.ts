@@ -39,3 +39,16 @@ export function suggestTestName(label: string, steps: Step[]): string {
   const first = nouns[0], last = nouns[nouns.length - 1]
   return [label, first, last && last !== first ? 'to ' + last : ''].filter(Boolean).join(' ').slice(0, 120)
 }
+
+/** Steps whose request worked when PerfAgent tried them on the site (any successful reply). */
+export function confirmedSteps(steps: Step[], records: { method: string, path: string, status: number | null }[]): Set<number> {
+  const worked = new Set(records.filter(r => r.status !== null && r.status < 300).map(r => r.method + ' ' + r.path.split('?')[0]))
+  return new Set(steps.flatMap((s, i) => worked.has(s.method + ' ' + s.path.split('?')[0]) ? [i] : []))
+}
+
+/** The project's environment name as the kind of site Explore should treat it as. */
+export function siteKindFor(environment: string): 'test' | 'staging' | 'production' {
+  if (/stag|pre-?prod|uat|qa/i.test(environment)) return 'staging'
+  if (/prod|live/i.test(environment)) return 'production'
+  return 'test'
+}
