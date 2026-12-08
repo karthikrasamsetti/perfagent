@@ -14,7 +14,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
   - The test appears as five editable cards.
   - Each request has a panel for where its values come from, checks from a real reply, and headers.
   - Templates, a readiness footer and a machine-size hint.
-- **Review summary first:** Review opens on the plan as one sentence, a **Before you approve** checklist with fixes in place (open the step, attach test data), and what we send and how load is applied. **Summary | Full plan** is remembered. **Ask PerfAgent to change it** is always open on the summary.
+- **Review summary first:** Review opens on the plan as one sentence, a **Before you approve** checklist with fixes in place (open the step, attach test data), and what we send and how load is applied. **Summary | Full plan** is remembered. **Ask PerfAgent to change it** is always open on the summary. The full plan shows issues once as quiet rows, one Must pass table that says which requirement each rule proves, jump links inside the step editor, and rarely used tools under **Journey tools**.
 - **Clearer Try one request:** the confirmation says it reaches the real server, and AI can suggest checks from the masked reply.
 - **Advanced steps:** wait-until steps, repeats, random item from a list, OAuth client credentials with token refresh, and form, multipart and XML bodies.
 - **Run charts** in the workspace report, the live run and the HTML report.

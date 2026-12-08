@@ -344,3 +344,18 @@ button.ds-step:hover, button.ds-step[aria-pressed="true"] { box-shadow: 0 0 0 2p
 .app #reviewFindings .review-finding > span:last-child { color: var(--ink, var(--pa-ink)); overflow-wrap: anywhere; }
 .app #reviewFindings .review-finding:not(:has(> .btn)) > span:last-child { grid-column: 2 / -1; }
 @media (max-width: 600px) { .app #reviewFindings .review-finding { grid-template-columns: minmax(0, 1fr); } .app #reviewFindings .review-finding > span:last-child { grid-column: 1; } }
+
+/* Full plan (P4): one Must pass table, quieter requirement cards, the step jump row, journey tools. */
+.must-pass-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; }
+.must-pass-head h4 { margin: 0; }
+table.must-pass td.muted { color: var(--muted, var(--pa-muted)); font-style: italic; }
+.criterion-more { margin-top: 8px; }
+.review-step-jump { position: sticky; top: 8px; z-index: 2; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; margin: 8px 0 12px; border-radius: 10px; background: color-mix(in srgb, var(--pa-surface-2) 94%, transparent); backdrop-filter: blur(6px); border: 1px solid var(--line, var(--pa-rule)); }
+.app .review-step-jump button { width: auto; border: 0; background: none; padding: 6px 10px; border-radius: 7px; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--muted, var(--pa-muted)); cursor: pointer; box-shadow: none; }
+.app .review-step-jump button:hover { background: var(--pa-surface); color: var(--ink, var(--pa-ink)); }
+.review-step-editor :is(.review-step-part, .review-step-grid, fieldset) { scroll-margin-top: 64px; }
+.review-ask { margin-top: 16px; padding: 12px 16px; border: 1px solid var(--pa-trace-ring, var(--line)); border-radius: var(--pa-radius-card, 12px); background: linear-gradient(180deg, var(--pa-surface-2), var(--pa-surface)); container-type: inline-size; }
+.review-journey-tools { margin-top: 16px; border: 1px solid var(--line, var(--pa-rule)); border-radius: var(--pa-radius-card, 12px); padding: 8px 16px; }
+.review-journey-tools > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.review-journey-tools > summary .hint { font-weight: 400; margin-left: 8px; }
+.review-journey-tools[open] > summary { margin-bottom: 8px; }

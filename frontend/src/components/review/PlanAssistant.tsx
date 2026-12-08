@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { requestJson } from '../../api/client'
 import { editPlan, getReviewState, useReviewState } from '../../workspace/planStore'
 import type { Plan } from '../../workspace/reviewModel'
@@ -19,6 +19,7 @@ function ProposalEditor({ id, plan, originalDraft, bar }: { id: string, plan: Pl
   const [message, setMessage] = useState('')
   const [proposal, setProposal] = useState<Proposal | null>(null)
   const [original, setOriginal] = useState('')
+  const askId = useId()
   const inFlight = useRef(false)   // a double click must not start a second paid AI call
   async function propose() {
     if (inFlight.current) return
@@ -64,8 +65,8 @@ function ProposalEditor({ id, plan, originalDraft, bar }: { id: string, plan: Pl
   </>
   if (bar) return <div className="plan-assistant-bar">
     <form onSubmit={event => { event.preventDefault(); if (instruction.trim() && !busy) void propose() }}>
-      <label className="sr-only" htmlFor={'planAsk' + id}>Requested change</label>
-      <textarea id={'planAsk' + id} rows={1} maxLength={2000} value={instruction} onChange={e => setInstruction(e.target.value)}
+      <label className="sr-only" htmlFor={askId}>Requested change</label>
+      <textarea id={askId} rows={1} maxLength={2000} value={instruction} onChange={e => setInstruction(e.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey || !event.shiftKey)) { event.preventDefault(); if (instruction.trim() && !busy) void propose() } }}
         placeholder="For example: run 100 requests per second for 10 minutes, or check order_id after checkout" />
       <button type="submit" className="btn" disabled={busy || !instruction.trim()}>{busy ? 'Preparing…' : 'Preview changes'}</button>

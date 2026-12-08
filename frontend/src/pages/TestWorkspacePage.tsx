@@ -649,24 +649,27 @@ return <>
             <button type="button" className="btn ghost sm" onClick={() => openReviewEditor('dataFile', 'dz')}>Attach test data</button>
           </nav>
           <ReviewJourneys />
-          <SignInHelper />
-          <PlanAssistant />
-          <aside className="review-request-preview" aria-label="Sample request preview">
-          <div className="btnrow">
-            <button className="btn ghost sm" id="previewBtn" onClick={handlers.h51}>Preview two iterations</button>
-            <span className="hint">Refresh the sample after editing. Verify sends the requests.</span>
-          </div>
-          <div id="previewBox" style={{display: 'none'}} />
-          </aside>
-          <details className="review-advanced journey-weighting">
-            <summary>Suggest journey weights from traffic</summary>
-            <p className="hint">Use the aggregate CSV from Describe. Choose a route unique to each journey to estimate how often that journey starts. Shared routes cannot identify a journey.</p>
-            <div className="field">
-              <label htmlFor="journeyWeightCsv">Traffic summary CSV</label>
-              <input id="journeyWeightCsv" type="file" accept=".csv,text/csv" onChange={event => void previewJourneyWeights(event.target.files?.[0])} />
+          <section className="review-ask" aria-label="Ask PerfAgent to change it"><PlanAssistant bar /></section>
+          <details className="review-journey-tools">
+            <summary>Journey tools <span className="hint">sign-in helper, sample requests, journey weights</span></summary>
+            <SignInHelper />
+            <aside className="review-request-preview" aria-label="Sample request preview">
+            <div className="btnrow">
+              <button className="btn ghost sm" id="previewBtn" onClick={handlers.h51}>Preview two iterations</button>
+              <span className="hint">Refresh the sample after editing. Verify sends the requests.</span>
             </div>
-            <p id="journeyWeightStatus" role="status" />
-            <div id="journeyWeightPreview" />
+            <div id="previewBox" style={{display: 'none'}} />
+            </aside>
+            <details className="review-advanced journey-weighting">
+              <summary>Suggest journey weights from traffic</summary>
+              <p className="hint">Use the aggregate CSV from Describe. Choose a route unique to each journey to estimate how often that journey starts. Shared routes cannot identify a journey.</p>
+              <div className="field">
+                <label htmlFor="journeyWeightCsv">Traffic summary CSV</label>
+                <input id="journeyWeightCsv" type="file" accept=".csv,text/csv" onChange={event => void previewJourneyWeights(event.target.files?.[0])} />
+              </div>
+              <p id="journeyWeightStatus" role="status" />
+              <div id="journeyWeightPreview" />
+            </details>
           </details>
 
         </section>
