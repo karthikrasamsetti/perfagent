@@ -5,6 +5,7 @@
   display: flex; flex-direction: column; gap: var(--pa-space-4);
   padding: 0; background: none; border: 0; box-shadow: none; border-radius: 0;
 }
+.app #view-dashboard .dashboard-results[hidden] { display: none; }   /* Compare runs replaces the overview */
 .app #view-dashboard .dashboard-results > :is([hidden], .dashboard-loading-preview:not(:has(*:not(.ui-skeleton)))) { margin: 0; }
 
 /* ---------- Bar: which project, freshness, compare ---------- */

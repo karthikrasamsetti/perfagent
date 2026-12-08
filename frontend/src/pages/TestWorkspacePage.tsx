@@ -7,7 +7,7 @@ import { RunLink } from '../components/RunLink'
 import { ReleaseContext } from '../components/ReleaseContext'
 import { Icon } from '../components/Icon'
 import type { CSSProperties } from 'react'
-import { actions, applyDescribePreset, createNextExperiment, applyTestIntent, assistScript, clearTestIntent, applyTrafficRate, chooseProjectRunner, downloadReportJson, openClientSummary, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, setMode, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
+import { actions, applyDescribePreset, closeGitDialog, gitDialogClosed, openGitDialog, refreshGitDialog, createNextExperiment, applyTestIntent, assistScript, clearTestIntent, applyTrafficRate, chooseProjectRunner, downloadReportJson, openClientSummary, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, setMode, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
 import { initializeDisabled } from '../components/initializeDisabled'
 
 import { TrafficImport } from '../components/TrafficImport'
@@ -859,7 +859,10 @@ return <>
         <h2 id="verifyHeading">Ready to run?</h2>
         <p className="hint" id="scriptMeta">Generate a script from the approved test to continue.</p>
       </div>
-      <span className="pill ghost" id="scriptPill" style={{display: 'none'}} />
+      <div className="section-header-actions">
+        <span className="pill ghost" id="scriptPill" style={{display: 'none'}} />
+        <button className="btn ghost sm" type="button" id="gitOpenBtn" onClick={() => void openGitDialog()} ref={initializeDisabled}><Icon name="git" /> Save to Git</button>
+      </div>
     </header>
     <ol className="verify-checklist" aria-label="Checks before the load test">
       <li className="verify-check" aria-labelledby="verifyLocalHeading">
@@ -950,98 +953,56 @@ return <>
     <div id="scriptVersionList" />
     <pre id="scriptVersionPreview" hidden />
   </details>
-<details className="card verify-integrations"><summary>Export to Git or run in Jenkins</summary>
-<div className={"card"} id={"gitCard"}>
-<div style={{"display": "flex", "alignItems": "center", "gap": "10px", "flexWrap": "wrap"} as CSSProperties}>
-<h2 style={{"margin": "0"} as CSSProperties}>
-{"Save to Git for CI/CD"}
-</h2>
-<span className={"muted"} id={"gitSaved"} style={{"fontSize": "12px", "display": "none"} as CSSProperties}>
-
-</span>
-</div>
-<p className={"hint"}>
-{"Saves this test into a named k6 framework with ready-made pipelines. Secrets (auth headers) are never committed; CI provides them."}
-</p>
-<div className={"grid2"}>
-<div className={"field"}>
-<label>
-{"Framework name"}
-</label>
-<input id={"gitFw"} placeholder={"e.g. payments-perf"} />
-</div>
-<div className={"field"}>
-<label>
-{"Test name"}
-</label>
-<input id={"gitTest"} placeholder={"e.g. checkout-peak"} />
-</div>
-</div>
-<div className={"grid3"}>
-<div className={"field"}>
-<label>
-{"Repository URL"}
-</label>
-<input id={"gitRepo"} placeholder={"https://github.com/org/perf-tests.git"} autoComplete={"off"} />
-</div>
-<div className={"field"}>
-<label>
-{"Branch"}
-</label>
-<input id={"gitBranch"} defaultValue={"main"} autoComplete={"off"} />
-</div>
-<div className={"field"}>
-<label>
-{"Access token"}
-</label>
-<input id={"gitToken"} type={"password"} placeholder={"Token with push access"} autoComplete={"new-password"} spellCheck={"false"} />
-</div>
-</div>
-<p className={"hint"} id={"gitHint"} style={{"margin": "-6px 0 12px"} as CSSProperties}>
-{"The token is used only for this push and is never saved. Not needed for SSH URLs (git@…). Use a new framework name for a new folder — PerfAgent never writes into folders it didn't create."}
-</p>
-<div className={"field"}>
-<label>
-{"Pipelines to include"}
-</label>
-<label className={"chk"}>
-<input type={"checkbox"} className={"gitCi"} defaultValue={"github"} defaultChecked />
-{" GitHub Actions"}
-</label>
-<label className={"chk"}>
-<input type={"checkbox"} className={"gitCi"} defaultValue={"jenkins"} defaultChecked />
-{" Jenkins"}
-</label>
-<label className={"chk"}>
-<input type={"checkbox"} className={"gitCi"} defaultValue={"azure"} defaultChecked />
-{" Azure DevOps"}
-</label>
-<label className={"chk"}>
-<input type={"checkbox"} className={"gitCi"} defaultValue={"gitlab"} defaultChecked />
-{" GitLab"}
-</label>
-</div>
-<div className={"field"}>
-<label className={"chk"}>
-<input type={"checkbox"} id={"gitData"} />
-{" Also commit the test-data file (only if it holds no real customer data)"}
-</label>
-</div>
-<div className={"btnrow"}>
-<button className={"btn ghost sm"} id={"gitZipBtn"} onClick={handlers.h67} ref={initializeDisabled}>
-{"⬇ Download framework (.zip)"}
-</button>
-<div className={"spacer"}>
-
-</div>
-<button className={"btn"} id={"gitBtn"} onClick={handlers.h68} ref={initializeDisabled}>
-{"⇪ Push to Git"}
-</button>
-</div>
-<div className={"statusline"} id={"gitStatus"}>
-
-</div>
-</div>
+<dialog id="gitDialog" className="git-dialog" aria-labelledby="gitDialogTitle" onClose={gitDialogClosed}>
+  <form method="dialog" onSubmit={event => event.preventDefault()}>
+    <header className="git-dialog-head">
+      <h2 id="gitDialogTitle">Save to Git</h2>
+      <button className="btn ghost sm" type="button" aria-label="Close" onClick={closeGitDialog}><span aria-hidden="true">×</span></button>
+    </header>
+    <p className="hint">Saves this test into a k6 framework with ready-made pipelines. Auth headers are never committed; CI provides them.</p>
+    <dl className="git-destination" id="gitDestination" />
+    <p className="hint" id="gitSaved" hidden />
+    <details className="git-change" id="gitChange">
+      <summary>Change destination</summary>
+      <div className="grid2">
+        <div className="field"><label htmlFor="gitRepo">Repository URL</label><input id="gitRepo" placeholder="https://github.com/org/perf-tests.git" autoComplete="off" onInput={refreshGitDialog} /></div>
+        <div className="field"><label htmlFor="gitBranch">Branch</label><input id="gitBranch" defaultValue="main" autoComplete="off" onInput={refreshGitDialog} /></div>
+        <div className="field"><label htmlFor="gitFw">Framework folder</label><input id="gitFw" placeholder="e.g. payments-perf" onInput={refreshGitDialog} /></div>
+        <div className="field"><label htmlFor="gitTest">Test folder</label><input id="gitTest" placeholder="e.g. checkout-peak" onInput={refreshGitDialog} /></div>
+      </div>
+      <p className="hint" id="gitHint">Use a new framework folder for a new location. PerfAgent never writes into folders it did not create.</p>
+    </details>
+    <p className="git-access" id="gitAccess" />
+    <div className="field" id="gitTokenField" hidden>
+      <label htmlFor="gitToken">One-time token</label>
+      <input id="gitToken" type="password" placeholder="Token with push access" autoComplete="new-password" spellCheck={false} />
+      <p className="hint">Used for this push only and never saved. Not needed for SSH URLs (git@…).</p>
+    </div>
+    <div className="field">
+      <label htmlFor="gitMessage">Commit message</label>
+      <textarea id="gitMessage" rows={2} maxLength={2000} onInput={event => { event.currentTarget.dataset.edited = 'true' }} />
+    </div>
+    <details className="git-options">
+      <summary>Pipelines and test data</summary>
+      <fieldset className="field">
+        <legend>Pipelines to include</legend>
+        <label className="chk"><input type="checkbox" className="gitCi" defaultValue="github" defaultChecked /> GitHub Actions</label>
+        <label className="chk"><input type="checkbox" className="gitCi" defaultValue="jenkins" defaultChecked /> Jenkins</label>
+        <label className="chk"><input type="checkbox" className="gitCi" defaultValue="azure" defaultChecked /> Azure DevOps</label>
+        <label className="chk"><input type="checkbox" className="gitCi" defaultValue="gitlab" defaultChecked /> GitLab</label>
+      </fieldset>
+      <label className="chk"><input type="checkbox" id="gitData" /> Also commit the test-data file (only if it holds no real customer data)</label>
+    </details>
+    <div className="statusline" id="gitStatus" role="status" />
+    <footer className="btnrow git-dialog-actions">
+      <button className="btn ghost sm" type="button" id="gitZipBtn" onClick={handlers.h67} ref={initializeDisabled}>Download as .zip</button>
+      <div className="spacer" />
+      <button className="btn ghost" type="button" onClick={closeGitDialog}>Cancel</button>
+      <button className="btn" type="button" id="gitBtn" onClick={handlers.h68} ref={initializeDisabled}>Push to Git</button>
+    </footer>
+  </form>
+</dialog>
+<details className="card verify-integrations"><summary>Run in Jenkins</summary>
 <div className={"card"} id={"jenkinsCard"}>
 <div style={{"display": "flex", "alignItems": "center", "gap": "10px"} as CSSProperties}>
 <h2 style={{"margin": "0"} as CSSProperties}>

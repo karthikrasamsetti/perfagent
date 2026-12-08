@@ -124,6 +124,28 @@ Manual form and modes (2026-12-08, `feat/describe-manual`): the owner keeps all 
 
 Describe and Review redesign (2026-12-08, merged to develop): P1 Quick start rail, P2 Manual side by side, P3 Review summary (sentence, checklist with fixes, Summary | Full plan, Ask bar), P4 full plan (issues as quiet rows, one Must pass table with what each rule proves, step jump links, Journey tools) and P5 re-draft in place are done. Describe's "will be measured" now uses the planner's linking rules. Details and progress: `docs/status/describe-review-redesign.md`.
 
+UI audit fixes and Git rework (2026-12-08, branch `feat/ui-audit-fixes`):
+- **Audit fixes:** gradient washes removed; Compare runs no longer shows the dashboard behind it; Activity actions are neutral; Verify notes, focus rings, the phone header and status bar, the guided pickers and the Pipeline run card were cleaned up.
+- **Projects:** `GET /api/projects` returns `last_run` (verdict and time) per project. Cards show the target host, tests, environment and last run, with a 3px pass/fail rule. The duplicate page heading is gone; Create and Import sit beside the search.
+- **Saved Git push access:** this was reviewed by planner and built by fixer.
+  - Routes: `GET/PUT/DELETE /api/projects/{id}/git-push` in `api/git_push_access.py`. These are local-only, return `no-store`, and are kept out of `_PROJECT_ROUTES`. The token is Fernet-sealed under `git_push` and is in the `RESERVED_KEYS` of `api/projects.py`. Changing the project repo drops it.
+  - `export_git` picks the credential in this order: the one-time token, then saved access for the same repo, then a push-verified token-method GitHub connection. It never silently uses access saved for another repo; that gives a 409.
+  - `commit_message` is checked: at most 2000 characters, no control characters.
+  - A refused saved token gives a 409 (`GitAuthError`) and is not deleted.
+  - Postponed: pushing with the GitHub App token, and managed mode, which first needs per-organization keys.
+- **Frontend:**
+  - Project settings has a **Git push access** card (`components/ProjectPushAccess.tsx`).
+  - The Git form at the bottom of Verify is gone. **Save to Git** now sits in Verify's header and opens `#gitDialog`. The dialog shows:
+    - the destination, read only, with **Change destination** to edit it;
+    - how it will push;
+    - a token field only when one is needed;
+    - an editable commit message;
+    - pipelines and test data under one disclosure.
+  - Jenkins remains in a **Run in Jenkins** disclosure.
+  - Element IDs are unchanged.
+- **Not done yet:** Save to Git from Test library rows; the Tests, Integrations and Project settings redesigns from the audit; moving Jenkins to Integrations.
+- **Checks:** 471 browser checks pass; the full backend suite passes.
+
 Describe phase 2 (2026-12-08, `feat/describe-try`): **Try them on my site** in Quick start starts with the test account from the account card, the project's kind of site (`siteKindFor` on the project environment) and writes allowed when the journey creates data; requests that worked are marked *Confirmed* (`confirmedSteps`). Quick start state is saved with the test (`PUT /api/projects/{id}/drafts/quick?plan_id=`, key `quick:<plan_id>`) as well as in the browser; a saved test reopens on Quick start from that copy, or rebuilt from its plan by `stateFromPlan` (tests with GraphQL, uploads or no purpose open on Manual). Back from Review returns to the form the tester used. Known gap: re-drafting a reopened test with the same name gets a 409 because `/api/plan` always creates a new test (Manual has the same gap). 450 browser checks, 96 frontend tests and 1040 backend tests pass.
 
 ## Product intent and users

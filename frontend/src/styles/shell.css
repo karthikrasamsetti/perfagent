@@ -94,7 +94,7 @@
 .app .stepper .step:disabled { background: transparent; }
 .app .stepper .step:disabled .lbl { color: var(--pa-muted); }
 .app .stepper .step:enabled:hover .lbl { text-decoration: underline; text-underline-offset: 3px; }
-.app .stepper .step:focus-visible { outline: 3px solid var(--pa-trace); outline-offset: 2px; }
+.app .stepper .step:focus-visible { outline: 2px solid var(--pa-trace); outline-offset: -2px; border-radius: 8px; }
 
 @media (max-width: 860px) {
   .app .sidebar.mobopen :is(.sb-context, .sb-more .sb-lbl) { display: grid; }
@@ -113,4 +113,20 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .app .sidebar, .app .sb-item { transition: none; }
+}
+
+/* Phone: one header row (menu, title, icon actions) and a one-line status bar. Labels stay
+   available to screen readers; Help and the account keep their accessible names. */
+@media (max-width: 600px) {
+  .app .maintop { flex-wrap: nowrap; align-items: center; gap: 8px; min-height: 0; }
+  .app .maintop-heading { flex: 1 1 auto; min-width: 0; }
+  .app .maintop-heading h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app .maintop .sub { display: none; }
+  .app .maintop-actions { gap: 4px; width: auto; justify-content: flex-end; }
+  .app .maintop-actions .header-help { padding: 0 8px; min-height: 36px; }
+  .app .maintop-actions .header-help > span:not(.sr-only),
+  .app .maintop-actions .account-chip > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .statusbar ul { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 16px; }
+  .statusbar-item { flex: none; }
+  .statusbar-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }

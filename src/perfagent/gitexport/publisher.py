@@ -59,6 +59,44 @@ class GitPublishError(RuntimeError):
     pass
 
 
+class GitAuthError(GitPublishError):
+    """The Git host refused the credential (or there was none it would accept)."""
+
+
+_AUTH_FAILURE = re.compile(
+    r"authentication failed|\b40[13]\b|permission denied|could not read username",
+    re.IGNORECASE,
+)
+
+
+def _failure(message: str) -> GitPublishError:
+    """GitAuthError when the (already scrubbed) git output says the credential was refused."""
+    return (GitAuthError if _AUTH_FAILURE.search(message) else GitPublishError)(message)
+
+
+def normalise_repo_url(url: str | None) -> str:
+    """Compare-form of a repository URL: host lowercased, no trailing '/' or '.git'.
+
+    Used to decide whether saved push access belongs to a repository. The path keeps
+    its case: only GitHub treats owner/name case-insensitively.
+    """
+    value = (url or "").strip().rstrip("/").removesuffix(".git").rstrip("/")
+    if "://" in value:
+        parts = urlparse(value)
+        return parts._replace(scheme=parts.scheme.lower(), netloc=parts.netloc.lower()).geturl()
+    if m := _SSH_URL.match(value):
+        return value[: m.start(1)] + m.group(1).lower() + value[m.end(1) :]
+    return value
+
+
+def repo_host(url: str | None) -> str:
+    value = (url or "").strip()
+    if value.startswith("https://"):
+        return (urlparse(value).hostname or "").lower()
+    m = _SSH_URL.match(value)
+    return m.group(1).lower() if m else ""
+
+
 def validate_target(t: GitTarget) -> None:
     url = (t.repo_url or "").strip()
     if not url:
@@ -149,7 +187,7 @@ class _Git:
         except subprocess.TimeoutExpired as e:
             raise GitPublishError(f"git {args[0]} timed out after {_TIMEOUT}s") from e
         if check and proc.returncode != 0:
-            raise GitPublishError(f"git {args[0]} failed: {self._scrub(proc.stderr or proc.stdout)}")
+            raise _failure(f"git {args[0]} failed: {self._scrub(proc.stderr or proc.stdout)}")
         return proc
 
 
@@ -197,7 +235,7 @@ def publish(
             )
             if not concurrent_update or not heads:
                 detail = git._scrub("\n".join((push.stdout, push.stderr)))
-                raise GitPublishError(f"git push failed: {detail}")
+                raise _failure(f"git push failed: {detail}")
             # Someone pushed in between: rebase our single commit on top and retry once.
             git("pull", "--rebase", "origin", target.branch, cwd=repo)
             git("push", "origin", f"HEAD:refs/heads/{target.branch}", cwd=repo)
@@ -236,5 +274,36 @@ def cloned_repo(target: GitTarget) -> Iterator[tuple[Path, str]]:
         )
         sha = git("rev-parse", "HEAD", cwd=repo).stdout.strip()
         yield repo, sha
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def check_push_access(target: GitTarget) -> bool:
+    """Prove the token can reach target.repo_url without changing it.
+
+    Returns True when a dry-run push was accepted (the host advertised receive-pack to
+    this credential), False when only reading could be proven. Raises GitAuthError when
+    the host refuses the credential, GitPublishError for anything else.
+    """
+    validate_target(target)
+    work = Path(tempfile.mkdtemp(prefix="perfagent_git_"))
+    git = _Git(target, work)
+    try:
+        git("init", "-q", str(work / "probe"))
+        probe = work / "probe"
+        git("commit", "-q", "--allow-empty", "-m", "perfagent access check", cwd=probe)
+        dry = git(
+            "push",
+            "--dry-run",
+            "--porcelain",
+            target.repo_url,
+            "HEAD:refs/heads/perfagent-access-check",
+            check=False,
+            cwd=probe,
+        )
+        if dry.returncode == 0:
+            return True
+        git("ls-remote", "--heads", target.repo_url)  # raises GitAuthError if reading is refused too
+        return False
     finally:
         shutil.rmtree(work, ignore_errors=True)

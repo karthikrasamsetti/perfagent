@@ -65,9 +65,9 @@ body { background: var(--pa-surface-2); }
 
 /* ---------- Report: a status band and a confident mark ---------- */
 .report-result .report-header,
-.report-result .report-header:has(#verdictHero.fail) { background: linear-gradient(180deg, var(--pa-caution-tint) 0%, var(--pa-surface) 70%); border-top: 4px solid var(--pa-caution); }
-.report-result .report-header:has(#verdictHero.fail) { background: linear-gradient(180deg, var(--pa-breach-tint) 0%, var(--pa-surface) 70%); border-top-color: var(--pa-breach); }
-.report-result .report-header:has(#verdictHero.pass) { background: linear-gradient(180deg, var(--pa-pass-tint) 0%, var(--pa-surface) 70%); border-top-color: var(--pa-pass); }
+.report-result .report-header:has(#verdictHero.fail) { background: var(--pa-surface); border-top: 4px solid var(--pa-caution); }
+.report-result .report-header:has(#verdictHero.fail) { border-top-color: var(--pa-breach); }
+.report-result .report-header:has(#verdictHero.pass) { background: var(--pa-surface); border-top: 4px solid var(--pa-pass); }
 .report-result .rpt-hero-title { font-size: 38px; }
 .report-result .rpt-hero-title::before { width: 38px; height: 38px; font-size: 20px; color: #fff; background: var(--pa-caution);
   box-shadow: 0 4px 12px rgb(168 99 18 / .3); transform: translateY(-2px); }
@@ -125,8 +125,7 @@ body { background: var(--pa-surface-2); }
 .app .workspace-account-panel { border-radius: 12px; box-shadow: var(--pa-elev-2); border: 1px solid var(--pa-rule); }
 
 /* ---------- Home lead: a light welcome, not a dark marketing slab ---------- */
-.app .home-lead { background: radial-gradient(ellipse at 100% 0%, #e9f1ff 0%, transparent 55%),
-  linear-gradient(135deg, #f5f2ff 0%, #ffffff 60%); color: var(--pa-ink); border: 1px solid #e3def9; border-radius: 16px; box-shadow: var(--pa-elev-2); }
+.app .home-lead { background: var(--pa-surface); color: var(--pa-ink); border: 1px solid var(--pa-rule); border-radius: 16px; box-shadow: var(--pa-elev-2); }
 .app .home-lead h2 { color: var(--pa-ink); font-family: var(--pa-font-condensed); font-weight: 600; letter-spacing: -.01em; max-width: 18ch; }
 .app .home-lead p { color: var(--pa-muted); }
 .app .home-lead .btn:not(.ghost) { background: var(--pa-action); color: #fff; border-color: var(--pa-trace); }

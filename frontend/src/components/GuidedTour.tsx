@@ -6,7 +6,7 @@ import { demoProjectPath, demoReportPath, demoTestPath } from '../demo/fixtures'
 const preferenceKey = 'perfagent:guided-tour:v2'
 const stops = [
   { title: 'Home', path: '/workspace', target: '.home-lead .btnrow', detail: 'Start with the example checkout test, open the sample project, or jump to its release report.' },
-  { title: 'Projects', path: '/projects', target: '#view-projects .projects-intro', detail: 'Open a project to find its tests, saved runs, and dashboard.' },
+  { title: 'Projects', path: '/projects', target: '#view-projects .project-library-heading', detail: 'Open a project to find its tests, saved runs, and dashboard.' },
   { title: 'Describe', path: demoTestPath + '?step=1', target: '#target', detail: 'Enter the target URL here, then add requests and choose how to schedule traffic. You can set a user count or throughput goal.' },
   { title: 'Review plan', path: demoTestPath + '?step=2', target: '#reviewGuideTitle', detail: 'Check what needs attention, then use the section links to review requests, checks, and data before approving.' },
   { title: 'Verify', path: demoTestPath + '?step=3', target: '#verifyTrafficHeading', detail: 'Inspect the k6 script and verify the requests and checks. Use Release or commit to label a candidate for comparison.' },

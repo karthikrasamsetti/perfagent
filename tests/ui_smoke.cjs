@@ -3,7 +3,8 @@ const http=require('http'),fs=require('fs'),os=require('os'),path=require('path'
 const spaMode=process.env.PERFAGENT_UI_MODE!=='legacy';
 const webRoot=path.resolve('src/perfagent/web/spa');
 const html=fs.readFileSync(spaMode?path.join(webRoot,'index.html'):'src/perfagent/web/index.html');
-const projects=[{project_id:'project-a',name:'Commerce',description:'Shop tests',framework_name:'commerce',repo_url:'https://github.com/org/shop.git',branch:'performance',target_url:'http://fixture.test',environment:'staging',tests:3},{project_id:'project-b',name:'Payments',description:'Invoice tests',framework_name:'payments',branch:'main',environment:'staging',tests:1}];
+const gitExports=[];
+const projects=[{project_id:'project-a',name:'Commerce',description:'Shop tests',framework_name:'commerce',repo_url:'https://github.com/org/shop.git',branch:'performance',target_url:'http://fixture.test',environment:'staging',tests:3,last_run:{verdict:'fail',at:'2026-11-30T10:00:00'}},{project_id:'project-b',name:'Payments',description:'Invoice tests',framework_name:'payments',branch:'main',environment:'staging',tests:1}];
 const runs=[
  {run_id:'saved-a',plan_id:'plan-a',project_id:'project-a',created_at:'2026-11-18T10:00:00',target:'https://example.test',verdict:'pass',p95_ms:120,error_rate:.01,requests:100,rps:20,test_name:'Product browsing',script_name:'products.js',mode:'full',endpoint_summary:'GET /products'},
  {run_id:'saved-b',plan_id:'plan-b',project_id:'project-a',created_at:'2026-11-19T10:00:00',target:'https://second.test',verdict:'fail',p95_ms:240,error_rate:.04,requests:200,rps:25,test_name:'Checkout flow',script_name:'checkout.js',mode:'full',endpoint_summary:'POST /checkout'},
@@ -145,6 +146,11 @@ async function main(){
   }else if(p==='/api/projects/project-new'&&req.method==='DELETE'){
    const index=projects.findIndex(item=>item.project_id==='project-new');
    data={deleted:'project-new',name:projects[index]?.name,tests:0};if(index>=0)projects.splice(index,1);
+  }else if(p==='/api/projects/project-a/git-push'){
+   data={repo_url:'https://github.com/org/shop.git',saved:true,checked_at:'2026-12-01T10:00:00',via:'saved',push_checked:true};
+  }else if(/^\/api\/scripts\/[^/]+\/export\/git$/.test(p)&&req.method==='POST'){
+   gitExports.push(body);
+   data={framework:'commerce',test:'checkout',repo_url:body.repo_url,branch:body.branch,commit:'abcdef1234567',changed:true,files:[],required_secrets:[],warnings:[]};
   }else if(p==='/api/projects/project-a/github-connection'){
    data=savedGitHubToken
      ?{available:false,legacy:false,repository:'org/shop',method:'token',install_url:null}
@@ -683,7 +689,8 @@ async function main(){
  await check('Starts at Projects','document.getElementById("view-projects").classList.contains("show")');
  if(spaMode){
  await check('App typography loads from same-origin font assets', "document.fonts.ready.then(()=>[...document.fonts].some(face=>face.family.includes('IBM Plex Sans')&&face.status==='loaded'))");
- await check('Project library is visible', "document.querySelector('.projects-intro h2').textContent==='Performance workspace'&&Boolean(document.querySelector('.project-card-meta'))");
+ await check('Project library is visible', "!document.querySelector('.projects-intro')&&document.querySelector('.project-library-actions')?.textContent.includes('Create project')&&Boolean(document.querySelector('.project-card-meta'))");
+ await check('Project cards show the latest run and the target host', "(()=>{const card=[...document.querySelectorAll('.project-card')].find(c=>c.querySelector('h3').textContent==='Commerce');const other=[...document.querySelectorAll('.project-card')].find(c=>c.querySelector('h3').textContent==='Payments');return card.dataset.verdict==='fail'&&card.querySelector('.project-card-verdict').textContent==='Failed'&&card.querySelector('.project-card-target').textContent==='fixture.test'&&other.querySelector('.project-card-verdict').textContent==='No runs yet'})()");
  await check('Project search narrows and restores the library', `(()=>{
    const field=document.getElementById('projectSearch');field.value='Payments';field.dispatchEvent(new Event('input',{bubbles:true}));
    const filtered=[...document.querySelectorAll('#projectCards .project-card:not([hidden])')].map(card=>card.querySelector('h3').textContent);
@@ -1579,7 +1586,7 @@ async function main(){
  await check('Dashboard deep link and refresh',"currentProject?.project_id==='project-a'&&document.getElementById('view-dashboard').classList.contains('show')");
  await send('Page.reload');await pause(600);await check('Dashboard remains after refresh',"document.getElementById('view-dashboard').classList.contains('show')");
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/compare?baseline=saved-b&candidate=saved-a'});await pause(600);
- await check('Compare runs restores a project-scoped pair from its link', "document.getElementById('view-dashboard').classList.contains('show')&&!document.getElementById('runComparisonPage').hidden&&document.getElementById('dashboardOverview').hidden&&document.getElementById('sdCompareA').value==='saved-b'&&document.getElementById('sdCompareB').value==='saved-a'&&!document.getElementById('sdCompareA').textContent.includes('Hidden payment test')");
+ await check('Compare runs restores a project-scoped pair from its link', "document.getElementById('view-dashboard').classList.contains('show')&&!document.getElementById('runComparisonPage').hidden&&document.getElementById('dashboardOverview').hidden&&getComputedStyle(document.getElementById('dashboardOverview')).display==='none'&&document.getElementById('sdCompareA').value==='saved-b'&&document.getElementById('sdCompareB').value==='saved-a'&&!document.getElementById('sdCompareA').textContent.includes('Hidden payment test')");
  await check('Compare runs includes aggregate evidence and a shareable link', "document.getElementById('sdComparison').textContent.includes('p95 latency')&&document.getElementById('runComparisonLink').search==='?baseline=saved-b&candidate=saved-a'");
  await check('Mobile comparison keeps the page within the viewport',"document.documentElement.scrollWidth<=390");
  await capture('compare-runs-mobile');
@@ -1608,6 +1615,7 @@ async function main(){
  await pause(150);
  await check('Project settings keeps workload selection scoped and links to Review', "document.querySelector('#presetWorkloadsTitle').parentElement.querySelector('a').getAttribute('href')==='/projects/project-a/tests/plan-a?step=2'&&!document.getElementById('settingsWorkloadTest').textContent.includes('Hidden payment test')");
  checks.push({name:'Project settings saves pass rules with the correct error-rate unit',result:slaProfiles.at(-1)?.thresholds?.[1]?.value===.01});
+ await check('Project settings shows saved Git push access without the token', "document.getElementById('projectPushState')?.dataset.via==='saved'&&!document.getElementById('projectPushToken').value&&document.querySelector('.project-push-repo').textContent==='https://github.com/org/shop.git'");
  await evaluate("document.getElementById('projectPresetsTitle').scrollIntoView({block:'center',behavior:'instant'})");
  await capture('project-settings-presets');
  await evaluate("document.querySelector('#projectForm a[href$=integrations]').click()");await pause(450);
@@ -1680,6 +1688,22 @@ async function main(){
  await send('Page.reload');await pause(600);
  await check('Reload preserves the rerun script and Verify screen',
    "location.search==='?rerun=1'&&currentScriptId==='script-a'&&document.getElementById('panel3').classList.contains('show')&&!document.getElementById('runBtn').disabled");
+ await check('Verify has no Git form at the bottom; Save to Git sits in its header', "!document.querySelector('#panel3 > .verify-integrations #gitRepo')&&!document.getElementById('gitOpenBtn').disabled&&Boolean(document.querySelector('.verify-card .section-header #gitOpenBtn'))");
+ await evaluate("document.getElementById('gitOpenBtn').click()");await pause(300);
+ await check('Save to Git uses the project destination and saved push access, with no token field', `(()=>{
+   const dialog=document.getElementById('gitDialog');
+   return dialog.open&&document.getElementById('gitDestination').textContent.includes('https://github.com/org/shop.git')
+     &&document.getElementById('gitAccess').dataset.access==='saved'&&document.getElementById('gitTokenField').hidden
+     &&document.getElementById('gitMessage').value.startsWith('perf(')})()`);
+ await capture('verify-save-to-git');
+ await evaluate("const m=document.getElementById('gitMessage');m.value='perf: checkout peak for release 2.4';m.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('gitBtn').click()");
+ await pause(300);
+ checks.push({name:'Save to Git sends the edited commit message and no token',result:gitExports.at(-1)?.commit_message==='perf: checkout peak for release 2.4'&&!gitExports.at(-1)?.git_token});
+ await check('Save to Git reports the commit', "document.getElementById('gitStatus').textContent.startsWith('Committed abcdef12')");
+ await evaluate("document.getElementById('gitChange').open=true;const r=document.getElementById('gitRepo');r.value='https://github.com/org/other.git';r.dispatchEvent(new Event('input',{bubbles:true}))");
+ await check('A different repository asks for a one-time token', "!document.getElementById('gitTokenField').hidden&&document.getElementById('gitAccess').dataset.access==='token'");
+ await evaluate("document.getElementById('gitDialog').close()");await pause(100);
+ await check('Closing Save to Git returns focus to its button', "document.activeElement.id==='gitOpenBtn'");
  checks.push({name:'Preparing a rerun sends no run request',result:fixtureRunStarts===0});
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/plan-a'});await pause(600);
  await check('Draft-only test link resumes at Review', "document.querySelector('#panel2.show')!==null && !currentScriptId");

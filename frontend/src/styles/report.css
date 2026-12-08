@@ -82,7 +82,7 @@
 /* ---------- What to test next ---------- */
 .report-result .next-experiment { display: flex; gap: 20px; align-items: center; justify-content: space-between; flex-wrap: wrap;
   margin: 0; padding: 20px var(--report-inset, 32px); border-bottom: 1px solid var(--pa-rule);
-  background: linear-gradient(120deg, var(--pa-surface-2) 0%, var(--pa-surface) 70%); }
+  background: var(--pa-surface-2); }
 .report-result .next-experiment[hidden] { display: none; }
 .report-result .next-experiment h2 { margin: 0; font: 500 13px var(--pa-font-sans); color: var(--pa-trace-text); }
 .report-result .next-experiment h3 { margin: 4px 0 8px; font: 600 22px/1.2 var(--pa-font-condensed); color: var(--pa-ink); }

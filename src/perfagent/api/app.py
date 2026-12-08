@@ -69,6 +69,7 @@ from perfagent.api.export_routes import router as export_router
 from perfagent.api.external_runs import router as external_runs_router
 from perfagent.api.external_runs import tracker_lifespan
 from perfagent.api.git_import_routes import router as git_import_router
+from perfagent.api.git_push_access import router as git_push_router
 from perfagent.api.github_actions import router as github_actions_router
 from perfagent.api.github_connection import router as github_connection_router
 from perfagent.api.integration_routes import router as integration_router
@@ -196,6 +197,7 @@ app.include_router(schedule_router)
 app.include_router(azure_router)
 app.include_router(assist_router)
 app.include_router(github_connection_router)
+app.include_router(git_push_router)
 _configure_logging()
 _log = get_logger("perfagent.api")
 
