@@ -143,8 +143,11 @@ UI audit fixes and Git rework (2026-12-08, branch `feat/ui-audit-fixes`):
     - pipelines and test data under one disclosure.
   - Jenkins remains in a **Run in Jenkins** disclosure.
   - Element IDs are unchanged.
-- **Not done yet:** Save to Git from Test library rows; the Tests, Integrations and Project settings redesigns from the audit; moving Jenkins to Integrations.
-- **Checks:** 471 browser checks pass; the full backend suite passes.
+- **Tests:** compact project header (Create test primary; Dashboard and Project settings as quiet links); each row has Verify script, History, Report and **Save to Git** on one line (`data-git-test` opens the test with the dialog); the Git panel says whether pushes need a token and keeps the folder layout behind a disclosure.
+- **Integrations:** the project picker is a slim "Connections for" row once a project is chosen; GitHub Actions is one surface (no card in a card, no green rule); the Git repository panel shows push access; dark-theme radios and checkboxes use `color-scheme: dark`.
+- **Project settings:** a `spa.css` rule hid everything except the form and presets, so the Delete project card (and the new push-access card) never showed; both are now allowed. Reusable settings are full-width rows: saved items listed on the left, the add form on the right; saved messages name the item.
+- **Kept on Verify on purpose:** Run in Jenkins, because it triggers a build for the open test's script.
+- **Checks:** 473 browser checks pass; the full backend suite passes.
 
 Describe phase 2 (2026-12-08, `feat/describe-try`): **Try them on my site** in Quick start starts with the test account from the account card, the project's kind of site (`siteKindFor` on the project environment) and writes allowed when the journey creates data; requests that worked are marked *Confirmed* (`confirmedSteps`). Quick start state is saved with the test (`PUT /api/projects/{id}/drafts/quick?plan_id=`, key `quick:<plan_id>`) as well as in the browser; a saved test reopens on Quick start from that copy, or rebuilt from its plan by `stateFromPlan` (tests with GraphQL, uploads or no purpose open on Manual). Back from Review returns to the form the tester used. Known gap: re-drafting a reopened test with the same name gets a 409 because `/api/plan` always creates a new test (Manual has the same gap). 450 browser checks, 96 frontend tests and 1040 backend tests pass.
 

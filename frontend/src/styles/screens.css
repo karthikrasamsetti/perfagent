@@ -404,3 +404,41 @@
 .app .project-framework-layout[open] > summary { margin-bottom: 8px; }
 @media (max-width: 1100px) { .app .project-workspace-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { .app .project-test-actions { flex-wrap: wrap; } }
+
+/* ---------- Integrations: a slim project bar, one surface per connection ---------- */
+.app .integration-project-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.app .integration-project-bar label { margin: 0; color: var(--pa-muted); font-size: 14px; }
+.app .integration-project-bar select { width: auto; min-width: 220px; }
+.app .connection-inspector > div > section.card { border-top: 3px solid var(--pa-trace); }
+.app .connection-inspector > div > section.card section.card { border: 0; box-shadow: none; padding: 0; background: transparent; }
+.app .integration-push-access { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--pa-rule); background: var(--pa-surface-2); border-radius: 0 8px 8px 0; font-size: 14px; }
+.app .integration-push-access[data-access="saved"] { border-left-color: var(--pa-pass); }
+.app .integration-push-access[data-access="token"] { border-left-color: var(--pa-caution); }
+.app .connection-inspector > .card, .app .connection-inspector > div > .card { border-top-color: var(--pa-trace); }
+[data-theme="dark"] .app :is(input[type="radio"], input[type="checkbox"]) { color-scheme: dark; }
+
+/* ---------- Project settings: saved items as rows, one add form per kind ---------- */
+.app .project-presets > h2 { margin: 0; }
+.app .project-presets > .hint { margin: 4px 0 0; }
+.app .project-preset-grid { grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: 16px; }
+.app .project-preset-grid > .preset-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 360px); gap: 24px;
+  padding: 20px 0; border: 0; border-top: 1px solid var(--pa-rule); border-radius: 0; background: transparent; }
+.app .preset-info h3 { margin: 0 0 4px; font: 600 16px var(--pa-font-sans); }
+.app .preset-info > .hint { margin: 0; }
+.app .preset-form { display: grid; gap: 4px; align-content: start; padding: 16px; border: 1px solid var(--pa-rule); border-radius: 12px; background: var(--pa-surface-2); }
+.app .preset-form label { margin-top: 8px; }
+.app .preset-form label:first-child, .app .preset-form .grid2 label { margin-top: 0; }
+.app .preset-form .grid2 { gap: 12px; margin-top: 8px; }
+.app .preset-form > .btn { justify-self: start; margin-top: 12px; }
+.app .preset-status { margin: 4px 0 0; font-size: 13.5px; color: var(--pa-muted); }
+.app .preset-status:empty { display: none; }
+.app .preset-empty { margin: 12px 0 0; color: var(--pa-muted); font-size: 14px; }
+.app .project-presets .preset-list { gap: 0; margin: 12px 0 0; border: 1px solid var(--pa-rule); border-radius: 10px; }
+.app .project-presets .preset-list li { border: 0; border-radius: 0; padding: 8px 12px; }
+.app .project-presets .preset-list li + li { border-top: 1px solid var(--pa-rule); }
+.app .project-presets .preset-list li > span:first-child { display: grid; }
+.app .project-presets .preset-list small { color: var(--pa-muted); font-size: 13px; }
+.app .preset-actions { display: flex; gap: 4px; flex: none; }
+.app .preset-actions .btn { border-color: transparent; background: transparent; box-shadow: none; }
+.app .project-settings-view .project-push-access, .app .project-settings-view .project-danger { margin-top: 16px; }
+@media (max-width: 800px) { .app .project-preset-grid > .preset-row { grid-template-columns: minmax(0, 1fr); gap: 12px; } }

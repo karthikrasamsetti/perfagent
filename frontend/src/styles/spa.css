@@ -930,7 +930,7 @@ html[data-tour] #workspace-content {
 .live-traffic .tiles { grid-template-columns: repeat(auto-fit,minmax(132px,1fr)); margin: 0; }
 #runComparisonPage .table-scroll { margin-top: 16px; }
 #runComparisonPage select { min-width: 0; }
-.project-settings-view .viewwrap > :not(#projectForm, .project-presets, .pipeline-demo) { display: none !important; }
+.project-settings-view .viewwrap > :not(#projectForm, .project-presets, .project-push-access, .project-danger, .pipeline-demo) { display: none !important; }
 
 .report-result { --report-inset: clamp(.85rem, 2.5vw, 2rem); }
 .report-result > .release-panel { margin-inline: var(--report-inset); }

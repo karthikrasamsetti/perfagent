@@ -7,6 +7,7 @@ import { Icon } from '../components/Icon'
 import { githubRepository } from '../workspace/controller'
 import { subscribeConnections } from '../components/ExecutionLocation'
 import { PipelineDemo } from '../components/PipelineDemo'
+import { pushAccessPath, pushAccessSentence, type PushAccess } from '../components/ProjectPushAccess'
 
 const providers = { azure: 'Azure DevOps', github: 'GitHub Actions', gitlab: 'GitLab CI', jenkins: 'Jenkins', custom: 'Custom CI' } as const
 type Publisher = { id: string; name: string; provider: keyof typeof providers; plan_id: string; target: string; environment: string; last_run_id: string | null }
@@ -56,8 +57,8 @@ export function IntegrationsPage() {
   return (
     <section className="view" id="view-integrations">
       <div className="viewwrap integration-workspace">
-        <div className="card">
-          <label htmlFor="integrationsProject">Project</label>
+        <div className={project ? 'integration-project-bar' : 'card'}>
+          <label htmlFor="integrationsProject">{project ? 'Connections for' : 'Project'}</label>
           <select id="integrationsProject" value={projectId || ''} onChange={event =>
             void navigate(event.target.value ? '/projects/' + encodeURIComponent(event.target.value) + '/integrations' : '/integrations')}>
             <option value="">Select a project</option>
@@ -82,11 +83,24 @@ export function IntegrationsPage() {
   )
 }
 
+function PushAccessLine({ projectId }: { projectId: string }) {
+  const [access, setAccess] = useState<PushAccess | null>(null)
+  useEffect(() => {
+    if (document.documentElement.dataset.demo === 'true') return
+    const controller = new AbortController()
+    requestJson<PushAccess>(pushAccessPath(projectId), { signal: controller.signal }).then(setAccess).catch(() => undefined)
+    return () => controller.abort()
+  }, [projectId])
+  if (!access) return null
+  return <p className="integration-push-access" data-access={access.via ? 'saved' : 'token'}>{pushAccessSentence(access)}</p>
+}
+
 function RepositoryConnection({ project }: { project: Project }) {
   return (
     <section className="card integration-repository" aria-labelledby="integrationRepository">
             <h3 id="integrationRepository">Git repository</h3>
             <p className="hint">{project.repo_url ? `${project.repo_url} · ${project.branch || 'main'}` : 'Set a clone URL for Azure Repos, GitHub, GitLab, or another Git host.'}</p>
+            {project.repo_url && <PushAccessLine projectId={project.project_id} />}
             <div className="btnrow">
               <Link className="btn ghost sm" to={`/projects/${encodeURIComponent(project.project_id)}/settings`}>Repository settings</Link>
               <Link className="btn ghost sm" to={`/projects/${encodeURIComponent(project.project_id)}/import/git`}>Browse or import from Git</Link>
@@ -142,10 +156,7 @@ function ExecutionSetup({ project, setup }: { project: Project; setup: string | 
       <Link className="btn ghost sm" to={projectPath + '/tests'}>Open test library</Link>
     </section>}
     <div hidden={path !== 'github'}>
-      <details className="card integration-provider-card" open>
-        <summary><strong>GitHub Actions</strong><span className="hint">Connect a repository and launch a workflow.</span></summary>
-        <GitHubConnection project={project} />
-      </details>
+      <GitHubConnection project={project} />
     </div>
     <div hidden={path !== 'results' && path !== 'vm'}>
       {path === 'vm' && <section className="card">

@@ -7,6 +7,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 ### Added
 - **Save to Git without a token every time:** save push access once in Project settings (encrypted, checked that it can push). **Save to Git** now sits in Verify's header and opens a dialog with the project's destination, an editable commit message, and a one-time token field only when needed.
 - **Project cards show the latest run:** verdict and when, plus the target host, tests and environment.
+- **Save to Git from the test list:** each test row has Save to Git, and the Git panel says whether pushes need a token.
 - **Describe: try before Review, reopen anything:** Try them on my site uses the test account and marks requests that worked as Confirmed. Quick start is saved with the test, so a saved test reopens on the page it was made on, in any browser.
 - **Describe that works from plain notes:** New test opens Describe directly. Notes such as "people browse products, add to cart and order" find the API description on the project's own site, pick the matching requests in a working order with ids passed between steps, explain each choice, and list what was left out. A test-account card replaces hidden `<…REDACTED>` values. Unfinished tests survive a reload.
 - **Dark theme:** System, Light or Dark from the header or the account menu. A designed dark palette (layers, tuned status colours, readable actions), not an inversion; charts follow the theme.
@@ -25,6 +26,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 - **Contributor tooling:** ESLint for the frontend; ruff formatting and linting in CI; pre-commit hooks, Dependabot, issue and pull-request templates; `CONTRIBUTING.md` and `SECURITY.md`.
 
 ### Changed
+- **Tests, Integrations and Project settings redesigned:** a compact project header and one-line row actions on Tests; a slim project bar and one surface per connection on Integrations; saved environments and pass-rule sets as rows beside their add form in Project settings.
 - **Login token header:** a header on every request that uses the login token no longer marks the login step *Must fix* in the browser before the server review answers; it is a *Check*, as the server says.
 - **Describe modes labelled:** Quick start is *Recommended*, Manual form comes next, Conversation is *Beta*.
 - **Manual form is one form:** test name, purpose, the list of requests, traffic and pass rules, with one **Review test plan** button. The one-request form with CSV fields is below it under "One request with a data file".
@@ -37,6 +39,8 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 - **Frontend dependencies updated:** Vite 8.4, Vitest 5.1.2.
 
 ### Fixed
+- **Project settings:** the Delete project card was hidden by a leftover style rule and now shows.
+- **Dark theme:** radio buttons and checkboxes no longer show as bright white circles.
 - 58 of 63 bugs found by hand testing in December 2026. The worst was that a test using a CSV of accounts could not be approved. The full list is in the features workbook.
 
 ## 0.4.0
