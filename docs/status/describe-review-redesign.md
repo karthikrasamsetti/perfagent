@@ -1,6 +1,6 @@
 # Describe and Review plan redesign
 
-Status: all five phases done 2026-12-08; not yet merged to develop. Branch `feat/describe-review-redesign`. Screens audited in a real session (practice shop, real AI, both themes, 1440 and 390 px).
+Status: all five phases done and merged to develop 2026-12-08. Branch `feat/describe-review-redesign`. Screens audited in a real session (practice shop, real AI, both themes, 1440 and 390 px).
 
 ## Owner decisions (2026-12-08)
 
