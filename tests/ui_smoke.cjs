@@ -1236,6 +1236,12 @@ async function main(){
    await evaluate("showView('history');const reports=document.querySelector('.project-reports');reports.open=true;[...reports.querySelectorAll('button')].find(button=>button.textContent.includes('Recover interrupted')).click()");
    await pause(160);
    await check('Test Library recovery shows how many interrupted reports it saved', "document.getElementById('projectRunRecoveryStatus').textContent==='1 interrupted run recovered.'");
+   await check('Git framework panel says Save to Git needs no token', "document.getElementById('libraryPushAccess').dataset.access==='saved'&&!document.getElementById('libraryPushAccess').hidden");
+   showScriptHistoryFixture=true;
+   await evaluate("document.querySelector('[data-git-test=\"plan-a\"]').click()");await pause(400);
+   await check('Save to Git on a test row opens the test with the Git dialog', "currentPlanId==='plan-a'&&currentScriptId==='version-latest'&&document.getElementById('gitDialog').open");
+   showScriptHistoryFixture=false;
+   await evaluate("document.getElementById('gitDialog').close();showView('history')");await pause(150);
 
  }
  dashboardDelay=spaMode?350:0;
@@ -1613,7 +1619,7 @@ async function main(){
  await check('Environment presets saved from settings are available in Review', "JSON.parse(localStorage.getItem('perfagent.environments')||'{}')['Local fixture']?.target==='http://fixture.test' && document.getElementById('environmentPreset').textContent.includes('Local fixture')");
  await evaluate("document.getElementById('settingsWorkloadTest').value='plan-a';document.getElementById('settingsWorkloadTest').dispatchEvent(new Event('change',{bubbles:true}));document.getElementById('settingsRuleName').value='Checkout service';document.getElementById('settingsRuleP95').value='350';document.getElementById('settingsRuleErrors').value='1';document.getElementById('settingsRuleName').form.requestSubmit()");
  await pause(150);
- await check('Project settings keeps workload selection scoped and links to Review', "document.querySelector('#presetWorkloadsTitle').parentElement.querySelector('a').getAttribute('href')==='/projects/project-a/tests/plan-a?step=2'&&!document.getElementById('settingsWorkloadTest').textContent.includes('Hidden payment test')");
+ await check('Project settings keeps workload selection scoped and links to Review', "document.querySelector('#presetWorkloadsTitle').closest('section').querySelector('a').getAttribute('href')==='/projects/project-a/tests/plan-a?step=2'&&!document.getElementById('settingsWorkloadTest').textContent.includes('Hidden payment test')");
  checks.push({name:'Project settings saves pass rules with the correct error-rate unit',result:slaProfiles.at(-1)?.thresholds?.[1]?.value===.01});
  await check('Project settings shows saved Git push access without the token', "document.getElementById('projectPushState')?.dataset.via==='saved'&&!document.getElementById('projectPushToken').value&&document.querySelector('.project-push-repo').textContent==='https://github.com/org/shop.git'");
  await evaluate("document.getElementById('projectPresetsTitle').scrollIntoView({block:'center',behavior:'instant'})");

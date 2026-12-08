@@ -4074,6 +4074,7 @@ function renderProjectTests(plans){
       (plan.origin!=='imported_result'&&(plan.script_count||plan.latest_report)?'<div class="project-test-secondary">'+
         (plan.script_count?'<button type="button" data-version-test="'+esc(plan.plan_id)+'" aria-label="View script history">History</button>':'')+
         (plan.latest_report?'<button type="button" data-latest-test-report="'+esc(plan.latest_report.run_id)+'" aria-label="Open latest report">Report</button>':'')+
+        (plan.script_count&&document.documentElement.dataset.demo!=='true'?'<button type="button" data-git-test="'+esc(plan.plan_id)+'" aria-label="Save '+esc(plan.test_name||'this test')+' to Git">Save to Git</button>':'')+
         '</div>':'')+'</div>'+
       '</td></tr>').join('')||
       '<tr><td colspan="3" class="workspace-list-empty">'+
@@ -4083,6 +4084,12 @@ function renderProjectTests(plans){
     });
     body.querySelectorAll('[data-latest-test-report]').forEach(button=>{
       button.onclick=()=>openSavedReport(button.dataset.latestTestReport);
+    });
+    body.querySelectorAll('[data-git-test]').forEach(button=>{
+      button.onclick=async()=>{
+        try{ await openPlan(button.dataset.gitTest); }catch(error){ showError(error.message); return; }
+        if(currentPlanId===button.dataset.gitTest&&currentScriptId) await openGitDialog();
+      };
     });
     body.querySelectorAll('[data-version-test]').forEach(button=>{
       button.onclick=async()=>{
@@ -4115,6 +4122,19 @@ function renderProjectFramework(project,plans){
     ['Branch',project.branch||'main'],['Framework folder',project.framework_name||'Configure in Project settings']];
   document.getElementById('libraryFrameworkConfig').innerHTML=config.map(([label,value])=>
     '<div><dt>'+label+'</dt><dd>'+esc(value)+'</dd></div>').join('');
+  const access=document.getElementById('libraryPushAccess');
+  if(access){
+    access.hidden=true;
+    if(project.repo_url?.startsWith('https://')&&document.documentElement.dataset.demo!=='true'){
+      requestJson('/api/projects/'+encodeURIComponent(project.project_id)+'/git-push').then(state=>{
+        if(currentProject?.project_id!==project.project_id)return;
+        access.hidden=false;
+        access.dataset.access=state.via?'saved':'token';
+        access.innerHTML=(state.via?'Save to Git pushes without asking for a token.':'Save to Git asks for a token each time.')+
+          ' <a href="/projects/'+encodeURIComponent(project.project_id)+'/settings">'+(state.via?'Manage push access':'Save push access')+'</a>';
+      }).catch(()=>{});
+    }
+  }
   const folder=project.framework_name||'perfagent-tests';
   const tests=plans.map(plan=>{
     const test=frameworkTestFolder(plan.test_name||plan.goal).slice(0,60).replace(/-$/,'');

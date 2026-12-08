@@ -127,7 +127,7 @@ export function ProjectPresets({ projectId }: { projectId: string }) {
       })
       setRules(previous => [{ ...result, thresholds }, ...previous])
       form.reset()
-      setRulesStatus('Pass-rule set saved.')
+      setRulesStatus('Pass-rule set ' + name + ' saved.')
       void loadSlaProfiles()
     } catch (error) {
       setRulesStatus((error as Error).message)
@@ -139,65 +139,76 @@ export function ProjectPresets({ projectId }: { projectId: string }) {
   return (
     <section className="card project-presets" aria-labelledby="projectPresetsTitle">
       <h2 id="projectPresetsTitle">Reusable settings</h2>
+      <p className="hint">Saved once, applied from a test's Review plan.</p>
       <div className="project-preset-grid">
-        <section aria-labelledby="presetEnvironmentsTitle">
-          <h3 id="presetEnvironmentsTitle">Environment presets</h3>
-          <p className="hint">Saved in this browser. Available in Review across local tests.</p>
-          <form onSubmit={saveEnvironment} noValidate>
+        <section className="preset-row" aria-labelledby="presetEnvironmentsTitle">
+          <div className="preset-info">
+            <h3 id="presetEnvironmentsTitle">Environment presets</h3>
+            <p className="hint">Saved in this browser. Available in Review across local tests.</p>
+            {Object.entries(environments).length ? <ul className="preset-list" aria-label="Saved environments">
+              {Object.entries(environments).map(([name, entry]) => <li key={name}>
+                <span><strong>{name}</strong><small>{entry.target}</small></span>
+                <span className="preset-actions">
+                  <button className="btn ghost sm" type="button" aria-label={'Edit ' + name} onClick={() => {
+                    setEnvironmentName(name)
+                    setTarget(entry.target)
+                    setEnvironmentStatus('')
+                    document.getElementById('settingsPresetEnvironment')?.focus()
+                  }}>Edit</button>
+                  <button className="btn ghost sm" type="button" aria-label={'Delete ' + name} onClick={() => deleteEnvironment(name)}>Delete</button>
+                </span>
+              </li>)}
+            </ul> : <p className="preset-empty">No environment presets saved.</p>}
+          </div>
+          <form className="preset-form" onSubmit={saveEnvironment} noValidate>
             <label htmlFor="settingsPresetEnvironment">Environment name</label>
             <input id="settingsPresetEnvironment" maxLength={100} value={environmentName} onChange={event => setEnvironmentName(event.target.value)} />
             <label htmlFor="settingsPresetTarget">Target base URL</label>
             <input id="settingsPresetTarget" type="url" maxLength={2048} placeholder="https://staging.example.com" value={target} onChange={event => setTarget(event.target.value)} />
             <button className="btn ghost sm" type="submit">Save environment</button>
+            <p role="status" className="preset-status">{environmentStatus}</p>
           </form>
-          <p role="status">{environmentStatus}</p>
-          {Object.entries(environments).length ? <ul className="preset-list" aria-label="Saved environments">
-            {Object.entries(environments).map(([name, entry]) => <li key={name}>
-              <span><strong>{name}</strong> · {entry.target}</span>
-              <span className="btnrow">
-                <button className="btn ghost sm" type="button" aria-label={'Edit ' + name} onClick={() => {
-                  setEnvironmentName(name)
-                  setTarget(entry.target)
-                  setEnvironmentStatus('')
-                  document.getElementById('settingsPresetEnvironment')?.focus()
-                }}>Edit</button>
-                <button className="btn ghost sm" type="button" aria-label={'Delete ' + name} onClick={() => deleteEnvironment(name)}>Delete</button>
-              </span>
-            </li>)}
-          </ul> : <p className="hint">No environment presets saved.</p>}
         </section>
-        <section aria-labelledby="presetRulesTitle">
-          <h3 id="presetRulesTitle">Pass-rule sets</h3>
-          <p className="hint">Shared across this PerfAgent instance. Apply a set in Review.</p>
-          <form onSubmit={saveRules} noValidate>
+        <section className="preset-row" aria-labelledby="presetRulesTitle">
+          <div className="preset-info">
+            <h3 id="presetRulesTitle">Pass-rule sets</h3>
+            <p className="hint">Shared across this PerfAgent instance. Apply a set in Review.</p>
+            {rules.length ? <ul className="preset-list" aria-label="Saved pass-rule sets">{rules.map(rule => <li key={rule.id}>
+              <span><strong>{rule.name}</strong><small>{countLabel(rule.thresholds.length, 'rule')}</small></span>
+              <span className="preset-actions">
+                <button className="btn ghost sm" type="button" aria-label={'Delete ' + rule.name} onClick={() => void deleteRules(rule)}>Delete</button>
+              </span>
+            </li>)}</ul>
+              : <p className="preset-empty">No pass-rule sets saved.</p>}
+          </div>
+          <form className="preset-form" onSubmit={saveRules} noValidate>
             <label htmlFor="settingsRuleName">Rule set name</label>
             <input id="settingsRuleName" name="name" maxLength={100} />
-            <label htmlFor="settingsRuleP95">Maximum p95 (ms)</label>
-            <input id="settingsRuleP95" name="p95" type="number" min="0.01" max="3600000" step="any" />
-            <label htmlFor="settingsRuleErrors">Error rate under (%)</label>
-            <input id="settingsRuleErrors" name="errors" type="number" min="0.01" max="100" step="any" />
+            <div className="grid2">
+              <div><label htmlFor="settingsRuleP95">Maximum p95 (ms)</label>
+              <input id="settingsRuleP95" name="p95" type="number" min="0.01" max="3600000" step="any" /></div>
+              <div><label htmlFor="settingsRuleErrors">Error rate under (%)</label>
+              <input id="settingsRuleErrors" name="errors" type="number" min="0.01" max="100" step="any" /></div>
+            </div>
             <button className="btn ghost sm" type="submit" disabled={saving}>Save pass rules</button>
+            <p role="status" className="preset-status">{rulesStatus}</p>
           </form>
-          <p role="status">{rulesStatus}</p>
-          {rules.length ? <ul className="preset-list" aria-label="Saved pass-rule sets">{rules.map(rule => <li key={rule.id}>
-            <span><strong>{rule.name}</strong> · {countLabel(rule.thresholds.length, 'rule')}</span>
-            <button className="btn ghost sm" type="button" aria-label={'Delete ' + rule.name} onClick={() => void deleteRules(rule)}>Delete</button>
-          </li>)}</ul>
-            : !rulesStatus && <p className="hint">No pass-rule sets saved.</p>}
         </section>
-        <section aria-labelledby="presetWorkloadsTitle">
-          <h3 id="presetWorkloadsTitle">Saved workloads</h3>
-          <p className="hint">Workloads belong to a test. Save and apply them from its Review plan.</p>
-          <label htmlFor="settingsWorkloadTest">Test</label>
-          <select id="settingsWorkloadTest" value={testId} onChange={event => setTestId(event.target.value)} disabled={!tests.length}>
-            <option value="">Select a test</option>
-            {tests.map(test => <option key={test.plan_id} value={test.plan_id}>{test.test_name || test.goal || 'Saved test'}</option>)}
-          </select>
-          <p role="status">{testStatus || (testId ? workloadStatus : '')}</p>
-          {testId && <>
-            {!!workloads.length && <ul>{workloads.map(workload => <li key={workload.workload_id}>{workload.name}</li>)}</ul>}
-            <Link className="btn ghost sm" to={projectPath + '/tests/' + encodeURIComponent(testId) + '?step=2'}>Open Review plan</Link>
-          </>}
+        <section className="preset-row" aria-labelledby="presetWorkloadsTitle">
+          <div className="preset-info">
+            <h3 id="presetWorkloadsTitle">Saved workloads</h3>
+            <p className="hint">Workloads belong to a test. Save and apply them from its Review plan.</p>
+            {testId && !!workloads.length && <ul className="preset-list" aria-label="Saved workloads">{workloads.map(workload => <li key={workload.workload_id}><span><strong>{workload.name}</strong></span></li>)}</ul>}
+          </div>
+          <div className="preset-form">
+            <label htmlFor="settingsWorkloadTest">Test</label>
+            <select id="settingsWorkloadTest" value={testId} onChange={event => setTestId(event.target.value)} disabled={!tests.length}>
+              <option value="">Select a test</option>
+              {tests.map(test => <option key={test.plan_id} value={test.plan_id}>{test.test_name || test.goal || 'Saved test'}</option>)}
+            </select>
+            <p role="status" className="preset-status">{testStatus || (testId ? workloadStatus : '')}</p>
+            {testId && <Link className="btn ghost sm" to={projectPath + '/tests/' + encodeURIComponent(testId) + '?step=2'}>Open Review plan</Link>}
+          </div>
         </section>
       </div>
     </section>
