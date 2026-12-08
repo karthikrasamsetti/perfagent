@@ -514,9 +514,9 @@ return <>
       <span className="pill ghost" id="planMeta" style={{display: 'none'}} />
     </header>
     <div className="note" id="importNote" style={{display: 'none'}} />
-    <ReviewFindings />
     <GuidedPostReview />
     <PlanSummary />
+    <ReviewFindings />
     <section className="review-guide" aria-labelledby="reviewGuideTitle">
       <h3 id="reviewGuideTitle">Before you approve</h3>
       <p id="reviewDraftExplanation" hidden />

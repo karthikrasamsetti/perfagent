@@ -1,6 +1,6 @@
 # Describe and Review plan redesign
 
-Status: P1, P2, P3 and P5 done 2026-12-08; P4 next. Branch `feat/describe-review-redesign`. Screens audited in a real session (practice shop, real AI, both themes, 1440 and 390 px).
+Status: P1, P2, P3 and P5 done 2026-12-08; P4 in progress. Branch `feat/describe-review-redesign`. Screens audited in a real session (practice shop, real AI, both themes, 1440 and 390 px).
 
 ## Owner decisions (2026-12-08)
 
@@ -77,6 +77,7 @@ Each phase passes lint, type check, vitest, build, `node tests/ui_smoke.cjs` and
 - **P5 done:** re-drafting a reopened test updates that test as a new revision (409 on a stale revision, a running run, a guided or imported test).
 - **P2 done:** Manual's two kinds side by side as choice cards; four numbered sections beside the bench rail.
 - **P3 done:** Review opens on a summary: the plan as one sentence on the bench with a 3 px verdict rule (values open the full plan at their section); **Before you approve**, one row per issue with up to two fixes (*Open step N*, *Attach test data* for a value with no source) then readiness rows for Target, Load, Must pass (requirements measured, from the server's `criterionStatus` catalog) and Test data; **Summary | Full plan** switch remembered in this browser (`perfagent:review-full`), replacing the "Always open the full plan" checkbox; two equal panels; **Ask PerfAgent** as an always-open bar. The separate issue list is hidden on the summary so issues show once. The in-browser check now matches the server: a shared header that uses a token the journey saves (the login token) is a *Check*, not a *Must fix*. 463 browser checks and 101 frontend tests pass.
+- **P4 started:** on the full plan, issues sit under the Summary | Full plan switch as quiet rows (a dot and a 3 px rule, no filled block). Still to do: one merged Must pass table (requirements and pass rules are shown twice), step editor tabs, the journey popover, rare tools under "Journey tools".
 
 ## Risks
 

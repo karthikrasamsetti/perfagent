@@ -328,3 +328,19 @@ button.ds-step:hover, button.ds-step[aria-pressed="true"] { box-shadow: 0 0 0 2p
 .plan-assistant-bar p[role="status"] { margin: 8px 0 0; font-size: 13.5px; }
 @container (max-width: 480px) { .plan-assistant-bar form { flex-direction: column; align-items: stretch; } .plan-assistant-bar textarea { min-height: 72px; } }
 .review-card:has(> .plan-summary[data-compact="true"]) > #reviewFindings { display: none; }
+
+/* Full plan (P4): issues as quiet rows with a status dot and a 3 px rule, never a filled block. */
+.app #reviewFindings { list-style: none; margin: 12px 0 16px; padding: 0; display: grid; gap: 0; border: 1px solid var(--line, var(--pa-rule)); border-radius: var(--pa-radius-card, 12px); background: var(--pa-surface); overflow: hidden; }
+.app #reviewFindings .review-finding { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 4px 12px; padding: 10px 16px; border-radius: 0; background: none; border-left: 3px solid var(--pa-rule); border-top: 1px solid var(--line, var(--pa-rule)); font-size: 13.5px; }
+.app #reviewFindings .review-finding:first-child { border-top: 0; }
+.app #reviewFindings .review-finding[data-severity="error"] { border-left-color: var(--pa-breach); }
+.app #reviewFindings .review-finding[data-severity="warning"] { border-left-color: var(--pa-caution); }
+.app #reviewFindings .review-finding[data-severity="info"] { border-left-color: var(--pa-info, var(--pa-rule)); }
+.app #reviewFindings .finding-badge { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.app #reviewFindings .finding-badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.app #reviewFindings .review-finding[data-severity="error"] .finding-badge { color: var(--pa-breach-text); }
+.app #reviewFindings .review-finding[data-severity="warning"] .finding-badge { color: var(--pa-caution-text); }
+.app #reviewFindings .review-finding > .btn { margin: 0; white-space: nowrap; }
+.app #reviewFindings .review-finding > span:last-child { color: var(--ink, var(--pa-ink)); overflow-wrap: anywhere; }
+.app #reviewFindings .review-finding:not(:has(> .btn)) > span:last-child { grid-column: 2 / -1; }
+@media (max-width: 600px) { .app #reviewFindings .review-finding { grid-template-columns: minmax(0, 1fr); } .app #reviewFindings .review-finding > span:last-child { grid-column: 1; } }
