@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from math import isfinite
 from typing import Literal
 
@@ -103,7 +104,16 @@ class EndpointSpec(BaseModel):
     def path_must_start_with_slash(cls, v: str) -> str:
         if not v.startswith("/"):
             raise ValueError(f"path must start with '/': got {v!r}")
-        return v
+        return path_params_as_values(v)
+
+
+def path_params_as_values(path: str) -> str:
+    """ "/carts/{cart_id}/items" -> "/carts/${cart_id}/items"; a bare {id} after /products
+    becomes ${product_id}. API descriptions write path parameters as {name}; a plan sends a
+    saved value, and k6 would otherwise send the braces literally."""
+    from perfagent.explorer import _param_name
+
+    return re.sub(r"(?<!\$)\{([A-Za-z_][A-Za-z0-9_]*)\}", lambda m: "${" + _param_name(path, m.group(1)) + "}", path)
 
 
 class PlanRequest(BaseModel):

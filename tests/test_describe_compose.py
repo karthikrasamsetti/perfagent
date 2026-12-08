@@ -279,3 +279,17 @@ def test_an_uploaded_account_file_never_shows_the_password_back(client):
     assert reply.status_code == 200, reply.text
     assert reply.json()["sample_rows"] == [{"email": "qa@shop.test", "password": "•••"}]
     assert "Secret-123" not in reply.text
+
+
+@pytest.mark.parametrize(
+    ("typed", "planned"),
+    [
+        ("/carts/{cart_id}/items", "/carts/${cart_id}/items"),
+        ("/products/{id}", "/products/${product_id}"),
+        ("/carts/${cart_id}", "/carts/${cart_id}"),
+    ],
+)
+def test_a_path_parameter_typed_as_in_an_api_description_becomes_a_saved_value(typed, planned):
+    from perfagent.planner.spec import EndpointSpec
+
+    assert EndpointSpec(method="POST", path=typed).path == planned

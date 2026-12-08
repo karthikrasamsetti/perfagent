@@ -22,6 +22,10 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 - **Contributor tooling:** ESLint for the frontend; ruff formatting and linting in CI; pre-commit hooks, Dependabot, issue and pull-request templates; `CONTRIBUTING.md` and `SECURITY.md`.
 
 ### Changed
+- **Describe modes labelled:** Quick start is *Recommended*, Manual form comes next, Conversation is *Beta*.
+- **Manual form is one form:** test name, purpose, the list of requests, traffic and pass rules, with one **Review test plan** button. The one-request form with CSV fields is below it under "One request with a data file".
+- **Planned peak suggests 50 requests per second** in the Manual form as well (it was left empty and blocked drafting).
+- **Path parameters:** a path typed as `/carts/{cart_id}/items` becomes `${cart_id}` automatically (it failed with "Endpoint coverage mismatch", and k6 would have sent the braces).
 - **Server log:** every line has a time, including the web server's start, stop and request lines (they had none).
 - **Guided tour:** Help works during the tour, and the Run stop fits on phones.
 - **Planner:** finds where each sent value comes from, and marks guesses for the tester to confirm. AI planner evaluation 100% (was 88%); rules planner 100% (was 80%).

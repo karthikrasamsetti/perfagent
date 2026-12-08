@@ -511,3 +511,16 @@
   @media(prefers-reduced-motion:reduce){
     *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
   }
+
+/* Describe modes: Quick start is recommended, Conversation is in beta (owner, 2026-12-08). */
+.modebtn .mode-tag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:999px;font-size:11px;font-weight:600;line-height:18px;vertical-align:1px;
+  color:var(--pa-text-2);background:var(--pa-surface-3);border:1px solid var(--pa-rule)}
+.modebtn .mode-tag.is-recommended{color:var(--pa-pass-text);background:var(--pa-pass-tint);border-color:var(--pa-pass-ring)}
+
+/* Manual form: one always-open form; the one-request form sits below, collapsed. */
+.describe-advanced.describe-manual { margin-top: 0; border-top: 0; padding-block: 0; }
+.describe-advanced.describe-manual > summary { display: none; }
+.manual-name { display: grid; gap: 4px; max-width: 480px; margin-bottom: 12px; font-size: 13px; font-weight: 600; color: var(--pa-text-2); }
+.describe-single { margin-top: 24px; border-top: 1px solid var(--pa-rule); padding-top: 12px; }
+.describe-single > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--pa-trace-text, var(--pa-trace)); }
+.describe-single[open] > summary { margin-bottom: 8px; }
