@@ -41,6 +41,15 @@ def _build_provider():
         )
 
 
+def _maybe_save(args, eval_set: str, result: dict) -> None:
+    if not getattr(args, "save", False):
+        return
+    from perfagent.evaluation.history import history_path, save_result
+
+    save_result(eval_set, args.planner, result)
+    print(f"Saved for the AI quality screen: {history_path()}", file=sys.stderr)
+
+
 def _build_ai_planner():
     provider, problem = _build_provider()
     return (provider_planner(provider), None) if provider is not None else (None, problem)
@@ -75,6 +84,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Write the full result as JSON to this file, or '-' for standard output.",
     )
     parser.add_argument("--min-score", type=float, default=None, help="Exit 1 when the overall score is lower.")
+    parser.add_argument(
+        "--save",
+        action="store_true",
+        help="Keep the score and failed checks for the AI quality screen (~/.perfagent/evaluations.jsonl).",
+    )
     args = parser.parse_args(argv)
     if args.eval_set == "describe":
         return _run_describe(args)
@@ -106,6 +120,7 @@ def main(argv: list[str] | None = None) -> int:
         planner = rules_planner
 
     result = run_set(planner, cases, name=args.planner)
+    _maybe_save(args, "plan", result.to_dict())
     if args.json_path == "-":
         print(json.dumps(result.to_dict(), indent=2))
     else:
@@ -154,6 +169,7 @@ def _run_describe(args) -> int:
         chooser = rules_chooser
 
     result = run_describe_set(chooser, cases, name=args.planner)
+    _maybe_save(args, "describe", result.to_dict())
     if args.json_path == "-":
         print(json.dumps(result.to_dict(), indent=2))
     else:
@@ -196,6 +212,7 @@ def _run_report(args) -> int:
     else:
         writer = rules_writer
     result = run_report_set(writer, cases, name=args.planner)
+    _maybe_save(args, "report", result.to_dict())
     if args.json_path == "-":
         print(json.dumps(result.to_dict(), indent=2))
     else:
