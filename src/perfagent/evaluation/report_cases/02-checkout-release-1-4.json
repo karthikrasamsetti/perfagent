@@ -1,0 +1,186 @@
+{
+  "id": "checkout-release-1-4",
+  "description": "Release 1.4 of the shop checkout",
+  "target": "https://shop.example.test",
+  "snapshot": {
+    "requests": 320,
+    "failed": 0,
+    "error_rate": 0.0,
+    "rps": 3.84,
+    "latency": {
+      "samples": 320,
+      "avg_ms": 22.53,
+      "p50_ms": 17.05,
+      "p90_ms": 46.95,
+      "p95_ms": 49.65,
+      "p99_ms": 51.69,
+      "max_ms": 53.12
+    },
+    "per_endpoint": [
+      {
+        "name": "add item",
+        "requests": 60,
+        "failure_example_ms": {},
+        "status_codes": {
+          "201": 60
+        },
+        "failed": 0,
+        "checks_failed": 0,
+        "p95_ms": 18.65,
+        "avg_ms": 16.84
+      },
+      {
+        "name": "list products",
+        "requests": 60,
+        "failure_example_ms": {},
+        "status_codes": {
+          "200": 60
+        },
+        "failed": 0,
+        "checks_failed": 0,
+        "p95_ms": 18.15,
+        "avg_ms": 16.65
+      },
+      {
+        "name": "new cart",
+        "requests": 60,
+        "failure_example_ms": {},
+        "status_codes": {
+          "201": 60
+        },
+        "failed": 0,
+        "checks_failed": 0,
+        "p95_ms": 18.72,
+        "avg_ms": 16.92
+      },
+      {
+        "name": "place order",
+        "requests": 60,
+        "failure_example_ms": {},
+        "status_codes": {
+          "201": 60
+        },
+        "failed": 0,
+        "checks_failed": 0,
+        "p95_ms": 51.72,
+        "avg_ms": 47.37
+      },
+      {
+        "name": "search",
+        "requests": 60,
+        "failure_example_ms": {},
+        "status_codes": {
+          "200": 60
+        },
+        "failed": 0,
+        "checks_failed": 0,
+        "p95_ms": 18.35,
+        "avg_ms": 16.82
+      },
+      {
+        "name": "sign in",
+        "requests": 20,
+        "failure_example_ms": {},
+        "status_codes": {
+          "200": 20
+        },
+        "failed": 0,
+        "checks_failed": 0,
+        "p95_ms": 18.12,
+        "avg_ms": 16.75
+      }
+    ],
+    "checks": [
+      {
+        "name": "add item status ok",
+        "passed": 60,
+        "failed": 0,
+        "total": 60
+      },
+      {
+        "name": "list products status ok",
+        "passed": 60,
+        "failed": 0,
+        "total": 60
+      },
+      {
+        "name": "new cart status ok",
+        "passed": 60,
+        "failed": 0,
+        "total": 60
+      },
+      {
+        "name": "place order status ok",
+        "passed": 60,
+        "failed": 0,
+        "total": 60
+      },
+      {
+        "name": "search status ok",
+        "passed": 60,
+        "failed": 0,
+        "total": 60
+      },
+      {
+        "name": "sign in status ok",
+        "passed": 20,
+        "failed": 0,
+        "total": 20
+      },
+      {
+        "name": "status eq 200",
+        "passed": 140,
+        "failed": 0,
+        "total": 140
+      },
+      {
+        "name": "status eq 201",
+        "passed": 180,
+        "failed": 0,
+        "total": 180
+      }
+    ],
+    "checks_total": 640,
+    "checks_passed": 640,
+    "observed_peak_vus": 10,
+    "elapsed_s": 83.3
+  },
+  "verdict": {
+    "checks": [
+      {
+        "metric": "Steady-state requests",
+        "op": ">=",
+        "target": 185.0,
+        "actual": 225,
+        "passed": true,
+        "reason": ""
+      },
+      {
+        "metric": "p95_ms",
+        "op": "<",
+        "target": 800.0,
+        "actual": 49.651849999999996,
+        "passed": true,
+        "reason": ""
+      },
+      {
+        "metric": "error_rate",
+        "op": "<",
+        "target": 0.01,
+        "actual": 0,
+        "passed": true,
+        "reason": ""
+      },
+      {
+        "metric": "Dropped iterations",
+        "op": "<",
+        "target": 1.0,
+        "actual": 0,
+        "passed": true,
+        "reason": ""
+      }
+    ],
+    "has_unevaluable": false,
+    "overall_passed": true
+  }
+}

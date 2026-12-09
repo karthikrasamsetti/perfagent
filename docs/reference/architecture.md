@@ -96,6 +96,15 @@ A second set measures Describe itself: from the tester's notes and an API descri
 
 Checks per case: `found:<request>` (recall), `no_extra` (nothing outside the expected and optional requests), `order`, `never`, `value:<field>` (a body field wired from an earlier reply) and `asks` (vague notes). A case is either `"api": "practice-shop"` or an inline `endpoints` list; the format is at the top of `describe_set.py`. The word match scores 98% (100% of expected requests found); the one miss is IoT, where it also registers a device.
 
+### Scoring report narratives
+
+Every live report already replaces an AI narrative that quotes a figure, an HTTP status or a verdict the run does not have, or states a cause as proven (`analyzer/narrator.py`). A third set measures how often that has to happen: eight fixed runs in `src/perfagent/evaluation/report_cases/` (passes, a p95 failure, HTTP 503 errors, no pass rules, an imported CI summary, a rule k6 could not judge). Each narrative is checked for `grounded`, `verdict` (the headline states the computed outcome), `failed_rule` (a failed run names the rule it missed) and `p95` (the measured p95 is quoted). With `--planner ai` the model's narrative is scored as written, before the fallback.
+
+```bash
+.venv/bin/python -m perfagent.evaluation.run --set report                # the template, no AI
+.venv/bin/python -m perfagent.evaluation.run --set report --planner ai   # the AI provider configured in .env
+```
+
 ## Architecture
 
 The React workspace calls the FastAPI JSON API. `LoadModel` is the shared test specification.
