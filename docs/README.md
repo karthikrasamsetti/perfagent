@@ -2,60 +2,64 @@
 
 [Back to PerfAgent](../README.md)
 
-Pick the section that matches what you are doing. New to PerfAgent? Read [Local setup](getting-started/local-setup.md), add the sample project to see a finished test, then work through the [hands-on testing guide](getting-started/testing-guide.md). Want the picture first? See the [screenshot gallery](guides/screenshots.md) and the [architecture diagrams](reference/architecture.md#system-at-a-glance).
+## Start here
+
+| Read | In | What you get |
+| --- | --- | --- |
+| [PerfAgent at a glance](overview.md) | 5 min | What it is, who it is for, how a test works, what is inside |
+| [PerfAgent in diagrams](diagrams/README.md) | 5 min | Nine pictures: the five steps, AI vs code, the system, one test end to end, CI, Git, organizations |
+| [Screenshot gallery](guides/screenshots.md) | 5 min | Every screen in the order you meet it |
+
+Images and diagrams live in separate places: screenshots of the app in [`screenshots/`](screenshots), diagrams in [`diagrams/`](diagrams/README.md).
 
 ## Getting started
 
 | Guide | Read it to |
 | --- | --- |
-| [Local setup](getting-started/local-setup.md) | Clone, install, configure `.env`, run the app and the sample target, run the tests, and fix common problems |
-| [Your database](getting-started/database.md) | Know where your data lives, switch between SQLite and PostgreSQL, back up, reset, and keep test data separate |
-| [Hands-on testing guide](getting-started/testing-guide.md) | Try every main feature in about 45 minutes against a safe local sample site |
+| [Local setup](getting-started/local-setup.md) | Install, configure `.env`, start the app and the practice shop, and fix common problems |
+| [Your database](getting-started/database.md) | Know where your data lives, choose SQLite or PostgreSQL, back up and reset |
+| [Hands-on testing guide](getting-started/testing-guide.md) | Try the sample project, then every main feature against a safe local site |
 
 ## Using PerfAgent
 
 | Guide | Read it to |
 | --- | --- |
-| [Workflow](guides/workflow.md) | Plan tests: traffic models, dynamic data, response checks, and reports |
-| [UI field guide](guides/ui-field-guide.md) | Find every control, follow feature walkthroughs, and verify the UI |
-| [Projects and Test Library](guides/project-workflow.md) | Organize tests by project, reuse workload profiles, and publish to Git |
-| [Peak-season example](guides/peak-season-example.md) | Go from a business question ("can checkout take 2.5× last year's peak?") to a release decision |
-| [Git, CI and runners](guides/integrations.md) | Export to Git, run in GitHub Actions, Azure Pipelines or Jenkins, and bring results back |
-| [Monitoring](guides/observability.md) | Use Prometheus and Grafana, and compare service metrics in reports |
-| [Practice shop API](guides/practice-api.md) | Try a realistic test (sign-in, nested orders, IDs carried between requests) on a safe local shop |
-| [Script generators](guides/generators.md) | Understand k6 output and the experimental Locust, JMeter and Gatling exports |
-| [Screenshots](guides/screenshots.md) | See every screen, step by step, on desktop and mobile |
+| [Workflow](guides/workflow.md) | Plan tests: Describe modes, traffic, dynamic data, checks and reports |
+| [UI field guide](guides/ui-field-guide.md) | Find every control and follow feature walkthroughs |
+| [Projects and Test Library](guides/project-workflow.md) | Organize tests by project, reuse settings, delete a project |
+| [Peak-season example](guides/peak-season-example.md) | Go from a business question to a release decision |
+| [Git, CI and runners](guides/integrations.md) | Save to Git, push access, GitHub Actions, Azure Pipelines, Jenkins, results back |
+| [Monitoring](guides/observability.md) | Prometheus and Grafana, and service metrics in reports |
+| [Practice shop API](guides/practice-api.md) | A realistic, safe target: sign-in, carts, orders |
+| [Script generators](guides/generators.md) | k6 output and the experimental Locust, JMeter and Gatling exports |
 
 ## Reference
 
 | Document | What it covers |
 | --- | --- |
-| [Architecture and AI roles](reference/architecture.md) | Diagrams of the system, one test end to end, organization isolation, Verify, Git push and the sample project; how AI is guarded; planner evaluation |
-| [Operations and API](reference/operations.md) | Database details, the API and its access levels, logging, audit, and safety |
+| [Architecture and AI roles](reference/architecture.md) | Technology, AI roles and guardrails, hosted mode, and where each module lives |
+| [Operations and API](reference/operations.md) | Database, API and access levels, logging, audit and safety |
 | [Repository map](reference/repository-map.md) | Where each part of the code lives |
 
 ## Developing PerfAgent
 
 | Document | What it covers |
 | --- | --- |
-| [Branches and releases](development/branching.md) | Working on `develop`, feature branches, checks before merging, and releasing to `master` |
-| [Frontend development](development/frontend-development.md) | React workspace structure, API types, building, and browser checks |
-| [Release verification](development/release-verification.md) | CI jobs and the reproducible release checklist, including real k6 |
+| [Branches and releases](development/branching.md) | `develop`, feature branches, checks before merging, releasing to `master` |
+| [Frontend development](development/frontend-development.md) | React structure, API types, building, browser checks and screenshots |
+| [Release verification](development/release-verification.md) | CI jobs and the release checklist, including real k6 |
+| [UI rules](development/ui-rules.md) | The design rules every screen follows |
 
 ## Project status
 
 | Document | What it covers |
 | --- | --- |
-| [Feature tracker](status/feature-tracker.md) | Every feature, its status, and how it was verified (the single status source) |
+| [Feature tracker](status/feature-tracker.md) | Every feature, its status and how it was verified (the single status source) |
 | [Roadmap](status/roadmap.md) | What comes next and what is waiting on others |
-| [Redesign and organizations plan](status/plan-redesign-and-organizations.md) | The agreed redesign of every screen and how organizations are kept apart |
-| [Real-world testing plan](status/plan-real-world-testing.md) | The guided flow for clients, complex endpoints, browser tests, charts, and the runner machine |
-| [G1: practice shop API](status/g1-practice-api.md) | Why the practice API exists and what "done" means |
-| [G2: agent exploration](status/g2-agent-exploration.md) | How PerfAgent tries an API by itself, its safety rules, and results |
-| [G3: main transactions](status/g3-main-transactions.md) | How PerfAgent finds what customers do, in what proportions, at the busiest time |
-| [G4: guided flow](status/g4-guided-flow.md) | The three-screen guided test for clients, and what testing it found |
-| [Health check offer](business/health-check-offer.md) | What a client gives, gets and can expect from a performance health check, plus internal pricing notes |
-| [Cleanup audit](status/cleanup-audit.md) | Repository cleanup: done, kept on purpose, and still open |
-| [Team briefing](briefing/PerfAgent-Briefing.html) ([PDF](briefing/PerfAgent-Briefing.pdf)) | One document with every feature, screen and code area, for presenting PerfAgent |
+| [Organizations plan](status/plan-redesign-and-organizations.md) | Hosted execution and sign-in still to do (the redesign part is done) |
+| [Real-world testing plan](status/plan-real-world-testing.md) | Guided flow, complex endpoints, browser tests and the runner machine |
+| [Describe usability](status/describe-usability.md) | Making Describe work in real use: what is done, what is open |
+| [Cleanup audit](status/cleanup-audit.md) | Repository cleanup: done, kept on purpose, still open |
+| [Health check offer](business/health-check-offer.md) | What a client gives and gets from a performance health check |
 
-Also here: the [handoff note](model-handoff.md) (internal running notes between the people and agents working on PerfAgent) and the [archive](archive/README.md) of finished design briefs and old roadmaps.
+Also: [CHANGELOG](../CHANGELOG.md) (what changed), the [handoff note](model-handoff.md) (internal running notes), and the [archive](archive/README.md) (finished plans, the November briefing and old roadmaps).

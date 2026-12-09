@@ -1,6 +1,6 @@
 # G2: the agent explores an API
 
-Part of [plan-real-world-testing.md](plan-real-world-testing.md). G2a done 2 December 2026 (see [G2a results](#g2a-results)). G2b done 3 December 2026 (see [G2b results](#g2b-results)). G2b-2 and G2c next.
+Part of [plan-real-world-testing.md](../../status/plan-real-world-testing.md). G2a done 2 December 2026 (see [G2a results](#g2a-results)). G2b done 3 December 2026 (see [G2b results](#g2b-results)). G2b-2 and G2c next.
 
 ## Why
 

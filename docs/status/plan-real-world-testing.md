@@ -99,7 +99,7 @@ Each run also needs unique data, correct chaining, think time, a warm-up, a chec
 
 ### R2. Complex request coverage
 
-Bounded polling, fixed repeats, random item capture, and local or CI OAuth2 client credentials are integrated. Multipart uploads, raw and XML bodies, cURL paste, and JMeter file import are integrated. See [R2a advanced steps](r2a-steps.md) and [R2b request coverage](r2b-bodies-import.md).
+Bounded polling, fixed repeats, random item capture, and local or CI OAuth2 client credentials are integrated. Multipart uploads, raw and XML bodies, cURL paste, and JMeter file import are integrated. See [R2a advanced steps](../archive/finished-plans/r2a-steps.md) and [R2b request coverage](../archive/finished-plans/r2b-bodies-import.md).
 
 Paced multi-step journeys now allow for requests from journeys still in flight at the end of steady state. Reports disclose the original target and the allowance. The guided flow can also use journeys per second when the input measures journey starts.
 
@@ -127,7 +127,7 @@ OpenAPI imports can add a k6 check for the documented JSON response shape. Revie
 
 ### R5. Dashboard and report charts
 
-The local Run screen, Report screen, and HTML report now include the within-run charts for recorded measurements. See [R5 implementation and coverage](r5-charts.md).
+The local Run screen, Report screen, and HTML report now include the within-run charts for recorded measurements. See [R5 implementation and coverage](../archive/finished-plans/r5-charts.md).
 
 - **Within one run:**
   - response time over time (p50, p95, p99) with virtual users overlaid;

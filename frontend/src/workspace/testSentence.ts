@@ -1,6 +1,6 @@
 /* The test in one plain sentence, built from the page's own values (no AI), so a tester can
  * read what will run at a glance. Each value names the part of the page that sets it.
- * Plan: docs/status/describe-review-redesign.md ("the test sentence on the bench"). */
+ * Plan: docs/archive/finished-plans/describe-review-redesign.md ("the test sentence on the bench"). */
 
 export type SentencePart = { text: string, value?: boolean, part?: 'requests' | 'traffic' | 'must' | 'target' }
 export type SentenceInput = {

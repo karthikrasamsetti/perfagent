@@ -6,7 +6,7 @@ real requests in a sensible order, reads each reply, fixes what fixed rules can 
 that has to wait for others) and remembers the IDs that come back. It returns a record of
 every request with secrets masked, a journey in the plan format, and what did not work.
 
-Safety (docs/status/g2-agent-exploration.md):
+Safety (docs/archive/finished-plans/g2-agent-exploration.md):
   * reads (GET) are always allowed; a sign-in POST is allowed when an account is given;
   * other writes only when the site is test or staging AND writes were allowed;
   * deletes and paths like reset/purge/logout/admin/shutdown are never sent;

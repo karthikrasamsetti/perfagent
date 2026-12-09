@@ -1,7 +1,7 @@
 /* The new first page of a test (Describe redesign, P2): one box for whatever the tester has,
  * a short list of what PerfAgent found, and the test as five editable cards. Reading the
  * input sends nothing to the site. "Review test plan" drafts through the same plan API as
- * the older forms (controller.draftFromDescribe). Plan: docs/status/plan-describe-redesign.md */
+ * the older forms (controller.draftFromDescribe). Plan: docs/archive/finished-plans/plan-describe-redesign.md */
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { requestJson } from '../../api/client'
 import { currentProjectEnvironment, currentProjectId, currentTestName, draftFromDescribe } from '../../workspace/controller'

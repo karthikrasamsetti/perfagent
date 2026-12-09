@@ -33,7 +33,7 @@ flowchart LR
 | --- | --- |
 | [![Review summary with Before you approve and Ask PerfAgent to change it](docs/screenshots/review-summary-first.png)](docs/screenshots/review-summary-first.png) | [![Six checks, Check everything, Ready to load](docs/screenshots/verify-checklist.png)](docs/screenshots/verify-checklist.png) |
 
-More screens in the [screenshot gallery](docs/guides/screenshots.md). How the parts fit together: [Architecture](docs/reference/architecture.md).
+More screens in the [screenshot gallery](docs/guides/screenshots.md). How the parts fit together: [PerfAgent in diagrams](docs/diagrams/README.md). The short version of everything: [PerfAgent at a glance](docs/overview.md).
 
 ## What you can test
 
@@ -112,8 +112,8 @@ The [documentation index](docs/README.md) lists every guide. The main ones:
 | Learn by doing | [Hands-on testing guide](docs/getting-started/testing-guide.md) |
 | Plan and read tests | [Workflow](docs/guides/workflow.md) · [UI field guide](docs/guides/ui-field-guide.md) · [Peak-season example](docs/guides/peak-season-example.md) |
 | Connect Git, CI and monitoring | [Git, CI and runners](docs/guides/integrations.md) · [Monitoring](docs/guides/observability.md) |
-| Understand the system | [Architecture](docs/reference/architecture.md) · [Operations and API](docs/reference/operations.md) · [Repository map](docs/reference/repository-map.md) |
-| See where the project stands | [Feature tracker](docs/status/feature-tracker.md) · [Roadmap](docs/status/roadmap.md) · [Team briefing](docs/briefing/PerfAgent-Briefing.html) |
+| Understand the system | [At a glance](docs/overview.md) · [Diagrams](docs/diagrams/README.md) · [Architecture](docs/reference/architecture.md) · [Operations and API](docs/reference/operations.md) · [Repository map](docs/reference/repository-map.md) |
+| See where the project stands | [Feature tracker](docs/status/feature-tracker.md) · [Roadmap](docs/status/roadmap.md) · [Changelog](CHANGELOG.md) |
 
 ## Contributing
 

@@ -1,5 +1,5 @@
 /* The bench: the test in one sentence beside its load trace, with the dashed target line.
- * The one signature element of Describe and Review (docs/status/describe-review-redesign.md). */
+ * The one signature element of Describe and Review (docs/archive/finished-plans/describe-review-redesign.md). */
 import type { SentencePart } from '../../workspace/testSentence'
 
 type Props = {
