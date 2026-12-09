@@ -1,0 +1,298 @@
+{
+ "version": 1,
+ "recorded_target": "http://127.0.0.1:8010",
+ "goal": "Shoppers can sign in, find a product and place an order at 5 requests per second.",
+ "load_model": {
+  "test_name": "Checkout journey",
+  "script_filename": "",
+  "target_base_url": "http://127.0.0.1:8010",
+  "scenarios": [
+   {
+    "name": "Checkout",
+    "weight": 1.0,
+    "steps": [
+     {
+      "name": "sign in",
+      "method": "POST",
+      "path": "/auth/login",
+      "body": {
+       "email": "${email}",
+       "password": "${password}"
+      },
+      "extract": [
+       {
+        "var": "token",
+        "source": "json",
+        "path": "access_token"
+       }
+      ],
+      "assertions": [
+       {
+        "kind": "status",
+        "op": "eq",
+        "path": "",
+        "value": "200"
+       }
+      ],
+      "graphql_query": "",
+      "once_per_user": true
+     },
+     {
+      "name": "list products",
+      "method": "GET",
+      "path": "/products",
+      "body": null,
+      "extract": [
+       {
+        "var": "product_id",
+        "source": "json",
+        "path": "items[0].id"
+       }
+      ],
+      "assertions": [
+       {
+        "kind": "status",
+        "op": "eq",
+        "path": "",
+        "value": "200"
+       }
+      ],
+      "graphql_query": "",
+      "headers": {
+       "Authorization": "Bearer ${token}"
+      },
+      "query_params": {
+       "page": "1",
+       "size": "20"
+      }
+     },
+     {
+      "name": "search",
+      "method": "GET",
+      "path": "/search",
+      "body": null,
+      "extract": [],
+      "assertions": [
+       {
+        "kind": "status",
+        "op": "eq",
+        "path": "",
+        "value": "200"
+       }
+      ],
+      "graphql_query": "",
+      "headers": {
+       "Authorization": "Bearer ${token}"
+      },
+      "query_params": {
+       "q": "shoes"
+      }
+     },
+     {
+      "name": "new cart",
+      "method": "POST",
+      "path": "/carts",
+      "body": null,
+      "extract": [
+       {
+        "var": "cart_id",
+        "source": "json",
+        "path": "id"
+       }
+      ],
+      "assertions": [
+       {
+        "kind": "status",
+        "op": "eq",
+        "path": "",
+        "value": "201"
+       }
+      ],
+      "graphql_query": "",
+      "headers": {
+       "Authorization": "Bearer ${token}"
+      }
+     },
+     {
+      "name": "add item",
+      "method": "POST",
+      "path": "/carts/${cart_id}/items",
+      "body": {
+       "product_id": "${product_id}",
+       "quantity": 1
+      },
+      "extract": [],
+      "assertions": [
+       {
+        "kind": "status",
+        "op": "eq",
+        "path": "",
+        "value": "201"
+       }
+      ],
+      "graphql_query": "",
+      "headers": {
+       "Authorization": "Bearer ${token}"
+      }
+     },
+     {
+      "name": "place order",
+      "method": "POST",
+      "path": "/orders",
+      "body": {
+       "cart_id": "${cart_id}",
+       "shipping": {
+        "name": "Practice User",
+        "address": {
+         "line1": "12 MG Road",
+         "city": "Bengaluru",
+         "postcode": "560001",
+         "country": "IN"
+        }
+       },
+       "payment": {
+        "method": "upi"
+       }
+      },
+      "extract": [],
+      "assertions": [
+       {
+        "kind": "status",
+        "op": "eq",
+        "path": "",
+        "value": "201"
+       }
+      ],
+      "graphql_query": "",
+      "headers": {
+       "Authorization": "Bearer ${token}",
+       "Idempotency-Key": "${uuid}"
+      }
+     }
+    ],
+    "think_time": {
+     "min_seconds": 1.0,
+     "max_seconds": 3.0
+    }
+   }
+  ],
+  "load_profile": {
+   "type": "ramp",
+   "stages": [
+    {
+     "duration_seconds": 75,
+     "target_users": 20
+    }
+   ],
+   "arrival_rate": null,
+   "target_request_rate": 5,
+   "pre_allocated_vus": 20,
+   "graceful_stop_seconds": 30,
+   "start_users": 0,
+   "executor_options": {
+    "executor": "ramping-arrival-rate",
+    "iterations": null,
+    "start_rate": 0,
+    "rate_stages": [
+     {
+      "duration_seconds": 15,
+      "target_rate": 5
+     },
+     {
+      "duration_seconds": 45,
+      "target_rate": 5
+     },
+     {
+      "duration_seconds": 15,
+      "target_rate": 0
+     }
+    ]
+   }
+  },
+  "thresholds": [
+   {
+    "metric": "p95_ms",
+    "op": "<",
+    "value": 800.0
+   },
+   {
+    "metric": "error_rate",
+    "op": "<",
+    "value": 0.01
+   }
+  ],
+  "data_file": {
+   "data_file_id": null,
+   "filename": "practice-users.csv",
+   "fields": [
+    "email",
+    "password"
+   ],
+   "row_count": 200,
+   "source_format": "csv",
+   "row_mode": "random"
+  },
+  "success_criteria": [
+   {
+    "text": "Place order p95 under 800 ms",
+    "links": [
+     "threshold:p95_ms:test:"
+    ]
+   },
+   {
+    "text": "Sustains 5 req/s",
+    "links": [
+     "traffic"
+    ]
+   }
+  ],
+  "test_intent": "release",
+  "headers": {
+   "Authorization": "Bearer ${token}"
+  },
+  "environment": "local",
+  "insecure_tls": false
+ },
+ "review_sources": {
+  "target": "user",
+  "load": "user",
+  "thresholds": "user",
+  "journeys": [
+   {
+    "source": "explored",
+    "steps": [
+     {
+      "endpoint": "explored",
+      "body": "explored",
+      "checks": "explored"
+     },
+     {
+      "endpoint": "explored",
+      "body": null,
+      "checks": "explored"
+     },
+     {
+      "endpoint": "explored",
+      "body": null,
+      "checks": "explored"
+     },
+     {
+      "endpoint": "explored",
+      "body": null,
+      "checks": "explored"
+     },
+     {
+      "endpoint": "explored",
+      "body": "explored",
+      "checks": "explored"
+     },
+     {
+      "endpoint": "explored",
+      "body": "explored",
+      "checks": "explored"
+     }
+    ]
+   }
+  ]
+ }
+}

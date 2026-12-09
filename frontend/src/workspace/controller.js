@@ -2948,8 +2948,27 @@ function rememberSmoke(j){
   renderSmokeOutcome();
 }
 
+/* Sample runs say so, and offer to run the same test on this computer against the practice shop. */
+function renderSampleBanner(j){
+  const banner=document.getElementById('reportSampleBanner');
+  if(!banner)return;
+  banner.hidden=!j.execution?.sample;
+  const shop=document.getElementById('reportSampleShop');
+  shop.hidden=true;shop.textContent='';
+  document.getElementById('reportSampleRunYourself').onclick=async()=>{
+    shop.hidden=false;shop.textContent='Checking the practice shop…';
+    try{
+      const state=await requestJson('/api/sample-project/practice-shop');
+      if(state.hosted){shop.textContent='Runs from this workspace go through your pipeline. Open the test to run it there.';return;}
+      if(!state.running){shop.innerHTML='The practice shop is not running on this computer. Start it with <code>'+esc(state.command)+'</code>, then select Run it yourself again.';return;}
+      shop.textContent='The practice shop is running. Opening Verify with this test…';
+      document.getElementById('rerunBtn')?.click();
+    }catch(e){shop.textContent=e.message;}
+  };
+}
 function renderReport(j){
   rememberSmoke(j);
+  renderSampleBanner(j);
   const comparisonPanel=document.getElementById('reportReleaseComparison');
   if(comparisonPanel)comparisonPanel.dataset.baselineId=j.release_readiness?.baseline_id||'';
   reportContext={target:j.target||'',planId:j.plan_id||null,scriptId:j.script_id||null,runId:j.run_id||null,savedId:j.saved_result_id||j.run_id||null,testName:j.execution?.test_name||'',workloadVersion:j.execution?.workload_version||'',mode:j.execution?.mode||'full'};
@@ -4977,6 +4996,33 @@ function projectRunWhen(at){
   if(days<1)return 'Today';if(days===1)return 'Yesterday';if(days<30)return days+' days ago';
   return then.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
 }
+/* The sample project: offered on an empty workspace, never added without a click. */
+function sampleOfferMarkup(){
+  if(document.documentElement.dataset.demo==='true')return '<div class="card"><p>No projects yet. Create a project or import a framework to get started.</p></div>';
+  return '<section class="card sample-offer" aria-labelledby="sampleOfferTitle">'+
+    '<div class="sample-offer-copy"><h3 id="sampleOfferTitle">No projects yet</h3>'+
+    '<p>See a finished test first: a practice shop with three recorded runs, a report, a trend and a release decision. Adding it sends no traffic.</p></div>'+
+    '<div class="sample-offer-actions"><button class="btn" type="button" data-add-sample>Add the sample project</button>'+
+    '<a class="btn ghost" href="/projects/new">Create a project</a></div>'+
+    '<p class="statusline" role="status" data-sample-status></p></section>';
+}
+export async function addSampleProject(button){
+  const status=button?.closest('.sample-offer')?.querySelector('[data-sample-status]');
+  if(button){if(button.disabled)return;button.disabled=true;button.setAttribute('aria-busy','true');}
+  if(status){status.className='statusline';status.textContent='Adding the sample project…';}
+  try{
+    const sample=await requestJson('/api/sample-project',{method:'POST'});
+    await loadProjects();
+    selectProject(sample.project_id);
+    publishWorkspaceUpdate({kind:'runs',projectId:sample.project_id});
+    showInfo(sample.created?'Sample shop added. This is its latest run.':'The sample project is already here. This is its latest run.');
+    if(sample.latest_run_id)publishRoute('/projects/'+encodeURIComponent(sample.project_id)+'/runs/'+encodeURIComponent(sample.latest_run_id));
+  }catch(e){
+    if(status){status.className='statusline err';status.textContent=e.message;}else showError(e.message);
+  }finally{
+    if(button){button.disabled=false;button.removeAttribute('aria-busy');}
+  }
+}
 export async function loadProjects(){
   const cards=document.getElementById('projectCards');
   const feedback=document.getElementById('projectsFeedback');
@@ -5000,15 +5046,16 @@ export async function loadProjects(){
       const target=p.target_url?(()=>{try{return new URL(p.target_url).host}catch{return p.target_url}})():'';
       return '<article class="card project-card" data-verdict="'+esc(last?.verdict||'none')+'">'+
         '<header class="project-card-head"><div class="project-card-mark" aria-hidden="true">'+esc(initials)+'</div>'+
-        '<div><h3>'+esc(p.name)+'</h3>'+(target?'<p class="project-card-target">'+esc(target)+'</p>':'')+'</div></header>'+
+        '<div><h3>'+esc(p.name)+(p.is_sample?' <span class="project-card-badge" title="Recorded on the practice shop. Delete it any time.">Sample</span>':'')+'</h3>'+(target?'<p class="project-card-target">'+esc(target)+'</p>':'')+'</div></header>'+
         (p.description?'<p class="project-card-desc">'+esc(p.description)+'</p>':'')+
         '<dl class="project-card-meta"><div><dt>Tests</dt><dd>'+esc(p.tests??0)+'</dd></div>'+
         '<div><dt>Environment</dt><dd>'+esc(p.environment||'Unset')+'</dd></div>'+
         '<div class="project-card-last"><dt>Last run</dt><dd><span class="project-card-verdict">'+esc(verdict)+'</span>'+
         (last?'<small>'+esc(projectRunWhen(last.at))+'</small>':'')+'</dd></div></dl>'+
         '<button class="btn ghost" data-project-id="'+esc(p.project_id)+'">Open '+esc(p.name)+'</button></article>';
-    }).join('')||'<div class="card"><p>No projects yet. Create a project or import a framework to get started.</p></div>';
+    }).join('')||sampleOfferMarkup();
     document.querySelectorAll('#projectCards [data-project-id]').forEach(button=>button.onclick=()=>selectProject(button.dataset.projectId));
+    document.querySelectorAll('[data-add-sample]').forEach(button=>button.onclick=()=>void addSampleProject(button));
     filterProjects();
     renderProjectContext();
     if(feedback) feedback.hidden=true;

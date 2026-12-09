@@ -23,6 +23,7 @@ from perfagent.api.organizations import (
     membership,
     require_role,
 )
+from perfagent.api.projects import sample_plan_ids
 from perfagent.db import get_session
 from perfagent.db.models import (
     AuditRow,
@@ -56,10 +57,14 @@ def _month_start() -> datetime:
     return datetime(now.year, now.month, 1)
 
 
+def _own_runs_this_month(start: datetime):
+    """This month's runs, without the sample project's recorded runs (they used no capacity)."""
+    return (RunResultRow.created_at >= start, RunResultRow.plan_id.not_in(sample_plan_ids()))
+
+
 def runs_this_month(session) -> int:
     return (
-        session.scalar(select(func.count()).select_from(RunResultRow).where(RunResultRow.created_at >= _month_start()))
-        or 0
+        session.scalar(select(func.count()).select_from(RunResultRow).where(*_own_runs_this_month(_month_start()))) or 0
     )
 
 
@@ -110,7 +115,7 @@ def usage(request: Request) -> dict:
         runs = runs_this_month(session)
         requests = (
             session.scalar(
-                select(func.coalesce(func.sum(RunResultRow.requests), 0)).where(RunResultRow.created_at >= start)
+                select(func.coalesce(func.sum(RunResultRow.requests), 0)).where(*_own_runs_this_month(start))
             )
             or 0
         )

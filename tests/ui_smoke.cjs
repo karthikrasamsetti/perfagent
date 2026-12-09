@@ -33,7 +33,7 @@ const releaseComparison={baseline:releaseSeries,candidate:candidateSeries,phases
  endpoints:[{name:'<img src=x onerror=alert(1)>',baseline_ms:100,candidate_ms:120}],
  baseline_metrics:{p95_ms:100,rps:20,error_percent:0},candidate_metrics:{p95_ms:120,rps:21,error_percent:0}};
 let savedReleasePolicy, fixtureRunStarts=0;
-const profiles={},slaProfiles=[],workspaceDrafts=new Map();let guidedMultipart,guidedName='Guided sample',describeSamples=0,describeSampleFailure=false,lastSuggestChecks=null,lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],readinessCalls=[],verifyOrder=[],pending=new Map();let sequence=0;
+const profiles={},slaProfiles=[],workspaceDrafts=new Map();let guidedMultipart,guidedName='Guided sample',describeSamples=0,describeSampleFailure=false,lastSuggestChecks=null,lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;let sampleWorkspaceEmpty=false,sampleCalls=0;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],readinessCalls=[],verifyOrder=[],pending=new Map();let sequence=0;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 let showScriptHistoryFixture=false, lastDescribeRead="";
 let dashboardRequests=0, dashboardDelay=0, homeRunStage=null;
@@ -140,7 +140,12 @@ async function main(){
   }
   let body={};if(['POST','PUT'].includes(req.method)){let raw='';for await(const chunk of req)raw+=chunk;body=raw?JSON.parse(raw):{};}
   const url=new URL(req.url,'http://localhost'),p=url.pathname;let data={};
-  if(p==='/api/projects'){
+  if(p==='/api/sample-project'&&req.method==='POST'){
+   sampleCalls++;sampleWorkspaceEmpty=false;
+   if(!projects.some(item=>item.project_id==='sample-1'))projects.push({project_id:'sample-1',name:'Sample shop',target_url:'http://localhost:8010',environment:'staging',tests:1,is_sample:true,last_run:{verdict:'pass',at:'2026-12-08T10:00:00'}});
+   data={project_id:'sample-1',plan_id:'plan-a',latest_run_id:null,created:sampleCalls===1};
+  }else if(p==='/api/projects'&&req.method==='GET'&&sampleWorkspaceEmpty){data={projects:[]};
+  }else if(p==='/api/projects'){
    if(req.method==='POST'&&body.target_url&&!/^https?:\/\/[^/]/.test(body.target_url)){res.statusCode=422;data={detail:[{type:'value_error',loc:['body','target_url'],msg:'Value error, Use a full HTTP or HTTPS target URL',input:body.target_url}]};}
    else if(req.method==='POST'){data={project_id:'project-new',...body,tests:0};projects.push(data);}else data={projects};
   }else if(p==='/api/projects/project-new'&&req.method==='DELETE'){
@@ -2128,6 +2133,19 @@ async function main(){
  await check('Guided approval shows a failure beside the button and stays on the proposal',"document.querySelector('.guided-error')?.textContent.includes('Fixture: generation request recorded.')&&!!document.getElementById('guidedProposalTitle')");
  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:2,mobile:true});await pause(300);
  await check('Guided test fits a phone without sideways scrolling',"document.documentElement.scrollWidth<=390");
+ // Sample project: offered on an empty workspace, added only by a click, marked on its card.
+ await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+ sampleWorkspaceEmpty=true;
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/workspace'});await pause(1500);
+ await check('Home offers the sample project on an empty workspace', "!!document.getElementById('homeAddSample')&&document.getElementById('homeSampleTitle').textContent==='See a finished test first'");
+ await designShots('home-sample-offer',false);
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects'});await pause(1500);
+ await check('Empty Projects offers the sample project and adds nothing by itself', "!!document.querySelector('#projectCards .sample-offer [data-add-sample]')&&!document.querySelector('#projectCards .project-card')");
+ checks.push({name:'Opening an empty workspace does not add the sample',result:sampleCalls===0});
+ await designShots('sample-offer',false);
+ await evaluate("document.querySelector('#projectCards [data-add-sample]').click()");await pause(900);
+ checks.push({name:'Add the sample project sends one request',result:sampleCalls===1});
+ await check('The sample project card is marked Sample', "[...document.querySelectorAll('#projectCards .project-card')].some(card=>card.querySelector('h3')?.textContent.startsWith('Sample shop')&&card.querySelector('.project-card-badge')?.textContent==='Sample')");
  if(checks.some(c=>c.result!==true)||errors.length)process.exitCode=1;console.log(JSON.stringify({mode:(spaMode?'React SPA':'Legacy fallback')+', real Edge, fixture APIs, no performance load',checks,errors},null,2));
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{if(ws&&ws.readyState===1){ws.send(JSON.stringify({id:++sequence,method:'Browser.close'}));await pause(150);ws.close();}if(browser)browser.kill();if(server)server.close();});

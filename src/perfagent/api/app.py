@@ -92,6 +92,7 @@ from perfagent.api.run_checkpoints import (
     saved_checkpoint,
 )
 from perfagent.api.run_inputs import freeze_script, planned_phases, planned_stages, script_workload_version
+from perfagent.api.sample_routes import router as sample_router
 from perfagent.api.schedules import router as schedule_router
 from perfagent.api.targets import router as targets_router
 from perfagent.api.targets import verified_origins
@@ -198,6 +199,7 @@ app.include_router(azure_router)
 app.include_router(assist_router)
 app.include_router(github_connection_router)
 app.include_router(git_push_router)
+app.include_router(sample_router)
 _configure_logging()
 _log = get_logger("perfagent.api")
 

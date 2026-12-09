@@ -406,6 +406,29 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Create a named project with target, environment and optional Git framework settings.",
         "write",
     ),
+    ("GET", "/api/sample-project"): _e(
+        "Planning",
+        "Whether the sample project was added",
+        "Whether the current organization already has the sample project, so the app knows whether to offer it.",
+        returns="`exists`; when it exists also `project_id`, `plan_id` and `latest_run_id`.",
+    ),
+    ("POST", "/api/sample-project"): _e(
+        "Planning",
+        "Add the sample project",
+        "Add a finished example project: a checkout test of the practice shop with a smoke run and full runs for "
+        "releases 1.3, 1.4 and 1.5 recorded from real runs, and 1.4 approved as the release baseline. Sends no "
+        "traffic. Adds it once per organization; calling again returns the existing one. Its runs are not counted "
+        "in usage. Delete it like any other project.",
+        "write",
+        returns="`project_id`, `plan_id`, `latest_run_id`, `created` (false when it already existed).",
+    ),
+    ("GET", "/api/sample-project/practice-shop"): _e(
+        "Planning",
+        "Whether the practice shop is running",
+        "Checks only the fixed local address of the practice shop (port 8010) so the sample's test can be run "
+        "again. In a hosted workspace it reports that the shop is not available.",
+        returns="`running`, and `url` and `command` to start it; `hosted` in a hosted workspace.",
+    ),
     ("PUT", "/api/projects/{project_id}"): _e(
         "Planning",
         "Update project settings",

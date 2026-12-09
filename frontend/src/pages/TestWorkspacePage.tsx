@@ -1264,6 +1264,11 @@ return <>
 </div>
 </div>
 <div className={"panel"} id={"panel5"}>
+<aside id="reportSampleBanner" className="note info report-sample-banner" hidden>
+  <p><strong>Sample run.</strong> Recorded on the practice shop, so you can see a finished report. Your own runs appear the same way.</p>
+  <div className="btnrow"><button type="button" className="btn ghost sm" id="reportSampleRunYourself">Run it yourself</button></div>
+  <p className="hint" id="reportSampleShop" role="status" hidden />
+</aside>
 <div className="card report-result" style={{"padding": "0", "overflow": "hidden"} as CSSProperties}>
 <div id="reportExecutionSource" className="report-execution-source" hidden />
 <div className="report-header">
