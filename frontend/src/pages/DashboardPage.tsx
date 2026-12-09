@@ -1,6 +1,7 @@
 import { Icon } from '../components/Icon'
 import { DashboardActiveRuns } from '../components/DashboardActiveRuns'
 import { TestDecisions } from '../components/TestDecisions'
+import { ReleaseTimeline } from '../components/ReleaseTimeline'
 import { useState } from 'react'
 import { initializeDisabled } from '../components/initializeDisabled'
 import { handlers, openRunComparison, swapRunComparison, showView, openDashboardTrendPoint, refreshDashboardTrend } from '../workspace/controller'
@@ -96,6 +97,7 @@ return <>
 </aside>
 <div className="dashboard-main">
 <TestDecisions />
+<ReleaseTimeline />
 <section className="dashboard-panel dashboard-trend" aria-labelledby="sdTrendTitle">
   <div className="section-header">
     <div>
