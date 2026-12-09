@@ -128,7 +128,14 @@ def _export(client, script_id, **body):
 def test_save_read_and_remove_github_push_access(api, key, github):
     project = _project(api)
     path = f"/api/projects/{project}/git-push"
-    empty = {"repo_url": REPO, "saved": False, "checked_at": None, "via": None, "push_checked": False}
+    empty = {
+        "repo_url": REPO,
+        "saved": False,
+        "checked_at": None,
+        "via": None,
+        "push_checked": False,
+        "method": None,
+    }
     assert api.get(path).json() == empty
 
     saved = api.put(path, json={"token": TOKEN})
@@ -136,6 +143,7 @@ def test_save_read_and_remove_github_push_access(api, key, github):
     assert saved.headers["cache-control"] == "no-store"
     body = saved.json()
     assert body["saved"] and body["via"] == "saved" and body["push_checked"] and body["checked_at"]
+    assert body["method"] == "token"
     assert body["repo_url"] == REPO and set(body) == set(empty)
     assert github["calls"] == [("GET", "https://api.github.com/repos/Example/Perf", f"Bearer {TOKEN}")]
 
@@ -345,6 +353,208 @@ def test_refused_credentials_map_to_409_and_are_audited(api, key, github, pushes
     assert TOKEN not in str(events) and OTHER not in str(events)
     pushes.fake.error = GitPublishError("git push failed: network down")
     assert _export(api, script).status_code == 502
+
+
+# ------------------------------------------------------------------ this computer's Git sign-in
+
+GITLAB = "https://gitlab.example.com/team/perf.git"
+MACHINE_REFUSED = (
+    "This computer is not signed in to gitlab.example.com with access to gitlab.example.com/team/perf.git. "
+    "Sign in with Git once (for example run git push in a terminal, or sign in with Git Credential Manager), "
+    "then check again."
+)
+
+
+@pytest.fixture()
+def machine_check(monkeypatch):
+    """Replace the dry-run push of the machine check: record targets, answer state["result"]."""
+    from perfagent.api import git_push_access
+
+    state = {"result": True, "targets": []}
+
+    def check(target):
+        state["targets"].append(target)
+        if isinstance(state["result"], Exception):
+            raise state["result"]
+        return state["result"]
+
+    monkeypatch.setattr(git_push_access, "check_push_access", check)
+    return state
+
+
+def _machine(repo_url=GITLAB):
+    return {"method": "machine", "repo_url": repo_url, "host": "gitlab.example.com", "push_checked": True}
+
+
+def test_save_this_computers_git_signin(api, key, github, machine_check):
+    project = _project(api, repo_url=GITLAB)
+    path = f"/api/projects/{project}/git-push"
+    saved = api.put(path, json={"method": "machine"})
+    assert saved.status_code == 200, saved.text
+    assert saved.headers["cache-control"] == "no-store"
+    body = saved.json()
+    assert body["via"] == "machine" and body["method"] == "machine" and body["saved"] is True
+    assert body["push_checked"] is True and body["checked_at"] and body["repo_url"] == GITLAB
+    assert api.get(path).json() == body
+    (target,) = machine_check["targets"]
+    assert target.token == "" and target.use_machine_credentials is True and target.repo_url == GITLAB
+    stored = _settings(project)["git_push"]
+    assert set(stored) == {"method", "repo_url", "host", "checked_at", "push_checked"}
+    assert stored["method"] == "machine" and stored["host"] == "gitlab.example.com"
+    events = api.get("/api/audit").text
+    assert "Set pushes to use this computer's Git sign-in for gitlab.example.com/team/perf.git" in events
+    assert not github["calls"]  # no GitHub API call, and no GIT_ALLOWED_HOSTS needed
+
+    # SSH repositories use the machine's SSH key.
+    ssh = _project(api, repo_url="git@github.com:example/perf.git", name="SSH repo")
+    response = api.put(f"/api/projects/{ssh}/git-push", json={"method": "machine"})
+    assert response.status_code == 200 and response.json()["via"] == "machine"
+    assert machine_check["targets"][-1].use_machine_credentials is True
+
+
+def test_machine_signin_that_cannot_push_is_not_saved(api, key, machine_check):
+    project = _project(api, repo_url=GITLAB)
+    path = f"/api/projects/{project}/git-push"
+    machine_check["result"] = False
+    response = api.put(path, json={"method": "machine"})
+    assert response.status_code == 400 and response.json()["detail"] == (
+        "This computer can read gitlab.example.com/team/perf.git but its Git sign-in cannot push to it."
+    )
+    machine_check["result"] = GitAuthError("git push failed: could not read Username: terminal prompts disabled")
+    response = api.put(path, json={"method": "machine"})
+    assert response.status_code == 400 and response.json()["detail"] == MACHINE_REFUSED
+    machine_check["result"] = GitPublishError("git push timed out after 60s")
+    response = api.put(path, json={"method": "machine"})
+    assert response.status_code == 502 and response.json()["detail"] == (
+        "PerfAgent could not reach gitlab.example.com/team/perf.git to check this computer's Git sign-in."
+    )
+    assert "git_push" not in _settings(project)
+    assert api.put(path, json={"method": "browser"}).status_code == 422
+    no_repo = _project(api, repo_url="", name="No repo")
+    assert api.put(f"/api/projects/{no_repo}/git-push", json={"method": "machine"}).status_code == 400
+
+
+def test_machine_signin_is_refused_in_a_managed_workspace(hosted, machine_check):
+    from tests.test_org_members import _new_org
+
+    org = _new_org(hosted)
+    response = hosted("PUT", "/api/projects/any/git-push", "founder", org, json={"method": "machine"})
+    assert response.status_code == 403
+    assert not machine_check["targets"]
+
+
+def test_machine_signin_is_never_stored_when_not_local(api, key, machine_check, monkeypatch):
+    from fastapi import HTTPException
+
+    from perfagent.api import git_push_access
+
+    project = _project(api, repo_url=GITLAB)
+    monkeypatch.setattr(git_push_access, "machine_signin_allowed", lambda: False)
+    with pytest.raises(HTTPException) as error:
+        git_push_access._save(project, None)
+    assert error.value.status_code == 403 and not machine_check["targets"]
+    assert "git_push" not in _settings(project)
+
+
+def test_export_pushes_with_this_computers_git_signin(api, key, pushes):
+    from perfagent.gitexport.publisher import _git_env
+
+    project = _project(api, repo_url=GITLAB)
+    script = _script_in(api, project)
+    _write(project, git_push=_machine())
+    response = _export(api, script)
+    assert response.status_code == 200, response.text
+    target = pushes[-1][0]
+    assert target.token == "" and target.use_machine_credentials is True
+    env = _git_env(target)
+    assert "credential.helper" not in [v for k, v in env.items() if k.startswith("GIT_CONFIG_KEY_")]
+    assert env["GIT_TERMINAL_PROMPT"] == "0" and env["GCM_INTERACTIVE"] == "never"
+    # A one-time token still wins and blanks the helper.
+    assert _export(api, script, git_token=OTHER).status_code == 200
+    assert pushes[-1][0].token == OTHER and _git_env(pushes[-1][0])["GIT_CONFIG_KEY_1"] == "credential.helper"
+    # Another repository is refused, never pushed with the machine's sign-in.
+    response = _export(api, script, repo_url="https://gitlab.example.com/team/other.git")
+    assert response.status_code == 409 and "gitlab.example.com/team/perf.git" in response.json()["detail"]
+
+
+def test_refused_machine_signin_maps_to_409(api, key, pushes):
+    project = _project(api, repo_url=GITLAB)
+    script = _script_in(api, project)
+    _write(project, git_push=_machine())
+    pushes.fake.error = GitAuthError("git push failed: Authentication failed for 'https://gitlab.example.com/'")
+    response = _export(api, script)
+    assert response.status_code == 409 and response.json()["detail"] == (
+        "This computer's Git sign-in was refused for gitlab.example.com/team/perf.git. Sign in again, "
+        "choose a token in Project settings, or enter a one-time token."
+    )
+    events = [e for e in api.get("/api/audit").json()["events"] if e["action"] == "git.push_auth_failed"]
+    assert events and "this computer's Git sign-in" in events[0]["summary"]
+
+
+def test_machine_signin_is_ignored_when_not_local(api, key, pushes, monkeypatch):
+    from perfagent.api import git_push_access
+
+    project = _project(api, repo_url=GITLAB)
+    script = _script_in(api, project)
+    _write(project, git_push=_machine())
+    monkeypatch.setattr(git_push_access, "machine_signin_allowed", lambda: False)
+    response = _export(api, script)
+    assert response.status_code == 400 and "no saved push access" in response.json()["detail"]
+    assert not pushes
+
+
+def test_repository_change_forgets_machine_signin(api, key):
+    project = _project(api, repo_url=GITLAB)
+    _write(project, git_push=_machine())
+    assert api.get(f"/api/projects/{project}/git-push").json()["via"] == "machine"
+    moved = api.put(
+        f"/api/projects/{project}", json={"name": "Push project", "repo_url": "https://gitlab.example.com/o/n"}
+    )
+    assert moved.status_code == 200 and "git_push" not in _settings(project)
+    status = api.get(f"/api/projects/{project}/git-push").json()
+    assert status["via"] is None and status["method"] is None and status["saved"] is False
+
+
+def test_tokenless_git_without_opt_in_never_uses_the_credential_helper(monkeypatch):
+    from perfagent.gitexport.publisher import _git_env
+
+    monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
+    monkeypatch.delenv("GIT_SSH", raising=False)
+    env = _git_env(GitTarget(repo_url=GITLAB))
+    assert env["GIT_CONFIG_COUNT"] == "1"
+    assert (env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"]) == ("credential.helper", "")
+    opted = _git_env(GitTarget(repo_url=GITLAB, use_machine_credentials=True))
+    assert "GIT_CONFIG_COUNT" not in opted and opted["GIT_TERMINAL_PROMPT"] == "0"
+    assert opted["GCM_INTERACTIVE"] == "never"
+
+
+def test_ssh_never_prompts_and_needs_the_machine_opt_in(monkeypatch):
+    from perfagent.gitexport import ExportError, publisher
+    from perfagent.gitexport.publisher import _git_env, validate_target
+
+    monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
+    monkeypatch.delenv("GIT_SSH", raising=False)
+    monkeypatch.setattr(publisher, "_user_ssh_command", lambda: False)
+    ssh = "git@github.com:example/perf.git"
+    assert _git_env(GitTarget(repo_url=ssh, use_machine_credentials=True))["GIT_SSH_COMMAND"] == (
+        "ssh -o BatchMode=yes"
+    )
+    # A core.sshCommand in the user's gitconfig (say, to pick a key) is not overridden.
+    monkeypatch.setattr(publisher, "_user_ssh_command", lambda: True)
+    assert "GIT_SSH_COMMAND" not in _git_env(GitTarget(repo_url=ssh, use_machine_credentials=True))
+    monkeypatch.setattr(publisher, "_user_ssh_command", lambda: False)
+    monkeypatch.setenv("GIT_SSH_COMMAND", "ssh -i ~/.ssh/work")
+    assert _git_env(GitTarget(repo_url=ssh, use_machine_credentials=True))["GIT_SSH_COMMAND"] == "ssh -i ~/.ssh/work"
+    validate_target(GitTarget(repo_url=ssh, use_machine_credentials=True))
+    with pytest.raises(ExportError, match="SSH"):
+        validate_target(GitTarget(repo_url=ssh))
+
+
+def test_machine_push_check_works_on_a_real_repository(bare_repo):  # noqa: F811
+    from perfagent.gitexport.publisher import check_push_access
+
+    target = GitTarget(repo_url=f"file://{bare_repo}", allow_local=True, use_machine_credentials=True)
+    assert check_push_access(target) is True
 
 
 # ------------------------------------------------------------------ commit message

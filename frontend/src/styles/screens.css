@@ -376,6 +376,17 @@
 .app .project-push-form { display: grid; gap: 8px; margin-top: 12px; max-width: 520px; }
 .app .project-push-form .btnrow { margin: 0; }
 .app .project-push-access .statusline:empty { display: none; }
+.app .project-push-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 12px 0 0; padding: 0; border: 0; max-width: 720px; }
+.app .project-push-option { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--pa-rule); border-radius: 10px; background: var(--pa-surface); cursor: pointer; box-shadow: var(--pa-elev-1); }
+.app .project-push-option[data-checked="true"] { border-color: var(--pa-trace); box-shadow: 0 0 0 3px var(--pa-trace-ring); background: var(--pa-trace-tint); }
+.app .project-push-option:has(input:disabled) { cursor: not-allowed; opacity: .6; }
+.app .project-push-option input { flex: none; width: auto; margin: 3px 0 0; }
+.app .project-push-option span { flex: 1; display: grid; gap: 4px; text-align: left; font-weight: 400; }
+.app .project-push-option strong { font-weight: 600; color: var(--pa-ink); }
+.app .project-push-option small { color: var(--pa-muted); font-size: 13px; line-height: 1.45; font-weight: 400; }
+.app .project-push-why { margin-top: 12px; max-width: 720px; }
+.app .project-push-why summary { cursor: pointer; color: var(--pa-trace-text); font-size: 13px; font-weight: 600; }
+.app .project-push-why p { color: var(--pa-muted); font-size: 13px; line-height: 1.55; margin: 6px 0 0; }
 
 /* ---------- Tests: a compact project header, roomier rows, a slim Git panel ---------- */
 .app .project-workspace-intro { padding: 0 0 16px; border: 0; border-bottom: 1px solid var(--pa-rule); border-radius: 0; box-shadow: none; background: transparent; }

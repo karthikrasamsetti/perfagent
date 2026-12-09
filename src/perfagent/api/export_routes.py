@@ -42,7 +42,8 @@ class ExportBody(BaseModel):
     branch: str = "main"
     # One-time access token typed in the UI. SecretStr keeps it out of logs, reprs and
     # error messages; it is used for this one push and never stored. Without it, https
-    # pushes use the project's saved push access (api/git_push_access.py).
+    # pushes use the project's saved push access (api/git_push_access.py): a saved token,
+    # or this computer's own Git sign-in when PerfAgent runs locally.
     git_token: SecretStr | None = None
     ci: list[str] = Field(default_factory=lambda: list(ALL_CI))
     include_data: bool = False  # commit the test-data file (off by default)
@@ -166,14 +167,15 @@ def export_git(script_id: str, body: ExportBody) -> dict:
     token = body.git_token.get_secret_value().strip() if body.git_token else ""
     if not repo_url:
         raise HTTPException(status_code=400, detail="enter the Git repository URL")
-    # Credential order: the one-time token, then the project's saved push access, then
-    # its GitHub token connection (same repository, push permission checked).
+    # Credential order: the one-time token, then the project's saved push access (a token,
+    # or this computer's Git sign-in in local mode), then its GitHub token connection (same
+    # repository, push permission checked).
     source = "one_time" if token else None
     if not token and repo_url.startswith("https://") and project is not None:
         found = git_push_access.push_credential(project[0], project[1], repo_url)
         if found:
             token, source = found
-    if repo_url.startswith("https://") and not token:
+    if repo_url.startswith("https://") and not token and source != git_push_access.MACHINE:
         raise HTTPException(
             status_code=400,
             detail="This project has no saved push access. Save it in Project settings or enter a one-time token.",
@@ -187,6 +189,10 @@ def export_git(script_id: str, body: ExportBody) -> dict:
         author_email=st.git_author_email,
         allowed_hosts=st.git_allowed_hosts.split(","),
         allow_local=st.git_allow_local,
+        # Token-less https uses the machine's sign-in only when chosen as saved access; SSH
+        # uses the machine's keys. Both only when PerfAgent runs locally.
+        use_machine_credentials=source == git_push_access.MACHINE
+        or (not repo_url.startswith("https://") and git_push_access.machine_signin_allowed()),
     )
     built: dict = {}
 
@@ -203,13 +209,23 @@ def export_git(script_id: str, body: ExportBody) -> dict:
     except GitAuthError as e:
         if not source:  # SSH or local: no token of ours was refused
             raise HTTPException(status_code=502, detail=str(e)) from e
+        credential = (
+            "this computer's Git sign-in"
+            if source == git_push_access.MACHINE
+            else f"{source.replace('_', ' ')} credential"
+        )
         audit.record(
             "git.push_auth_failed",
             entity="script",
             entity_id=script_id,
-            summary=f"Push to {_display_repo(repo_url)} was refused ({source.replace('_', ' ')} credential)",
+            summary=f"Push to {_display_repo(repo_url)} was refused ({credential})",
         )
-        detail = git_push_access.NO_LONGER_WORKS if source != "one_time" else git_push_access.REFUSED
+        if source == git_push_access.MACHINE:
+            detail = git_push_access.machine_no_longer_works(git_push_access.display_repo(repo_url))
+        elif source == "one_time":
+            detail = git_push_access.REFUSED
+        else:
+            detail = git_push_access.NO_LONGER_WORKS
         raise HTTPException(status_code=409, detail=detail) from e
     except GitPublishError as e:
         raise HTTPException(status_code=502, detail=str(e)) from e

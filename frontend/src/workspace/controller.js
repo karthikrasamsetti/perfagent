@@ -2274,10 +2274,12 @@ export function refreshGitDialog(){
   const repo=val('gitRepo');
   access.dataset.access=needs?'token':(repo.startsWith('https://')?'saved':'ssh');
   access.innerHTML=!repo.startsWith('https://')?(repo?'SSH address: your machine\'s SSH key is used.':'')
-    :!needs?(gitAccess.via==='github_connection'?"Pushes with this project's GitHub connection.":'Pushes with the push access saved in '+settings+'.')
-    :gitTokenForced?'The saved push access was refused. Enter a one-time token, or replace it in '+settings+'.'
+    :!needs?(gitAccess.via==='github_connection'?"Pushes with this project's GitHub connection."
+      :gitAccess.via==='machine'?"Pushes with this computer's Git sign-in, as set in "+settings+'.'
+      :'Pushes with the access token saved in '+settings+'.')
+    :gitTokenForced?(gitAccess?.via==='machine'?"This computer's Git sign-in was refused. Sign in again, or enter a one-time token.":'The saved push access was refused. Enter a one-time token, or replace it in '+settings+'.')
     :gitAccess?.via?'Saved push access is for '+esc(gitAccess.repo_url)+'. Enter a one-time token for this repository.'
-    :'Save push access once in '+settings+', or enter a one-time token.';
+    :'Use this computer\'s Git sign-in or save a token once in '+settings+', or enter a one-time token.';
   document.getElementById('gitTokenField').hidden=!needs;
   const message=document.getElementById('gitMessage');
   if(message.dataset.edited!=='true') message.value=defaultCommitMessage();
@@ -4130,8 +4132,8 @@ function renderProjectFramework(project,plans){
         if(currentProject?.project_id!==project.project_id)return;
         access.hidden=false;
         access.dataset.access=state.via?'saved':'token';
-        access.innerHTML=(state.via?'Save to Git pushes without asking for a token.':'Save to Git asks for a token each time.')+
-          ' <a href="/projects/'+encodeURIComponent(project.project_id)+'/settings">'+(state.via?'Manage push access':'Save push access')+'</a>';
+        access.innerHTML=(state.via==='machine'?"Save to Git uses this computer's Git sign-in.":state.via?'Save to Git pushes without asking for a token.':'Save to Git asks for a token each time.')+
+          ' <a href="/projects/'+encodeURIComponent(project.project_id)+'/settings">'+(state.via?'Manage push access':'Set up push access')+'</a>';
       }).catch(()=>{});
     }
   }

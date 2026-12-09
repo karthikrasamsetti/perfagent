@@ -6,7 +6,8 @@
 
 The repository URL, branch and token come from the UI for each call. The token is
 used only for that call; nothing about the repository is kept except what the user
-explicitly imports (the plan and, if committed, its test-data file).
+explicitly imports (the plan and, if committed, its test-data file). Without a token,
+git reads with this computer's own Git sign-in only when PerfAgent runs locally.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 from perfagent import audit, integrations
 from perfagent.api.docs import doc
+from perfagent.api.git_push_access import machine_signin_allowed
 from perfagent.api.projects import begin_name_write, check_test_name, require_project
 from perfagent.config import get_settings
 from perfagent.data import load_data
@@ -63,6 +65,9 @@ def _target(src: GitSource) -> GitTarget:
         author_email=st.git_author_email,
         allowed_hosts=st.git_allowed_hosts.split(","),
         allow_local=st.git_allow_local,
+        # Without a token, read with this computer's Git sign-in (or SSH keys) only when
+        # PerfAgent runs locally; a hosted server never lends its own credentials.
+        use_machine_credentials=machine_signin_allowed(),
     )
 
 

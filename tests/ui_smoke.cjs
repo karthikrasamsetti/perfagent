@@ -147,7 +147,9 @@ async function main(){
    const index=projects.findIndex(item=>item.project_id==='project-new');
    data={deleted:'project-new',name:projects[index]?.name,tests:0};if(index>=0)projects.splice(index,1);
   }else if(p==='/api/projects/project-a/git-push'){
-   data={repo_url:'https://github.com/org/shop.git',saved:true,checked_at:'2026-12-01T10:00:00',via:'saved',push_checked:true};
+   data=req.method==='PUT'&&body.method==='machine'
+     ?{repo_url:'https://github.com/org/shop.git',saved:true,checked_at:'2026-12-09T10:00:00',via:'machine',method:'machine',push_checked:true}
+     :{repo_url:'https://github.com/org/shop.git',saved:true,checked_at:'2026-12-01T10:00:00',via:'saved',method:'token',push_checked:true};
   }else if(/^\/api\/scripts\/[^/]+\/export\/git$/.test(p)&&req.method==='POST'){
    gitExports.push(body);
    data={framework:'commerce',test:'checkout',repo_url:body.repo_url,branch:body.branch,commit:'abcdef1234567',changed:true,files:[],required_secrets:[],warnings:[]};
@@ -1623,6 +1625,10 @@ async function main(){
  await check('Project settings keeps workload selection scoped and links to Review', "document.querySelector('#presetWorkloadsTitle').closest('section').querySelector('a').getAttribute('href')==='/projects/project-a/tests/plan-a?step=2'&&!document.getElementById('settingsWorkloadTest').textContent.includes('Hidden payment test')");
  checks.push({name:'Project settings saves pass rules with the correct error-rate unit',result:slaProfiles.at(-1)?.thresholds?.[1]?.value===.01});
  await check('Project settings shows saved Git push access without the token', "document.getElementById('projectPushState')?.dataset.via==='saved'&&!document.getElementById('projectPushToken').value&&document.querySelector('.project-push-repo').textContent==='https://github.com/org/shop.git'");
+ await check('Push access token help names the host and the narrow token to create', "document.getElementById('projectPushTokenHelp')?.textContent.startsWith('GitHub: Create a fine-grained')&&document.querySelector('input[name=projectPushMethod][value=token]').checked");
+ await evaluate("document.querySelector('input[name=projectPushMethod][value=machine]').click()");await pause(150);
+ await evaluate("document.getElementById('projectPushMachine').click()");await pause(300);
+ await check("Project settings can switch pushes to this computer's Git sign-in", "document.getElementById('projectPushState')?.dataset.via==='machine'&&document.getElementById('projectPushStatus').textContent.includes(\"this computer's Git sign-in\")&&!document.getElementById('projectPushToken')&&document.getElementById('projectPushMachine').textContent==='Check again'");
  await evaluate("document.getElementById('projectPresetsTitle').scrollIntoView({block:'center',behavior:'instant'})");
  await capture('project-settings-presets');
  await evaluate("document.querySelector('#projectForm a[href$=integrations]').click()");await pause(450);
