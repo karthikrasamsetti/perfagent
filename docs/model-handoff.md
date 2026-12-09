@@ -179,6 +179,7 @@ Sample project (2026-12-09, `feat/sample-and-readiness`; backend and fixtures by
 - Projects carry `is_sample` (`sample` is a reserved settings key). Delete removes the sample's own data file. Sample plans (`source_key` `sample:`) are left out of monthly runs, monthly requests, admin totals and the usage page's project and test counts.
 - Frontend: `components/HomeSampleOffer.tsx` (Home, empty workspace, *Not now* in localStorage `perfagent:sample-offer`); `controller.js` `sampleOfferMarkup()` on empty Projects, `addSampleProject()`, the *Sample* card badge, `renderSampleBanner()` (`#reportSampleBanner`, `#reportSampleRunYourself`).
 - Hosted mode: refused like `POST /api/projects` (403), and a hosted sample could not re-run (its target is localhost). The offer is not shown in hosted workspaces (`perfagent-access-mode` meta is `managed`).
+- `feat/sample-for-everyone`: Projects shows `#projectsSampleNote` (with `#projectsAddSample`) under the cards when there are projects but no sample (not hosted, not demo), so existing workspaces can add it too. 487 browser checks pass.
 - Follow-ups (`feat/sample-followups`): the usage page's project and test counts leave the sample out too; release budget values show at most two decimals ("-1.37 %"; the API keeps the exact value).
 - Verified on a scratch server: add (twice → one project), report with banner, dashboard Ready against 1.4, Run it yourself opens Verify with syntax and smoke already Ready.
 - **Checks:** 485 browser checks, 110 frontend tests and 1107 backend tests pass.

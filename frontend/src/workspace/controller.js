@@ -5059,6 +5059,9 @@ export async function loadProjects(){
         '<button class="btn ghost" data-project-id="'+esc(p.project_id)+'">Open '+esc(p.name)+'</button></article>';
     }).join('')||sampleOfferMarkup();
     document.querySelectorAll('#projectCards [data-project-id]').forEach(button=>button.onclick=()=>selectProject(button.dataset.projectId));
+    // People who already have projects can still add the sample, once, from a quiet line under the cards.
+    const sampleNote=document.getElementById('projectsSampleNote');
+    if(sampleNote)sampleNote.hidden=!projects.length||projects.some(p=>p.is_sample)||hostedWorkspace()||document.documentElement.dataset.demo==='true';
     document.querySelectorAll('[data-add-sample]').forEach(button=>button.onclick=()=>void addSampleProject(button));
     filterProjects();
     renderProjectContext();
