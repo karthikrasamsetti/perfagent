@@ -11,13 +11,13 @@
 | Persistence | SQLAlchemy 2, Alembic, SQLite for local use, and PostgreSQL through psycopg. LangGraph uses a SQLite or PostgreSQL checkpoint backend for conversation state. |
 | Planning and reporting | OpenAI or Anthropic through the server-side provider adapter, Instructor for structured responses, and LangGraph for conversation state and routing. |
 | Execution | k6 for the integrated verification and live-run workflow. Python and Jinja2 render scripts. The project also has generators for Locust, JMeter, and Gatling. |
-| Observability and QA | structlog, Prometheus metrics, pytest, Vitest, and a headless Chromium smoke harness with fixture APIs. |
+| Observability and QA | structlog, Prometheus metrics, pytest, Vitest, and a headless Chrome or Edge browser-check harness with fixture APIs. |
 
 ## AI roles
 
 | Role | What it helps with | Implementation |
 |---|---|---|
-| Conversation assistant | Collects missing details and prepares a draft from a conversation. | [LangGraph conversation workflow](../../src/perfagent/chat/graph.py) |
+| Conversation assistant (Beta) | Collects missing details and prepares a draft from a conversation. | [LangGraph conversation workflow](../../src/perfagent/chat/graph.py) |
 | Test planner | Suggests journeys, traffic weights, and checks. Application code restores explicit inputs and applies the selected workload rules. | [Planner](../../src/perfagent/planner/planner.py) |
 | Request data and check suggestions | Suggests value sources for a body or response assertions from a supplied sample, for the user to review. | [Dynamic data suggestions](../../src/perfagent/dynamize.py), [check suggestions](../../src/perfagent/check_suggest.py) |
 | Report narrator | Explains computed results and can fall back to a rule-based summary when a provider is unavailable. | [Report narrator](../../src/perfagent/analyzer/narrator.py) |
@@ -110,6 +110,124 @@ flowchart LR
     REPORT -.-> LLM
 ```
 
+
+### System at a glance
+
+Everything PerfAgent decides is computed by code. AI only drafts and explains, through one guarded provider that redacts secrets first.
+
+```mermaid
+flowchart TB
+  subgraph Browser["Browser"]
+    SPA["React workspace<br/>frontend/ built into web/spa"]
+  end
+  subgraph Server["PerfAgent server (FastAPI)"]
+    MW["Access and organization middleware<br/>api/access.py, tenancy.py, project_access.py"]
+    ROUTES["API routes<br/>api/*.py"]
+    PLAN["Planner and Describe<br/>planner/, describe/, importers/"]
+    GUARD["Guardrails<br/>guardrails/ (redact in, scrub out)"]
+    GEN["Script renderer<br/>generator/ (k6, Locust, JMeter, Gatling)"]
+    RUN["Runner<br/>runner/k6_runner.py"]
+    AGG["Aggregation and verdict<br/>stats/, analyzer/"]
+    GIT["Git export and push<br/>gitexport/, api/git_push_access.py"]
+  end
+  subgraph Stores["Storage"]
+    DB[("SQLite or PostgreSQL<br/>plans, scripts, runs, reports, audit")]
+    CHAT[("Conversation checkpoints")]
+  end
+  subgraph Outside["Outside services"]
+    AI["OpenAI or Anthropic"]
+    K6["k6 process"]
+    SITE["Your site or the practice shop"]
+    HOST["Git host and CI<br/>GitHub, Azure DevOps, GitLab, Jenkins"]
+    PROM["Prometheus and Grafana"]
+  end
+  SPA -->|"JSON over HTTP"| MW --> ROUTES
+  ROUTES --> PLAN --> GUARD --> AI
+  ROUTES --> GEN --> RUN --> K6 -->|"load"| SITE
+  K6 -->|"metrics stream"| AGG --> DB
+  ROUTES <--> DB
+  PLAN <--> CHAT
+  ROUTES --> GIT --> HOST
+  HOST -->|"pipeline results"| ROUTES
+  AGG -.->|"service metrics"| PROM
+```
+
+### One test, end to end
+
+```mermaid
+sequenceDiagram
+  actor You
+  participant UI as Workspace
+  participant API as API
+  participant AI as Guarded AI
+  participant K6 as k6
+  participant Site as Target site
+  You->>UI: Describe (notes, URL, cURL or a file)
+  UI->>API: Draft a plan
+  API->>AI: Redacted prompt
+  AI-->>API: Draft LoadModel
+  API->>API: Code fixes target, load shape, thresholds, real bodies
+  API-->>UI: Plan, grounding score, what was redacted
+  You->>UI: Review, change, Approve
+  UI->>API: Approve
+  API->>API: Render script, freeze inputs (workload version)
+  You->>UI: Verify: Check everything
+  UI->>API: Readiness, syntax (k6 inspect), one request per journey
+  API->>Site: One request per journey (no load)
+  You->>UI: Start load test
+  API->>K6: Run the frozen script
+  K6->>Site: Planned load
+  K6-->>API: Live metrics
+  API->>API: Aggregate, verdict (fail-closed), compare with baseline
+  API-->>UI: Report, answer first
+  API->>AI: Optional narrative of computed results
+```
+
+### How organizations are kept apart
+
+```mermaid
+flowchart LR
+  REQ["Request"] --> CTX["OrganizationContext<br/>sets the current org"]
+  CTX --> ORM["Session hooks<br/>filter every select, update, delete<br/>stamp org_id on inserts"]
+  ORM --> RLS["PostgreSQL row-level security<br/>(second wall)"]
+  RLS --> ROWS[("Only this organization's rows")]
+```
+
+Every customer table carries `org_id` (`TenantMixin`). A generated test calls every documented route as another organization and fails if anything leaks.
+
+### Verify: the readiness checklist
+
+```mermaid
+flowchart TB
+  START["Open Verify"] --> READY["GET /api/scripts/{id}/readiness<br/>engine, target, data, version,<br/>journeys, latest smoke for this version"]
+  READY --> LIST["Checklist rows:<br/>Load engine, Target, Test data,<br/>Script syntax, Each journey works,<br/>Smoke test (optional)"]
+  ALL["Check everything"] --> R1["Readiness"] --> R2["Check syntax<br/>(k6 inspect)"] --> R3["Verify test<br/>(one request per journey)"]
+  R3 --> LIST
+  LIST -->|"every required row Ready"| GO["Ready to load<br/>Start load test enabled"]
+```
+
+Check everything never starts a load run. Results are remembered per script version, so a reload keeps them.
+
+### Git push access
+
+```mermaid
+flowchart TB
+  SAVE["Save to Git"] --> Q{"Push access saved<br/>for this project?"}
+  Q -->|"Saved token"| TOKEN["Use the encrypted token<br/>(only for that repository)"]
+  Q -->|"This computer's sign-in<br/>(local mode only)"| MACHINE["git push with your<br/>credential helper or SSH key"]
+  Q -->|"Neither"| ASK["Ask for a one-time token"]
+  TOKEN --> PUSH["Push the framework"]
+  MACHINE --> PUSH
+  ASK --> PUSH
+```
+
+Access is checked with a dry-run push, which changes nothing. Git never waits for input (`stdin` closed, SSH in batch mode), and a hosted PerfAgent never uses the server's own sign-in.
+
+### Sample project
+
+`POST /api/sample-project` adds the sample once per organization: it freezes the sample plan's script, writes that workload version into four recorded reports (`sample_project/runs/`), gives every row a new id and marks the runs `execution.sample`. Sample runs are not counted in usage. Re-record the fixtures with `scripts/record_sample_runs.py` (temporary database only).
+
+
 The UI also supports importing existing k6 scripts and recovering saved reports after a server restart.
 Local and managed access have different deployment requirements. In managed mode the landing page, sample demo, sign-in entry, and invitation guidance at `/`, `/demo`, `/sign-in`, and `/sign-up` can be served publicly with their static bundles. The access gateway must allow those read routes and intercept `/workspace` and other protected routes. Configure the gateway to require MFA and assert the stable subject of an invited member. The sign-in entry directs visitors to the workspace so the gateway can start its login flow. Organization account creation, invitation delivery, and sign-out are handled by the gateway or identity provider.
 
@@ -188,7 +306,14 @@ and API activation.
 | `db/connection.py` · `db/migrate.py` · `db/migrations/` | Database URL handling (SQLite / Postgres), write-time safety, and Alembic migrations applied on start-up. |
 | `db/models.py` | SQLAlchemy models: plans, scripts, data files, run results (+ saved reports & logs), audit, SLA profiles, traces, integration settings, chat sessions. |
 | `api/app.py` + `api/*_routes.py` | FastAPI app: REST API + serves the UI; export / git-import / integration / jenkins / chat routes. |
-| `web/index.html` | The guided wizard UI (conversation + quick + manual modes, report dashboard, git/Jenkins panels, single file). |
+| `frontend/` → `web/spa/` | The React workspace (TypeScript, Vite). `npm --prefix frontend run build` writes the production build to `web/spa/`, which FastAPI serves. |
+| `web/index.html` | Legacy single-file UI, served only at `/legacy` as a fallback. |
+| `tenancy.py` · `api/access.py` · `api/project_access.py` | Current organization per request, local or managed access, project grants and the managed allowlist. |
+| `api/organizations.py` · `api/org_limits.py` | Members, invitations (one waiting invitation per address), usage and limits, organization deletion. |
+| `api/git_push_access.py` | Saved push access per project: encrypted token or this computer's Git sign-in, checked with a dry-run push. |
+| `sample_project/` · `api/sample_routes.py` | The sample project's recorded runs and the routes that add it and check the practice shop. |
+| `practice_api/` | The practice shop (sign-in, products, carts, orders) to test against safely on port 8010. |
+| `describe/` · `explorer.py` · `transactions.py` | Describe from notes, trying requests on your site, and finding the main transactions. |
 | `sample_target/app.py` | A mock website to test against safely. |
 
 **Tests** cover the schema, generators (incl. realistic + Postman syntax), planner & profiles

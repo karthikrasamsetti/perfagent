@@ -105,7 +105,7 @@ Owners can download everything their organization owns as JSON (`GET /api/organi
 
 In hosted mode, load only goes to sites the organization has proven it controls. An admin or owner adds a site's HTTPS address under **Organization settings → Sites you may test** (`POST /api/organization/targets`) and receives a one-time line such as `perfagent-verification=…`. They publish it at `https://<site>/.well-known/perfagent-verification.txt`, then choose **Verify** (`POST /api/organization/targets/{id}/verify`). PerfAgent fetches that one file over HTTPS, without following redirects, reading at most 4 KB, and only when every address the site resolves to is public. Private, loopback, link-local and other internal addresses are refused, so verification cannot be used to probe internal networks. Members and viewers see the list but not the token. Removing a site (`DELETE /api/organization/targets/{id}`) stops further hosted load to it.
 
-Hosted readiness (`GET /api/scripts/{id}/readiness`) accepts a target when it is a verified site of the current organization or listed for the project in `PERFAGENT_MANAGED_TARGET_ORIGINS`. It also shows an **Organization limits** check against the owner's limits. Hosted execution itself still waits for the isolated Linux runner; until then these checks show what would be admitted.
+Verify's readiness checklist reads `GET /api/scripts/{id}/readiness` (load engine, target, test data, journeys, last Verify test and smoke run). Hosted readiness accepts a target when it is a verified site of the current organization or listed for the project in `PERFAGENT_MANAGED_TARGET_ORIGINS`. It also shows an **Organization limits** check against the owner's limits. Hosted execution itself still waits for the isolated Linux runner; until then these checks show what would be admitted.
 
 ### Defence in depth
 
@@ -121,6 +121,7 @@ endpoint is documented — what it does, what it returns — and sorted into gro
 | Group | What is in it |
 |---|---|
 | Conversation | The multi-turn planning chat |
+| Projects | Projects, the sample project (`GET /api/sample-project`, `POST /api/projects/{project_id}/describe/sample`) and Git push access |
 | Planning | Draft a plan, import endpoints, saved plans, load shape, suggested checks |
 | Request data | Data file upload, field sources, request preview |
 | Scripts | Generate, upload, download, validate, pre-flight |
@@ -139,7 +140,7 @@ Each endpoint also carries an **access level**, published in the OpenAPI file as
 | `read` | Only reads stored data. |
 | `write` | Creates or changes stored data. |
 | `run` | Sends real requests or load to the system under test. |
-| `integrate` | Talks to Git or Jenkins with credentials supplied in the call. |
+| `integrate` | Talks to Git or Jenkins with credentials supplied in the call or saved for the project. |
 
 The agent does not enforce these itself — sign-in and permissions belong to the hub that
 hosts it — but a gateway or a role system can read them to decide who may call what.
