@@ -39,6 +39,8 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 - **Frontend dependencies updated:** Vite 8.4, Vitest 5.1.2.
 
 ### Fixed
+- **Past Review, found by a real run:** Ask PerfAgent can change the load ("5 requests per second for 30 seconds") without the AI failing, and lists the change in words; the Review sentence updates after Accept; clicking the load in the sentence opens its editor; the smoke test reaches the last step of long journeys; Start locally is the focused choice in the run dialog; the Report no longer says a rate requirement failed when k6 and the traffic panel say it was met.
+- **Try them on my site** opens its own panel instead of the full request editor.
 - **Describe, found by using it on the practice shop:**
   - Notes like "pages should load under 1 second" no longer make a 1-second test that Review refused. Describe also catches a too-short test before Review, and the error says to change it under Traffic.
   - "50 people", "customers", "visitors" and "shoppers" are read as users. When notes give people but no rate, the traffic line says the requests per second is an assumption.

@@ -3,7 +3,7 @@
  * and Ask PerfAgent. "Summary | Full plan" switches to the full editor and is remembered in this
  * browser. Plans built by the single-request form keep their own summary (GuidedPostReview).
  * The summary reuses the .guided-review[data-compact] rule that hides the full editor. */
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Icon } from '../Icon'
 import { selectStep, useReviewState } from '../../workspace/planStore'
 import { criterionStatus, type Finding, type Plan } from '../../workspace/reviewModel'
@@ -76,7 +76,8 @@ function host(url?: string) { try { return url ? new URL(url).host : '' } catch 
 export function PlanSummary() {
   const { plan, findings, blocking, catalog } = useReviewState()
   const [full, setFull] = useState(alwaysFull)
-  const sentence = useMemo(() => plan ? planSentence(plan) : null, [plan])
+  // Not memoised: the controller edits the plan in place, so the object reference can stay the same.
+  const sentence = plan ? planSentence(plan) : null
   if (!plan || plan.guided_post_bindings != null || !sentence) return null
   const compact = !full
   function show(value: boolean) {
@@ -124,7 +125,13 @@ export function PlanSummary() {
       <div className="plan-summary-bench" data-verdict={verdict}>
         <Bench parts={sentence.parts} shape={sentence.shape} target={sentence.tag} onPart={part => {
           show(true)
-          setTimeout(() => document.getElementById(SECTION[part])?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 0)
+          setTimeout(() => {
+            // Open the section's editor too: clicking "50 requests/s" means "change the load".
+            const heading = document.getElementById(SECTION[part])
+            const editor = part === 'requests' ? null : heading?.closest('section')?.querySelector<HTMLDetailsElement>('details.review-editor')
+            if (editor) editor.open = true
+            heading?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+          }, 0)
         }} />
       </div>
       <section className="plan-checklist" aria-labelledby="planChecklistTitle">

@@ -637,3 +637,100 @@ def test_assist_routes_are_registered_for_managed_workspaces():
         assert ("POST", path) in _WORKSPACE_ROUTES
     assert _PROJECT_ROUTES[("POST", "/api/plan/{plan_id}/refine")] == ("plan_id", "editor")
     assert _PROJECT_ROUTES[("POST", "/api/scripts/{script_id}/extract-plan")] == ("script_id", "editor")
+
+
+# ------------------------------------------------------------------ plain load changes (no AI)
+
+
+def _rate_plan(rate=50, seconds=300) -> LoadModel:
+    from perfagent.contracts.load_model import ExecutorOptions, RateStage
+
+    ramp = seconds // 5
+    return plan(
+        load_profile=LoadProfile(
+            stages=[Stage(duration_seconds=seconds, target_users=rate)],
+            target_request_rate=rate,
+            pre_allocated_vus=rate,
+            executor_options=ExecutorOptions(
+                executor="ramping-arrival-rate",
+                rate_stages=[
+                    RateStage(duration_seconds=ramp, target_rate=rate),
+                    RateStage(duration_seconds=seconds - 2 * ramp, target_rate=rate),
+                    RateStage(duration_seconds=ramp, target_rate=0),
+                ],
+            ),
+        ),
+        success_criteria=[{"text": "Sustains 50 req/s", "links": ["traffic"]}],
+    )
+
+
+def test_a_plain_rate_change_is_made_by_code():
+    from perfagent.planner.refine import load_change
+
+    model, explanation = load_change(_rate_plan(), "Run at 5 requests per second for 30 seconds.")
+    profile = model.load_profile
+    assert profile.target_request_rate == 5 and profile.total_seconds == 30
+    assert [(s.duration_seconds, s.target_rate) for s in profile.executor_options.rate_stages] == [
+        (6, 5),
+        (18, 5),
+        (6, 0),
+    ]
+    assert model.success_criteria[0].text == "Sustains 5 req/s"
+    assert explanation.startswith("Changed the load to 5 requests per second for 30 s")
+    assert model.scenarios == _rate_plan().scenarios and model.thresholds == _rate_plan().thresholds
+    assert labels(_rate_plan(), model) == [
+        "Load: length changed from 5 min to 30 s",
+        "Load: requests per second changed from 50 to 5",
+        "Load: shape changed from ramp to 50/s over 60 s, hold 50/s for 3 min, ramp down over 60 s"
+        " to ramp to 5/s over 6 s, hold 5/s for 18 s, ramp down over 6 s",
+    ]
+
+    only_length = load_change(_rate_plan(), "make it 2 minutes")[0].load_profile
+    assert only_length.target_request_rate == 50 and only_length.total_seconds == 120
+    assert load_change(_rate_plan(), "20 rps")[0].load_profile.total_seconds == 300
+
+    with pytest.raises(RefineRejected, match="at least 5 seconds"):
+        load_change(_rate_plan(), "5 requests per second for 2 seconds")
+
+
+def test_a_plain_user_change_keeps_the_ramp_shape():
+    from perfagent.planner.refine import load_change
+
+    base = plan(
+        load_profile=LoadProfile(
+            stages=[
+                Stage(duration_seconds=60, target_users=10),
+                Stage(duration_seconds=240, target_users=10),
+                Stage(duration_seconds=60, target_users=0),
+            ]
+        )
+    )
+    model, explanation = load_change(base, "20 users for 6 minutes")
+    assert [(s.duration_seconds, s.target_users) for s in model.load_profile.stages] == [(60, 20), (240, 20), (60, 0)]
+    assert "up to 20 virtual users for 6 min" in explanation
+
+
+def test_anything_more_than_load_goes_to_the_ai():
+    from perfagent.planner.refine import load_change
+
+    for instruction in (
+        "add think time",
+        "5 requests per second and add a check on the order id",
+        "remove step 3 and run for 30 seconds",
+        "keep it as is",
+    ):
+        assert load_change(_rate_plan(), instruction) is None, instruction
+    # Users on a requests-per-second test is a different kind of test: the AI explains it.
+    assert load_change(_rate_plan(), "50 users") is None
+
+
+def test_refine_route_changes_load_without_the_ai(api):
+    plan_id = _saved_plan(api)
+    before = api.get(f"/api/plans/{plan_id}").json()["load_model"]
+    api.state["provider"] = None  # works with no AI set up
+    body = api.post(f"/api/plan/{plan_id}/refine", json={"instruction": "20 users for 2 minutes"})
+    assert body.status_code == 200, body.text
+    data = body.json()
+    assert data["proposed"]["load_profile"]["stages"][-1]["target_users"] >= 0
+    assert data["provider"] == "" and data["changes"] and data["explanation"].startswith("Changed the load")
+    assert api.get(f"/api/plans/{plan_id}").json()["load_model"] == before  # nothing saved

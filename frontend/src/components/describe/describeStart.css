@@ -363,3 +363,11 @@ table.must-pass td.muted { color: var(--muted, var(--pa-muted)); font-style: ita
 /* Try worked: one quiet line on the Requests card. */
 .ds-try-note { margin: 8px 0 0; padding: 8px 12px; border-left: 3px solid var(--pa-pass); background: var(--pa-surface-2); border-radius: 0 8px 8px 0; font-size: 14px; color: var(--pa-ink); }
 .ds-traffic .ds-assumed { display: block; margin-top: 4px; color: var(--pa-caution-text); font-size: 13px; }
+
+/* Try them on my site: its own panel under the Requests card, not inside the request editor. */
+.ds-try { margin-top: 12px; }
+.ds-try-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 8px; }
+.ds-try-head h5 { margin: 0; font: 600 15px var(--pa-font-sans); }
+.ds-try-head .hint { margin: 2px 0 0; }
+.ds-try .explore-panel { border: 0; padding: 0; margin: 0; background: transparent; box-shadow: none; }
+.ds-try-edit { margin: 12px 0 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

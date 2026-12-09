@@ -73,7 +73,7 @@ function Record({ record, index }: { record: ExploreRecord; index: number }) {
 type Input = { target: string; endpoints: unknown[] }
 /** Explore the requests once each. Without props it reads the older Describe form; the new
  * Describe page passes its own requests and drafts through its own handlers. */
-export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions, account: given, accountColumns, accountFile, siteKind, allowWrites, onResult, useJourney }: {
+export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions, account: given, accountColumns, accountFile, siteKind, allowWrites, onResult, useJourney, bare }: {
   input?: () => Input, onUseJourney?: (journey: unknown) => Promise<string>,
   /** The journey button's words when it keeps the steps on the page instead of opening Review. */
   useJourney?: { label: string, busy: string, hint: string },
@@ -84,6 +84,8 @@ export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions
   accountColumns?: string[],
   /** The attached test-data file: Try signs in with its first row when no account is typed. */
   accountFile?: { id: string, name: string },
+  /** Inside a panel that already has its own title: drop the heading and intro. */
+  bare?: boolean,
   /** Starting choices from the project (its environment) and the journey (writes it needs). */
   siteKind?: SiteKind, allowWrites?: boolean,
   onResult?: (result: Exploration) => void,
@@ -136,11 +138,11 @@ export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions
   const failed = result?.failed.length ?? 0
   const skipped = result?.not_tried.length ?? 0
   return (
-    <section className="explore-panel" id="explorePanel" aria-labelledby="exploreTitle">
-      <header>
+    <section className="explore-panel" id="explorePanel" aria-labelledby={bare ? undefined : "exploreTitle"}>
+      {!bare && <header>
         <h4 id="exploreTitle">Let PerfAgent try these requests</h4>
         <p className="hint">PerfAgent sends each request once, reads the reply, fixes what it can (sign-in, a missing header, the order requests must run in) and keeps returned IDs for later requests. Nothing is sent until you choose Try.</p>
-      </header>
+      </header>}
       <div className="explore-controls">
         <fieldset className="explore-site">
           <legend>What kind of site is this?</legend>

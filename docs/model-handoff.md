@@ -160,7 +160,19 @@ Describe tested by real use (2026-12-09), on a scratch server against the practi
   - `header_before_capture` is no longer raised for the login step itself (server and page).
   - The explorer's journey is now named "Main journey".
   - A saved new project opens `/projects/<id>/tests`.
-- **Still open:** Try's request editor is heavy for a first-time user (six editable rows before the Try options).
+- **Done since (2026-12-09, `feat/describe-try-run`):** Try them on my site opens in its own panel (`.ds-try`, ExplorePanel `bare`), not inside the six-row request editor; "Change requests" opens the editor when needed.
+
+Past Review by real use (2026-12-09, same branch). Same test: Ask PerfAgent to lower the load → Approve → Verify (readiness, Verify test, smoke) → a 30 s run at 5 req/s on the practice shop → Report.
+- **Fixed:**
+  - Clicking a value in the Review sentence ("50 requests/s", "5 min", the target) now opens that section's editor as well as scrolling to it.
+  - Ask PerfAgent failed (502) on "Run at 5 requests per second for 30 seconds": the AI's load shapes failed validation three times. `planner/refine.load_change` now makes plain load changes in code (rate, users, length; no AI call, works without AI set up). Anything else in the instruction still goes to the AI. A rate test under 5 s is refused with a plain message.
+  - The change list showed raw dicts for executor settings. `planner/diff.py` now says "Load: length changed from 5 min to 30 s" and "Load: shape changed from ramp to 50/s over 60 s, hold … to …".
+  - The Review sentence stayed on the old load after Accept changes (memo on a plan edited in place). It is no longer memoised.
+  - The smoke test stopped at 10 s with `gracefulStop: 0`, so a 6-step journey with think time never reached checkout (5 requests, no POST /orders). Smoke now lets the journey finish (steps × (5 s + max think time), 10–120 s).
+  - The Start dialog put "Connect an external runner" first, and it had keyboard focus. Start locally is now first and focused; the runner link is a hint under the buttons.
+  - The Report said "1 of 3 requirements not met" (Sustains 5 req/s: 3.94) while the traffic panel and the k6 threshold called it met within the in-flight allowance. The traffic requirement now uses the same allowance (`delivery.target_met`) and says so in its limit.
+- **Observed, not changed:** a 30 s test with ~12 s journeys only meets the rate within the allowance (7 of 18 hold seconds). Short rate tests with long journeys are inherently uneven; a pre-run hint could suggest a longer test.
+- **Checks:** 474 browser checks, 102 frontend tests and 1082 backend tests pass.
 
 Describe phase 2 (2026-12-08, `feat/describe-try`): **Try them on my site** in Quick start starts with the test account from the account card, the project's kind of site (`siteKindFor` on the project environment) and writes allowed when the journey creates data; requests that worked are marked *Confirmed* (`confirmedSteps`). Quick start state is saved with the test (`PUT /api/projects/{id}/drafts/quick?plan_id=`, key `quick:<plan_id>`) as well as in the browser; a saved test reopens on Quick start from that copy, or rebuilt from its plan by `stateFromPlan` (tests with GraphQL, uploads or no purpose open on Manual). Back from Review returns to the form the tester used. Known gap: re-drafting a reopened test with the same name gets a 409 because `/api/plan` always creates a new test (Manual has the same gap). 450 browser checks, 96 frontend tests and 1040 backend tests pass.
 

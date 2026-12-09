@@ -148,6 +148,31 @@ def _stages_text(profile) -> str:
     return f"peak {profile.peak_users} users over {profile.total_seconds}s"
 
 
+def _seconds(n: int) -> str:
+    return f"{n // 60} min" if n >= 120 and n % 60 == 0 else f"{n} s"
+
+
+def _shape_text(options) -> str:
+    """Executor settings in words, not a dict."""
+    if options is None:
+        return "default"
+    if options.executor == "ramping-arrival-rate" and options.rate_stages:
+        parts, rate = [], options.start_rate
+        for stage in options.rate_stages:
+            length = _seconds(stage.duration_seconds)
+            if stage.target_rate == rate:
+                parts.append(f"hold {rate}/s for {length}")
+            elif stage.target_rate == 0:
+                parts.append(f"ramp down over {length}")
+            else:
+                parts.append(f"ramp to {stage.target_rate}/s over {length}")
+            rate = stage.target_rate
+        return ", ".join(parts)
+    if options.iterations is not None:
+        return f"{options.executor}, {options.iterations} iterations"
+    return options.executor
+
+
 def _diff_profile(d: _Diff, before: LoadModel, after: LoadModel) -> None:
     old, new = before.load_profile, after.load_profile
     if old == new:
@@ -156,7 +181,14 @@ def _diff_profile(d: _Diff, before: LoadModel, after: LoadModel) -> None:
         a, b = getattr(old, field), getattr(new, field)
         if a == b:
             continue
-        if field == "stages":
+        if field == "stages" and (old.target_request_rate or new.target_request_rate):
+            # Stages only hold the length and VU allocation on a requests-per-second test.
+            if old.total_seconds == new.total_seconds:
+                continue
+            text = f"Load: length changed from {_seconds(old.total_seconds)} to {_seconds(new.total_seconds)}"
+        elif field == "executor_options":
+            text = f"Load: shape changed from {_shape_text(a)} to {_shape_text(b)}"
+        elif field == "stages":
             text = (
                 f"Load: stages changed ({_stages_text(old)} → {_stages_text(new)})"
                 if (old.peak_users, old.total_seconds) != (new.peak_users, new.total_seconds)

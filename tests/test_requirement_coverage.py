@@ -251,3 +251,21 @@ def test_headline_leads_with_requirements_and_states_the_question():
     # A stopped run keeps the partial-results headline; requirements never read as met.
     evidence = report_evidence({"execution": execution, "snapshot": snapshot, "verdict": verdict, "status": "stopped"})
     assert evidence["stakeholder_summary"]["headline"].startswith("Run stopped")
+
+
+def test_traffic_requirement_uses_the_same_allowance_as_k6_and_the_traffic_panel():
+    model = _drafted(["Checkout must return an order ID at 125 req/s"])
+    execution = _execution(model)
+    short = {"rates": [{"unit": "req/s", "target": 125, "achieved": 120.0}]}
+    (row,) = [
+        r
+        for r in requirement_results(execution, [], "finished", {}, {**short, "target_met": True})
+        if r["ref"] == "traffic"
+    ]
+    assert row["result"] == "Met" and "in flight" in row["limit"]
+    (row,) = [
+        r
+        for r in requirement_results(execution, [], "finished", {}, {**short, "target_met": False})
+        if r["ref"] == "traffic"
+    ]
+    assert row["result"] == "Breached" and row["limit"] == ">= 125 req/s"

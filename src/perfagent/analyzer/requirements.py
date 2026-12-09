@@ -165,9 +165,15 @@ def _traffic_result(rule, delivery, status):
         result = MISSING
     else:
         result = MET if achieved >= rule["target"] else BREACHED
+        # Journeys in flight at the edges of the hold are allowed for, as in the k6 threshold
+        # and the traffic delivery panel, so the report never says both "met" and "not met".
+        if result == BREACHED and (delivery or {}).get("target_met") is True:
+            result = MET
+    allowed = result == MET and isinstance(achieved, (int, float)) and achieved < rule["target"]
     return {
         "scope": "Whole test",
-        "limit": f">= {rule['target']:g} req/s",
+        "limit": f">= {rule['target']:g} req/s"
+        + (" (allowing journeys in flight at the hold edges)" if allowed else ""),
         "measured": f"{achieved:.4g} req/s" if isinstance(achieved, (int, float)) else "Unavailable",
         "result": result,
     }
