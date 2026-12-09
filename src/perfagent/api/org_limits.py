@@ -124,8 +124,20 @@ def usage(request: Request) -> dict:
                 AuditRow.created_at >= start
             )
         ).one()
-        projects = session.scalar(select(func.count()).select_from(ProjectRow)) or 0
-        tests = session.scalar(select(func.count()).select_from(PlanRow).where(PlanRow.project_id.is_not(None))) or 0
+        # The sample project is not the organization's own work, so it is left out like its runs.
+        sample_projects = select(PlanRow.project_id).where(PlanRow.id.in_(sample_plan_ids()))
+        projects = (
+            session.scalar(select(func.count()).select_from(ProjectRow).where(ProjectRow.id.not_in(sample_projects)))
+            or 0
+        )
+        tests = (
+            session.scalar(
+                select(func.count())
+                .select_from(PlanRow)
+                .where(PlanRow.project_id.is_not(None), PlanRow.id.not_in(sample_plan_ids()))
+            )
+            or 0
+        )
     with unscoped(), get_session() as session:
         org = session.get(OrganizationRow, current["org_id"])
         members = (

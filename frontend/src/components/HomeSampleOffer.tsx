@@ -12,7 +12,9 @@ export function HomeSampleOffer() {
   useEffect(() => {
     let dismissed = false
     try { dismissed = localStorage.getItem(DISMISSED) === 'dismissed' } catch { /* private window */ }
-    if (dismissed) return
+    // Hosted workspaces cannot add the sample (it targets the local practice shop).
+    const hosted = document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') === 'managed'
+    if (dismissed || hosted) return
     const controller = new AbortController()
     requestJson<{ projects: unknown[] }>('/api/projects', { signal: controller.signal })
       .then(result => setShow((result.projects || []).length === 0))

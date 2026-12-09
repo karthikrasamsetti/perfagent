@@ -127,6 +127,7 @@ def test_sample_runs_are_not_the_organizations_usage(client):
     usage = client.get("/api/organization/usage")
     assert usage.status_code == 200, usage.text
     assert usage.json()["usage"]["runs"] == 0 and usage.json()["usage"]["requests"] == 0
+    assert usage.json()["usage"]["projects"] == 1 and usage.json()["usage"]["tests"] == 0  # "Mine" only
 
 
 def test_saving_the_project_form_keeps_it_a_sample(client):
