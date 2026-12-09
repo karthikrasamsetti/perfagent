@@ -120,6 +120,12 @@ def _e(tag, summary, description, access="read", uses_ai=False, returns="Success
 
 
 ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
+    ("POST", "/api/runs/{result_id}/ask"): _e(
+        "Reports & history",
+        "Ask about this run",
+        "Answer a plain question about one saved run (pass rules, speed, errors, load, the previous run) from its report. With AI, an answer that quotes a number not in the run is replaced by the report's own answer. Nothing is saved.",
+        "read",
+    ),
     ("POST", "/api/runs/{result_id}/next-experiment"): _e(
         "Reports & history",
         "Create the suggested follow-up test",

@@ -525,6 +525,28 @@ def get_saved_report(result_id: str) -> dict:
             raise HTTPException(status_code=500, detail="corrupt saved report") from e
 
 
+class AskRunBody(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+
+
+@app.post("/api/runs/{result_id}/ask", **doc("POST", "/api/runs/{result_id}/ask"))
+def ask_about_run(result_id: str, body: AskRunBody) -> dict:
+    """Answer a plain question about one saved run from its report. Nothing is saved."""
+    from perfagent.analyzer.ask import answer_question
+    from perfagent.api.assist_routes import _optional_provider
+
+    report = get_saved_report(result_id)
+    provider = _optional_provider()
+    tracing.set_step("ask_about_run")
+    try:
+        result = answer_question(report, body.question, provider)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    if result["source"] == "ai":
+        result["usage"] = _usage_summary(provider)
+    return result
+
+
 @app.post("/api/runs/{result_id}/next-experiment", **doc("POST", "/api/runs/{result_id}/next-experiment"))
 def create_next_experiment(result_id: str) -> dict:
     """Create the report's proposed follow-up as a new draft test to review and approve."""

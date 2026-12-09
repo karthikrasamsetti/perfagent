@@ -7,7 +7,7 @@ import { RunLink } from '../components/RunLink'
 import { ReleaseContext } from '../components/ReleaseContext'
 import { Icon } from '../components/Icon'
 import type { CSSProperties } from 'react'
-import { actions, applyDescribePreset, checkEverything, closeGitDialog, gitDialogClosed, openGitDialog, refreshGitDialog, createNextExperiment, applyTestIntent, assistScript, clearTestIntent, applyTrafficRate, chooseProjectRunner, downloadReportJson, openClientSummary, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, setMode, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
+import { actions, applyDescribePreset, checkEverything, closeGitDialog, gitDialogClosed, openGitDialog, refreshGitDialog, createNextExperiment, currentReportId, applyTestIntent, assistScript, clearTestIntent, applyTrafficRate, chooseProjectRunner, downloadReportJson, openClientSummary, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, setMode, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
 import { initializeDisabled } from '../components/initializeDisabled'
 
 import { TrafficImport } from '../components/TrafficImport'
@@ -19,6 +19,7 @@ import { ApprovalSummary } from "../components/review/ApprovalSummary"
 import { PlanAssistant } from "../components/review/PlanAssistant"
 import { ApprovalBlocked, ReviewFindings, ReviewJourneys } from '../components/review/ReviewJourneys'
 import { SignInHelper } from '../components/review/SignInHelper'
+import { AskAboutRun } from '../components/AskAboutRun'
 
 export function TestWorkspacePage() {
 const guidedAvailable = document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed'
@@ -1315,6 +1316,7 @@ return <>
     <p id="nextExperimentStatus" className="hint" role="status" />
   </div>
 </section>
+<AskAboutRun reportId={currentReportId} />
 <div className="kpi-grid" id="kpiGrid" aria-label="Run measurements">
   {[
     ['kRequests', 'Requests'], ['kErr', 'Error rate'], ['kRps', 'Throughput'],

@@ -2975,6 +2975,7 @@ function renderReport(j){
   renderReleaseReport(j);
   renderReportDetails(j);
   renderReportEvidenceSummary(j);
+  window.dispatchEvent(new CustomEvent('perfagent:report-opened'));
   document.getElementById('rerunBtn').disabled=!reportContext.planId;
   document.getElementById('verifyRerunNotice').hidden=true;
   document.getElementById('rerunNote').textContent=reportContext.scriptId?'Opens Verify with the saved script so you can label the next run.':reportContext.planId?'Older report: opens the saved plan for review before running.':'This report has no saved plan to rerun.';
@@ -3262,6 +3263,8 @@ function renderNextExperiment(proposal){
   button.hidden=!loads.length||document.documentElement.dataset.demo==='true';
   document.getElementById('nextExperimentStatus').textContent='';
 }
+export function currentReportId(){return reportContext?.savedId||null;}
+
 export async function createNextExperiment(){
   const id=reportContext?.savedId;
   const status=document.getElementById('nextExperimentStatus');

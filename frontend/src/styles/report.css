@@ -89,3 +89,18 @@
 .report-result .next-experiment p { margin: 0; color: var(--pa-muted); max-width: 70ch; }
 .report-result .next-experiment .next-experiment-steps { margin-top: 8px; color: var(--pa-ink); font-size: 14px; }
 .report-result .next-experiment-actions { display: grid; gap: 8px; justify-items: end; }
+
+/* ---------- Ask about this run ---------- */
+.report-result .ask-run { display: grid; gap: 12px; padding: 20px var(--report-inset, 32px); border-bottom: 1px solid var(--pa-rule); }
+.report-result .ask-run-head h2 { margin: 0; font: 600 17px/1.3 var(--pa-font-sans); color: var(--pa-ink); }
+.report-result .ask-run-head .hint { margin: 2px 0 0; }
+.report-result .ask-run-form { display: flex; gap: 8px; max-width: 720px; }
+.report-result .ask-run-form input { flex: 1; min-width: 0; }
+.report-result .ask-run-suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
+.report-result .ask-run-error { margin: 0; color: var(--red); }
+.report-result .ask-run-answers { display: grid; gap: 10px; max-width: 78ch; }
+.report-result .ask-run-answer { padding: 12px 14px; border: 1px solid var(--pa-rule); border-radius: 10px; background: var(--pa-surface-2);
+  box-shadow: 0 1px 2px rgb(16 24 40 / 6%); }
+.report-result .ask-run-answer p { margin: 0; color: var(--pa-ink); line-height: 1.5; }
+.report-result .ask-run-answer .ask-run-question { font-weight: 600; margin-bottom: 4px; }
+.report-result .ask-run-answer .ask-run-source { margin-top: 6px; color: var(--pa-muted); font-size: 12.5px; }
