@@ -1512,6 +1512,7 @@ async function main(){
  if(spaMode){
    await evaluate("goStep(3);window.scrollTo(0,0)");
    await check('Verify shows one checklist with a state on every row', "['engine','target','data','syntax','journeys','smoke'].every(key=>document.querySelector('.verify-checklist [data-item='+key+']')?.dataset.state)&&document.querySelector('[data-item=smoke]').dataset.required==='false'");
+   await waitFor("document.querySelector('[data-item=journeys]')?.dataset.state==='ready'");
    await check('Verify test results mark the journeys row ready and the pill counts checks', "document.querySelector('[data-item=journeys]').dataset.state==='ready'&&document.querySelector('[data-item=syntax]').dataset.state==='ready'&&/Ready to load|of \\d+ checked/.test(document.getElementById('verifyReadyPill').textContent)");
    await evaluate("window.__verifyOrder=[];const realFetch=window.fetch;window.__realFetch=realFetch;window.fetch=(url,options)=>{const u=String(url);if(/\\/readiness$/.test(u))window.__verifyOrder.push('readiness');else if(/\\/validate$/.test(u))window.__verifyOrder.push('validate');else if(u.endsWith('/api/preflight'))window.__verifyOrder.push('preflight');else if(/\\/run$/.test(u))window.__verifyOrder.push('run');return realFetch(url,options)}");
    await evaluate("document.getElementById('checkAllBtn').disabled=false;document.getElementById('checkAllBtn').click()");await pause(600);
