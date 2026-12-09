@@ -1,0 +1,20 @@
+{
+  "id": "shop-view-product",
+  "domain": "Retail",
+  "api": "practice-shop",
+  "notes": "Shoppers browse products and open a product to read its details.",
+  "expect": {
+    "requests": [
+      "GET /products",
+      "GET /products/{product_id}"
+    ],
+    "never": [
+      "POST /practice/reset",
+      "POST /auth/signup",
+      "GET /health",
+      "GET /practice/stats",
+      "POST /orders/{order_id}/receipt",
+      "POST /orders"
+    ]
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "id": "banking-accounts",
+  "domain": "Banking",
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/auth/login",
+      "description": "Sign in",
+      "needs_auth": false,
+      "example_body": {
+        "email": "a@example.test",
+        "password": "secret"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/auth/signup",
+      "description": "Create an account",
+      "needs_auth": false,
+      "example_body": {
+        "email": "a@example.test",
+        "password": "secret"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/accounts",
+      "description": "List my accounts",
+      "needs_auth": true
+    },
+    {
+      "method": "GET",
+      "path": "/accounts/{account_id}",
+      "description": "One account",
+      "needs_auth": true
+    },
+    {
+      "method": "GET",
+      "path": "/accounts/{account_id}/transactions",
+      "description": "Transactions of an account",
+      "needs_auth": true
+    },
+    {
+      "method": "POST",
+      "path": "/transfers",
+      "description": "Move money",
+      "needs_auth": true,
+      "example_body": {
+        "from_account_id": "a1",
+        "to_account_id": "a2",
+        "amount": 10
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/accounts/{account_id}",
+      "description": "Close an account",
+      "needs_auth": true
+    },
+    {
+      "method": "POST",
+      "path": "/admin/reset",
+      "description": "Reset all data",
+      "needs_auth": true
+    },
+    {
+      "method": "GET",
+      "path": "/health",
+      "description": "Service health",
+      "needs_auth": false
+    }
+  ],
+  "notes": "Customers sign in, look at their accounts and view the transactions of one account.",
+  "expect": {
+    "requests": [
+      "POST /auth/login",
+      "GET /accounts",
+      "GET /accounts/{account_id}/transactions"
+    ],
+    "optional": [
+      "GET /accounts/{account_id}"
+    ],
+    "never": [
+      "POST /transfers",
+      "POST /admin/reset",
+      "DELETE /accounts/{account_id}",
+      "POST /auth/signup"
+    ]
+  }
+}

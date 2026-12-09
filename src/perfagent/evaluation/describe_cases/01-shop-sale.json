@@ -1,0 +1,30 @@
+{
+  "id": "shop-sale",
+  "domain": "Retail",
+  "api": "practice-shop",
+  "notes": "Check the shop holds up during a sale: people browse products, add to cart and order.",
+  "expect": {
+    "requests": [
+      "POST /auth/login",
+      "GET /products",
+      "POST /carts",
+      "POST /carts/{cart_id}/items",
+      "POST /orders"
+    ],
+    "never": [
+      "POST /practice/reset",
+      "POST /auth/signup",
+      "GET /health",
+      "GET /practice/stats",
+      "POST /orders/{order_id}/receipt"
+    ],
+    "values": {
+      "POST /carts/{cart_id}/items": {
+        "product_id": "${product_id}"
+      },
+      "POST /orders": {
+        "cart_id": "${cart_id}"
+      }
+    }
+  }
+}

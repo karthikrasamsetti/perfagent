@@ -1,0 +1,44 @@
+{
+  "id": "vague-performance",
+  "domain": "Generic",
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/auth/login",
+      "description": "Sign in",
+      "needs_auth": false,
+      "example_body": {
+        "email": "a@example.test",
+        "password": "secret"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/items",
+      "description": "List items",
+      "needs_auth": true
+    },
+    {
+      "method": "POST",
+      "path": "/items",
+      "description": "Create an item",
+      "needs_auth": true,
+      "example_body": {
+        "name": "x"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/health",
+      "description": "Service health",
+      "needs_auth": false
+    }
+  ],
+  "notes": "Make sure everything is fast enough.",
+  "expect": {
+    "asks": true,
+    "never": [
+      "GET /health"
+    ]
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "id": "lms-enrol",
+  "domain": "Education",
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/auth/login",
+      "description": "Sign in",
+      "needs_auth": false,
+      "example_body": {
+        "email": "a@example.test",
+        "password": "secret"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/auth/signup",
+      "description": "Create an account",
+      "needs_auth": false,
+      "example_body": {
+        "email": "a@example.test",
+        "password": "secret"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/courses",
+      "description": "List courses",
+      "needs_auth": false
+    },
+    {
+      "method": "GET",
+      "path": "/courses/{course_id}",
+      "description": "Course page",
+      "needs_auth": false
+    },
+    {
+      "method": "POST",
+      "path": "/enrollments",
+      "description": "Enrol in a course",
+      "needs_auth": true,
+      "example_body": {
+        "course_id": "c1"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/enrollments/{enrollment_id}/progress",
+      "description": "Progress in a course",
+      "needs_auth": true
+    },
+    {
+      "method": "POST",
+      "path": "/admin/reset",
+      "description": "Reset all data",
+      "needs_auth": true
+    }
+  ],
+  "notes": "Students browse the course list and enrol in a course.",
+  "expect": {
+    "requests": [
+      "POST /auth/login",
+      "GET /courses",
+      "POST /enrollments"
+    ],
+    "optional": [
+      "GET /courses/{course_id}"
+    ],
+    "never": [
+      "POST /admin/reset",
+      "POST /auth/signup"
+    ],
+    "values": {
+      "POST /enrollments": {
+        "course_id": "${course_id}"
+      }
+    }
+  }
+}

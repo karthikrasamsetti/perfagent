@@ -4,6 +4,8 @@
     python -m perfagent.evaluation.run --planner ai       # the configured AI provider
     python -m perfagent.evaluation.run --json out.json    # also write the full result
     python -m perfagent.evaluation.run --case banking-login-balance --min-score 0.7
+    python -m perfagent.evaluation.run --set describe     # Describe accuracy (requests, order, values)
+    python -m perfagent.evaluation.run --set describe --planner ai
 
 The AI planner goes through ``build_provider`` (guardrails and redaction included).
 When no provider is configured, the command explains that and exits with code 2.
@@ -26,17 +28,21 @@ from perfagent.evaluation.plan_set import (
 )
 
 
-def _build_ai_planner():
+def _build_provider():
     from perfagent.providers import build_provider
 
     try:
-        provider = build_provider()
+        return build_provider(), None
     except ValueError as exc:
         return None, (
             f"No AI provider is configured: {exc} Set the provider and key in .env, "
             "or run with --planner rules to score the drafting rules without AI."
         )
-    return provider_planner(provider), None
+
+
+def _build_ai_planner():
+    provider, problem = _build_provider()
+    return (provider_planner(provider), None) if provider is not None else (None, problem)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -49,6 +55,13 @@ def main(argv: list[str] | None = None) -> int:
         default="rules",
         help="rules: draft without AI (default). ai: the configured AI provider.",
     )
+    parser.add_argument(
+        "--set",
+        dest="eval_set",
+        choices=["plan", "describe"],
+        default="plan",
+        help="plan: plan quality (default). describe: Describe accuracy from notes and an API description.",
+    )
     parser.add_argument("--cases", type=Path, default=None, help="Folder of case JSON files (default: built-in set).")
     parser.add_argument("--case", action="append", default=[], help="Run only this case id (repeatable).")
     parser.add_argument(
@@ -59,6 +72,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--min-score", type=float, default=None, help="Exit 1 when the overall score is lower.")
     args = parser.parse_args(argv)
+    if args.eval_set == "describe":
+        return _run_describe(args)
 
     try:
         cases = load_cases(args.cases)
@@ -95,6 +110,53 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.min_score is not None and result.score < args.min_score:
         print(f"Overall score {result.score:.0%} is below the minimum {args.min_score:.0%}.", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _run_describe(args) -> int:
+    from perfagent.evaluation.describe_set import (
+        format_describe_table,
+        load_describe_cases,
+        provider_chooser,
+        rules_chooser,
+        run_describe_set,
+    )
+
+    try:
+        cases = load_describe_cases(args.cases)
+    except FileNotFoundError as exc:
+        print(f"{exc}. Check the --cases path.", file=sys.stderr)
+        return 2
+    if args.case:
+        wanted = set(args.case)
+        unknown = wanted - {case.id for case in cases}
+        if unknown:
+            print(f"Unknown case id: {', '.join(sorted(unknown))}", file=sys.stderr)
+            return 2
+        cases = [case for case in cases if case.id in wanted]
+    if not cases:
+        print("No Describe cases (*.json) found. Check the --cases path.", file=sys.stderr)
+        return 2
+    if args.planner == "ai":
+        provider, problem = _build_provider()
+        if provider is None:
+            print(problem, file=sys.stderr)
+            return 2
+        chooser = provider_chooser(provider)
+    else:
+        chooser = rules_chooser
+
+    result = run_describe_set(chooser, cases, name=args.planner)
+    if args.json_path == "-":
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        print(format_describe_table(result))
+        if args.json_path:
+            Path(args.json_path).write_text(json.dumps(result.to_dict(), indent=2) + "\n")
+            print(f"Full result written to {args.json_path}")
+    if args.min_score is not None and result.score < args.min_score:
+        print(f"Accuracy {result.score:.0%} is below the minimum {args.min_score:.0%}.", file=sys.stderr)
         return 1
     return 0
 

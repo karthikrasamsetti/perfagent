@@ -44,17 +44,47 @@ SYNONYMS = {
     "pay": {"payment", "checkout"},
     "book": {"booking", "reservation"},
 }
+# Words about looking around: their synonyms choose reads only ("browse" never adds an item to a cart).
+READ_WORDS = {"browse", "catalog", "catalogue"}
 
 
 def _stem(word: str) -> str:
     return _singular(word.lower())
 
 
-def _note_words(notes: str) -> set[str]:
-    words = {_stem(w) for w in re.findall(r"[a-zA-Z]{2,}", notes)}
-    for word in list(words):
-        words |= SYNONYMS.get(word, set())
-    return words
+NEGATION = re.compile(
+    r"\b(no|not|nobody|none|never|without|nothing|no one|don't|doesn't|won't|can't|isn't|aren't)\b|n't\b", re.I
+)
+
+
+def _kept_clauses(notes: str) -> str:
+    """The notes without clauses that say what users do not do ("Nobody buys anything")."""
+    clauses = re.split(r"[.;!?\n]+|,|\bbut\b", notes, flags=re.I)
+    return " ".join(clause for clause in clauses if not NEGATION.search(clause))
+
+
+def _note_words(notes: str) -> tuple[set[str], set[str]]:
+    """Words the notes use, and everyday synonyms of them (used for reads only)."""
+    words = {_stem(w) for w in re.findall(r"[a-zA-Z]{2,}", _kept_clauses(notes))}
+    synonyms: set[str] = set()
+    for word in words:
+        if word in READ_WORDS:
+            synonyms |= SYNONYMS[word]
+        else:
+            words = words | SYNONYMS.get(word, set())
+    return words, synonyms - words
+
+
+def _matches(words: set[str], segments: list[str]) -> set[str]:
+    """Note words that name a path segment: equal, or one starts the other ("enrol", "enrollment")."""
+    hits = set()
+    for word in words:
+        for segment in segments:
+            if word == segment or (
+                min(len(word), len(segment)) >= 5 and (segment.startswith(word) or word.startswith(segment))
+            ):
+                hits.add(segment)
+    return hits
 
 
 def _plain_segments(path: str) -> list[str]:
@@ -141,13 +171,15 @@ def choose_with_ai(provider, notes: str, catalogue: list[tuple[int, ImportedEndp
 
 
 def choose_by_words(notes: str, catalogue: list[tuple[int, ImportedEndpoint]]) -> ChosenJourney:
-    words = _note_words(notes)
-    view, edit = bool(VIEW_WORDS.search(notes)), bool(EDIT_WORDS.search(notes))
+    words, synonyms = _note_words(notes)
+    kept = _kept_clauses(notes)
+    view, edit = bool(VIEW_WORDS.search(kept)), bool(EDIT_WORDS.search(kept))
     chosen = []
     for index, ep in catalogue:
         if _is_sign_in(ep):
             continue  # added later when something needs it
-        hits = words & set(_plain_segments(ep.path))
+        segments = _plain_segments(ep.path)
+        hits = _matches(words, segments) | (_matches(synonyms, segments) if ep.method == "GET" else set())
         if not hits:
             continue
         has_param = bool(PARAM.search(ep.path))
@@ -199,8 +231,8 @@ def _path_vars(path: str) -> set[str]:
 
 
 def _order(picks: list[_Pick]) -> list[_Pick]:
-    """Sign-in first, each producer before the steps that use its id, and steps that change an
-    item (its id in the path) before steps that only refer to it (its id in the body)."""
+    """Sign-in first, each producer before the steps that use its id, and steps that read or change
+    an item (its id in the path) before steps that only refer to it (its id in the body)."""
     producers = {p.produces: p for p in picks if p.produces}
     depth: dict[int, int] = {}
 
@@ -217,7 +249,9 @@ def _order(picks: list[_Pick]) -> list[_Pick]:
         deps += [
             other
             for other in picks
-            if other is not pick and pick.body_uses & other.path_uses and other.ep.method != "GET"
+            if other is not pick
+            and pick.body_uses & other.path_uses
+            and not (pick.ep.method == "GET" and other.ep.method == "GET")
         ]
         value = 1 + max((level(d, seen | {key}) for d in deps), default=0)
         depth[key] = value

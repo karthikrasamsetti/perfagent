@@ -1,0 +1,81 @@
+{
+  "id": "travel-book-pay",
+  "domain": "Travel",
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/auth/login",
+      "description": "Sign in",
+      "needs_auth": false,
+      "example_body": {
+        "email": "a@example.test",
+        "password": "secret"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/flights",
+      "description": "Search flights",
+      "needs_auth": false
+    },
+    {
+      "method": "GET",
+      "path": "/flights/{flight_id}",
+      "description": "Flight details",
+      "needs_auth": false
+    },
+    {
+      "method": "POST",
+      "path": "/bookings",
+      "description": "Book a flight",
+      "needs_auth": true,
+      "example_body": {
+        "flight_id": "f1",
+        "passengers": 1
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/bookings/{booking_id}",
+      "description": "One booking",
+      "needs_auth": true
+    },
+    {
+      "method": "POST",
+      "path": "/payments",
+      "description": "Pay for a booking",
+      "needs_auth": true,
+      "example_body": {
+        "booking_id": "b1",
+        "card": "4111"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/health",
+      "description": "Service health",
+      "needs_auth": false
+    }
+  ],
+  "notes": "Travellers search for flights, book a flight and pay for the booking.",
+  "expect": {
+    "requests": [
+      "POST /auth/login",
+      "GET /flights",
+      "POST /bookings",
+      "POST /payments"
+    ],
+    "optional": [
+      "GET /flights/{flight_id}",
+      "GET /bookings/{booking_id}"
+    ],
+    "values": {
+      "POST /bookings": {
+        "flight_id": "${flight_id}"
+      },
+      "POST /payments": {
+        "booking_id": "${booking_id}"
+      }
+    }
+  }
+}

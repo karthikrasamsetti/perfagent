@@ -1,0 +1,78 @@
+{
+  "id": "clinic-appointment",
+  "domain": "Healthcare",
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/auth/login",
+      "description": "Sign in",
+      "needs_auth": false,
+      "example_body": {
+        "email": "a@example.test",
+        "password": "secret"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/clinics",
+      "description": "List clinics",
+      "needs_auth": false
+    },
+    {
+      "method": "GET",
+      "path": "/clinics/{clinic_id}/slots",
+      "description": "Free slots at a clinic",
+      "needs_auth": false
+    },
+    {
+      "method": "POST",
+      "path": "/appointments",
+      "description": "Book an appointment",
+      "needs_auth": true,
+      "example_body": {
+        "clinic_id": "c1",
+        "slot_id": "s1"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/appointments/{appointment_id}",
+      "description": "Move an appointment",
+      "needs_auth": true,
+      "example_body": {
+        "slot_id": "s2"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/appointments/{appointment_id}",
+      "description": "Cancel an appointment",
+      "needs_auth": true
+    },
+    {
+      "method": "GET",
+      "path": "/health",
+      "description": "Service health",
+      "needs_auth": false
+    }
+  ],
+  "notes": "Patients find a clinic, look at its free slots and book an appointment.",
+  "expect": {
+    "requests": [
+      "POST /auth/login",
+      "GET /clinics",
+      "GET /clinics/{clinic_id}/slots",
+      "POST /appointments"
+    ],
+    "never": [
+      "PATCH /appointments/{appointment_id}",
+      "DELETE /appointments/{appointment_id}"
+    ],
+    "values": {
+      "POST /appointments": {
+        "clinic_id": "${clinic_id}",
+        "slot_id": "${slot_id}"
+      }
+    }
+  }
+}
