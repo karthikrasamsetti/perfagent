@@ -2135,6 +2135,9 @@ async function main(){
  await check('Guided test fits a phone without sideways scrolling',"document.documentElement.scrollWidth<=390");
  // Sample project: offered on an empty workspace, added only by a click, marked on its card.
  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects'});await pause(1500);
+ await check('Projects offers the sample under existing projects when there is none', "!document.getElementById('projectsSampleNote').hidden&&document.querySelectorAll('#projectCards .project-card').length>0&&getComputedStyle(document.getElementById('projectsAddSample')).display!=='none'");
+ await designShots('projects-sample-line',true);
  sampleWorkspaceEmpty=true;
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/workspace'});await pause(1500);
  await check('Home offers the sample project on an empty workspace', "!!document.getElementById('homeAddSample')&&document.getElementById('homeSampleTitle').textContent==='See a finished test first'");
@@ -2146,6 +2149,7 @@ async function main(){
  await evaluate("document.querySelector('#projectCards [data-add-sample]').click()");await pause(900);
  checks.push({name:'Add the sample project sends one request',result:sampleCalls===1});
  await check('The sample project card is marked Sample', "[...document.querySelectorAll('#projectCards .project-card')].some(card=>card.querySelector('h3')?.textContent.startsWith('Sample shop')&&card.querySelector('.project-card-badge')?.textContent==='Sample')");
+ await check('Projects hides the sample line once the sample is there', "document.getElementById('projectsSampleNote').hidden");
  if(checks.some(c=>c.result!==true)||errors.length)process.exitCode=1;console.log(JSON.stringify({mode:(spaMode?'React SPA':'Legacy fallback')+', real Edge, fixture APIs, no performance load',checks,errors},null,2));
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{if(ws&&ws.readyState===1){ws.send(JSON.stringify({id:++sequence,method:'Browser.close'}));await pause(150);ws.close();}if(browser)browser.kill();if(server)server.close();});

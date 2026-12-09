@@ -197,6 +197,10 @@ return <>
 <div id={"projectCards"} className={"project-grid"}>
 
 </div>
+<p className="projects-sample-note" id="projectsSampleNote" hidden>
+  <span className="muted">Want to see a finished test with a report, a trend and a release decision?</span>
+  <button className="btn ghost sm" id="projectsAddSample" type="button" data-add-sample>Add the sample project</button>
+</p>
 </div>
 </section>
 </>

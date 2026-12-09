@@ -468,6 +468,8 @@
   .app .home-sample-offer .home-action-icon { display: none; }
 }
 .app .project-card-badge { display: inline-flex; align-items: center; height: 20px; margin-left: 6px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; vertical-align: middle; color: var(--pa-trace-text); background: var(--pa-trace-tint); border: 1px solid var(--pa-trace-ring); }
+.app .projects-sample-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 16px 0 0; }
+.app .projects-sample-note[hidden] { display: none; }
 .app .report-sample-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 12px; }
 .app .report-sample-banner[hidden] { display: none; }
 .app .report-sample-banner p { margin: 0; }
