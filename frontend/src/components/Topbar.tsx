@@ -1,6 +1,7 @@
 import { Icon } from './Icon'
 import { WorkspaceAccount } from './WorkspaceAccount'
 import { GuidedTour } from './GuidedTour'
+import { CommandPalette } from './CommandPalette'
 import { handlers } from '../workspace/controller'
 import { setThemeChoice, useThemeChoice } from '../workspace/theme'
 
@@ -16,6 +17,7 @@ export function Topbar() {
         <p className="sub" id="viewSub">Organize performance tests by application.</p>
       </div>
       <div className="maintop-actions">
+        <CommandPalette />
         <GuidedTour />
         <ThemeToggle />
         <WorkspaceAccount />

@@ -152,3 +152,27 @@ body { background: var(--pa-surface-2); }
 /* Long test or project names wrap instead of pushing the header sideways. */
 #viewTitle, #viewSub { overflow-wrap: anywhere; min-width: 0; }
 .maintop-heading { min-width: 0; flex: 1 1 auto; }
+
+/* ---------- Search (Cmd+K) ---------- */
+.app .maintop-actions .search-trigger { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 8px 0 10px; color: var(--pa-muted); }
+.app .maintop-actions .search-trigger svg { width: 18px; height: 18px; }
+.app .maintop-actions .search-trigger kbd { font: 500 11px var(--pa-font-sans); padding: 2px 6px; border: 1px solid var(--pa-rule); border-radius: 6px;
+  background: var(--pa-surface-2); color: var(--pa-muted); }
+.command-palette { width: min(640px, calc(100vw - 32px)); max-height: min(560px, calc(100vh - 96px)); margin: 10vh auto auto; padding: 0;
+  border: 1px solid var(--pa-rule); border-radius: 14px; background: var(--pa-surface); color: var(--pa-ink); box-shadow: var(--pa-elev-3, 0 24px 48px rgb(16 24 40 / 22%)); }
+.command-palette::backdrop { background: rgb(15 23 42 / 45%); }
+.command-palette-box { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-height: inherit; }
+.command-palette input[type="search"] { margin: 0; padding: 16px 18px; border: 0; border-bottom: 1px solid var(--pa-rule); border-radius: 0;
+  font-size: 16px; background: transparent; color: inherit; outline: none; box-shadow: none; }
+.command-palette ul { list-style: none; margin: 0; padding: 6px; overflow-y: auto; }
+.command-palette li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.command-palette li.active { background: var(--pa-trace-tint); }
+.command-palette-kind { font-size: 12px; color: var(--pa-muted); }
+.command-palette-text { display: grid; min-width: 0; }
+.command-palette-text b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.command-palette-text span { font-size: 12.5px; color: var(--pa-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.command-palette-empty { margin: 12px 18px; }
+.command-palette-status { margin: 0; padding: 8px 18px; border-top: 1px solid var(--pa-rule); }
+@media (max-width: 600px) {
+  .app .maintop-actions .search-trigger span, .app .maintop-actions .search-trigger kbd { display: none; }
+}

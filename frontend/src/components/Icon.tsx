@@ -21,6 +21,7 @@ const paths = {
   close: 'M6 6l12 12M18 6 6 18',
   refresh: 'M20 7v5h-5m5-1a8 8 0 1 0-2 7',
   download: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
+  search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20 20l-4-4',
 } as const
 
 export function Icon({ name }: { name: keyof typeof paths }) {
