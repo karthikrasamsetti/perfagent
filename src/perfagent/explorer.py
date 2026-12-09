@@ -96,9 +96,9 @@ def _singular(word: str) -> str:
     word = word.lower().replace("-", "_")
     if word.endswith("ies"):
         return word[:-3] + "y"
-    if word.endswith("ses") or word.endswith("xes"):
-        return word[:-2]
-    return word[:-1] if word.endswith("s") and not word.endswith("ss") else word
+    if word.endswith(("sses", "xes", "ches", "shes")) or (word.endswith("uses") and not word.endswith("ouses")):
+        return word[:-2]  # addresses, boxes, matches, statuses (courses and houses keep their e)
+    return word[:-1] if word.endswith("s") and not word.endswith(("ss", "us", "is")) else word
 
 
 def _segments(path: str) -> list[str]:

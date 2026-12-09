@@ -85,6 +85,17 @@ A plan-quality evaluation set scores prompt and planner changes using 11 domain-
 
 The command prints a score per case, which expectations were not met, a pass count per expectation and an overall score (the mean of the case scores). Run it before and after a prompt or planner change and compare. `--planner ai` goes through the guarded, redacting provider and exits with a clear message when no provider is configured; a case the planner fails on scores 0. To add a case, drop a JSON file with `id`, `domain`, `description`, `request` (a `PlanRequest`) and `expect` into `src/perfagent/evaluation/cases/`; the expectation names are listed at the top of `plan_set.py`.
 
+### Scoring Describe
+
+A second set measures Describe itself: from the tester's notes and an API description, did it choose the right requests, in the right order, with ids passed between steps, and did it leave out what must never be sent? Thirteen cases in `src/perfagent/evaluation/describe_cases/` cover a shop (including notes that say what users do *not* do, and vague notes that should get a question instead of a guess), banking, travel, education, healthcare, a SaaS project tool, food delivery and IoT. The scorer is `evaluation/describe_set.py`; `tests/test_describe_accuracy.py` holds the word match (no AI) to at least 95% and every case to zero forbidden requests.
+
+```bash
+.venv/bin/python -m perfagent.evaluation.run --set describe                # word match, no AI
+.venv/bin/python -m perfagent.evaluation.run --set describe --planner ai   # the AI chooser configured in .env
+```
+
+Checks per case: `found:<request>` (recall), `no_extra` (nothing outside the expected and optional requests), `order`, `never`, `value:<field>` (a body field wired from an earlier reply) and `asks` (vague notes). A case is either `"api": "practice-shop"` or an inline `endpoints` list; the format is at the top of `describe_set.py`. The word match scores 98% (100% of expected requests found); the one miss is IoT, where it also registers a device.
+
 ## Architecture
 
 The React workspace calls the FastAPI JSON API. `LoadModel` is the shared test specification.

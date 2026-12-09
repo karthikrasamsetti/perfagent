@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 ## Unreleased (develop)
 
 ### Added
+- **Describe accuracy score (AI-3):** `python -m perfagent.evaluation.run --set describe` scores Describe on 13 cases across eight domains: requests found, nothing extra, order, nothing unsafe, ids wired between steps, and a question instead of a guess for vague notes. Works with or without AI; CI holds the no-AI score at 95% or more.
 - **Docs organized for everyone:** a five-minute [overview](docs/overview.md); all diagrams on one page, [PerfAgent in diagrams](docs/diagrams/README.md) (nine pictures, big picture first); screenshots kept separately in `docs/screenshots/` with the [gallery](docs/guides/screenshots.md); a shorter docs index with a *Start here* section. Finished plans and the November team briefing moved to the [archive](docs/archive/README.md).
 - **Guided tour matches today's screens:** the Describe, Review and Verify stops describe Quick start, the summary-first Review and the readiness checklist.
 - **Browser checks never hang:** every browser call has a 60 s limit and a run a 20 min ceiling (`PERFAGENT_UI_STEP_TIMEOUT_MS`, `PERFAGENT_UI_RUN_TIMEOUT_MS`); a stuck run fails with the name of the last check and closes its browser.
@@ -49,6 +50,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 - **Frontend dependencies updated:** Vite 8.4, Vitest 5.1.2.
 
 ### Fixed
+- **Describe reads notes more carefully:** clauses that say what users do not do ("Nobody buys anything") no longer add a cart and an order; "browse" chooses reads only, never "add item to cart"; "enrol" finds `/enrollments`; a request that reads an item (a menu) comes before one that only refers to it (an order); `/courses` gives `course_id` (it gave `cours_id`) and `status` stays `status`.
 - **Invitations:** an organization can no longer send a second invitation to an address that already has one waiting, or invite an existing member; both get a plain message.
 - **Git never uses the server's own credentials by accident:** a push or read with no token now clears the credential helper unless the project chose this computer's sign-in in local mode; SSH addresses are refused outside local mode; git never waits for a prompt (closed input, `BatchMode` for SSH unless your gitconfig sets `core.sshCommand`); access checks time out after 60 s.
 - **Past Review, found by a real run:** Ask PerfAgent can change the load ("5 requests per second for 30 seconds") without the AI failing, and lists the change in words; the Review sentence updates after Accept; clicking the load in the sentence opens its editor; the smoke test reaches the last step of long journeys; Start locally is the focused choice in the run dialog; the Report no longer says a rate requirement failed when k6 and the traffic panel say it was met.

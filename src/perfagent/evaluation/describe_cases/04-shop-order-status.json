@@ -1,0 +1,31 @@
+{
+  "id": "shop-order-status",
+  "domain": "Retail",
+  "api": "practice-shop",
+  "notes": "Signed-in customers place an order from their cart and then check the order status.",
+  "expect": {
+    "requests": [
+      "POST /auth/login",
+      "POST /carts",
+      "POST /orders",
+      "GET /orders/{order_id}"
+    ],
+    "optional": [
+      "GET /products",
+      "POST /carts/{cart_id}/items",
+      "GET /carts/{cart_id}"
+    ],
+    "never": [
+      "POST /practice/reset",
+      "POST /auth/signup",
+      "GET /health",
+      "GET /practice/stats",
+      "POST /orders/{order_id}/receipt"
+    ],
+    "values": {
+      "POST /orders": {
+        "cart_id": "${cart_id}"
+      }
+    }
+  }
+}

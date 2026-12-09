@@ -1,0 +1,16 @@
+{
+  "id": "shop-vague",
+  "domain": "Retail",
+  "api": "practice-shop",
+  "notes": "Test the site.",
+  "expect": {
+    "asks": true,
+    "never": [
+      "POST /practice/reset",
+      "POST /auth/signup",
+      "GET /health",
+      "GET /practice/stats",
+      "POST /orders/{order_id}/receipt"
+    ]
+  }
+}

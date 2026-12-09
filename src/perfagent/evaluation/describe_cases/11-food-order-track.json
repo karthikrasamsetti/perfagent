@@ -1,0 +1,77 @@
+{
+  "id": "food-order-track",
+  "domain": "Food delivery",
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/auth/login",
+      "description": "Sign in",
+      "needs_auth": false,
+      "example_body": {
+        "email": "a@example.test",
+        "password": "secret"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/restaurants",
+      "description": "List restaurants",
+      "needs_auth": false
+    },
+    {
+      "method": "GET",
+      "path": "/restaurants/{restaurant_id}/menu",
+      "description": "A restaurant's menu",
+      "needs_auth": false
+    },
+    {
+      "method": "POST",
+      "path": "/orders",
+      "description": "Order food",
+      "needs_auth": true,
+      "example_body": {
+        "restaurant_id": "r1",
+        "items": [
+          {
+            "menu_item_id": "m1",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/orders/{order_id}/tracking",
+      "description": "Track a delivery",
+      "needs_auth": true
+    },
+    {
+      "method": "POST",
+      "path": "/reviews",
+      "description": "Review a restaurant",
+      "needs_auth": true,
+      "example_body": {
+        "restaurant_id": "r1",
+        "stars": 5
+      }
+    }
+  ],
+  "notes": "Hungry customers pick a restaurant, read its menu, order food and track the delivery.",
+  "expect": {
+    "requests": [
+      "POST /auth/login",
+      "GET /restaurants",
+      "GET /restaurants/{restaurant_id}/menu",
+      "POST /orders",
+      "GET /orders/{order_id}/tracking"
+    ],
+    "never": [
+      "POST /reviews"
+    ],
+    "values": {
+      "POST /orders": {
+        "restaurant_id": "${restaurant_id}"
+      }
+    }
+  }
+}
