@@ -41,6 +41,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 - **Frontend dependencies updated:** Vite 8.4, Vitest 5.1.2.
 
 ### Fixed
+- **Invitations:** an organization can no longer send a second invitation to an address that already has one waiting, or invite an existing member; both get a plain message.
 - **Git never uses the server's own credentials by accident:** a push or read with no token now clears the credential helper unless the project chose this computer's sign-in in local mode; SSH addresses are refused outside local mode; git never waits for a prompt (closed input, `BatchMode` for SSH unless your gitconfig sets `core.sshCommand`); access checks time out after 60 s.
 - **Past Review, found by a real run:** Ask PerfAgent can change the load ("5 requests per second for 30 seconds") without the AI failing, and lists the change in words; the Review sentence updates after Accept; clicking the load in the sentence opens its editor; the smoke test reaches the last step of long journeys; Start locally is the focused choice in the run dialog; the Report no longer says a rate requirement failed when k6 and the traffic panel say it was met.
 - **Try them on my site** opens its own panel instead of the full request editor.

@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from perfagent.api.docs import doc
 from perfagent.db import get_session
@@ -232,6 +232,27 @@ def invite(body: InvitationIn, request: Request) -> dict:
         raise HTTPException(403, "Only an owner can invite another owner.")
     token = secrets.token_urlsafe(32)
     with unscoped(), get_session() as session:
+        # Lock the organization row (PostgreSQL; SQLite serialises writers) so two invites
+        # to the same address cannot both pass the checks below. A partial unique index
+        # cannot express "not yet expired", so the rule lives here.
+        session.get(OrganizationRow, current["org_id"], with_for_update=True)
+        member = session.scalar(
+            select(MembershipRow.id)
+            .join(UserRow, UserRow.id == MembershipRow.user_id)
+            .where(MembershipRow.org_id == current["org_id"], func.lower(func.trim(UserRow.email)) == email)
+        )
+        if member is not None:
+            raise HTTPException(409, f"{email} is already a member of this organization.")
+        waiting = session.scalar(
+            select(InvitationRow.id).where(
+                InvitationRow.org_id == current["org_id"],
+                func.lower(func.trim(InvitationRow.email)) == email,
+                InvitationRow.accepted_at.is_(None),
+                InvitationRow.expires_at > _naive_utc(),
+            )
+        )
+        if waiting is not None:
+            raise HTTPException(409, f"An invitation to {email} is already waiting. Revoke it to send a new link.")
         row = InvitationRow(
             org_id=current["org_id"],
             email=email,
