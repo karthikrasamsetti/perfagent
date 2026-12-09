@@ -1511,6 +1511,7 @@ async function main(){
    await check('Check everything runs readiness, syntax, then Verify test, and never starts a run', "window.__verifyOrder.join(',')==='readiness,validate,preflight'");
    await evaluate("window.fetch=window.__realFetch");
    await check('Every required check passed: Ready to load, and the launch note says so', "document.getElementById('verifyReadyPill').dataset.ready==='true'&&document.getElementById('verifyReadyPill').textContent==='Ready to load'&&document.getElementById('verifyLaunchNote').textContent==='Every required check passed.'");
+   if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('.verify-check')?.closest('section,.card')?.scrollIntoView({block:'start'})");await capture('verify-checklist');await evaluate("window.scrollTo(0,0)");}
    await check('Verify separates local checks from target traffic', "document.getElementById('validateBtn').closest('.verify-check').getAttribute('aria-labelledby')==='verifyLocalHeading'&&document.getElementById('preflightBtn').closest('.verify-check').getAttribute('aria-labelledby')==='verifyTrafficHeading'&&document.getElementById('runBtn').closest('.verify-launch')!==null");
    await pause(200);
    await evaluate("currentPlanId='plan-a';window.dispatchEvent(new Event('perfagent:verify-execution'))");await pause(250);
@@ -1641,6 +1642,7 @@ async function main(){
  await evaluate("document.querySelector('input[name=projectPushMethod][value=machine]').click()");await pause(150);
  await evaluate("document.getElementById('projectPushMachine').click()");await pause(300);
  await check("Project settings can switch pushes to this computer's Git sign-in", "document.getElementById('projectPushState')?.dataset.via==='machine'&&document.getElementById('projectPushStatus').textContent.includes(\"this computer's Git sign-in\")&&!document.getElementById('projectPushToken')&&document.getElementById('projectPushMachine').textContent==='Check again'");
+ if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.getElementById('projectPushState')?.scrollIntoView({block:'center'})");await capture('project-push-access');}
  await evaluate("document.getElementById('projectPresetsTitle').scrollIntoView({block:'center',behavior:'instant'})");
  await capture('project-settings-presets');
  await evaluate("document.querySelector('#projectForm a[href$=integrations]').click()");await pause(450);
@@ -1900,6 +1902,7 @@ async function main(){
   await check('A test account clears the account to-do without editing JSON', "!document.querySelector('.ds-account')&&!document.querySelector('.ds-footer').textContent.includes('test account')");
   await evaluate("[...document.querySelectorAll('.ds-card[data-card=requests] button')].find(b=>b.textContent==='Try them on my site').click()");await pause(150);
   await check('Try them on my site opens its own panel without the request editor', "!!document.querySelector('.ds-try #exploreRun')&&!document.querySelector('.ds-editor .ds-request')");
+  if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('.ds-try')?.scrollIntoView({block:'start'})");await capture('describe-try-on-site');}
   await check('Try them on my site starts with the test account and allows writes for a journey that creates data', "document.getElementById('exploreUser')?.value==='qa@fixture.test'&&!!document.getElementById('explorePassword')?.value&&document.getElementById('exploreWrites')?.checked===true");
   await evaluate("document.getElementById('exploreRun').click()");await pause(400);
   await check('Requests that worked on the site are marked Confirmed; the rest stay Suggested', "[...document.querySelectorAll('.ds-step')].map(b=>!!b.dataset.confirmed).join()==='false,false,false,false,true'&&!document.querySelector('.ds-confirmed-tag')");
@@ -2138,14 +2141,17 @@ async function main(){
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects'});await pause(1500);
  await check('Projects offers the sample under existing projects when there is none', "!document.getElementById('projectsSampleNote').hidden&&document.querySelectorAll('#projectCards .project-card').length>0&&getComputedStyle(document.getElementById('projectsAddSample')).display!=='none'");
  await designShots('projects-sample-line',true);
+ await capture('projects-sample-line');
  sampleWorkspaceEmpty=true;
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/workspace'});await pause(1500);
  await check('Home offers the sample project on an empty workspace', "!!document.getElementById('homeAddSample')&&document.getElementById('homeSampleTitle').textContent==='See a finished test first'");
  await designShots('home-sample-offer',false);
+ await evaluate("window.scrollTo(0,0)");await capture('home-sample-offer');
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects'});await pause(1500);
  await check('Empty Projects offers the sample project and adds nothing by itself', "!!document.querySelector('#projectCards .sample-offer [data-add-sample]')&&!document.querySelector('#projectCards .project-card')");
  checks.push({name:'Opening an empty workspace does not add the sample',result:sampleCalls===0});
  await designShots('sample-offer',false);
+ await capture('projects-sample-offer');
  await evaluate("document.querySelector('#projectCards [data-add-sample]').click()");await pause(900);
  checks.push({name:'Add the sample project sends one request',result:sampleCalls===1});
  await check('The sample project card is marked Sample', "[...document.querySelectorAll('#projectCards .project-card')].some(card=>card.querySelector('h3')?.textContent.startsWith('Sample shop')&&card.querySelector('.project-card-badge')?.textContent==='Sample')");

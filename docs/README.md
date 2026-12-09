@@ -2,7 +2,7 @@
 
 [Back to PerfAgent](../README.md)
 
-Pick the section that matches what you are doing. New to PerfAgent? Read [Local setup](getting-started/local-setup.md), then work through the [hands-on testing guide](getting-started/testing-guide.md).
+Pick the section that matches what you are doing. New to PerfAgent? Read [Local setup](getting-started/local-setup.md), add the sample project to see a finished test, then work through the [hands-on testing guide](getting-started/testing-guide.md). Want the picture first? See the [screenshot gallery](guides/screenshots.md) and the [architecture diagrams](reference/architecture.md#system-at-a-glance).
 
 ## Getting started
 
@@ -24,13 +24,13 @@ Pick the section that matches what you are doing. New to PerfAgent? Read [Local 
 | [Monitoring](guides/observability.md) | Use Prometheus and Grafana, and compare service metrics in reports |
 | [Practice shop API](guides/practice-api.md) | Try a realistic test (sign-in, nested orders, IDs carried between requests) on a safe local shop |
 | [Script generators](guides/generators.md) | Understand k6 output and the experimental Locust, JMeter and Gatling exports |
-| [Screenshots](guides/screenshots.md) | See every screen on desktop and mobile |
+| [Screenshots](guides/screenshots.md) | See every screen, step by step, on desktop and mobile |
 
 ## Reference
 
 | Document | What it covers |
 | --- | --- |
-| [Architecture and AI roles](reference/architecture.md) | Components, how AI is guarded, execution boundaries, and planner evaluation |
+| [Architecture and AI roles](reference/architecture.md) | Diagrams of the system, one test end to end, organization isolation, Verify, Git push and the sample project; how AI is guarded; planner evaluation |
 | [Operations and API](reference/operations.md) | Database details, the API and its access levels, logging, audit, and safety |
 | [Repository map](reference/repository-map.md) | Where each part of the code lives |
 

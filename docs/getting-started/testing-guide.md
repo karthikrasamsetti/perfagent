@@ -6,6 +6,10 @@ Use this guide to try every PerfAgent feature yourself in about 45 minutes. Load
 
 ## 0. Start everything (5 minutes)
 
+Before the walkthroughs below, you can [try the sample project](#try-the-sample-project-2-minutes) for a finished example.
+
+The walkthroughs use the **Manual form** tab in Describe (the other tabs are Quick start, Conversation (Beta), Import script and Import from Git). Where a section says "Draft plan", select **Review test plan**.
+
 You need three terminals, all in the project folder with the virtual environment active (`source .venv/bin/activate`). You do not need to install k6: PerfAgent downloads a checksum-verified copy on the first run (see [Local setup](local-setup.md#k6-is-installed-automatically)).
 
 | Terminal | Command | Expect |
@@ -42,14 +46,30 @@ Before you start, check the **status bar** along the bottom: it should read *Wor
 
 ---
 
+## Try the sample project (2 minutes)
+
+The fastest way to see a finished test. No setup beyond a running PerfAgent.
+
+1. Open **Projects** and choose **Add the sample project**. On an empty workspace it is also offered on Home. If you already have projects, it is a quiet line under the project cards. It is never added by itself.
+2. One click adds **Sample shop**: a checkout journey on the practice shop, a smoke run, three recorded release runs (1.3, 1.4, 1.5), a report, a trend, a recorded 5% throughput regression and a Ready release decision. Its card is marked **Sample**. Adding it twice gives one project.
+3. Open its report. A **Sample run** note says the run was recorded. Open the Dashboard to see the trend and release decision.
+4. Select **Run it yourself**. It opens Verify when the practice shop is running (`uv run python -m perfagent.practice_api`, port 8010). Otherwise it shows the command to start it.
+5. When done, open the sample's **Project settings** and use **Delete project**. It removes everything the sample added.
+
+The sample does not count toward usage (runs, requests, projects or tests). It is not offered in hosted workspaces.
+
+[![Home offering the sample project](../screenshots/home-sample-offer.png)](../screenshots/home-sample-offer.png) [![Sample report](../screenshots/sample-report.png)](../screenshots/sample-report.png)
+
+---
+
 ## 1. Smoke test: does the journey work at all? (3 minutes)
 
 1. **New test** → name it `Smoke health`.
 2. Under **What do you need to prove?**, choose **Smoke**. The workload becomes 1 user for 10 seconds, and the requirement box fills with `No errors` and `p95 under 2000 ms`.
 3. **Target URL:** `http://127.0.0.1:8000`. Under **Requests in this journey**, set the request to `GET /health`.
-4. Click **Draft plan**.
+4. Select **Review test plan**.
 5. **Review plan:** under *What must be true?*, both requirements show a green **Measured** badge. Click **Approve & continue to Verify**.
-6. **Verify:** each check turns green. Click **Start load test**.
+6. **Verify:** select **Check everything**. Each required row turns green and **Ready to load** appears. Click **Start load test**.
 7. **Report** (opens when the run finishes): the header has a green band. It reads *Smoke test · Does the journey work at all?*, then a **✓** mark and **All 2 requirements met**. The scorecard shows two green cards. A smoke test has one load stage, so no trace chart is drawn.
 
 ✅ Pass if: two green requirement cards and a green ✓ headline ("Test passed" or "All requirements met").
@@ -64,7 +84,7 @@ Before you start, check the **status bar** along the bottom: it should read *Wor
    Orders p95 under 800 ms
    Customers love the new checkout
    ```
-4. **Draft plan.** In **Review plan → What must be true?**:
+4. Select **Review test plan**. In **Review plan → What must be true?**:
    - the first two lines are green **Measured**, linked to *Response check · orderId exists* and a p95 pass rule;
    - `Customers love the new checkout` is amber **Not measured yet**, and a *Check* finding explains why.
 5. Try **Add requirement**: type `orders return status 201` and press **Add requirement**. It links only if a matching check already exists. Otherwise it stays amber, and you can link something from the dropdown.
@@ -88,7 +108,7 @@ Before you start, check the **status bar** along the bottom: it should read *Wor
    - Stage 2: duration `10`, rate `8`
    - Stage 3: duration `20`, rate `30`
    - Duration `40`, preallocated virtual users `40`
-5. Draft → Approve → Verify → **Start load test**.
+5. Review test plan → Approve → Verify → **Start load test**.
 6. **Report:**
    - Header question: *How much load can we take before requirements break?*
    - **The trace** under the header: one point per stage, violet while p95 stays under the dashed *Requirement: under 200 ms* line, then red with a **Broke at …** marker at stage 3. The sentence under it says the same in words. *Show as table* lists the numbers.
@@ -101,7 +121,7 @@ Before you start, check the **status bar** along the bottom: it should read *Wor
 
 1. **New test** → `Gateway limit`. Choose **Rate limit**. The schedule becomes journey starts per second, 10/s then 30/s.
 2. Target `http://127.0.0.1:8000`, request `GET /limited`. Keep the template requirement lines.
-3. Draft → Approve → Verify → **Start load test**.
+3. Review test plan → Approve → Verify → **Start load test**.
 4. **Report:**
    - Answer: *Throttling began at stage N (~8–12 req/s measured …); no other failures.*
    - HTTP outcomes list `HTTP 429 rate limited × …` separately.
@@ -114,7 +134,7 @@ Before you start, check the **status bar** along the bottom: it should read *Wor
 1. **New test** → `Holiday peak`. Choose **Planned peak**. The schedule becomes requests per second with a ramp, and *Calculate from a previous peak* opens.
 2. In the calculator, enter last year's peak `4` req/s and a multiplier `2.5`, then apply it. The target becomes `10` req/s, and the requirement line `Sustains 10 req/s` appears.
 3. Target `http://127.0.0.1:8000`, request `GET /products`.
-4. Draft → Approve → Verify → Start load test (5 minutes; set the duration to `60` to save time).
+4. Review test plan → Approve → Verify → Start load test (5 minutes; set the duration to `60` to save time, but keep it at least one minute: Review warns when a rate test is too short and suggests a length).
 5. **Report:**
    - The trace shows the ramp-up and the 10 req/s hold (the ramp-down is left out), with your p95 requirement as the dashed line.
    - The answer sentence (**Under load:**) says whether the 10 req/s hold stage met your rules.
@@ -134,7 +154,7 @@ Before you start, check the **status bar** along the bottom: it should read *Wor
    2. `GET /account`, header `{"Authorization": "Bearer ${token}"}`.
 3. **Review plan:** the step editor shows `token` captured in step 1 and used in step 2. Move step 2 above step 1 and a red **Must fix** finding blocks approval. Move it back.
 4. Use **Preview two iterations** to see the real values before any traffic is sent.
-5. Verify: both requests show green **OK**.
+5. Verify: select **Check everything**. Both requests show green **OK** under **Each journey works**.
 
 ## 8. Bring your own result or script (5 minutes)
 
@@ -156,7 +176,7 @@ DummyJSON (`https://dummyjson.com`) is a free public fake API. Use it for **Veri
    1. `POST /auth/login`, body `{"username": "emilys", "password": "emilyspass"}`. These are DummyJSON's published demo credentials. Capture `accessToken`.
    2. `GET /auth/me`, header `{"Authorization": "Bearer ${accessToken}"}`. Check field `id`.
    3. `GET /products/1`. Check field `title`.
-3. Draft → Approve → **Verify test** (one request each) → optionally a 10-second, 1-user smoke run.
+3. Review test plan → Approve → **Check everything** (one request each) → optionally a 10-second, 1-user smoke run.
 
 ✅ Pass if: Verify shows three green OK rows and the captured token is used in step 2.
 
@@ -212,11 +232,11 @@ For each section, note:
 ## Automated checks you can run
 
 ```bash
-uv run pytest -q -m "not k6"                                       # backend without real k6 (about 45 s)
-uv run pytest -q                                                   # everything, including real-k6 acceptance (about 3 min)
+uv run pytest -q -m "not k6"                                       # backend without real k6 (quick)
+uv run pytest -q                                                   # everything, including real-k6 acceptance (slower)
 uv run pytest -q tests/test_cross_organization_routes.py           # every API route tried against another organization
 cd frontend && npm test && npx tsc -b                              # frontend unit tests and types
-PERFAGENT_EDGE_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" node tests/ui_smoke.cjs  # 333 browser checks
+PERFAGENT_EDGE_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" node tests/ui_smoke.cjs  
 ```
 
 To run the backend tests on PostgreSQL, point `PERFAGENT_TEST_DATABASE_URL` at an empty database owned by an ordinary role (see [Your database](database.md#your-data-is-safe-from-the-test-suite)).

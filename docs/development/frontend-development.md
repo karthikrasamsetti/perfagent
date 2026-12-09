@@ -14,14 +14,14 @@
 ## How the UI fits together
 
 - **Projects and Project Workspace** organize saved tests, the configured Git framework, and saved runs.
-- **Describe → Review Plan → Verify → Run → Report** takes a test from input to saved evidence. Describe accepts an optional JSON-field existence check per endpoint. Review exposes per-request assertions and dynamic data sources.
+- **Describe → Review Plan → Verify → Run → Report** takes a test from input to saved evidence. Describe has Quick start, Manual form and Conversation (Beta) tabs; the Manual form accepts an optional JSON-field existence check per endpoint. Review exposes per-request assertions and dynamic data sources.
 - **Script history** shows the latest and previous versions with preview and download actions. Repeated approval reuses an identical latest version.
 - **Dashboard** shows workload trends, run outcomes, and compatible baseline regressions. Use the history filters and the chart run selector to open a saved report.
 - **Release readiness** appears in saved reports and for the latest matching dashboard run with a configured policy. Open a passing full run to approve the baseline and set budgets for its test environment. Use the comparison charts and endpoint table to review a candidate.
 - **Traffic planning** in Describe reads aggregate CSVs locally. Apply the busiest observed window or average rate and check the resulting journey rate in Review. [Traffic planning screen](../screenshots/traffic-planning.png)
 - **Release screens** with sample data. [Dashboard](../screenshots/release-dashboard.png), [Run report](../screenshots/release-report.png), [Comparison](../screenshots/release-comparison.png), [Mobile dashboard](../screenshots/release-dashboard-mobile.png), [Mobile report](../screenshots/release-report-mobile.png).
 - **Describe and Review** show the request order before load settings, then show where each dynamic value comes from and which request field uses it. [Describe](../screenshots/describe-redesign.png), [Review](../screenshots/review-plan-redesign.png), [Mobile Review](../screenshots/review-plan-redesign-mobile.png).
-- **Verify** separates readiness and syntax checks from target verification, smoke, and full load. **Live Run** shows workload context, throughput, latency, errors, and endpoint results. [Verify](../screenshots/verify-redesign.png), [Live Run](../screenshots/live-run-redesign.png).
+- **Verify** shows one readiness checklist (load engine, target, test data, script syntax, each journey, optional smoke test) with **Check everything**, then starts the full load. **Live Run** shows workload context, throughput, latency, errors, and endpoint results. [Verify](../screenshots/verify-redesign.png), [Live Run](../screenshots/live-run-redesign.png).
 - **Workspace screens**. [Projects](../screenshots/projects-redesign.png), [Test Library](../screenshots/test-library-redesign.png), [Activity](../screenshots/activity-redesign.png), [Monitoring](../screenshots/monitoring-redesign.png). Monitoring saves links in this browser and loads a sandboxed embed when you select **Preview**. Use **Open in new tab** for dashboards that require direct sign-in.
 - **Typography** uses self-hosted Geist and IBM Plex Mono. Font licenses ship with the frontend build.
 - **Run Report** shows the backend verdict and narrative, linked evidence, the synchronized timeline, endpoint rankings, and export actions.
@@ -42,7 +42,7 @@ Redesigned screens are built from `frontend/src/design/`, following the [redesig
 | `design/design.css` | Component styles and dark-theme values |
 | `design/DesignSystemPage.tsx` | The `/design-system` reference page |
 
-Rules: IBM Plex Sans for text, IBM Plex Sans Condensed for titles and answers, IBM Plex Mono only for code. No all-caps labels. Green and red only on verdicts; violet only on the next action. Status is never shown by colour alone. Earlier colour names (`--brand`, `--ok`, `--danger`, …) now point at the `--pa-*` tokens, so screens that are not yet redesigned follow the new palette.
+Theme: System, Light or Dark (header or account menu); see [UI rules](ui-rules.md). Rules: IBM Plex Sans for text, IBM Plex Sans Condensed for titles and answers, IBM Plex Mono only for code. No all-caps labels. Green and red only on verdicts; violet only on the next action. Status is never shown by colour alone. Earlier colour names (`--brand`, `--ok`, `--danger`, …) now point at the `--pa-*` tokens, so screens that are not yet redesigned follow the new palette.
 
 ## Development
 
@@ -63,6 +63,8 @@ Open the local URL printed by Vite, normally `http://127.0.0.1:5173`. The worksp
 
 From the repository root, the equivalent frontend command is `npm --prefix frontend run dev`. Follow the [first UI test](../getting-started/local-setup.md#first-ui-test) to verify the workflow locally.
 
+To run the backend API-only, set `PERFAGENT_FRONTEND_URL` (for example `http://localhost:5173`); it then serves only the API. Lint the frontend with `npm run lint`.
+
 Set `PERFAGENT_API_URL` in the repository-root `.env` or shell before starting Vite if the backend uses a different port. For example, in PowerShell: `$env:PERFAGENT_API_URL='http://127.0.0.1:9000'`. Restart Vite after changing the proxy target. Application secrets remain in the backend `.env`; never copy them to `VITE_` variables. Vite reads only the backend-address setting from that file.
 
 ## Production and checks
@@ -82,7 +84,7 @@ Browser regression checks from the repository root:
 node tests/ui_smoke.cjs
 ```
 
-The harness uses real headless Microsoft Edge with fixture API responses. It verifies report download actions with browser file writes disabled and sends no load to a target. Set `PERFAGENT_EDGE_PATH` to the executable path for Edge or Chrome. Set `PERFAGENT_SCREENSHOT_DIR` to capture named screenshots from the fixture walkthrough. Set `PERFAGENT_UI_MODE=legacy` to run the shared checks against the preserved workspace.
+The harness uses real headless Edge or Chrome with fixture API responses. It verifies report download actions with browser file writes disabled and sends no load to a target. Set `PERFAGENT_EDGE_PATH` to the executable path for Edge or Chrome. Set `PERFAGENT_SCREENSHOT_DIR` to capture named screenshots from the fixture walkthrough. Set `PERFAGENT_UI_MODE=legacy` to run the shared checks against the preserved workspace.
 
 The React checks cover keyboard navigation between workflow stages, focus handoff, the browser accessibility tree, workflow text contrast, reduced motion, and narrow-screen layouts. In the Describe mode tabs, use the arrow keys to switch between available modes.
 

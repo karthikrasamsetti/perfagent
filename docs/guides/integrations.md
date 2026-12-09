@@ -72,7 +72,7 @@ The importer accepts aggregate HTTP summaries up to 2 MB. It preserves the avail
 
 ## Save tests to Git and import them back
 
-### Save to Git (Step 3)
+### Save to Git (in Verify)
 
 After generating a k6 script, **Save to Git** in Verify's header exports it into a named
 framework and pushes it to the project's repository on GitHub, Azure DevOps, GitLab,
@@ -92,6 +92,12 @@ How the push signs in is set once under **Project settings → Git push access**
   `write_repository`; a Bitbucket repository access token or API token with write (app
   passwords no longer work).
 - With neither, Save to Git asks for a one-time token, used for that push only.
+
+**Save to Git** is in Verify's header and on each row of the Test Library. It opens a dialog with the project's destination, an editable commit message, and a one-time token field only when one is needed. Project settings also has a short "Why does pushing need a sign-in?".
+
+This is separate from the GitHub Actions connection below, which uses its own repository URL and token to run workflows.
+
+[![Project settings: Git push access](../screenshots/project-push-access.png)](../screenshots/project-push-access.png) [![Save to Git dialog](../screenshots/verify-save-to-git.png)](../screenshots/verify-save-to-git.png)
 
 A hosted PerfAgent never uses the server's own Git sign-in or SSH key: it needs a token. The exported script is built by the
 **same deterministic generator** used in the app, so it carries your assertions, correlation,
@@ -141,11 +147,11 @@ environment variables.
 * **Download framework (.zip)** gives the same files without Git.
 * Uploaded scripts (the "My k6 script" tab) can't be saved to Git yet.
 
-### Import from Git (a tab on Step 1)
+### Import from Git (a tab in Describe)
 
 **Import an existing test from Git** lists what's on a branch:
 
-* **Tests PerfAgent saved** — *Import* loads one back as an editable plan (Step 2), asking
+* **Tests PerfAgent saved** — *Import* loads one back as an editable plan (Review), asking
   again for its secrets; committed test data comes along. Tests whose `loadtest.js` was
   edited by hand are flagged, because PerfAgent rebuilds scripts from the plan.
 * **Other load-test scripts** (k6, Locust, JMeter) — *View* shows them; a k6 script can be
@@ -160,7 +166,7 @@ Admins can set `GIT_ALLOWED_HOSTS`, `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL` in 
 API: `POST /api/scripts/{id}/export/git`, `POST /api/scripts/{id}/export/zip`,
 `GET /api/export/settings`, `POST /api/git/scan`, `POST /api/git/import`, `POST /api/git/script`.
 
-## Run in Jenkins (Step 3)
+## Run in Jenkins (from Verify)
 
 The **Run in Jenkins** card triggers the Jenkins pipeline for a test you saved to Git and
 follows it in PerfAgent: queued → running → finished, with the console log streaming in, a
@@ -197,7 +203,7 @@ Jenkins run or job set-up — and filled in when you open the plan again from *S
 A brand-new plan starts with the last-used repository, branch, Jenkins URL, user name,
 Git credentials ID and environment.
 
-**Never saved:** Git tokens, Jenkins API tokens and test secrets — you enter those each time.
+**Never saved here:** Jenkins API tokens and test secrets, which you enter each time. Git push access is saved only if you choose it under **Project settings → Git push access** (see Save to Git above).
 URLs that contain credentials are refused. *Forget saved details* on each card removes them
 (for that plan and from the last-used defaults). They live in the `integration_settings`
 table, which is added automatically to existing databases.

@@ -4,10 +4,10 @@ A useful test starts with the decision someone needs to make. For a seasonal che
 
 ## Run the peak-season example
 
-1. In **Describe**, enter the target and checkout request. State what success means. Under the request, set the exact expected HTTP status and required JSON field when known. Exact checks work with the rules planner. Natural-language expectations guide the AI draft and should be confirmed in Review.
+1. In **Describe** (Manual form tab), enter the target and checkout request. State what success means. Under the request, set the exact expected HTTP status and required JSON field when known. Exact checks work with the rules planner. Natural-language expectations guide the AI draft and should be confirmed in Review.
 2. Select **Requests per second**. Open **Calculate from a previous peak**, enter 50 and 2.5, then use the calculated target of 125 req/s. Keep the ramp enabled. For a 60-second test the stages are 12 seconds up, 36 seconds steady, and 12 seconds down. Set a latency budget if one applies.
 3. In **Review**, confirm the requests, checks, target and stages. The HTTP rate applies across the ordered journey. A single endpoint gets the full target. A journey with two requests per iteration schedules half as many journey starts.
-4. In **Verify**, confirm the selected script and execution location. Syntax and readiness are setup checks. Verify and smoke send traffic. Launch only against an approved target.
+4. In **Verify**, select **Check everything**. Setup, syntax and each journey (sent once) send no load; the optional smoke test sends a short run. Confirm the selected script and execution location, and launch only against an approved target. If Review warns that the test is too short for a rate target, lengthen it first.
 5. In **Report**, read the steady-state delivery result alongside the k6 thresholds and HTTP outcomes. A passing average of 125 req/s over 36 seconds requires at least 4,500 completed request attempts during the hold. Failed responses count toward traffic delivery and are judged separately. Zero dropped iterations is a separate k6 rule. A hold average does not prove that every second met the target. HTTP status percentages use all requests as the denominator. Artifacts without request status evidence cannot supply that breakdown.
 
 The **Threshold results** table shows breached rules first and displays check pass rates as percentages. For a completed ramped HTTP workload, the traffic caption identifies the hold as the measurement interval in both the screen and the HTML export.

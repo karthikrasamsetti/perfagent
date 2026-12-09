@@ -1,21 +1,21 @@
 # PerfAgent handoff for Claude Code
 
-Updated 4 December 2026. Start from `develop` on the personal `origin` remote. Use a short feature branch for new work. The company remote requires separate permission.
+Updated 9 December 2026. For the current state of the work, read [docs/model-handoff.md](../model-handoff.md) first; the sections below are older notes from 4 December. Start from `develop` on the personal `origin` remote. Use a short feature branch for new work. The company remote requires separate permission.
 
 ## Paste this into Claude Code
 
 > Read `docs/development/claude-handoff.md` first. Check the current branch and working tree. Start with the five failing request-capture cases from the AI evaluation. Make one focused change and verify it locally. Keep the tester's explicit endpoint order, checks, and workload. If a required response field is unknown, show that in Review and ask for evidence. We will review screenshots before broad UI changes. Keep the session small and update this handoff before switching tasks. Keep hosted load on approved fixtures and ask before pushing to the company remote.
 
-## Current work (4 December 2026)
+## Current work (9 December 2026)
 
-**The Describe page redesign is in progress:** P1 and P2 are done; P3 to P5 come next. Its plan, progress and exact next steps are in [plan-describe-redesign.md](../status/plan-describe-redesign.md). Start there.
+The Describe redesign, the Verify readiness checklist, summary-first Review, the dashboard redesign, the dark theme and the sample project are on `develop`. See [docs/model-handoff.md](../model-handoff.md) and the CHANGELOG for details and next steps.
 
 ## Where to pick up
 
 | Priority | Work | Acceptance |
 | --- | --- | --- |
 | ~~1~~ | ~~AI request capture and ordering~~ | **Done 4 December 2026**, see below. |
-| 2 | Screen-by-screen UI review | Use one real local checkout through Describe, Review, Verify, Live Run, and Report. Ask the owner which areas feel too basic. Agree what users should see first and what can sit under Advanced before redesigning broadly. |
+| 2 | Screen-by-screen UI review (partly done: Describe, Review, Verify and Dashboard were redone; see model-handoff) | Use one real local checkout through Describe, Review, Verify, Live Run, and Report. Ask the owner which areas feel too basic. Agree what users should see first and what can sit under Advanced before redesigning broadly. |
 | 3 | Hosted CI acceptance | Configure a dedicated runner-local GitHub workflow and an Azure demo pipeline with a scoped result publisher. Verify pass, threshold failure, cancellation, and the linked report in both providers. |
 
 **Item 1 result (4 December 2026, Claude Code):** a shared step after every draft (`infer_captures` in `src/perfagent/planner/evidence.py`) captures each `${value}` nothing supplies, from the earlier request that returns it (sign-in for a token, a create for its id, a list for a random item's id). Fields shown by the API description, a sample or the tester's own check are bound as they are; guesses carry `inferred: true`, Review warns (`inferred_capture`) and the step editor shows **Guessed: confirm** until the tester confirms or edits it. A journey that sends a value before capturing it returns to the tester's order; when requests pass values to each other, the journey with the last request runs the whole list. Writes with no check get `status < 400`. Scores: rules planner 80% → 100%; configured AI provider 88.1% → 100% on all 11 cases (one full run, plus checkout twice). Tests: `tests/test_inferred_captures.py`, 404 browser checks.
@@ -26,7 +26,7 @@ GitHub read access worked for the saved personal repository. Its saved workflow 
 
 ## Screens guide
 
-A private claude.ai page with every screen, its screenshot and the clicks that open it: https://claude.ai/artifact/Rvf8epPRD1S7yqeZazrZ5A (refreshed 4 December 2026 from the browser checks; rebuild with `PERFAGENT_SCREENSHOT_DIR=<dir> node tests/ui_smoke.cjs`).
+A private claude.ai page with every screen, its screenshot and the clicks that open it: https://claude.ai/artifact/Rvf8epPRD1S7yqeZazrZ5A (last refreshed 4 December 2026, so some screens may differ; rebuild with `PERFAGENT_SCREENSHOT_DIR=<dir> node tests/ui_smoke.cjs`).
 
 **Run chart polish (fixed 4 December 2026):** "At 1 user" is singular, and the p50/p95/p99 end labels keep 15 px apart, centred on their lines, in the workspace and the HTML report.
 

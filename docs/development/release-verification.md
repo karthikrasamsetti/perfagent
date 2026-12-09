@@ -52,7 +52,7 @@ Use the exit code in your CI job:
 
 | Code | Outcome |
 | --- | --- |
-| 0 | An exact environment and release match was found, the full run finished, k6 passed, and release readiness is ready. |
+| 0 | An exact environment and release match was found, the full run finished, k6 passed, and the release decision is Ready (this is the release decision, not Verify's readiness checklist). |
 | 1 | The matching full run has a blocked release decision. |
 | 2 | The saved report is absent, invalid, mismatched, incomplete, or lacks sufficient release evidence. |
 
@@ -93,6 +93,6 @@ For a manual pass, run `npm --prefix frontend run demo` and open <http://127.0.0
 - **Guided tour.** Start from the first-visit prompt or Help. Use Next and Previous. Listen for the highlighted control, the step title, and guidance. Confirm Done and Skip return focus to Help.
 - **Describe and Review.** Trigger a target-field error, correct it, and draft a plan. Open and close the request preview. Listen for the step changes and validate focus on controls.
 - **Verify and Run.** Verify the sample checkout, then start a simulated run. Listen for progress and completion while moving through the page with the keyboard.
-- **Report and Dashboard.** Read release readiness and k6 thresholds separately. Open the chart alternatives and inspect table headers and values. Open a saved run from the dashboard.
+- **Report and Dashboard.** Read the release decision and k6 thresholds separately. Open the chart alternatives and inspect table headers and values. Open a saved run from the dashboard.
 
 Record the screen, keys used, and actual announcement for any discrepancy.
