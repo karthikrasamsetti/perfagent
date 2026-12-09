@@ -4997,8 +4997,12 @@ function projectRunWhen(at){
   return then.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
 }
 /* The sample project: offered on an empty workspace, never added without a click. */
+function hostedWorkspace(){
+  return document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content')==='managed';
+}
 function sampleOfferMarkup(){
-  if(document.documentElement.dataset.demo==='true')return '<div class="card"><p>No projects yet. Create a project or import a framework to get started.</p></div>';
+  // Hosted workspaces cannot add the sample (it targets the local practice shop), so no offer there.
+  if(document.documentElement.dataset.demo==='true'||hostedWorkspace())return '<div class="card"><p>No projects yet. Create a project or import a framework to get started.</p></div>';
   return '<section class="card sample-offer" aria-labelledby="sampleOfferTitle">'+
     '<div class="sample-offer-copy"><h3 id="sampleOfferTitle">No projects yet</h3>'+
     '<p>See a finished test first: a practice shop with three recorded runs, a report, a trend and a release decision. Adding it sends no traffic.</p></div>'+
@@ -5416,7 +5420,8 @@ async function checkReadiness(){
 }
 const releaseStates={ready:'Ready',blocked:'Blocked',needs_evidence:'Needs evidence'};
 function releaseNumber(value,unit){
-  return Number.isFinite(value)?Number(value.toPrecision(6))+' '+unit:'Unavailable';
+  // Two decimals at most: "-1.37 %", not "-1.36959 %". The API keeps the exact value.
+  return Number.isFinite(value)?Math.round(value*100)/100+' '+unit:'Unavailable';
 }
 
 function releaseDecisionMarkup(decision,titleId){
