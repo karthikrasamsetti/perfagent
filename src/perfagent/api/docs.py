@@ -120,6 +120,12 @@ def _e(tag, summary, description, access="read", uses_ai=False, returns="Success
 
 
 ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
+    ("GET", "/api/ai-quality"): _e(
+        "Reports & history",
+        "AI quality",
+        "Scores of the plan, Describe and report evaluation sets without AI (computed now), saved evaluation runs with their failed checks (`python -m perfagent.evaluation.run --save`), and AI calls, tokens and estimated cost over the last 30 days, per AI step and per test created.",
+        "read",
+    ),
     ("GET", "/api/projects/{project_id}/release-timeline"): _e(
         "Reports & history",
         "Release timeline",

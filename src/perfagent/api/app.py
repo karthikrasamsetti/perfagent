@@ -60,6 +60,7 @@ from perfagent.api.access import (
     managed_execution_blocked,
     require_local_execution,
 )
+from perfagent.api.ai_quality import router as ai_quality_router
 from perfagent.api.assist_routes import router as assist_router
 from perfagent.api.azure_pipelines import router as azure_router
 from perfagent.api.browser_security import BrowserWriteProtection
@@ -200,6 +201,7 @@ app.include_router(assist_router)
 app.include_router(github_connection_router)
 app.include_router(git_push_router)
 app.include_router(sample_router)
+app.include_router(ai_quality_router)
 _configure_logging()
 _log = get_logger("perfagent.api")
 

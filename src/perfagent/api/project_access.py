@@ -15,6 +15,8 @@ _WORKSPACE_ROUTES = {
     ("GET", "/api/audit"),
     ("GET", "/api/traces"),
     ("GET", "/api/usage/total"),
+    # Evaluation scores hold no project data; AI cost reads the organization-scoped audit table.
+    ("GET", "/api/ai-quality"),
     ("GET", "/api/run/available"),
     ("GET", "/api/projects"),
     # The sample project's status reads the organization's own plans; the shop probe reads nothing.
