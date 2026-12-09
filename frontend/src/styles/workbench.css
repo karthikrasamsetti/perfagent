@@ -76,3 +76,21 @@ dialog.execution-dialog { padding: clamp(1rem,3vw,1.8rem); border-radius: 16px; 
 .focus-target { max-width:100%; overflow-wrap:anywhere; font-size:.86rem; border:1px solid var(--pa-muted); padding:8px 12px; border-radius:7.2px; }
 .app .step.active { background:var(--pa-pass-tint); border-color:var(--pa-pass); box-shadow:inset 0 -3px #267466; }
 .workflow-location { margin:8px var(--workspace-padding); font-size:.84rem; font-weight:650; color:var(--pa-pass-text); }
+
+/* Verify test: request inspector and Fix it notes */
+.verify-inspector details { margin-top: 10px; }
+.verify-inspector .verify-requests { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.verify-inspector .verify-request { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 4px 10px; align-items: baseline;
+  padding: 8px 10px; border: 1px solid var(--pa-rule); border-left: 3px solid var(--ok); border-radius: 8px; background: var(--pa-surface); }
+.verify-inspector .verify-request.fail { border-left-color: var(--red); }
+.verify-inspector .verify-request-n { color: var(--pa-muted); font-variant-numeric: tabular-nums; }
+.verify-inspector .verify-request-main { display: grid; min-width: 0; }
+.verify-inspector .verify-request-main code { font: 12px var(--pa-font-mono); color: var(--pa-muted); overflow-wrap: anywhere; }
+.verify-inspector .verify-request-status { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.verify-inspector .verify-request.fail .verify-request-status { color: var(--red); font-weight: 600; }
+.verify-inspector .verify-fix { grid-column: 2 / -1; display: grid; gap: 2px; margin-top: 4px; padding: 8px 10px; border-radius: 6px;
+  background: var(--red-l); color: var(--pa-ink); }
+.verify-inspector details > .verify-fix { margin: 8px 0 0; }
+.verify-inspector .verify-fix-where { color: var(--pa-muted); font-size: 12.5px; }
+.verify-inspector .verify-checks { margin: 8px 0 0; padding-left: 18px; }
+.verify-inspector .verify-check.fail { color: var(--red); }

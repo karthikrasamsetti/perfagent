@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from perfagent.data.filenames import safe_runner_data_filename
 from perfagent.runner.k6_binary import K6Unavailable, ensure_k6, k6_ready_or_provisionable
@@ -142,7 +143,7 @@ if (journeys.some(([, scenario]) => Object.keys(scenario.env || {}).length)) {
 }
 export const options = {
   ...settings, scenarios: {}, maxRedirects: 0,
-  systemTags: ['group', 'status', 'method', 'name', 'check'],
+  systemTags: ['group', 'status', 'method', 'name', 'check', 'error', 'error_code'],
 };
 export function setup() { return source.setup?.(); }
 export function teardown(data) { source.teardown?.(data); }
@@ -163,47 +164,70 @@ export default function (data) {
 """
 
 
+def _shown_name(name: str) -> str:
+    """A request's step name; an unnamed request's URL without credentials, query or fragment."""
+    if name.lower().startswith(("http://", "https://")):
+        parts = urlsplit(name)
+        host = parts.hostname or ""
+        port = f":{parts.port}" if parts.port else ""
+        name = f"{parts.scheme}://{host}{port}{parts.path}"
+    return name[:200]
+
+
 def _verification_results(metrics_path: Path) -> list[dict]:
-    """Read status and check results without retaining response bodies or request URLs."""
+    """Read each request's step name, status, time and connection error, and each check result,
+    without retaining response bodies or request URLs."""
     journeys: dict[str, dict] = {}
     if not metrics_path.exists():
         return []
+    durations: dict[tuple, list[float]] = {}
     with metrics_path.open(encoding="utf-8") as metrics:
-        for line in metrics:
-            sample = json.loads(line)
-            metric = sample.get("metric")
-            if sample.get("type") != "Point" or metric not in {"http_reqs", "checks"}:
-                continue
+        lines = [json.loads(line) for line in metrics]
+    for sample in lines:
+        if sample.get("type") == "Point" and sample.get("metric") == "http_req_duration":
             data = sample["data"]
-            tags = data.get("tags", {})
-            group_name = tags.get("group", "").split("::")[1:2]
-            if not group_name or not group_name[0].startswith("verify__"):
-                continue
-            name = group_name[0].removeprefix("verify__")
-            journey = journeys.setdefault(
-                name,
-                {
-                    "name": name,
-                    "requests": [],
-                    "checks": [],
-                    "completed": False,
-                },
-            )
-            if metric == "http_reqs":
-                status = int(tags.get("status", "0"))
-                journey["requests"].append(
-                    {
-                        "method": tags.get("method"),
-                        "status": status,
-                        "ok": 200 <= status < 400,
-                    }
-                )
+            key = (data.get("time"), json.dumps(data.get("tags", {}), sort_keys=True))
+            durations.setdefault(key, []).append(data.get("value"))
+    for sample in lines:
+        metric = sample.get("metric")
+        if sample.get("type") != "Point" or metric not in {"http_reqs", "checks"}:
+            continue
+        data = sample["data"]
+        tags = data.get("tags", {})
+        group_name = tags.get("group", "").split("::")[1:2]
+        if not group_name or not group_name[0].startswith("verify__"):
+            continue
+        name = group_name[0].removeprefix("verify__")
+        journey = journeys.setdefault(
+            name,
+            {
+                "name": name,
+                "requests": [],
+                "checks": [],
+                "completed": False,
+            },
+        )
+        if metric == "http_reqs":
+            status = int(tags.get("status", "0"))
+            key = (data.get("time"), json.dumps(tags, sort_keys=True))
+            took = (durations.get(key) or [None]).pop(0) if durations.get(key) else None
+            request = {
+                "method": tags.get("method"),
+                "status": status,
+                "ok": 200 <= status < 400,
+                "name": _shown_name(str(tags.get("name") or "")),
+                "duration_ms": round(took, 2) if isinstance(took, int | float) else None,
+            }
+            if tags.get("error_code"):
+                request["error_code"] = str(tags["error_code"])[:10]
+                request["error"] = str(tags.get("error") or "")[:200]
+            journey["requests"].append(request)
+        else:
+            check = tags.get("check", "Response check")
+            if check == "Journey completed" and tags["group"] == "::" + group_name[0]:
+                journey["completed"] = bool(data["value"])
             else:
-                check = tags.get("check", "Response check")
-                if check == "Journey completed" and tags["group"] == "::" + group_name[0]:
-                    journey["completed"] = bool(data["value"])
-                else:
-                    journey["checks"].append({"name": check, "ok": bool(data["value"])})
+                journey["checks"].append({"name": check, "ok": bool(data["value"])})
     for journey in journeys.values():
         journey["ok"] = (
             journey["completed"]
