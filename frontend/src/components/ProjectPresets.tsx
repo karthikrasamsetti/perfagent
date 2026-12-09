@@ -2,11 +2,12 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { requestJson } from '../api/client'
 import { environmentPresets, loadSlaProfiles, storeEnvironmentPresets } from '../workspace/controller'
-import { countLabel, environmentProblem, passRulesProblem } from '../workspace/wording'
+import { environmentProblem, passRulesProblem } from '../workspace/wording'
+import { outcomeText, ruleLabel, usageSummary, type Rule, type Usage } from './ruleLibraryModel'
 
 type Environment = Record<string, { target: string }>
 type Test = { plan_id: string; test_name?: string; goal?: string }
-type Threshold = { metric: string; op: string; value: number }
+type Threshold = Rule
 type PassRules = { id: string; name: string; thresholds: Threshold[] }
 type Workload = { workload_id: string; name: string; thresholds: Threshold[] }
 
@@ -18,6 +19,7 @@ export function ProjectPresets({ projectId }: { projectId: string }) {
   const [rules, setRules] = useState<PassRules[]>([])
   const [rulesStatus, setRulesStatus] = useState('Loading pass-rule sets…')
   const [saving, setSaving] = useState(false)
+  const [usage, setUsage] = useState<Record<string, Usage>>({})
   const [tests, setTests] = useState<Test[]>([])
   const [testId, setTestId] = useState('')
   const [workloads, setWorkloads] = useState<Workload[]>([])
@@ -38,6 +40,17 @@ export function ProjectPresets({ projectId }: { projectId: string }) {
     }).catch(() => { if (!signal.aborted) setTestStatus('Project tests could not be loaded.') })
     return () => controller.abort()
   }, [projectId])
+
+  // Which tests use each set, and whether their latest full run meets it (SCR-3).
+  const setIds = rules.map(rule => rule.id).join(',')
+  useEffect(() => {
+    if (!setIds) return
+    const controller = new AbortController()
+    requestJson<{ profiles: Usage[] }>('/api/sla/usage', { signal: controller.signal }).then(data => {
+      if (!controller.signal.aborted) setUsage(Object.fromEntries(data.profiles.map(item => [item.id, item])))
+    }).catch(() => { /* the list still works without usage */ })
+    return () => controller.abort()
+  }, [setIds])
 
   useEffect(() => {
     setWorkloads([])
@@ -172,13 +185,31 @@ export function ProjectPresets({ projectId }: { projectId: string }) {
         <section className="preset-row" aria-labelledby="presetRulesTitle">
           <div className="preset-info">
             <h3 id="presetRulesTitle">Pass-rule sets</h3>
-            <p className="hint">Shared across this PerfAgent instance. Apply a set in Review.</p>
-            {rules.length ? <ul className="preset-list" aria-label="Saved pass-rule sets">{rules.map(rule => <li key={rule.id}>
-              <span><strong>{rule.name}</strong><small>{countLabel(rule.thresholds.length, 'rule')}</small></span>
-              <span className="preset-actions">
-                <button className="btn ghost sm" type="button" aria-label={'Delete ' + rule.name} onClick={() => void deleteRules(rule)}>Delete</button>
-              </span>
-            </li>)}</ul>
+            <p className="hint">Reusable requirements, shared across projects. Add a set to a test in Review; each set shows the tests that use it and whether their latest full run meets it.</p>
+            {rules.length ? <ul className="preset-list rule-library" aria-label="Saved pass-rule sets">{rules.map(rule => {
+              const used = usage[rule.id]
+              return <li key={rule.id}>
+                <div className="rule-library-head">
+                  <span><strong>{rule.name}</strong><small>{rule.thresholds.map(ruleLabel).join(', ')}</small></span>
+                  <span className="preset-actions">
+                    <button className="btn ghost sm" type="button" aria-label={'Delete ' + rule.name} onClick={() => void deleteRules(rule)}>Delete</button>
+                  </span>
+                </div>
+                {used && <details className="rule-library-usage">
+                  <summary className={used.missed ? 'has-missed' : ''}>{usageSummary(used)}</summary>
+                  {!!used.tests.length && <ul>{used.tests.map(test => {
+                    const testPath = '/projects/' + encodeURIComponent(test.project_id) + '/tests/' + encodeURIComponent(test.plan_id) + '?step=2'
+                    return <li key={test.plan_id} className={'rule-outcome-' + (test.latest?.outcome || 'none')}>
+                      <Link to={testPath}>{test.test_name}</Link>
+                      <small>{test.project_name}{test.uses === 'some' ? ', has part of the set' : ''}</small>
+                      {test.latest
+                        ? <Link className="rule-library-outcome" to={'/projects/' + encodeURIComponent(test.project_id) + '/runs/' + encodeURIComponent(test.latest.run_id)}>{outcomeText(test)}</Link>
+                        : <span className="rule-library-outcome">{outcomeText(test)}</span>}
+                    </li>
+                  })}</ul>}
+                </details>}
+              </li>
+            })}</ul>
               : <p className="preset-empty">No pass-rule sets saved.</p>}
           </div>
           <form className="preset-form" onSubmit={saveRules} noValidate>

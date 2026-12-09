@@ -1250,7 +1250,11 @@ export async function loadSlaProfiles(){
 function applySla(){
   const id=document.getElementById('slaSelect').value; if(!id||!planModel) return;
   const p=(window._slaProfiles||[]).find(x=>x.id===id); if(!p) return;
-  planModel.thresholds=JSON.parse(JSON.stringify(p.thresholds||[]));
+  // Add the set's rules; a rule for the same measure and scope is replaced, others are kept (SCR-3).
+  const scope=t=>[t.metric,t.step||'',t.journey||''].join('\u0000');
+  const incoming=JSON.parse(JSON.stringify(p.thresholds||[]));
+  const replaced=new Set(incoming.map(scope));
+  planModel.thresholds=[...(planModel.thresholds||[]).filter(t=>!replaced.has(scope(t))),...incoming];
   renderPlanForm();
 }
 async function saveSla(){

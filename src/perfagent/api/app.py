@@ -439,6 +439,21 @@ def list_sla() -> dict:
         }
 
 
+@app.get("/api/sla/usage", **doc("GET", "/api/sla/usage"))
+def sla_usage() -> dict:
+    """Requirements library (SCR-3): which tests use each pass-rule set and whether they meet it."""
+    import json as _j
+
+    from perfagent.analyzer.rule_library import library_usage
+
+    with get_session() as s:
+        profiles = [
+            {"id": r.id, "name": r.name, "thresholds": _j.loads(r.thresholds_json or "[]")}
+            for r in s.query(SlaProfileRow).all()
+        ]
+        return {"profiles": library_usage(s, profiles)}
+
+
 @app.post("/api/sla", **doc("POST", "/api/sla"))
 def create_sla(body: SlaProfileBody) -> dict:
     """Save a reusable SLA / threshold profile."""
