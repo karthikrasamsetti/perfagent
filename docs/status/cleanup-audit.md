@@ -54,11 +54,11 @@ Audit of `feat/observability` at `f9a3060` on 29 November 2026. Each item lists 
 
 ## Still open
 
+Done since (9 December 2026): #14, the old remote branches are gone (only `develop` and `master` remain); #24, CI runs `ruff check` and `ruff format --check`.
+
 | # | Item | Why it is not done yet | Action |
 | --- | --- | --- | --- |
-| 14 | Remote branches `origin/feat/{conversational-chat, merge-git-integration, modernize-ui-and-readme, postgres, simpler-ui}`, `origin/git_integration` | Deleting them changes GitHub, so it needs explicit approval | Delete on approval; fast-forward local `master` |
 | 20 | Five stylesheets with 125 selectors defined more than once and about 150 that look unused | Merging them can change how screens look, and the smoke test checks layout but not every pixel | Do it as its own change with before-and-after screenshot comparison of every screen |
-| 24 | CI has no `ruff` step | `ruff` currently reports about 1,700 existing findings, so adding the step now would fail every build | Fix or baseline the findings first, then add the step |
 
 ## `.gitignore` additions (done)
 

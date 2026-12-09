@@ -32,7 +32,7 @@ const candidateSeries=releaseSeries.map((sample,index)=>({...sample,
 const releaseComparison={baseline:releaseSeries,candidate:candidateSeries,phases:[{label:'Steady state',start_s:0,end_s:60}],
  endpoints:[{name:'<img src=x onerror=alert(1)>',baseline_ms:100,candidate_ms:120}],
  baseline_metrics:{p95_ms:100,rps:20,error_percent:0},candidate_metrics:{p95_ms:120,rps:21,error_percent:0}};
-let savedReleasePolicy, fixtureRunStarts=0;
+let savedReleasePolicy, fixtureRunStarts=0, lastCheck='';
 const profiles={},slaProfiles=[],workspaceDrafts=new Map();let guidedMultipart,guidedName='Guided sample',describeSamples=0,describeSampleFailure=false,lastSuggestChecks=null,lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;let sampleWorkspaceEmpty=false,sampleCalls=0;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],readinessCalls=[],verifyOrder=[],pending=new Map();let sequence=0;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 let showScriptHistoryFixture=false, lastDescribeRead="";
@@ -355,11 +355,18 @@ async function main(){
  if(!pages)throw Error('Browser debugging unavailable');
  ws=new WebSocket(pages.find(p=>p.type==='page').webSocketDebuggerUrl);await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id){const item=pending.get(m.id);pending.delete(m.id);if(item)m.error?item.reject(m.error):item.resolve(m.result);}else if(m.method==='Page.javascriptDialogOpening'){errors.push(m.params.message);void send('Page.handleJavaScriptDialog',{accept:false});}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);else if(m.method==='Runtime.consoleAPICalled'&&m.params.type==='error')errors.push(m.params.args.map(arg=>arg.value||arg.description||'').join(' '));};
- send=(method,params={},sessionId)=>new Promise((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params,sessionId}));});
+ // A browser call that never answers fails the run with the last check's name instead of hanging it.
+ const stepLimit=Number(process.env.PERFAGENT_UI_STEP_TIMEOUT_MS||60000);
+ send=(method,params={},sessionId)=>new Promise((resolve,reject)=>{const id=++sequence;
+   const timer=setTimeout(()=>{if(pending.delete(id))reject(Error('No reply from the browser to '+method+' after '+Math.round(stepLimit/1000)+' s. Last check: '+(lastCheck||'none yet')));},stepLimit);
+   pending.set(id,{resolve:value=>{clearTimeout(timer);resolve(value)},reject:error=>{clearTimeout(timer);reject(error)}});
+   ws.send(JSON.stringify({id,method,params,sessionId}));});
  // Exercise download buttons and fixture responses without writing files to the user's Downloads folder.
  await send('Browser.setDownloadBehavior',{behavior:'deny'});
  async function evaluate(expression){const value=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(value.exceptionDetails)throw Error(value.exceptionDetails.exception?.description||value.exceptionDetails.text);return value.result.value;}
- async function check(name,expression){if(process.env.PERFAGENT_UI_TRACE)console.error(name);const result=await evaluate(expression);if(result!==true)console.error('Check failed: '+name);if(result!==true&&process.env.PERFAGENT_UI_DEBUG)console.error(JSON.stringify(await evaluate(process.env.PERFAGENT_UI_DEBUG)));checks.push({name,result});}
+ // Waits until an expression is true (or the limit passes), for screens that load code on demand.
+ async function waitFor(expression,limit=10000){const end=Date.now()+limit;while(Date.now()<end){if(await evaluate(expression).catch(()=>false)===true)return true;await pause(150);}return false;}
+ async function check(name,expression){lastCheck=name;if(process.env.PERFAGENT_UI_TRACE)console.error(name);const result=await evaluate(expression);if(result!==true)console.error('Check failed: '+name);if(result!==true&&process.env.PERFAGENT_UI_DEBUG)console.error(JSON.stringify(await evaluate(process.env.PERFAGENT_UI_DEBUG)));checks.push({name,result});}
  // Design review only: full-page shots in light and dark, then optionally stop (PERFAGENT_UI_STOP=<screen>).
  async function designShots(name,fullPage=true){
    const directory=process.env.PERFAGENT_DESIGN_SHOTS;
@@ -453,7 +460,7 @@ async function main(){
 
    for(const [view,panel] of [['review','panel2'],['verify','panel3'],['report','panel5']]){
      await evaluate(`document.querySelector('.public-steps a[href="/demo?view=${view}"]').click()`);
-     await pause(550);
+     await waitFor(`document.querySelector('#${panel}.show')!==null`);
      await check('Workflow links directly to sample '+view, `location.pathname==='/demo' && document.querySelector('#${panel}.show')!==null && performance.getEntriesByType('resource').every(entry=>!new URL(entry.name).pathname.startsWith('/api/'))`);
      await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/#workflow'});await pause(500);
    }
@@ -2158,4 +2165,8 @@ async function main(){
  await check('Projects hides the sample line once the sample is there', "document.getElementById('projectsSampleNote').hidden");
  if(checks.some(c=>c.result!==true)||errors.length)process.exitCode=1;console.log(JSON.stringify({mode:(spaMode?'React SPA':'Legacy fallback')+', real Edge, fixture APIs, no performance load',checks,errors},null,2));
 }
+// Whole-run ceiling: a normal run takes a few minutes.
+const runLimit=Number(process.env.PERFAGENT_UI_RUN_TIMEOUT_MS||20*60*1000);
+const runTimer=setTimeout(()=>{console.error('Browser checks did not finish in '+Math.round(runLimit/60000)+' min. Last check: '+(lastCheck||'none yet'));try{if(browser)browser.kill()}catch{}process.exit(1);},runLimit);
+runTimer.unref();
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{if(ws&&ws.readyState===1){ws.send(JSON.stringify({id:++sequence,method:'Browser.close'}));await pause(150);ws.close();}if(browser)browser.kill();if(server)server.close();});
