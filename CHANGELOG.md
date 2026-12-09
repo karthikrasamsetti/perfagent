@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 ## Unreleased (develop)
 
 ### Added
+- **Review warns when a rate test is too short:** if the steady part is shorter than three passes through the journey (with its pauses), Review says the measured rate will lag and suggests a length, for example "Run for at least 1 min".
 - **Push to Git with this computer's Git sign-in:** Project settings → Git push access offers *Use this computer's Git sign-in* (any host: GitHub, Azure DevOps, GitLab, Bitbucket, others; https or SSH; nothing stored; checked with a dry-run push) or *Save an access token*, with the narrowest token to create for each host and a short "Why does pushing need a sign-in?".
 - **Save to Git without a token every time:** save push access once in Project settings (encrypted, checked that it can push). **Save to Git** now sits in Verify's header and opens a dialog with the project's destination, an editable commit message, and a one-time token field only when needed.
 - **Project cards show the latest run:** verdict and when, plus the target host, tests and environment.

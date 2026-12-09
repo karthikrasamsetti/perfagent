@@ -186,3 +186,49 @@ def test_a_numeric_check_with_text_is_a_must_fix():
     codes = [(f.code, f.severity, f.field) for f in review_plan(model)]
     assert ("check_not_a_number", "error", "assertions[0].value") in codes
     assert not any(code == "check_not_a_number" and field == "assertions[1].value" for code, _, field in codes)
+
+
+def test_a_rate_test_shorter_than_a_few_journeys_is_flagged():
+    from perfagent.contracts.load_model import LoadModel
+    from perfagent.planner.review import review_plan
+
+    steps = [{"name": f"step {i}", "method": "GET", "path": f"/p{i}"} for i in range(6)]
+    base = LoadModel.model_validate(
+        {
+            "target_base_url": "http://localhost:8010",
+            "scenarios": [{"name": "Shop", "steps": steps, "think_time": {"min_seconds": 1, "max_seconds": 3}}],
+            "load_profile": {"stages": [{"duration_seconds": 300, "target_users": 50}]},
+            "thresholds": [
+                {"metric": "p95_ms", "op": "<", "value": 1000},
+                {"metric": "error_rate", "op": "<", "value": 0.01},
+            ],
+        }
+    )
+    # The real run: 5 req/s for 30 s, ramped, six steps with 1-3 s pauses.
+    from perfagent.contracts.load_model import ExecutorOptions, LoadProfile, RateStage, Stage
+
+    def ramped(seconds):
+        ramp = seconds // 5
+        return LoadProfile(
+            stages=[Stage(duration_seconds=seconds, target_users=5)],
+            target_request_rate=5,
+            pre_allocated_vus=5,
+            executor_options=ExecutorOptions(
+                executor="ramping-arrival-rate",
+                rate_stages=[
+                    RateStage(duration_seconds=ramp, target_rate=5),
+                    RateStage(duration_seconds=seconds - 2 * ramp, target_rate=5),
+                    RateStage(duration_seconds=ramp, target_rate=0),
+                ],
+            ),
+        )
+
+    short = base.model_copy(update={"load_profile": ramped(30)})
+    (finding,) = [f for f in review_plan(short) if f.code == "short_rate_hold"]
+    assert finding.severity == "warning"
+    assert "about 10 s" in finding.message and "held for only 18 s" in finding.message
+    assert finding.message.endswith("Run for at least 1 min.")
+    assert not [
+        f for f in review_plan(base.model_copy(update={"load_profile": ramped(300)})) if f.code == "short_rate_hold"
+    ]
+    assert not [f for f in review_plan(base) if f.code == "short_rate_hold"]  # users, not a rate
