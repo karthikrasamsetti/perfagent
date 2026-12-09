@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { requestJson } from '../api/client'
 import { Icon } from './Icon'
 
@@ -57,6 +58,7 @@ export function score(entry: Pick<Entry, 'label' | 'detail'>, query: string): nu
 }
 
 export function CommandPalette() {
+  const navigate = useNavigate()
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const loadedAt = useRef(0)
@@ -101,7 +103,7 @@ export function CommandPalette() {
     .slice(0, 30)
     .map(item => item.entry), [entries, query])
 
-  const go = (entry: Entry | undefined) => { if (entry) { dialog.current?.close(); window.location.assign(entry.href) } }
+  const go = (entry: Entry | undefined) => { if (entry) { dialog.current?.close(); navigate(entry.href) } }
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
 
   return <>

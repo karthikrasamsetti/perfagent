@@ -176,3 +176,23 @@ body { background: var(--pa-surface-2); }
 @media (max-width: 600px) {
   .app .maintop-actions .search-trigger span, .app .maintop-actions .search-trigger kbd { display: none; }
 }
+
+/* ---------- Home: first-run checklist ---------- */
+.app .first-run { display: grid; gap: 12px; padding: 18px 20px; }
+.app .first-run-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.app .first-run-head h3 { margin: 0; }
+.app .first-run-head .hint { margin: 2px 0 0; }
+.app .first-run-progress { height: 6px; border-radius: 999px; background: var(--pa-surface-2); overflow: hidden; }
+.app .first-run-progress span { display: block; height: 100%; border-radius: inherit; background: var(--pa-action); transition: width .3s ease; }
+.app .first-run-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.app .first-run-steps li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 8px; }
+.app .first-run-steps li.next { background: var(--pa-trace-tint); }
+.app .first-run-steps li.done strong { color: var(--pa-muted); font-weight: 500; }
+.app .first-run-steps li .hint { margin: 2px 0 0; }
+.app .first-run-mark { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--pa-rule);
+  font-size: 13px; color: #fff; }
+.app .first-run-steps li.done .first-run-mark { background: var(--ok); border-color: var(--ok); }
+.app .first-run-steps li.next .first-run-mark { border-color: var(--pa-action); }
+@media (prefers-reduced-motion: reduce) { .app .first-run-progress span { transition: none; } }
+.app .first-run.sample-offer { grid-template-columns: minmax(0, 1fr); align-items: stretch; padding: 18px 20px; border-color: var(--pa-rule); box-shadow: var(--pa-elev-2); }
+.app .first-run .statusline:empty { display: none; }
