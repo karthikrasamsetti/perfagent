@@ -4103,11 +4103,12 @@ function renderProjectTests(plans){
       matches.length+' of '+countLabel(plans.length,'saved test');
     body.innerHTML=matches.map(plan=>'<tr><td><strong>'+esc(plan.test_name||plan.goal||'Saved test')+
       '</strong><span class="project-test-target">'+esc(plan.target||'')+'</span>'+
-      (plan.origin==='imported_result'?'<small>Imported k6 result · report only, no request plan</small>':
+      (plan.origin==='imported_result'?'<small>Imported result · report only, no request plan</small>':
         plan.goal&&plan.goal!==plan.test_name?'<small>'+esc(plan.goal)+'</small>':'')+
       '</td><td class="project-test-verdict">'+(plan.latest_report?latestOutcomeBadge(plan.latest_report):'<span class="muted">—</span>')+
       '</td><td class="project-test-action-cell"><div class="project-test-actions">'+(plan.origin==='imported_result'?
-      (plan.latest_report?'<button class="btn ghost sm" type="button" data-latest-test-report="'+esc(plan.latest_report.run_id)+'">Open report</button>':''):
+      (plan.latest_report?'<button class="btn ghost sm" type="button" data-latest-test-report="'+esc(plan.latest_report.run_id)+'">Open report</button>':'')+
+      (document.documentElement.dataset.demo!=='true'?'<button class="btn ghost sm" type="button" data-plan-from-result="'+esc(plan.plan_id)+'" title="Draft a new test from the request names in this result">Make a plan</button>':''):
       '<button class="btn ghost sm" type="button" data-open-test="'+
       esc(plan.plan_id)+'">'+(plan.script_count?'Verify script':'Resume review')+'</button>')+
       (plan.origin!=='imported_result'&&(plan.script_count||plan.latest_report)?'<div class="project-test-secondary">'+
@@ -4123,6 +4124,21 @@ function renderProjectTests(plans){
     });
     body.querySelectorAll('[data-latest-test-report]').forEach(button=>{
       button.onclick=()=>openSavedReport(button.dataset.latestTestReport);
+    });
+    // Imported result -> a new draft test from its request names (GAPS); opens Review.
+    body.querySelectorAll('[data-plan-from-result]').forEach(button=>{
+      button.onclick=async()=>{
+        button.disabled=true;
+        try{
+          const r=await fetch('/api/plans/'+encodeURIComponent(button.dataset.planFromResult)+'/plan-from-result',{method:'POST'});
+          const j=await r.json().catch(()=>({}));
+          if(!r.ok) throw new Error(j.detail||'The plan could not be made.');
+          status.textContent='Created '+j.test_name+' with '+countLabel(j.requests,'request')+
+            (j.unmatched.length?'. Add these in Review, their names are not paths: '+j.unmatched.join(', ')+'.':'.');
+          await openPlan(j.plan_id);
+        }catch(error){ showError(error.message); }
+        finally{ button.disabled=false; }
+      };
     });
     body.querySelectorAll('[data-git-test]').forEach(button=>{
       button.onclick=async()=>{

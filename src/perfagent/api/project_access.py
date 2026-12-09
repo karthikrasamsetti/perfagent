@@ -67,6 +67,7 @@ _PROJECT_ROUTES = {
     ("GET", "/api/plans/{plan_id}/workloads"): ("plan_id", "viewer"),
     ("GET", "/api/plans/{plan_id}/rule-suggestions"): ("plan_id", "viewer"),
     ("GET", "/api/plans/{plan_id}/capacity"): ("plan_id", "viewer"),
+    ("POST", "/api/plans/{plan_id}/plan-from-result"): ("plan_id", "editor"),
     ("POST", "/api/plans/{plan_id}/workloads"): ("plan_id", "editor"),
     ("GET", "/api/reporting/trend"): ("plan_id", "viewer"),
     ("GET", "/api/scripts/{script_id}/readiness"): ("script_id", "viewer"),

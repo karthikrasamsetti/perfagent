@@ -1721,6 +1721,79 @@ def plan_rule_suggestions(plan_id: str) -> dict:
         return suggest_rules(history_rows(s, plan_id), current)
 
 
+@app.post("/api/plans/{plan_id}/plan-from-result", **doc("POST", "/api/plans/{plan_id}/plan-from-result"))
+def plan_from_imported_result(plan_id: str) -> dict:
+    """Draft a new test from a report-only test's imported result (GAPS). No AI, no traffic."""
+    from perfagent.importers.result_plan import plan_request_from_result
+
+    with get_session() as s:
+        row = s.get(PlanRow, plan_id)
+        if row is None:
+            raise HTTPException(404, "This test was not found.")
+        if not is_imported_result_plan(row):
+            raise HTTPException(409, "This test already has a request plan.")
+        run = (
+            s.query(RunResultRow)
+            .filter(RunResultRow.plan_id == plan_id)
+            .order_by(RunResultRow.created_at.desc(), RunResultRow.id.desc())
+            .first()
+        )
+        if run is None:
+            raise HTTPException(404, "This test has no imported result.")
+        payload = json.loads(run.report_json or "{}")
+        name = (json.loads(row.load_model_json).get("test_name") or "Imported result").strip()
+        project_id = row.project_id
+        begin_name_write(s)
+        candidate, number = f"{name} plan"[:120], 2
+        while True:
+            try:
+                check_test_name(s, project_id, candidate)
+                break
+            except HTTPException:
+                candidate, number = f"{name} plan {number}"[:120], number + 1
+                if number > 50:
+                    raise
+        try:
+            request, unmatched = plan_request_from_result(payload, candidate)
+        except ValidationError as exc:
+            raise HTTPException(422, "The imported result could not become a plan: " + exc.errors()[0]["msg"]) from exc
+        if request is None:
+            raise HTTPException(
+                422,
+                "None of the result's request names is a path (like GET /api/cart), so there are no requests "
+                "to rebuild. Create the test in Describe instead.",
+            )
+        request.project_id = project_id
+        plan = draft_plan_without_ai(request)
+        plan.load_model.test_name = candidate
+        review_sources = draft_review_sources(request, plan.load_model)
+        s.add(
+            PlanRow(
+                id=plan.id,
+                project_id=project_id,
+                target_base_url=plan.load_model.target_base_url,
+                goal=request.goal,
+                load_model_json=plan.load_model.model_dump_json(),
+                review_sources_json=json.dumps(review_sources),
+            )
+        )
+        s.commit()
+    audit.record(
+        "plan.created",
+        entity="plan",
+        entity_id=plan.id,
+        target=plan.load_model.target_base_url,
+        summary=f"Drafted a plan from an imported result with {len(request.endpoints)} request(s)",
+    )
+    return {
+        "plan_id": plan.id,
+        "project_id": project_id,
+        "test_name": candidate,
+        "requests": len(request.endpoints),
+        "unmatched": unmatched,
+    }
+
+
 @app.get("/api/plans/{plan_id}/capacity", **doc("GET", "/api/plans/{plan_id}/capacity"))
 def plan_capacity(plan_id: str) -> dict:
     """Capacity planner (SCR-5): every judged load stage of this test's full runs. No AI."""
