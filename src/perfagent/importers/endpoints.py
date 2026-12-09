@@ -574,7 +574,75 @@ def _postman_body_sub(value, pattern, placeholder: str):
 
 # ---------- HAR ----------
 
-_STATIC = (".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".woff", ".woff2", ".ico", ".map")
+_STATIC = (
+    ".js", ".mjs", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".avif", ".bmp",
+    ".woff", ".woff2", ".ttf", ".otf", ".eot", ".ico", ".map", ".mp4", ".webm", ".mp3",
+)  # fmt: skip
+_STATIC_TYPES = ("image/", "font/", "video/", "audio/", "text/css", "text/javascript", "application/javascript")
+# Browser headers a load test should not replay: k6 keeps the cookies the site sets during
+# the test, and the rest describe the browser, not the API call.
+_HAR_BROWSER_HEADERS = {
+    "cookie", "user-agent", "accept-language", "referer", "origin", "dnt", "pragma", "cache-control",
+    "if-none-match", "if-modified-since", "purpose", "x-client-data",
+}  # fmt: skip
+
+
+def _har_static(path: str, entry: dict) -> bool:
+    if any(path.lower().endswith(ext) for ext in _STATIC):
+        return True
+    mime = str(((entry.get("response") or {}).get("content") or {}).get("mimeType") or "").lower()
+    return mime.startswith(_STATIC_TYPES)
+
+
+def _har_host(entries: list) -> str:
+    """The site the recording is about: the host with the most non-static requests."""
+    counts: dict[str, int] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        parts = urlsplit(str((entry.get("request") or {}).get("url", "")))
+        if parts.scheme in ("http", "https") and parts.netloc and not _har_static(parts.path or "/", entry):
+            counts[parts.netloc] = counts.get(parts.netloc, 0) + 1
+    return max(counts, key=lambda host: counts[host]) if counts else ""
+
+
+def _har_details(endpoint: ImportedEndpoint, req: dict, sp, links: list[dict], body_text: str, mime: str) -> None:
+    """Query, headers and a non-JSON body of the first recorded call of an endpoint."""
+    from urllib.parse import parse_qsl
+
+    from perfagent.importers.request_parts import classify_body, split_headers
+
+    query = req.get("queryString")
+    if isinstance(query, list) and query:
+        endpoint.query_params = {
+            str(item.get("name")): str(item.get("value", ""))
+            for item in query
+            if isinstance(item, dict) and item.get("name")
+        }
+    elif sp.query:
+        endpoint.query_params = dict(parse_qsl(sp.query, keep_blank_values=True))
+    templated = {
+        str(link["field"]).lower(): link["header_value"]
+        for link in links
+        if link.get("used_in") == "header" and link.get("header_value")
+    }
+    pairs = []
+    for header in req.get("headers") or []:
+        if not isinstance(header, dict) or not isinstance(header.get("value"), str):
+            continue
+        name = str(header.get("name", ""))
+        if name.lower() in _HAR_BROWSER_HEADERS:
+            continue
+        pairs.append((name, templated.get(name.lower(), header["value"])))
+    endpoint.headers, endpoint.secret_headers, content_type = split_headers(pairs)
+    if endpoint.example_body is None and body_text:
+        body = classify_body(body_text, mime or content_type)
+        endpoint.body_format = body.get("body_format")
+        endpoint.example_body = body.get("example_body")
+        endpoint.raw_body = body.get("raw_body", "")
+        endpoint.content_type = body.get("content_type", "")
+        if endpoint.body_format == "json":
+            endpoint.body_format = None  # JSON is the plan's default
 
 
 def parse_har(content: str) -> ImportResult:
@@ -595,6 +663,8 @@ def parse_har(content: str) -> ImportResult:
 
     correlator = HarCorrelator()
     by_key: dict[tuple[str, str], ImportedEndpoint] = {}
+    host = _har_host(entries)
+    elsewhere: dict[str, int] = {}
     for en in entries:
         if not isinstance(en, dict):
             continue
@@ -604,15 +674,32 @@ def parse_har(content: str) -> ImportResult:
         sp = urlsplit(url)
         path = sp.path or "/"
         # only keep API-ish calls (skip static assets)
-        if any(path.endswith(ext) for ext in _STATIC):
+        if _har_static(path, en):
             continue
+        if host and sp.netloc and sp.netloc != host:
+            elsewhere[sp.netloc] = elsewhere.get(sp.netloc, 0) + 1
+            continue  # analytics, CDNs and other sites are not the system under test
         if not res.base_url and sp.scheme and sp.netloc:
             res.base_url = f"{sp.scheme}://{sp.netloc}"
         body = None
         pd = req.get("postData", {})
-        if isinstance(pd, dict) and pd.get("text"):
+        body_text, mime = "", ""
+        if isinstance(pd, dict):
+            mime = str(pd.get("mimeType") or "")
+            body_text = pd["text"] if isinstance(pd.get("text"), str) else ""
+            if not body_text and isinstance(pd.get("params"), list):
+                if "multipart" in mime.lower():
+                    pass  # file uploads are not in a HAR; add the body in Review
+                else:
+                    from urllib.parse import urlencode
+
+                    body_text = urlencode(
+                        [(str(p.get("name", "")), str(p.get("value", ""))) for p in pd["params"] if isinstance(p, dict)]
+                    )
+                    mime = mime or "application/x-www-form-urlencoded"
+        if body_text:
             try:
-                parsed = json.loads(pd["text"])
+                parsed = json.loads(body_text)
                 if isinstance(parsed, dict):
                     body = parsed
             except json.JSONDecodeError:
@@ -623,6 +710,7 @@ def parse_har(content: str) -> ImportResult:
         payload = har_response_json(en)
         if endpoint is None:
             endpoint = by_key[key] = ImportedEndpoint(method=method, path=path, example_body=body, call_count=0)
+            _har_details(endpoint, req, sp, links, body_text if body is None else "", mime)
             res.endpoints.append(endpoint)
         endpoint.call_count = (endpoint.call_count or 0) + 1
         status = (en.get("response") or {}).get("status")
@@ -645,6 +733,12 @@ def parse_har(content: str) -> ImportResult:
         correlator.record_response(method, path, en, payload)
     if not res.endpoints:
         raise ImportError_("no API requests found in the HAR (only static assets?)")
+    if elsewhere:
+        sites = sorted(elsewhere, key=lambda name: -elsewhere[name])
+        res.warnings.append(
+            f"Left out {sum(elsewhere.values())} request(s) to other sites ({', '.join(sites[:4])}"
+            f"{', …' if len(sites) > 4 else ''}): only {host} is tested."
+        )
     dropped = 0
     for endpoint in res.endpoints:
         endpoint.correlations, extra = keep_correlations(endpoint.correlations)
