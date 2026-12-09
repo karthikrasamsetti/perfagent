@@ -7,9 +7,9 @@ const preferenceKey = 'perfagent:guided-tour:v2'
 const stops = [
   { title: 'Home', path: '/workspace', target: '.home-lead .btnrow', detail: 'Start with the example checkout test, open the sample project, or jump to its release report.' },
   { title: 'Projects', path: '/projects', target: '#view-projects .project-library-heading', detail: 'Open a project to find its tests, saved runs, and dashboard.' },
-  { title: 'Describe', path: demoTestPath + '?step=1', target: '#target', detail: 'Enter the target URL here, then add requests and choose how to schedule traffic. You can set a user count or throughput goal.' },
-  { title: 'Review plan', path: demoTestPath + '?step=2', target: '#reviewGuideTitle', detail: 'Check what needs attention, then use the section links to review requests, checks, and data before approving.' },
-  { title: 'Verify', path: demoTestPath + '?step=3', target: '#verifyTrafficHeading', detail: 'Inspect the k6 script and verify the requests and checks. Use Release or commit to label a candidate for comparison.' },
+  { title: 'Describe', path: demoTestPath + '?step=1', target: '#target', detail: 'Enter the site to test, then add requests: paste a URL, cURL or notes, or import a file. Choose a user count or a requests-per-second goal, and say what must pass.' },
+  { title: 'Review plan', path: demoTestPath + '?step=2', target: '#reviewGuideTitle', detail: 'Read the plan as one sentence, fix anything under Before you approve, and ask PerfAgent to change it in plain words. Open Full plan for every request, check and data source.' },
+  { title: 'Verify', path: demoTestPath + '?step=3', target: '#verifyTrafficHeading', detail: 'One checklist: Check everything confirms the load engine, target, data, script syntax and each journey without sending load. Ready to load appears when all pass. Use Release or commit to label a candidate.' },
   { title: 'Run', path: demoTestPath + '?step=4', target: '#panel4 .live-primary', detail: 'This is where live measurements appear after you start a run from Verify. Watch throughput, errors, and latency here.' },
   { title: 'Report', path: demoReportPath, target: '#releaseReadinessTitle', detail: 'Compare the candidate with its baseline and check the release verdict. Scroll farther down for k6 thresholds, timelines, and endpoint results.' },
   { title: 'Dashboard', path: demoProjectPath + '/dashboard', target: '#view-dashboard .dashboard-audience', detail: 'Filter historical runs by test or environment. Inspect trends and open individual reports for evidence.' },

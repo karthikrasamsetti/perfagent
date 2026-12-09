@@ -364,6 +364,8 @@ async function main(){
  // Exercise download buttons and fixture responses without writing files to the user's Downloads folder.
  await send('Browser.setDownloadBehavior',{behavior:'deny'});
  async function evaluate(expression){const value=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(value.exceptionDetails)throw Error(value.exceptionDetails.exception?.description||value.exceptionDetails.text);return value.result.value;}
+ // Waits until an expression is true (or the limit passes), for screens that load code on demand.
+ async function waitFor(expression,limit=10000){const end=Date.now()+limit;while(Date.now()<end){if(await evaluate(expression).catch(()=>false)===true)return true;await pause(150);}return false;}
  async function check(name,expression){lastCheck=name;if(process.env.PERFAGENT_UI_TRACE)console.error(name);const result=await evaluate(expression);if(result!==true)console.error('Check failed: '+name);if(result!==true&&process.env.PERFAGENT_UI_DEBUG)console.error(JSON.stringify(await evaluate(process.env.PERFAGENT_UI_DEBUG)));checks.push({name,result});}
  // Design review only: full-page shots in light and dark, then optionally stop (PERFAGENT_UI_STOP=<screen>).
  async function designShots(name,fullPage=true){
@@ -458,7 +460,7 @@ async function main(){
 
    for(const [view,panel] of [['review','panel2'],['verify','panel3'],['report','panel5']]){
      await evaluate(`document.querySelector('.public-steps a[href="/demo?view=${view}"]').click()`);
-     await pause(550);
+     await waitFor(`document.querySelector('#${panel}.show')!==null`);
      await check('Workflow links directly to sample '+view, `location.pathname==='/demo' && document.querySelector('#${panel}.show')!==null && performance.getEntriesByType('resource').every(entry=>!new URL(entry.name).pathname.startsWith('/api/'))`);
      await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/#workflow'});await pause(500);
    }
