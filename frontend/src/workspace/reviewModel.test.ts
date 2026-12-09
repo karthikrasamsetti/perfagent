@@ -102,9 +102,14 @@ it('does not block a login step on the shared Authorization header that uses its
     { name: 'Log in', method: 'POST', path: '/auth/login', extract: [{ var: 'token', path: 'token' }] },
     { name: 'Products', method: 'GET', path: '/products' },
   ] }] }, { headers: { Authorization: 'Bearer ${token}' } })
-  expect(findings).toHaveLength(1)
-  expect(findings[0]).toMatchObject({ severity: 'warning', code: 'header_before_capture', step: 0 })
-  expect(findings[0].message).toContain('normal for a login request')
+  expect(findings).toHaveLength(0)
+  const before = analyzePlan({ scenarios: [{ name: 'Shop', steps: [
+    { name: 'Home', method: 'GET', path: '/home' },
+    { name: 'Log in', method: 'POST', path: '/auth/login', extract: [{ var: 'token', path: 'token' }] },
+  ] }] }, { headers: { Authorization: 'Bearer ${token}' } })
+  expect(before.findings).toHaveLength(1)
+  expect(before.findings[0]).toMatchObject({ severity: 'warning', code: 'header_before_capture', step: 0 })
+  expect(before.findings[0].message).toContain('normal for a login request')
   const other = analyzePlan({ scenarios: [{ name: 'A', steps: [{ path: '/a' }] }, { name: 'B', steps: [{ path: '/login', extract: [{ var: 'token', path: 't' }] }] }] },
     { headers: { Authorization: 'Bearer ${token}' } })
   expect(other.findings.some(f => f.severity === 'error' && f.scenario === 0)).toBe(true)

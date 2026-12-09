@@ -359,3 +359,7 @@ table.must-pass td.muted { color: var(--muted, var(--pa-muted)); font-style: ita
 .review-journey-tools > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .review-journey-tools > summary .hint { font-weight: 400; margin-left: 8px; }
 .review-journey-tools[open] > summary { margin-bottom: 8px; }
+
+/* Try worked: one quiet line on the Requests card. */
+.ds-try-note { margin: 8px 0 0; padding: 8px 12px; border-left: 3px solid var(--pa-pass); background: var(--pa-surface-2); border-radius: 0 8px 8px 0; font-size: 14px; color: var(--pa-ink); }
+.ds-traffic .ds-assumed { display: block; margin-top: 4px; color: var(--pa-caution-text); font-size: 13px; }

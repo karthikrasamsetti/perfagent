@@ -78,6 +78,8 @@ function evidenceFields(step: Step): Record<string, unknown> {
 
 function plural(n: number, word: string) { return n + ' ' + word + (n === 1 ? '' : 's') }
 
+const RATE_WORDS = /\b(?:per\s+(?:second|sec|minute|min|hour)|a\s+(?:second|minute|hour)|\/\s*(?:s|sec|min|h)\b|rps|rpm|tps|req\/s|requests?\s+per|orders?\s+per)/i
+
 export function DescribeStart() {
   const [text, setText] = useState('')
   const [file, setFile] = useState<File | null>(null)
@@ -94,6 +96,11 @@ export function DescribeStart() {
   const [name, setName] = useState(currentTestName())
   const [editing, setEditing] = useState<Card | null>(null)
   const [confirmed, setConfirmed] = useState<Set<Card>>(new Set())
+  // The journey Try learned (where each id comes from), kept while the requests stay as they were tried.
+  const [tried, setTried] = useState<{ journey: unknown, key: string } | null>(null)
+  const [tryNote, setTryNote] = useState('')
+  // The notes gave a number of people but no rate: the requests per second is a guess, and the page says so.
+  const [rateAssumed, setRateAssumed] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [why, setWhy] = useState('')
@@ -129,7 +136,7 @@ export function DescribeStart() {
     // Reopening a test made here brings back what the tester left (saved when it was drafted).
     const restore = (event: Event) => {
       const q = (event as CustomEvent<Record<string, unknown>>).detail || {}
-      setName(String(q.name || currentTestName())); setTarget(String(q.target || '')); setText(''); setFile(null)
+      setName(String(q.name || currentTestName())); nameAuto.current = q.nameAuto === true; setRateAssumed(q.rateAssumed === true); setTarget(String(q.target || '')); setText(''); setFile(null)
       setPurpose((q.purpose as TestIntent) || null); setSteps((q.steps as Step[]) || []); setMust(String(q.must || ''))
       setRate(Number(q.rate) || 50); setUsers(Number(q.users) || 1); setSeconds(Number(q.seconds) || 10)
       setData((q.data as DataFile) || null); setSetupNotes(String(q.setupNotes || '')); setWhy(String(q.why || ''))
@@ -246,6 +253,10 @@ export function DescribeStart() {
       if (!nextSteps.length) nextSteps = steps
       if (!nextSteps.length) notes.push({ ok: false, text: 'No requests yet. Add them in Requests, or drop an API description.' })
       if (!nextTarget) notes.push({ ok: false, text: 'No site address yet. Add it in Requests.' })
+      const rateStated = prose && RATE_WORDS.test(value)
+      const assumed = prose && !rateStated && nextUsers > 0
+      if (assumed) nextRate = nextUsers
+      setRateAssumed(assumed)
       setTarget(nextTarget); setSteps(nextSteps); setRate(nextRate)
       applyPurpose(picked, nextRate)
       if (nextSeconds > 0) setSeconds(nextSeconds)
@@ -278,10 +289,10 @@ export function DescribeStart() {
     if (!draftKey || drafted.current || (!found && !text.trim() && !name.trim())) return
     const timer = window.setTimeout(() => {
       if (drafted.current) return
-      try { localStorage.setItem(draftKey, JSON.stringify({ name, text, target, purpose, steps, must, rate, users, seconds, data, setupNotes, why, leftOut, needs, found: Boolean(found) })) } catch { /* private window */ }
+      try { localStorage.setItem(draftKey, JSON.stringify({ name, nameAuto: nameAuto.current, rateAssumed, text, target, purpose, steps, must, rate, users, seconds, data, setupNotes, why, leftOut, needs, found: Boolean(found) })) } catch { /* private window */ }
     }, 400)
     return () => window.clearTimeout(timer)
-  }, [draftKey, found, text, target, purpose, steps, must, rate, users, seconds, data, setupNotes, why, name, leftOut, needs])
+  }, [draftKey, found, text, target, purpose, steps, must, rate, rateAssumed, users, seconds, data, setupNotes, why, name, leftOut, needs])
 
   const readiness = useMemo(() => {
     const items: { card: Card, text: string }[] = []
@@ -293,11 +304,17 @@ export function DescribeStart() {
     if (intent?.workload.kind === 'rate' && !(rate > 0)) items.push({ card: 'traffic', text: 'Set the requests per second' })
     if (!(users >= 1)) items.push({ card: 'traffic', text: 'Set at least 1 virtual user' })
     if (intent?.workload.kind !== 'arrival-steps' && !(seconds >= 1)) items.push({ card: 'traffic', text: 'Set the duration in seconds' })
+    else if (intent?.workload.kind === 'rate' && seconds < 5) items.push({ card: 'traffic', text: 'Run for at least 5 seconds so the rate can ramp up and hold' })
     if (steps.some(s => /<[A-Z_]*REDACTED>/.test(s.body))) items.push({ card: 'requests', text: 'Replace hidden values (<…REDACTED>) with safe test values' })
     if (missingColumns(needs, data).length) items.push({ card: 'data', text: 'Add a test account for signing in' })
     if (!must.trim()) items.push({ card: 'must', text: 'Add at least one requirement' })
     return items
   }, [name, target, steps, rate, must, intent, users, seconds, needs, data])
+
+  /** What was tried: an edit to any request after Try means its journey no longer applies. */
+  function stepsKey(list: Step[]) {
+    return JSON.stringify(list.map(st => [st.method, st.path, st.body, st.headers, st.checks]))
+  }
 
   function planFields(): Record<string, unknown> {
     if (!purpose) throw new Error('Pick what the test should prove.')
@@ -328,6 +345,7 @@ export function DescribeStart() {
     setBusy(true); setError('')
     try {
       const fields = planFields()
+      if (tried && tried.key === stepsKey(steps) && !extra.explored_journeys) fields.explored_journey = { ...(tried.journey as object), name: name.trim() || 'Main journey' }
       // A journey rate from the traffic replaces the purpose's own load settings.
       if (extra.target_iteration_rate) for (const key of ['executor_options', 'target_request_rate', 'ramp_request_rate', 'profile_type']) delete fields[key]
       try { if (draftKey) localStorage.removeItem(draftKey) } catch { /* private window */ }
@@ -365,7 +383,7 @@ export function DescribeStart() {
   const suggested = (card: Card) => !confirmed.has(card) && <span className="ds-suggested">Suggested</span>
   const editButton = (card: Card) => <button type="button" className="btn ghost sm" aria-expanded={editing === card} onClick={() => open(card)}>{editing === card ? 'Done' : 'Change'}</button>
   const updateStep = (index: number, patch: Partial<Step>) => setSteps(current => current.map((s, i) => i === index ? { ...s, ...patch } : s))
-  const trafficLine = !intent ? '' : intent.workload.kind === 'rate' ? `${rate} requests per second, ramped up, held and ramped down over ${Math.round(seconds / 60)} min · up to ${users} virtual users`
+  const trafficLine = !intent ? '' : intent.workload.kind === 'rate' ? `${rate} requests per second, ramped up, held and ramped down over ${seconds >= 120 ? Math.round(seconds / 60) + ' min' : seconds + ' s'} · up to ${users} virtual users`
     : intent.workload.kind === 'arrival-steps' ? `Journey starts rise in steps to ${Math.max(...intent.workload.stages.map(s => s[1]))} per second over ${seconds} s`
       : `${plural(users, 'virtual user')} for ${seconds >= 120 ? Math.round(seconds / 60) + ' min' : seconds + ' s'} (${intent.workload.preset.toLowerCase()} shape)`
 
@@ -468,6 +486,7 @@ export function DescribeStart() {
                   setLeftOut(current => current.filter((_, j) => j !== i))
                 }}>Add</button>}</li>)}</ul></details>}
           </div>
+          {tryNote && tried?.key === stepsKey(steps) && <p className="ds-try-note" role="status">{tryNote}</p>}
           {steps.length > 0 && <div className="btnrow ds-tries">
             <button type="button" className="btn ghost sm" onClick={() => setOpenStep(Math.max(0, steps.findIndex(s => s.method !== 'GET')))}>Try one request</button>
             <button type="button" className="btn ghost sm" onClick={() => { setEditing('requests'); setExploreOpen(true) }}>Try them on my site</button></div>}</div>{editButton('requests')}
@@ -491,11 +510,15 @@ export function DescribeStart() {
               if (!steps.length) throw new Error('Add the requests to try first.')
               return { target: origin, endpoints: steps.map(s => ({ method: s.method, ...splitPath(s.path), example_body: parseBody(s.body),
                 ...(s.headers.some(([k]) => k.trim()) ? { headers: Object.fromEntries(s.headers.filter(([k]) => k.trim())) } : {}) })) }
-            }} account={tryAccount} accountColumns={data?.fields} siteKind={siteKindFor(currentProjectEnvironment())}
+            }} account={tryAccount} accountColumns={data?.fields} accountFile={data && !missingColumns(needs, data).length && needs.length ? { id: data.data_file_id, name: data.filename } : undefined} siteKind={siteKindFor(currentProjectEnvironment())}
               allowWrites={steps.some(st => st.method !== 'GET')}
               onResult={result => {
                 const ok = confirmedSteps(steps, result.records)
                 setSteps(current => current.map((st, i) => ({ ...st, confirmed: ok.has(i) })))
+                setTried(result.journey && ok.size === steps.length ? { journey: result.journey, key: stepsKey(steps) } : null)
+                // Everything worked: close the editor so the Requests card shows the confirmed steps.
+                if (ok.size === steps.length && steps.length) { setExploreOpen(false); setEditing(null); setTryNote(`All ${plural(steps.length, 'request')} worked on your site. Review uses what Try learned.`) }
+                else setTryNote('')
               }}
               onUseJourney={keepJourney}
               useJourney={{ label: 'Keep these steps', busy: 'Keeping…', hint: 'Replaces the requests above with the ones that worked, in the order that worked. Review stays one click away.' }}
@@ -531,9 +554,9 @@ export function DescribeStart() {
       </div>
 
       <div className="ds-card" data-card="traffic"><h4>Traffic{suggested('traffic')}</h4>
-        <div className="ds-traffic"><LoadShape intent={purpose!} /><span><strong>{intent.label}:</strong> {trafficLine}</span></div>{editButton('traffic')}
+        <div className="ds-traffic"><LoadShape intent={purpose!} /><span><strong>{intent.label}:</strong> {trafficLine}{rateAssumed && intent.workload.kind === 'rate' && <small className="ds-assumed"> Your notes give {users} {users === 1 ? 'person' : 'people'} at once, not a rate, so this assumes about one request per second per person. Change it if you know the real rate.</small>}</span></div>{editButton('traffic')}
         {editing === 'traffic' && <div className="ds-editor ds-numbers">
-          {intent.workload.kind === 'rate' && <label className="ds-field">Requests per second <input type="number" min={1} value={rate} onChange={event => { setRate(event.target.valueAsNumber); setMust(intentTemplateText('peak', event.target.valueAsNumber)) }} /></label>}
+          {intent.workload.kind === 'rate' && <label className="ds-field">Requests per second <input type="number" min={1} value={rate} onChange={event => { setRate(event.target.valueAsNumber); setRateAssumed(false); setMust(intentTemplateText('peak', event.target.valueAsNumber)) }} /></label>}
           <label className="ds-field">{intent.workload.kind === 'preset' ? 'Virtual users' : 'Most virtual users'} <input type="number" min={1} value={users} onChange={event => setUsers(event.target.valueAsNumber)} /></label>
           {intent.workload.kind !== 'arrival-steps' && <label className="ds-field">Duration (seconds) <input type="number" min={1} value={seconds} onChange={event => setSeconds(event.target.valueAsNumber)} /></label>}
           <p className="hint ds-machine">{machineHint(intent.workload.kind === 'rate' ? rate : null, users)}</p>

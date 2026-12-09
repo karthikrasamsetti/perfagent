@@ -149,6 +149,19 @@ UI audit fixes and Git rework (2026-12-08, branch `feat/ui-audit-fixes`):
 - **Kept on Verify on purpose:** Run in Jenkins, because it triggers a build for the open test's script.
 - **Checks:** 473 browser checks pass; the full backend suite passes.
 
+Describe tested by real use (2026-12-09), on a scratch server against the practice shop. Notes: "customers log in, browse and search products, add items to the cart and place an order. we expect about 50 people at the same time during a sale, pages should load under 1 second".
+- **Fixed:**
+  - `readNotes` took "under 1 second" as the duration, so Review failed with a 422. It now ignores response-time phrases, and reads people, customers, visitors and shoppers as users.
+  - Describe adds a to-do for rate tests shorter than 5 s, and the server error names Traffic.
+  - When notes give people but no rate, the rate is marked as assumed (`rateAssumed`, kept in the draft).
+  - `/api/explore` accepts `data_file_id`: with no typed account it signs in with the file's first row, and the journey uses `${column}`. This fixes Try after a reload.
+  - Describe keeps Try's journey (`tried`, keyed on the steps) and sends it as `explored_journey`, named after the test. Any edit to the requests drops it.
+  - The suggested-name flag survives a reload.
+  - `header_before_capture` is no longer raised for the login step itself (server and page).
+  - The explorer's journey is now named "Main journey".
+  - A saved new project opens `/projects/<id>/tests`.
+- **Still open:** Try's request editor is heavy for a first-time user (six editable rows before the Try options).
+
 Describe phase 2 (2026-12-08, `feat/describe-try`): **Try them on my site** in Quick start starts with the test account from the account card, the project's kind of site (`siteKindFor` on the project environment) and writes allowed when the journey creates data; requests that worked are marked *Confirmed* (`confirmedSteps`). Quick start state is saved with the test (`PUT /api/projects/{id}/drafts/quick?plan_id=`, key `quick:<plan_id>`) as well as in the browser; a saved test reopens on Quick start from that copy, or rebuilt from its plan by `stateFromPlan` (tests with GraphQL, uploads or no purpose open on Manual). Back from Review returns to the form the tester used. Known gap: re-drafting a reopened test with the same name gets a 409 because `/api/plan` always creates a new test (Manual has the same gap). 450 browser checks, 96 frontend tests and 1040 backend tests pass.
 
 ## Product intent and users

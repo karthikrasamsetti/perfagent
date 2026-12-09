@@ -121,6 +121,8 @@ def review_plan(model: LoadModel) -> list[Finding]:
                     for index, step in enumerate(model.scenarios[si].steps)
                     if any(extract.var == name for extract in step.extract or [])
                 ]
+                if captured_here and captured_here[0] == sti:
+                    continue  # the login step itself sends it empty before saving the token: nothing to look at
                 if captured_here:
                     findings.append(
                         Finding(

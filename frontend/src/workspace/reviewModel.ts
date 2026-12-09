@@ -221,6 +221,8 @@ export function analyzePlan(plan: Plan, options: { dataColumns?: string[], heade
             // requests before the save send it empty, which is normal for a login request. Same as the server review.
             uses.push({ token, destination, kind: 'later' })
             const key = destination + '|' + token
+            // The login step itself sends it empty before saving the token: nothing to look at.
+            if (capturedAt(token) === sti) headerReported.add(key)
             if (!headerReported.has(key)) {
               headerReported.add(key)
               findings.push({ severity: 'warning', code: 'header_before_capture', scenario: si, step: sti, label: step.name || step.path || 'Request',
