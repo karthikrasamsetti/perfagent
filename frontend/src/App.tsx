@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { GuidedTourOverlay } from './components/GuidedTour'
 import { WorkspaceLayout } from './components/WorkspaceLayout'
@@ -13,7 +13,7 @@ export function App() {
   const requested = useRef(''), skip = useRef(''), running = useRef(false)
   const active = useRef(true), startup = useRef<Promise<void> | null>(null)
   const navigateRef = useRef(navigate)
-  navigateRef.current = navigate
+  useLayoutEffect(() => { navigateRef.current = navigate })
 
   useEffect(() => {
     active.current = true

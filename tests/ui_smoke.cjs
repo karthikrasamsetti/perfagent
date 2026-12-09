@@ -366,7 +366,12 @@ async function main(){
  async function evaluate(expression){const value=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(value.exceptionDetails)throw Error(value.exceptionDetails.exception?.description||value.exceptionDetails.text);return value.result.value;}
  // Waits until an expression is true (or the limit passes), for screens that load code on demand.
  async function waitFor(expression,limit=10000){const end=Date.now()+limit;while(Date.now()<end){if(await evaluate(expression).catch(()=>false)===true)return true;await pause(150);}return false;}
- async function check(name,expression){lastCheck=name;if(process.env.PERFAGENT_UI_TRACE)console.error(name);const result=await evaluate(expression);if(result!==true)console.error('Check failed: '+name);if(result!==true&&process.env.PERFAGENT_UI_DEBUG)console.error(JSON.stringify(await evaluate(process.env.PERFAGENT_UI_DEBUG)));checks.push({name,result});}
+ // A check that only reads the page retries for a short time before it fails, so a slow machine
+ // does not fail it (bug 77). Checks that click, type or change anything run exactly once.
+ const CHECK_RETRY_MS=Number(process.env.PERFAGENT_UI_CHECK_RETRY_MS||3000);
+ const SIDE_EFFECT=/\.click\(|dispatchEvent|\.value\s*=[^=]|setItem|removeItem|\.remove\(|\.focus\(|\.submit\(|scrollTo|window\.[\w$]+\s*=[^=]|\.(open|checked|hidden|textContent|innerHTML)\s*=[^=]|fetch\(|showView|openMobNav|goStep/;
+ async function check(name,expression){lastCheck=name;if(process.env.PERFAGENT_UI_TRACE)console.error(name);let result=await evaluate(expression);
+   if(result!==true&&CHECK_RETRY_MS>0&&!SIDE_EFFECT.test(expression)){const end=Date.now()+CHECK_RETRY_MS;while(result!==true&&Date.now()<end){await pause(150);result=await evaluate(expression).catch(()=>result);}}if(result!==true)console.error('Check failed: '+name);if(result!==true&&process.env.PERFAGENT_UI_DEBUG)console.error(JSON.stringify(await evaluate(process.env.PERFAGENT_UI_DEBUG)));checks.push({name,result});}
  // Design review only: full-page shots in light and dark, then optionally stop (PERFAGENT_UI_STOP=<screen>).
  async function designShots(name,fullPage=true){
    const directory=process.env.PERFAGENT_DESIGN_SHOTS;

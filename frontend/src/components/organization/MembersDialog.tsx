@@ -88,9 +88,22 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
   useEffect(() => {
     const element = dialog.current
     if (!element) return
-    if (open && !element.open) { element.showModal(); setMessage(''); setLink(''); if (hosted) { void load(); void loadSites() } void loadUsage() }
+    if (open && !element.open) { element.showModal(); setMessage(''); setLink(''); void loadUsage() }
     if (!open && element.open) element.close()
   }, [open])
+
+  // Members and sites load once the dialog is open and the workspace is known to be hosted, even
+  // when the dialog opens before the account details have arrived (bug 79).
+  useEffect(() => {
+    if (!open || !hosted) return
+    let current = true
+    requestJson<{ members: Member[]; invitations: Invitation[] }>('/api/organization/members')
+      .then(data => { if (current) { setMembers(data.members); setInvitations(data.invitations) } })
+      .catch(error => { if (current) setMessage(error instanceof ApiError ? error.message : 'Members could not be loaded.') })
+    requestJson<{ targets: Site[] }>('/api/organization/targets')
+      .then(data => { if (current) setSites(data.targets) }).catch(() => { if (current) setSites([]) })
+    return () => { current = false }
+  }, [open, hosted])
 
   const act = async (work: () => Promise<unknown>, done: string) => {
     try { await work(); setMessage(done); await load() }

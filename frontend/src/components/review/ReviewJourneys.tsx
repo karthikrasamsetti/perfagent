@@ -18,7 +18,10 @@ export function ReviewJourneys() {
   const state = useReviewState()
   const plan = state.plan
   const analysis = useMemo(() => plan ? analyzePlan(plan, { dataColumns: state.dataColumns, headers: state.headers }) : null,
-    [state.version, plan])
+    // The plan is edited in place, so state.version marks each edit. Test data columns and shared
+    // headers change findings too (bug 78).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.version, plan, state.dataColumns, state.headers])
   const outline = useRef<HTMLElement>(null)
   const pendingFocus = useRef<string | null>(null)
   useEffect(() => {
