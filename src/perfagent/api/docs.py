@@ -120,6 +120,12 @@ def _e(tag, summary, description, access="read", uses_ai=False, returns="Success
 
 
 ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
+    ("GET", "/api/projects/{project_id}/release-timeline"): _e(
+        "Reports & history",
+        "Release timeline",
+        "One entry per release label and environment, newest first: the release decision (ready, blocked or needs evidence) of the latest full run of each test for that release, its p95, error rate and throughput, and the change in p95 from the previous release of the same test.",
+        "read",
+    ),
     ("GET", "/api/plans/{plan_id}/rule-suggestions"): _e(
         "Planning",
         "Suggest pass rules from earlier runs",

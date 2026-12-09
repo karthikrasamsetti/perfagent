@@ -838,6 +838,18 @@ def require_admin(x_perfagent_admin: str | None = Header(default=None)):
         raise HTTPException(403, "Administrator access requires the configured admin token")
 
 
+@router.get("/api/projects/{project_id}/release-timeline", **doc("GET", "/api/projects/{project_id}/release-timeline"))
+def release_timeline(project_id: str):
+    """Each release's decision and key numbers for this project, newest first."""
+    from perfagent.analyzer.release_timeline import build_timeline
+    from perfagent.api.release_policies import release_readiness
+
+    with get_session() as s:
+        if s.get(ProjectRow, project_id) is None:
+            raise HTTPException(404, "Project not found")
+        return build_timeline(s, project_id, release_readiness)
+
+
 @router.get("/api/projects", **doc("GET", "/api/projects"))
 def list_projects(request: Request):
     grants = project_grants(request)
