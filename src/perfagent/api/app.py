@@ -1852,6 +1852,9 @@ def api_preflight(body: PreflightBody) -> dict:
             else:
                 result = preflight_script(script_content, data_filename, data_content)
             completed_at = time.time()
+            from perfagent.verify_help import suggest_fixes
+
+            suggest_fixes(result["journeys"], model)
             with get_session() as s:
                 s.add(
                     ScriptVerificationRow(

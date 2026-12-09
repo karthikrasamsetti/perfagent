@@ -174,10 +174,24 @@ def test_k6_verification_runs_every_journey_and_reports_failed_checks():
         assert result["all_ok"] is False
         sign_in, browse = result["journeys"]
         assert sign_in["name"] == "sign_in"
-        assert sign_in["requests"] == [{"method": "POST", "status": 200, "ok": True}]
+        [login] = sign_in["requests"]
+        assert {key: login[key] for key in ("method", "status", "ok", "name")} == {
+            "method": "POST",
+            "status": 200,
+            "ok": True,
+            "name": "Login",
+        }
+        assert login["duration_ms"] >= 0 and "error_code" not in login
         checks = {check["name"]: check["ok"] for check in sign_in["checks"]}
         assert checks["session.id exists"] is False
         assert checks["Login captured session_id"] is False
+
+        from perfagent.verify_help import suggest_fixes
+
+        suggest_fixes(result["journeys"], model)
+        assert login["step"] == {"method": "POST", "path": "/login"}
+        assert sign_in["fix"]["title"] == "The replies came back, but a check did not match"
+        assert "session.id exists" in sign_in["fix"]["detail"]
         assert browse["name"] == "browse" and browse["ok"] is True
     finally:
         _stop(server)
