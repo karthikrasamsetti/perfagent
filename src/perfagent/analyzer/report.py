@@ -455,7 +455,9 @@ def render_report_html(
                 runner = "GitHub Actions"
         except ValueError:
             pass
-        execution_source = f"<p><strong>Run on {runner}</strong> · k6 summary imported</p>"
+        imported = esc(execution.get("imported_tool") or "k6")
+        what = "k6 summary" if imported == "k6" else f"{imported} result"
+        execution_source = f"<p><strong>Run on {runner}</strong> · {what} imported</p>"
     obs = "".join(f"<li>{esc(o)}</li>" for o in narrative.observations)
     recs = "".join(f"<li>{esc(r)}</li>" for r in narrative.recommendations)
     recs_block = f"<h2>Recommendations</h2><ul>{recs}</ul>" if recs else ""

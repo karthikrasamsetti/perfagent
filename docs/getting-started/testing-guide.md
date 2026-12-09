@@ -160,7 +160,7 @@ The sample does not count toward usage (runs, requests, projects or tests). It i
 
 - **Import a k6 result:**
   1. In terminal 3, run any k6 script with `--summary-export=summary.json`, or use a summary from CI.
-  2. Go to **Test Library → Import k6 result**, choose the file and fill in target, environment and release.
+  2. Go to **Test Library → Import a result**, choose the file and fill in target, environment and release.
   3. You get a report-only test, with measured results and the script's own thresholds but no invented targets.
 - **Migrate a k6 script:**
   1. In Describe, choose **Import requests or a test → Import k6 script**.

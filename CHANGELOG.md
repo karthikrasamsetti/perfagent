@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 ## Unreleased (develop)
 
 ### Added
+- **Results from other tools (R4):** Test Library → **Import a result** reads JMeter (`.jtl`, CSV or XML), Gatling (`simulation.log`) and Locust (`*_stats.csv`) results as well as k6 summaries, up to 50 MB. JMeter and Gatling give exact percentiles, a per-request table with status codes and a timeline; Locust gives its own totals. Attached to a test, its whole-test latency and error-rate rules judge the run; the report says which tool produced it. No traffic is sent.
 - **Describe accuracy score (AI-3):** `python -m perfagent.evaluation.run --set describe` scores Describe on 13 cases across eight domains: requests found, nothing extra, order, nothing unsafe, ids wired between steps, and a question instead of a guess for vague notes. Works with or without AI; CI holds the no-AI score at 95% or more.
 - **Docs organized for everyone:** a five-minute [overview](docs/overview.md); all diagrams on one page, [PerfAgent in diagrams](docs/diagrams/README.md) (nine pictures, big picture first); screenshots kept separately in `docs/screenshots/` with the [gallery](docs/guides/screenshots.md); a shorter docs index with a *Start here* section. Finished plans and the November team briefing moved to the [archive](docs/archive/README.md).
 - **Guided tour matches today's screens:** the Describe, Review and Verify stops describe Quick start, the summary-first Review and the readiness checklist.

@@ -33,7 +33,7 @@ export function TestLibraryPage() {
               {document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed' &&
                 <button className="btn ghost" type="button" onClick={event => void restoreWorkspaceDraft('describe', event.currentTarget)}>Resume Describe draft</button>}
               {resultImportAvailable() &&
-                <button className="btn ghost" type="button" onClick={openResultImport}>Import k6 result</button>}
+                <button className="btn ghost" type="button" onClick={openResultImport}>Import a result</button>}
               <button className="btn" onClick={handlers.h4}><Icon name="add" /> Create test</button>
             </div>
           </div>
@@ -75,13 +75,13 @@ export function TestLibraryPage() {
         </div>
         {resultImportAvailable() &&
           <details className="card ci-summary-import">
-            <summary>Import k6 result</summary>
-            <p className="hint">Bring a k6 JSON summary (<code>--summary-export</code> or <code>handleSummary</code> output). Attach it to an existing test, or create a report-only test from the result alone. No traffic is sent and no plan is reconstructed. Include the actual target the run used.</p>
+            <summary>Import a result</summary>
+            <p className="hint">Bring a result from k6 (JSON summary), JMeter (<code>.jtl</code>, CSV or XML), Gatling (<code>simulation.log</code>) or Locust (<code>*_stats.csv</code>). Attach it to an existing test, whose pass rules then judge it, or create a report-only test from the result alone. No traffic is sent and no plan is reconstructed. Include the actual target the run used.</p>
             <form onSubmit={event => { event.preventDefault(); void importCiSummary(event.currentTarget) }}>
               <div className="grid2">
                 <div className="field"><label htmlFor="ciSummaryTest">Test</label><select id="ciSummaryTest" name="plan_id" onChange={event => syncCiSummaryTarget(event.currentTarget.form)}><option value="">New test from this result</option></select></div>
-                <div className="field" id="ciSummaryNameField"><label htmlFor="ciSummaryName">New test name (optional)</label><input id="ciSummaryName" name="test_name" maxLength={120} placeholder="Imported k6 result" /></div>
-                <div className="field"><label htmlFor="ciSummaryFile">k6 summary JSON</label><input id="ciSummaryFile" name="file" type="file" accept=".json,application/json" required /></div>
+                <div className="field" id="ciSummaryNameField"><label htmlFor="ciSummaryName">New test name (optional)</label><input id="ciSummaryName" name="test_name" maxLength={120} placeholder="Imported result" /></div>
+                <div className="field"><label htmlFor="ciSummaryFile">Result file</label><input id="ciSummaryFile" name="file" type="file" accept=".json,.jtl,.csv,.xml,.log,application/json,text/csv,text/xml" required /></div>
                 <div className="field"><label htmlFor="ciSummaryTarget">Actual target URL</label><input id="ciSummaryTarget" name="target" type="url" maxLength={500} required /></div>
                 <div className="field"><label htmlFor="ciSummaryEnv">Environment</label><input id="ciSummaryEnv" name="environment" maxLength={100} required /></div>
                 <div className="field"><label htmlFor="ciSummaryRelease">Release or commit</label><input id="ciSummaryRelease" name="release" maxLength={100} required /></div>
