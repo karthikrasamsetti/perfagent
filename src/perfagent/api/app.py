@@ -97,6 +97,7 @@ from perfagent.api.sample_routes import router as sample_router
 from perfagent.api.schedules import router as schedule_router
 from perfagent.api.targets import router as targets_router
 from perfagent.api.targets import verified_origins
+from perfagent.api.test_data import router as test_data_router
 from perfagent.api.test_identity import saved_identity
 from perfagent.check_suggest import (
     CHECK_SUGGEST_SYSTEM_PROMPT,
@@ -202,6 +203,7 @@ app.include_router(github_connection_router)
 app.include_router(git_push_router)
 app.include_router(sample_router)
 app.include_router(ai_quality_router)
+app.include_router(test_data_router)
 _configure_logging()
 _log = get_logger("perfagent.api")
 

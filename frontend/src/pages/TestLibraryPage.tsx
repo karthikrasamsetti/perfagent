@@ -1,4 +1,5 @@
 import { Icon } from '../components/Icon'
+import { ProjectTestData } from '../components/ProjectTestData'
 import { handlers, importCiSummary, recoverProjectRuns, restoreWorkspaceDraft, syncCiSummaryTarget } from '../workspace/controller'
 
 const resultImportAvailable = () => document.documentElement.dataset.demo !== 'true' &&
@@ -91,6 +92,7 @@ export function TestLibraryPage() {
               <p id="ciSummaryStatus" role="status" />
             </form>
           </details>}
+        <ProjectTestData />
         <details className="card project-reports">
           <summary>Runs &amp; reports</summary>
           <div className="btnrow">
