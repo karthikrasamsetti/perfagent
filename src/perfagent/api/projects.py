@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Reque
 from pydantic import BaseModel, Field, JsonValue, ValidationError, field_validator
 from sqlalchemy import case, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
+from starlette.concurrency import run_in_threadpool
 
 from perfagent.analyzer.ci_evidence import CiEvidence, Sample
 from perfagent.analyzer.ci_summary import ci_report_narrative, parse_ci_summary
@@ -24,6 +25,7 @@ from perfagent.db import PlanRow, RunResultRow, get_session
 from perfagent.db.models import CiPublisherRow, ExternalRunRow, ProjectRow, WorkloadRow, WorkspaceDraftRow
 from perfagent.gitexport import ALL_CI, slugify
 from perfagent.gitexport.publisher import normalise_repo_url
+from perfagent.importers.results import TOOL_NAMES, ResultFileError, convert_result_file
 from perfagent.providers import build_provider
 
 router = APIRouter()
@@ -197,6 +199,34 @@ async def _read_ci_artifact(file) -> bytes:
     return raw
 
 
+RESULT_FILE_LIMIT = 50 * 1024 * 1024
+
+
+async def _read_result_file(file, thresholds=None) -> tuple[bytes, str]:
+    """A k6 summary as it is, or a JMeter, Gatling or Locust result converted to one."""
+    try:
+        raw = await file.read(RESULT_FILE_LIMIT + 1)
+        name = file.filename or ""
+    finally:
+        await file.close()
+    if len(raw) > RESULT_FILE_LIMIT:
+        raise HTTPException(413, "The result file exceeds 50 MB.")
+    try:
+        converted, tool = await run_in_threadpool(convert_result_file, raw, name, thresholds)
+    except ResultFileError as error:
+        raise HTTPException(422, str(error)) from error
+    if tool == "k6" and len(converted) > 2 * 1024 * 1024:
+        raise HTTPException(413, "The k6 summary exceeds 2 MB.")
+    return converted, tool
+
+
+def _tool_details(tool: str) -> dict:
+    """Execution fields that say which tool produced an imported result."""
+    if tool == "k6":
+        return {}
+    return {"imported_tool": TOOL_NAMES[tool]}
+
+
 def _parse_ci_artifact(raw: bytes):
     """Parse a k6 summary and its optional bounded PerfAgent evidence."""
     try:
@@ -237,14 +267,33 @@ def _ci_run_id(scope: list, pipeline_url: str, metrics) -> str:
 
 
 async def _import_ci_result(
-    project_id, file, plan_id, target, environment, release, pipeline_url, *, workload=None, interrupted=None
+    project_id,
+    file,
+    plan_id,
+    target,
+    environment,
+    release,
+    pipeline_url,
+    *,
+    workload=None,
+    interrupted=None,
+    k6_only=False,
 ):
     target = _report_url(target)
     pipeline_url = _report_url(pipeline_url) if pipeline_url.strip() else ""
     environment, release = environment.strip(), release.strip()
     if not environment or not release:
         raise HTTPException(422, "Enter the environment and release for this run.")
-    snapshot, verdict, metrics, evidence = _parse_ci_artifact(await _read_ci_artifact(file))
+    if not k6_only:
+        with get_session() as session:
+            plan = session.get(PlanRow, plan_id)
+            if plan is None or plan.project_id != project_id:
+                raise HTTPException(404, "Test not found in this project.")
+            rules = json.loads(plan.load_model_json).get("thresholds") or []
+        raw, tool = await _read_result_file(file, rules)
+    else:
+        raw, tool = await _read_ci_artifact(file), "k6"
+    snapshot, verdict, metrics, evidence = _parse_ci_artifact(raw)
     run_id = _ci_run_id([project_id, plan_id], pipeline_url, metrics)
     with get_session() as session:
         plan = session.get(PlanRow, plan_id)
@@ -264,7 +313,10 @@ async def _import_ci_result(
             "release_label": release,
             "source": "ci_summary",
             "pipeline_url": pipeline_url,
+            **_tool_details(tool),
         }
+        if tool != "k6":
+            execution["script_name"] = f"Not recorded ({TOOL_NAMES[tool]} result)"
         if evidence:
             execution.update(
                 ci_evidence_version=1,
@@ -283,7 +335,7 @@ async def _import_ci_result(
             "run_id": run_id,
             "plan_id": plan_id,
             "target": target,
-            "tool": "k6",
+            "tool": tool,
             "status": "finished",
             "execution": execution,
             "snapshot": snapshot,
@@ -335,7 +387,7 @@ def is_imported_result_plan(plan) -> bool:
     return bool(plan.source_key and plan.source_key.startswith(IMPORTED_RESULT_KEY))
 
 
-def _imported_test_name(session, project_id, requested):
+def _imported_test_name(session, project_id, requested, tool_name="k6"):
     if requested:
         check_test_name(session, project_id, requested)
         return requested
@@ -344,9 +396,10 @@ def _imported_test_name(session, project_id, requested):
         (json.loads(row.load_model_json).get("test_name") or row.goal or "").strip().casefold()
         for row in session.query(PlanRow).filter_by(project_id=project_id)
     }
-    name, number = DEFAULT_IMPORTED_NAME, 2
+    base = DEFAULT_IMPORTED_NAME if tool_name == "k6" else f"Imported {tool_name} result"
+    name, number = base, 2
     while name.casefold() in taken:
-        name, number = f"{DEFAULT_IMPORTED_NAME} {number}", number + 1
+        name, number = f"{base} {number}", number + 1
     return name
 
 
@@ -372,8 +425,10 @@ async def import_k6_result_artifact(
     environment, release, test_name = environment.strip(), release.strip(), test_name.strip()
     if not environment or not release:
         raise HTTPException(422, "Enter the environment and release for this run.")
-    snapshot, verdict, metrics, evidence = _parse_ci_artifact(await _read_ci_artifact(file))
+    raw, tool = await _read_result_file(file)
+    snapshot, verdict, metrics, evidence = _parse_ci_artifact(raw)
     run_id = _ci_run_id([project_id, "artifact"], pipeline_url, metrics)
+    tool_name = TOOL_NAMES[tool]
 
     def reused(session):
         row = session.get(RunResultRow, run_id)
@@ -385,7 +440,7 @@ async def import_k6_result_artifact(
             raise HTTPException(404, "Project not found")
         if existing := reused(session):
             return existing
-        name = _imported_test_name(session, project_id, test_name)
+        name = _imported_test_name(session, project_id, test_name, tool_name)
         labels = [item["name"] for item in evidence["per_endpoint"]] if evidence else []
         model = LoadModel.model_validate(
             {
@@ -403,7 +458,7 @@ async def import_k6_result_artifact(
             project_id=project_id,
             source_key=IMPORTED_RESULT_KEY + run_id,
             target_base_url=target,
-            goal=IMPORTED_RESULT_GOAL,
+            goal=IMPORTED_RESULT_GOAL if tool == "k6" else f"Imported {tool_name} result (no PerfAgent plan)",
             load_model_json=model.model_dump_json(),
         )
         session.add(plan)
@@ -417,12 +472,13 @@ async def import_k6_result_artifact(
             "pipeline_url": pipeline_url,
             "artifact_only": True,
             "generated": False,
-            "script_name": "Not recorded (k6 result imported without its script)",
+            "script_name": f"Not recorded ({tool_name} result imported without its script)",
             "endpoint_summary": (
-                f"{len(labels)} request label{'s' if len(labels) != 1 else ''} reported by k6"
+                f"{len(labels)} request label{'s' if len(labels) != 1 else ''} reported by {tool_name}"
                 if labels
-                else "Not recorded in the k6 summary"
+                else f"Not recorded in the {tool_name} result"
             ),
+            **_tool_details(tool),
         }
         if evidence:
             execution.update(
@@ -434,7 +490,7 @@ async def import_k6_result_artifact(
             "run_id": run_id,
             "plan_id": plan.id,
             "target": target,
-            "tool": "k6",
+            "tool": tool,
             "status": "finished",
             "execution": execution,
             "snapshot": snapshot,
@@ -448,7 +504,7 @@ async def import_k6_result_artifact(
                 id=run_id,
                 plan_id=plan.id,
                 target_base_url=target,
-                goal=IMPORTED_RESULT_GOAL,
+                goal=plan.goal,
                 verdict={True: "pass", False: "fail", None: "inconclusive"}[verdict["overall_passed"]],
                 requests=snapshot["requests"],
                 rps=snapshot["rps"],

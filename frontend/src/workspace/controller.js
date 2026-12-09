@@ -4014,7 +4014,7 @@ export async function importCiSummary(form){
   const artifactOnly=!data.get('plan_id');
   data.delete(artifactOnly?'plan_id':'test_name');
   setWorkflowBusy(button,true);
-  status.textContent='Importing k6 summary…';
+  status.textContent='Importing the result…';
   try{
     const path=artifactOnly?'/imported-results':'/ci-results';
     const result=await requestJson('/api/projects/'+encodeURIComponent(projectId)+path,{method:'POST',body:data});
@@ -5619,8 +5619,9 @@ function renderReportDetails(j){
   }catch{}
   const source=document.getElementById('reportExecutionSource');
   source.hidden=!external;
-  source.textContent=x.artifact_only?'Imported k6 result · no PerfAgent plan, workload or approved requirements recorded':
-    external?'Run on '+runner+' · k6 summary imported':'';
+  const importedTool=x.imported_tool||'k6';
+  source.textContent=x.artifact_only?'Imported '+importedTool+' result · no PerfAgent plan, workload or approved requirements recorded':
+    external?'Run on '+runner+' · '+(x.imported_tool?importedTool+' result':'k6 summary')+' imported':'';
   const diagnosticDetails=document.getElementById('reportDiagnosisDetails');
   const hasDiagnosis=Boolean(j.baseline||j.diagnostics?.findings?.length||j.diagnostics?.server_metrics?.metrics?.length);
   diagnosticDetails.hidden=external&&!hasDiagnosis;

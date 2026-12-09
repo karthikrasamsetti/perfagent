@@ -470,5 +470,6 @@ async def _import_run(plan_id, run_id, config, connection, release, status):
         status["url"],
         workload=workload,
         interrupted=interrupted,
+        k6_only=True,
     )
     return {**result, "project_id": project_id, "commit": workload["commit"] if workload else None}

@@ -110,7 +110,7 @@ def test_artifact_import_is_project_scoped_and_validated(setup, monkeypatch):
     assert upload(client, project_id, {"target": "ftp://fixture.test"}).status_code == 422
     assert upload(client, project_id, {"pipeline_url": "https://fixture.test/?token=secret"}).status_code == 422
     assert upload(client, project_id, {"environment": " "}).status_code == 422
-    assert upload(client, project_id, raw="x" * (2 * 1024 * 1024 + 1)).status_code == 413
+    assert upload(client, project_id, raw="{" + "x" * (2 * 1024 * 1024)).status_code == 413  # an oversized k6 summary
     with Session(engine) as session:
         assert session.query(PlanRow).filter_by(project_id=project_id).count() == 0
 
