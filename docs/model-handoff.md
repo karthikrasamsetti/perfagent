@@ -171,7 +171,16 @@ Readiness checklist and Review hint (2026-12-09, `feat/sample-and-readiness`; pl
 - Hosted invitations: one waiting invitation per address and none for members (fixer).
 - Verified on the scratch server: after a reload every row was Ready from saved results, and Check everything re-ran readiness, syntax and Verify test.
 - **Checks:** 480 browser checks, 110 frontend tests and 1096 backend tests pass.
-- Next on this branch: the sample project (plan in this session: `POST /api/sample-project`, recorded fixture runs, offered on empty Projects and Home, never seeded silently).
+- Next on this branch: the sample project (done, below).
+
+Sample project (2026-12-09, `feat/sample-and-readiness`; backend and fixtures by fixer).
+- `api/sample_routes.py`: `POST /api/sample-project` → `{project_id, plan_id, latest_run_id, created}` (once per organization, same name lock as project creation, audit `sample.added`); `GET /api/sample-project` → `{exists, ...}`; `GET /api/sample-project/practice-shop` → `{running, url, command}` (checks only the fixed `127.0.0.1:8010/health`) or `{running:false, hosted:true}`.
+- `sample_project/`: `plan.json`, `practice-users.csv` and four recorded reports (`runs/smoke.json`, `1.3`, `1.4`, `1.5`), re-recorded with `scripts/record_sample_runs.py` (refuses a database outside a temp folder, no AI). The seeder freezes the script itself and writes its `workload_version` into every report, gives every row a new id, marks runs `execution.sample`, and backdates them.
+- Projects carry `is_sample` (`sample` is a reserved settings key). Delete removes the sample's own data file. Sample plans (`source_key` `sample:`) are left out of monthly runs, monthly requests and admin totals; the usage page's test and project counts still include them.
+- Frontend: `components/HomeSampleOffer.tsx` (Home, empty workspace, *Not now* in localStorage `perfagent:sample-offer`); `controller.js` `sampleOfferMarkup()` on empty Projects, `addSampleProject()`, the *Sample* card badge, `renderSampleBanner()` (`#reportSampleBanner`, `#reportSampleRunYourself`).
+- Hosted mode: refused like `POST /api/projects` (403), and a hosted sample could not re-run (its target is localhost). Open decision for the owner.
+- Verified on a scratch server: add (twice → one project), report with banner, dashboard Ready against 1.4, Run it yourself opens Verify with syntax and smoke already Ready.
+- **Checks:** 485 browser checks, 110 frontend tests and 1107 backend tests pass.
 
 Git push with this computer's sign-in (2026-12-09, `feat/git-machine-signin`; backend by fixer).
 - `PUT /api/projects/{id}/git-push` accepts `{"method": "machine"}` (local mode only): dry-run push with no token and the machine's credential helper or SSH key; stored as `git_push = {method: "machine", repo_url, host, checked_at, push_checked}` with no credential. Status adds `via: "machine"` and `method`.

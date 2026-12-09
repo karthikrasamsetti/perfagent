@@ -453,3 +453,23 @@
 .app .preset-actions .btn { border-color: transparent; background: transparent; box-shadow: none; }
 .app .project-settings-view .project-push-access, .app .project-settings-view .project-danger { margin-top: 16px; }
 @media (max-width: 800px) { .app .project-preset-grid > .preset-row { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
+
+/* Sample project: the offer on an empty workspace, the card badge, the report banner. */
+.app .sample-offer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 24px; align-items: center; padding: 24px; border: 1px solid var(--pa-trace-ring); background-color: var(--pa-surface); box-shadow: var(--pa-elev-2), inset 0 0 0 999px var(--pa-trace-tint); grid-column: 1 / -1; }
+.app .sample-offer h3 { margin: 0 0 6px; font-size: 18px; }
+.app .sample-offer p { margin: 0; color: var(--pa-muted); max-width: 62ch; line-height: 1.55; }
+.app .sample-offer-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.app .sample-offer .statusline { grid-column: 1 / -1; }
+.app .sample-offer .statusline:empty { display: none; }
+.app .home-sample-offer { grid-template-columns: auto minmax(0, 1fr) auto; margin-bottom: 20px; }
+@media (max-width: 760px) {
+  .app .sample-offer, .app .home-sample-offer { grid-template-columns: 1fr; }
+  .app .sample-offer-actions { justify-content: flex-start; }
+  .app .home-sample-offer .home-action-icon { display: none; }
+}
+.app .project-card-badge { display: inline-flex; align-items: center; height: 20px; margin-left: 6px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; vertical-align: middle; color: var(--pa-trace-text); background: var(--pa-trace-tint); border: 1px solid var(--pa-trace-ring); }
+.app .report-sample-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 12px; }
+.app .report-sample-banner[hidden] { display: none; }
+.app .report-sample-banner p { margin: 0; }
+.app .report-sample-banner .btnrow { margin: 0 0 0 auto; }
+.app .report-sample-banner .hint { flex-basis: 100%; }

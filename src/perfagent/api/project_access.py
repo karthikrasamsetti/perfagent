@@ -17,6 +17,9 @@ _WORKSPACE_ROUTES = {
     ("GET", "/api/usage/total"),
     ("GET", "/api/run/available"),
     ("GET", "/api/projects"),
+    # The sample project's status reads the organization's own plans; the shop probe reads nothing.
+    ("GET", "/api/sample-project"),
+    ("GET", "/api/sample-project/practice-shop"),
     ("POST", "/api/preflight"),
     ("POST", "/api/explore"),
     ("POST", "/api/transactions"),

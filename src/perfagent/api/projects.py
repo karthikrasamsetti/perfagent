@@ -10,7 +10,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field, JsonValue, ValidationError, field_validator
-from sqlalchemy import case, func, text
+from sqlalchemy import case, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 
 from perfagent.analyzer.ci_evidence import CiEvidence, Sample
@@ -680,17 +680,26 @@ def publish_telemetry(publisher_id: str, body: TelemetryBody, authorization: str
 # Settings the server keeps for itself: never returned by the project API, and kept when the
 # project form is saved (the form never sends them). Some hold sealed credentials.
 RESERVED_KEYS = frozenset(
-    {"github_workflows", "github_connection", "azure_pipeline_connection", "regression_schedules", "git_push"}
+    {"github_workflows", "github_connection", "azure_pipeline_connection", "regression_schedules", "git_push", "sample"}
 )
+# Plans of the built-in sample project (perfagent/sample_project). Their recorded runs are
+# not the organization's own activity, so usage and the admin overview leave them out.
+SAMPLE_KEY_PREFIX = "sample:"
+
+
+def sample_plan_ids():
+    return select(PlanRow.id).where(PlanRow.source_key.like(SAMPLE_KEY_PREFIX + "%"))
 
 
 def project_dict(project):
+    settings = json.loads(project.settings_json)
     return {
         "project_id": project.id,
         "name": project.name,
         "description": project.description,
         "created_at": project.created_at.isoformat(),
-        **{key: value for key, value in json.loads(project.settings_json).items() if key not in RESERVED_KEYS},
+        **{key: value for key, value in settings.items() if key not in RESERVED_KEYS},
+        "is_sample": "sample" in settings,
     }
 
 
@@ -754,6 +763,10 @@ def summary(session, project_id=None):
     if project_id:
         query = query.filter(PlanRow.project_id == project_id)
         tests = tests.filter(PlanRow.project_id == project_id)
+    else:  # the organization-wide totals count only its own work, not the sample project
+        own = or_(PlanRow.source_key.is_(None), PlanRow.source_key.not_like(SAMPLE_KEY_PREFIX + "%"))
+        query = query.filter(own)
+        tests = tests.filter(own)
     runs, requests, passes = query.one()
     return {
         "tests": tests.count(),
@@ -852,6 +865,7 @@ def delete_project(project_id: str):
     from perfagent import audit
     from perfagent.db.models import (
         ChatSessionRow,
+        DataFileRow,
         IntegrationSettingsRow,
         ReleasePolicyRow,
         RunCheckpointRow,
@@ -887,6 +901,10 @@ def delete_project(project_id: str):
             s.execute(delete(PlanRow).where(PlanRow.id.in_(plan_ids)))
         for model in (ExternalRunRow, CiPublisherRow, WorkspaceDraftRow, ChatSessionRow):
             s.execute(delete(model).where(model.project_id == project_id))
+        # Data files are shared uploads, kept on delete; the sample project's own copy goes with it.
+        sample_data = (json.loads(project.settings_json).get("sample") or {}).get("data_file_id")
+        if sample_data:
+            s.execute(delete(DataFileRow).where(DataFileRow.id == sample_data))
         s.execute(delete(ProjectRow).where(ProjectRow.id == project_id))
         s.commit()
     tests = len(plan_ids)
