@@ -23,7 +23,7 @@ export function CapacityPlanner() {
     if (!projectId) return
     const controller = new AbortController()
     requestJson<{ plans: Test[] }>('/api/plans?project_id=' + encodeURIComponent(projectId), { signal: controller.signal })
-      .then(data => { if (!controller.signal.aborted) setTests(data.plans) })
+      .then(data => { if (!controller.signal.aborted) setTests(Array.isArray(data?.plans) ? data.plans : []) })
       .catch(() => { /* the panel stays hidden without tests */ })
     return () => controller.abort()
   }, [projectId])
@@ -33,7 +33,12 @@ export function CapacityPlanner() {
     if (!planId) return
     const controller = new AbortController()
     requestJson<Capacity>('/api/plans/' + encodeURIComponent(planId) + '/capacity', { signal: controller.signal })
-      .then(data => { if (!controller.signal.aborted) { setCapacity(data); setError('') } })
+      .then(data => {
+        if (controller.signal.aborted) return
+        // A reply of another shape must never take the dashboard down with it.
+        if (!data || !Array.isArray(data.points) || !Array.isArray(data.rules)) { setError('the server sent an unexpected reply'); return }
+        setCapacity(data); setError('')
+      })
       .catch(err => { if (!controller.signal.aborted) setError((err as Error).message) })
     return () => controller.abort()
   }, [planId])

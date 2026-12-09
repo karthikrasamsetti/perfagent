@@ -20,7 +20,7 @@ export function ProjectTestData() {
     setStatus('Loading test data…')
     try {
       const result = await requestJson<{ files: DataFile[] }>('/api/projects/' + encodeURIComponent(projectId) + '/data-files')
-      setFiles(result.files)
+      setFiles(Array.isArray(result?.files) ? result.files : [])
       setStatus('')
     } catch (error) {
       setStatus('Test data could not be loaded: ' + (error as Error).message)
