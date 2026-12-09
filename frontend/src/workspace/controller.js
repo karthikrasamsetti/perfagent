@@ -15,6 +15,7 @@ import { renderReportTrace } from './reportTrace'
 import { hasRunCharts, renderRunCharts } from './runCharts'
 import { journeyRouteOptions, normalizedJourneyWeights } from './journeyWeights'
 import { analyzePlan, sortFindings } from './reviewModel'
+import { checklistState, isHosted, launchNote } from './readinessChecklist'
 import { TEST_INTENTS, intentQuestion, intentTemplateText, isReplaceableRequirementText, isTestIntent } from './testIntents'
 import { workspaceTabTitle, cleanValidationLog, countLabel, dateRangeProblem, durationLabel, localDay, runOptionLabel, scriptLoadSummary, testOptionLabels } from './wording'
 
@@ -2018,7 +2019,7 @@ async function doGenerate(){
     document.getElementById('dlBtn').disabled=false;
     document.getElementById('runBtn').disabled=(j.tool!=='k6');
     document.getElementById('preflightBtn').disabled=false;
-    document.getElementById('validateBtn').disabled=false;
+    document.getElementById('validateBtn').disabled=false; document.getElementById('checkAllBtn').disabled=false;
     setGitExport(j.tool==='k6', '');
     document.getElementById('scriptMeta').textContent=`${j.filename} (${j.tool}) · ${j.reused?'Latest version reused — no changes':'Latest script version'}`;
     const pill=document.getElementById('scriptPill'); pill.style.display='inline-flex'; pill.textContent=j.tool;
@@ -2471,7 +2472,7 @@ async function gitUseScript(){
     document.getElementById('dlBtn').disabled=false;
     document.getElementById('runBtn').disabled=(j.tool!=='k6');
     document.getElementById('preflightBtn').disabled=true;
-    document.getElementById('validateBtn').disabled=false;
+    document.getElementById('validateBtn').disabled=false; document.getElementById('checkAllBtn').disabled=false;
     document.getElementById('scriptMeta').textContent=`${j.filename} (${j.tool}) — from Git: ${gitViewed.path} @ ${gitScan.commit.slice(0,8)}`;
     const pill=document.getElementById('scriptPill'); pill.style.display='inline-flex'; pill.textContent=j.tool;
     setGitExport(false, 'Scripts loaded as-is from Git are run directly and can\'t be pushed back from here.');
@@ -2937,8 +2938,13 @@ function rememberSmoke(j){
   if((j.execution?.mode||j.mode)!=='smoke'||!j.plan_id||j.status!=='finished')return;
   const s=j.snapshot||{};
   const errors=typeof s.error_rate==='number'?(Math.round(s.error_rate*10000)/100)+'% errors':null;
-  smokeOutcomes.set(j.plan_id,{passed:j.verdict?.overall_passed!==false&&!(s.error_rate>0),
-    summary:[s.requests!=null?countLabel(s.requests,'request'):null,errors].filter(Boolean).join(', ')||'finished'});
+  const outcome={passed:j.verdict?.overall_passed!==false&&!(s.error_rate>0),
+    summary:[s.requests!=null?countLabel(s.requests,'request'):null,errors].filter(Boolean).join(', ')||'finished'};
+  smokeOutcomes.set(j.plan_id,outcome);
+  if(j.plan_id===currentPlanId&&currentScriptId){
+    verifyChecksFor(currentScriptId).smoke={state:outcome.passed?'ready':'fix',detail:(outcome.passed?'Passed: ':'Did not pass: ')+outcome.summary+'. Its report is under Runs.'};
+    renderReadinessChecklist();
+  }
   renderSmokeOutcome();
 }
 
@@ -3898,7 +3904,7 @@ async function rerunReport(){
     document.getElementById('editNote').style.display='none';
     document.getElementById('regenBtn').style.display='none';
     document.getElementById('editBtn').textContent='Edit script';
-    for(const id of ['runBtn','preflightBtn','validateBtn','dlBtn']){
+    for(const id of ['runBtn','preflightBtn','validateBtn','checkAllBtn','dlBtn']){
       document.getElementById(id).disabled=false;
     }
     setGitExport((scripts.find(item=>item.script_id===scriptId)?.tool||'k6')==='k6','');
@@ -4191,7 +4197,7 @@ async function openPlan(id, saved, step){
       document.getElementById('scriptOut').textContent=content;
       document.getElementById('dlBtn').disabled=false;
       document.getElementById('runBtn').disabled=(latest.tool!=='k6');
-      document.getElementById('validateBtn').disabled=false;
+      document.getElementById('validateBtn').disabled=false; document.getElementById('checkAllBtn').disabled=false;
       document.getElementById('preflightBtn').disabled=false;
       setGitExport(latest.tool==='k6' && !String(j.goal||'').startsWith('Uploaded script'), String(j.goal||'').startsWith('Uploaded script')?'Uploaded scripts can\'t be saved to Git yet — only scripts generated from a plan.':'');
       document.getElementById('scriptMeta').textContent=`${latest.filename} (${latest.tool}) · Latest script version`;
@@ -4406,7 +4412,7 @@ async function uploadExisting(){
     document.getElementById('runBtn').disabled=(j.tool!=='k6');
     document.getElementById('preflightBtn').disabled=true;   // no plan endpoints to pre-flight
     setGitExport(false, 'Uploaded scripts can\'t be saved to Git yet — only scripts generated from a plan.');
-    document.getElementById('validateBtn').disabled=false;
+    document.getElementById('validateBtn').disabled=false; document.getElementById('checkAllBtn').disabled=false;
     document.getElementById('scriptMeta').textContent=`${j.filename} (${j.tool}) — uploaded`;
     const pill=document.getElementById('scriptPill'); pill.style.display='inline-flex'; pill.textContent=j.tool;
     st.className='statusline ok'; st.textContent='Uploaded. Go to the Script step to validate & run.';
@@ -4457,6 +4463,66 @@ export async function assistScript(action){
   }catch(e){out.textContent=e.message;}
 }
 
+/* ---------- Verify: one readiness checklist ---------- */
+let verifyChecks={scriptId:null,readiness:null,readinessChecking:false,readinessError:null,syntax:null,journeys:null,smoke:null};
+function verifyChecksFor(scriptId){
+  if(verifyChecks.scriptId!==scriptId)verifyChecks={scriptId,readiness:null,readinessChecking:false,readinessError:null,syntax:null,journeys:null,smoke:null};
+  return verifyChecks;
+}
+function scriptHasEdits(){
+  const out=document.getElementById('scriptOut');
+  return !!(_scriptEdited||(out&&currentScriptText()!==out.textContent));
+}
+export function renderReadinessChecklist(){
+  const list=document.querySelector('.verify-checklist');
+  if(!list)return;
+  const checks=verifyChecksFor(currentScriptId);
+  const state=checklistState({...checks,edited:scriptHasEdits()});
+  const words={unchecked:'Not checked',checking:'Checking…',ready:'Ready',fix:'Needs a fix'};
+  for(const item of state.items){
+    const row=list.querySelector('[data-item="'+item.key+'"]');
+    if(!row)continue;
+    row.dataset.state=item.state;
+    row.dataset.required=String(item.required);
+    row.setAttribute('aria-busy',String(item.state==='checking'));
+    row.querySelector('.verify-check-state').textContent=item.key==='smoke'&&item.state==='unchecked'?'Not run':words[item.state];
+    // The result boxes below keep the detail (logs, per-journey results); the row line never repeats them.
+    const box=item.key==='journeys'?document.getElementById('preflightResult'):null;
+    row.querySelector('.verify-check-detail').textContent=box&&box.style.display!=='none'&&item.state!=='checking'?'':item.detail;
+    if(item.key==='syntax'&&item.state==='ready')document.getElementById('validateResult').style.display='none';
+    if(item.key==='smoke')document.getElementById('verifySmokeResult').style.display='none';
+    row.querySelectorAll('.verify-fix').forEach(button=>{button.style.display=item.state==='fix'?'':'none';});
+  }
+  const pill=document.getElementById('verifyReadyPill');
+  if(pill){
+    pill.dataset.ready=String(state.ready);
+    pill.textContent=state.ready?'Ready to load':state.checked+' of '+state.required+' checked';
+  }
+  const note=document.getElementById('verifyLaunchNote');
+  if(note)note.textContent=currentScriptId?launchNote(state):'';
+}
+let checkingEverything=false;
+/** Readiness, then syntax, then (locally, when the syntax passed) one pass of each journey. Never starts a run. */
+export async function checkEverything(){
+  const button=document.getElementById('checkAllBtn');
+  if(checkingEverything||button?.disabled)return;
+  checkingEverything=true;
+  const scriptId=currentScriptId;
+  if(button)setWorkflowBusy(button,true);
+  try{
+    await checkReadiness();
+    if(currentScriptId!==scriptId)return;
+    await doValidate();
+    const checks=verifyChecksFor(currentScriptId);
+    if(currentScriptId!==scriptId||checks.syntax?.state!=='ready'||isHosted(checks.readiness))return;
+    await doPreflight();
+  }finally{
+    checkingEverything=false;
+    if(button)setWorkflowBusy(button,false);
+    renderReadinessChecklist();
+  }
+}
+
 let validationFailedFor=null;
 async function doValidate(){
   const button=document.getElementById('validateBtn');
@@ -4464,12 +4530,17 @@ async function doValidate(){
   setWorkflowBusy(button,true);
   const el=document.getElementById('validateResult'); el.style.display='flex'; el.className='note info';
   el.textContent='Validating script syntax and configuration…';
+  const mark=(state,detail)=>{verifyChecksFor(currentScriptId).syntax={state,detail};renderReadinessChecklist();};
   try{
     await ensureScriptId();
     if(!currentScriptId) throw new Error('Generate or import a script first.');
+    mark('checking','Checking syntax and configuration. Sends no traffic.');
     const r=await fetch(`/api/scripts/${currentScriptId}/validate`,{method:'POST'});
     const j=await r.json();
     if(!r.ok) throw new Error(j.detail||j.message||'Script validation failed');
+    if(j.ok)mark('ready','Syntax and configuration are valid.');
+    else if(j.status==='k6_missing')mark('unchecked',j.message||'Install k6 to check the syntax.');
+    else mark('fix','The script failed validation. The error and an explanation are below.');
     const wasBlocked=validationFailedFor===currentScriptId;
     validationFailedFor=j.ok||j.status==='k6_missing'?null:currentScriptId;
     if(validationFailedFor){if(document.getElementById('readinessResult').style.display!=='none')checkReadiness();}
@@ -4495,7 +4566,7 @@ async function doValidate(){
       };
       el.append(help);
     }
-  }catch(e){ el.className='note err'; el.textContent='Validation error: '+e.message; }
+  }catch(e){ el.className='note err'; el.textContent='Validation error: '+e.message; if(currentScriptId)mark('fix',e.message); }
   finally{ setWorkflowBusy(button,false); }
 }
 
@@ -4508,6 +4579,7 @@ export async function updateVerifyExecution(){
   const request=++verifyExecutionRequest;
   const scriptId=currentScriptId;
   summary.hidden=true;
+  renderReadinessChecklist();
   if(!scriptId){status.textContent='Save or import a script to see its execution details.';return;}
   if(_scriptEdited||currentScriptText()!==document.getElementById('scriptOut').textContent){
     status.textContent='Script changes are pending. Save them by validating or verifying the script before reviewing its execution details.';
@@ -4565,19 +4637,24 @@ async function doPreflight(){
   let scriptId=currentScriptId;
   const el=document.getElementById('preflightResult'); el.style.display='flex'; el.className='note info';
   el.textContent='Verifying test…';
+  const mark=(state,detail)=>{verifyChecksFor(scriptId).journeys={state,detail};renderReadinessChecklist();};
   try{
     const expectedRevision=await checkCurrentApproval();
     await ensureScriptId();
     if(!currentScriptId) throw new Error('Generate or import a script first.');
     scriptId=currentScriptId;
+    mark('checking','Sending each journey once with one virtual user…');
     const payload={script_id:scriptId,expected_plan_revision:expectedRevision};
     const r=await fetch('/api/preflight',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const j=await r.json(); if(!r.ok) throw new Error(j.detail||'preflight failed');
     if(scriptId!==currentScriptId || _scriptEdited || currentScriptText()!==document.getElementById('scriptOut').textContent){
       el.textContent='The script changed. Verify the current version.';
+      mark('unchecked','The script changed. Verify the current version.');
       return;
     }
     el.dataset.scriptId=scriptId;
+    mark(j.all_ok?'ready':'fix',j.all_ok?(j.message||'Every journey reached the target and passed its checks.')
+      :(j.message||'A request or check failed.')+' Open the result below to see which.');
     if(j.mode==='script'){
       const verifiedAt=j.verified_at?new Date(j.verified_at*1000).toLocaleString():'';
       el.className=j.all_ok?'note ok':'note warn';
@@ -4600,7 +4677,7 @@ async function doPreflight(){
     el.innerHTML = `<div><b>${j.ok}/${j.total} endpoints responded OK.</b>` +
       (j.all_ok ? '' : ' Check the failures below before a full run.') +
       `<div style="margin-top:6px">${rows}</div></div>`;
-  }catch(e){ el.className='note err'; el.textContent='Verification error: '+e.message; }
+  }catch(e){ el.className='note err'; el.textContent='Verification error: '+e.message; mark('fix',e.message); }
   finally{
     if(currentScriptId===scriptId) setWorkflowBusy(button,false);
     else button.removeAttribute('aria-busy');
@@ -5271,9 +5348,12 @@ function useEnvironmentPreset(){
 }
 async function checkReadiness(){
   const el=document.getElementById('readinessResult');el.style.display='block';el.className='note info';el.textContent='Checking execution inputs…';
+  let checks0=null;
   try{
     await ensureScriptId();if(!currentScriptId)throw Error('Generate or import a script first.');
+    checks0=verifyChecksFor(currentScriptId);checks0.readinessChecking=true;checks0.readinessError=null;renderReadinessChecklist();
     const r=await fetch('/api/scripts/'+encodeURIComponent(currentScriptId)+'/readiness'),j=await r.json();if(!r.ok)throw Error(j.detail||'Readiness check failed.');
+    checks0.readiness=j;checks0.readinessChecking=false;renderReadinessChecklist();
     const x=j.execution;
     const checks=validationFailedFor&&validationFailedFor===currentScriptId?[{name:'Script syntax',ok:false,detail:'Validation failed. Fix the script, then validate it again.'},...j.checks]:j.checks;
     el.className=checks.every(c=>c.ok)?'note ok':'note warn';
@@ -5285,7 +5365,7 @@ async function checkReadiness(){
       (x.arrival_rate?' · '+esc(formatJourneyRate(x.arrival_rate))+' journey starts/s':'')+
       (x.target_request_rate?' · '+esc(x.target_request_rate)+' target HTTP requests/s':'')+
       '</p>';
-  }catch(e){el.className='note err';el.textContent=e.message;}
+  }catch(e){el.className='note err';el.textContent=e.message;if(checks0){checks0.readinessChecking=false;checks0.readinessError=e.message;renderReadinessChecklist();}}
 }
 const releaseStates={ready:'Ready',blocked:'Blocked',needs_evidence:'Needs evidence'};
 function releaseNumber(value,unit){

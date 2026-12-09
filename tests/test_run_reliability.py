@@ -1013,3 +1013,41 @@ def test_first_throttle_in_batched_k6_output_is_retained(monkeypatch):
     ]
     k6_runner._stream_metrics(run, SimpleNamespace(stdout=points))
     assert [(point["t"], point["throttled"]) for point in run.samples] == [(0.01, 0), (0.02, 1)]
+
+
+def test_readiness_lists_journeys_and_the_latest_smoke_for_this_version(setup):
+    client, engine, _, script_id, _ = setup
+    body = client.get(f"/api/scripts/{script_id}/readiness").json()
+    assert [check["key"] for check in body["checks"]] == ["engine", "target", "data", "version"]
+    assert body["smoke"] is None and all(journey["tried"] is False for journey in body["journeys"])
+    with Session(engine) as s:
+        snapshot = s.get(ScriptSnapshotRow, script_id)
+        version = json.loads(snapshot.metadata_json)["workload_version"]
+        plan_id = s.get(ScriptRow, script_id).plan_id
+        plan = s.get(PlanRow, plan_id)
+        journeys = len(LoadModel.model_validate_json(snapshot.load_model_json).scenarios)
+        plan.review_sources_json = json.dumps({"journeys": [{"source": "explored", "steps": []}] * journeys})
+        for run_id, run_version in (("smoke-other", "older-version"), ("smoke-this", version)):
+            s.add(
+                RunResultRow(
+                    id=run_id,
+                    plan_id=plan_id,
+                    verdict="pass",
+                    requests=6,
+                    report_json=json.dumps({"execution": {"mode": "smoke", "workload_version": run_version}}),
+                )
+            )
+        s.add(
+            RunResultRow(
+                id="full-run",
+                plan_id=plan_id,
+                verdict="pass",
+                report_json=json.dumps({"execution": {"mode": "full", "workload_version": version}}),
+            )
+        )
+        s.commit()
+    body = client.get(f"/api/scripts/{script_id}/readiness").json()
+    assert body["smoke"]["run_id"] == "smoke-this" and body["smoke"]["passed"] is True
+    assert body["smoke"]["requests"] == 6
+    assert all(journey["tried"] for journey in body["journeys"])
+    assert body["journeys"][0]["key"] == "journey:0"

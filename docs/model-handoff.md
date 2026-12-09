@@ -162,6 +162,17 @@ Describe tested by real use (2026-12-09), on a scratch server against the practi
   - A saved new project opens `/projects/<id>/tests`.
 - **Done since (2026-12-09, `feat/describe-try-run`):** Try them on my site opens in its own panel (`.ds-try`, ExplorePanel `bare`), not inside the six-row request editor; "Change requests" opens the editor when needed.
 
+Readiness checklist and Review hint (2026-12-09, `feat/sample-and-readiness`; planned by planner).
+- `GET /api/scripts/{id}/readiness` adds a stable `key` per check (`engine`, `target`, `data`, `version`, hosted `admission` and `limits`), `journeys: [{key, name, tried}]` (`tried` from `review_sources` source `explored`) and `smoke` (latest smoke `RunResultRow` of the plan with the same `workload_version`, or null).
+- `frontend/src/workspace/readinessChecklist.ts`: pure `checklistState` and `launchNote` (vitest). Hosted mode (an `admission`/`limits` key) makes journeys and smoke not required ("Checked by your pipeline run").
+- Verify markup: six `li.verify-check[data-item][data-state]` rows, `#checkAllBtn`, `#verifyReadyPill`, `#verifyLaunchNote`. Old ids kept (`validateBtn`, `preflightBtn`, `readinessResult` now hidden, `validateResult`, `preflightResult`, `verifySmokeResult`, `verifyLocalHeading`, `verifyTrafficHeading`). The Check readiness button is gone; readiness still runs on arrival and in Check everything.
+- controller.js: `verifyChecks` per script, `renderReadinessChecklist()` (exported) after readiness, validate, preflight, smoke and every execution refresh; `checkEverything()` (exported) runs readiness → validate → preflight (local, syntax passed), never `/run`. Icons use `data-state`, not `:has(.note…)`.
+- Review: `short_rate_hold` warning when a rate test holds for less than three journeys (pauses between steps), with a suggested length.
+- Hosted invitations: one waiting invitation per address and none for members (fixer).
+- Verified on the scratch server: after a reload every row was Ready from saved results, and Check everything re-ran readiness, syntax and Verify test.
+- **Checks:** 480 browser checks, 110 frontend tests and 1096 backend tests pass.
+- Next on this branch: the sample project (plan in this session: `POST /api/sample-project`, recorded fixture runs, offered on empty Projects and Home, never seeded silently).
+
 Git push with this computer's sign-in (2026-12-09, `feat/git-machine-signin`; backend by fixer).
 - `PUT /api/projects/{id}/git-push` accepts `{"method": "machine"}` (local mode only): dry-run push with no token and the machine's credential helper or SSH key; stored as `git_push = {method: "machine", repo_url, host, checked_at, push_checked}` with no credential. Status adds `via: "machine"` and `method`.
 - `export_git` order: one-time token → saved token or machine access (same repo) → GitHub connection. Machine access is ignored outside local mode.
