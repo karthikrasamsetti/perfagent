@@ -32,6 +32,13 @@ def _omit_defaults(data, model, defaults: dict) -> dict:
 
 # Characters k6 cannot read inside a tag filter such as http_req_duration{name:...}.
 _TAG_UNSAFE = re.compile(r"[{},]")
+# A step tag groups requests for a pass rule ("writes", "search"): a short plain name.
+_STEP_TAG = re.compile(r"[A-Za-z][A-Za-z0-9 _-]{0,39}")
+
+
+def tag_key(tag: str) -> str:
+    """The k6 tag a step tag is sent as: 'Write calls' -> 'pa_tag_write_calls'."""
+    return "pa_tag_" + re.sub(r"[^a-z0-9]+", "_", tag.lower()).strip("_")
 
 
 class HttpMethod(str, Enum):
@@ -321,6 +328,25 @@ class Step(BaseModel):
     repeat: int = Field(
         default=1, ge=1, le=100, description="Send this request this many times in a row (a simple loop)."
     )
+    tags: list[str] = Field(
+        default_factory=list,
+        max_length=5,
+        description="Group names for pass rules that cover several requests, e.g. ['writes'].",
+    )
+
+    @field_validator("tags")
+    @classmethod
+    def plain_tags(cls, value: list[str]) -> list[str]:
+        cleaned = []
+        for tag in value:
+            tag = tag.strip()
+            if not _STEP_TAG.fullmatch(tag):
+                raise ValueError(
+                    "A request tag starts with a letter and uses letters, digits, spaces, '-' or '_' (up to 40)."
+                )
+            if tag not in cleaned:
+                cleaned.append(tag)
+        return cleaned
 
     @model_serializer(mode="wrap")
     def serialize_step(self, serialize):
@@ -339,6 +365,7 @@ class Step(BaseModel):
                 "files": [],
                 "wait_until": None,
                 "repeat": 1,
+                "tags": [],
             },
         )
 
@@ -569,11 +596,12 @@ class Threshold(BaseModel):
     value: float
     step: str = Field(default="", max_length=200, description="Apply the rule to one request only (its step name).")
     journey: str = Field(default="", max_length=200, description="Apply the rule to one journey only (its name).")
+    tag: str = Field(default="", max_length=40, description="Apply the rule to every request with this tag.")
     abort_on_fail: bool = Field(default=False, description="Stop the test early when this rule fails.")
 
     @model_serializer(mode="wrap")
     def serialize_threshold(self, serialize):
-        return _omit_defaults(serialize(self), self, {"step": "", "journey": "", "abort_on_fail": False})
+        return _omit_defaults(serialize(self), self, {"step": "", "journey": "", "tag": "", "abort_on_fail": False})
 
     @field_validator("op")
     @classmethod
@@ -584,8 +612,13 @@ class Threshold(BaseModel):
 
     @model_validator(mode="after")
     def check_scope(self) -> Threshold:
-        if self.step and self.journey:
-            raise ValueError("A pass rule can target one request or one journey, not both.")
+        if sum(bool(scope) for scope in (self.step, self.journey, self.tag)) > 1:
+            raise ValueError("A pass rule can target one request, one journey or one tag, not more.")
+        if self.tag:
+            if not _STEP_TAG.fullmatch(self.tag):
+                raise ValueError("A pass rule's tag must be a request tag name.")
+            if self.metric == "checks_rate":
+                raise ValueError("A tag pass rule can limit latency or the error rate, not the check pass rate.")
         for label, name in (("request", self.step), ("journey", self.journey)):
             if name and (_TAG_UNSAFE.search(name) or name != name.strip()):
                 raise ValueError(
@@ -749,6 +782,18 @@ class LoadModel(BaseModel):
             # Steps that run once in setup() are not part of the per-iteration rate.
             return self.scenarios[0].iteration_requests
         return 1
+
+    @model_validator(mode="after")
+    def validate_tag_rules(self):
+        tags = {tag for sc in self.scenarios for step in sc.steps for tag in step.tags}
+        keys: dict[str, str] = {}
+        for tag in tags:
+            if keys.setdefault(tag_key(tag), tag) != tag:
+                raise ValueError(f"The request tags {keys[tag_key(tag)]!r} and {tag!r} are too alike. Rename one.")
+        for rule in self.thresholds:
+            if rule.tag and rule.tag not in tags:
+                raise ValueError(f"No request has the tag {rule.tag!r} that a pass rule uses. Tag a request first.")
+        return self
 
     @model_validator(mode="after")
     def validate_journey_rates(self):

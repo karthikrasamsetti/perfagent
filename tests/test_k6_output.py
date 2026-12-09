@@ -152,7 +152,7 @@ def test_per_request_and_per_journey_pass_rules():
 
 
 def test_pass_rule_scope_is_validated():
-    with pytest.raises(ValidationError, match="one request or one journey"):
+    with pytest.raises(ValidationError, match="one request, one journey or one tag"):
         Threshold(metric="p95_ms", op="<", value=1, step="a", journey="b")
     with pytest.raises(ValidationError, match="commas or curly braces"):
         Threshold(metric="p95_ms", op="<", value=1, step="a,b")

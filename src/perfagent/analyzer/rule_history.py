@@ -47,7 +47,11 @@ def suggest_rules(rows: list[dict], current: list[dict]) -> dict:
             "suggestions": [],
             "message": f"Suggestions appear after {MIN_RUNS} full runs of this test; it has {len(runs)}.",
         }
-    whole = {(t.get("metric"), t.get("op")): t for t in current if not t.get("step") and not t.get("journey")}
+    whole = {
+        (t.get("metric"), t.get("op")): t
+        for t in current
+        if not t.get("step") and not t.get("journey") and not t.get("tag")
+    }
     suggestions = []
     for metric, label in (("p95_ms", "p95 latency"), ("p99_ms", "p99 latency")):
         values = [float(r[metric]) for r in runs if isinstance(r.get(metric), int | float) and r[metric] > 0]

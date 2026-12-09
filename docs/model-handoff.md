@@ -317,4 +317,4 @@ Merged into `develop` with `--no-ff`, one feature branch each: AI-3 Describe acc
 
 Checks run: backend suite 1140 passed (`-m "not k6"`), vitest 126 passed, tsc, eslint and the SPA build clean. **Not run:** the Chrome suite (`node tests/ui_smoke.cjs`) and real-k6 tests; the owner runs those.
 
-Waiting on the owner: the secret store / environments / HMAC design in [development/secret-store-plan.md](development/secret-store-plan.md) has seven questions. Still open and needing nothing: tag-scoped pass rules, imported results into plans, R3 browser tests.
+Waiting on the owner: the secret store / environments / HMAC design in [development/secret-store-plan.md](development/secret-store-plan.md) has seven questions. Later the same day: imported results into plans (`importers/result_plan.py`, `POST /api/plans/{id}/plan-from-result`, *Make a plan* in the Test Library) and tag-scoped pass rules (`Step.tags`, `Threshold.tag`, `tag_key`, `per_tag` in the aggregator, `_tag_value` in the verdict; `k6 inspect` accepts the generated thresholds). Still open and needing nothing: R3 browser tests and the CSS merge from CLEAN.

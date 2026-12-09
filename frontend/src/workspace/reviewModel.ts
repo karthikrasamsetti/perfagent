@@ -19,7 +19,7 @@ export type PlanStep = {
   headers?: Record<string,string>, query_params?: Record<string,string>, think_time?: {min_seconds:number,max_seconds:number},
   run_once?: boolean, once_per_user?: boolean, body_format?: BodyFormat, raw_body?: string, content_type?: string, files?: FilePart[],
   assertions?: Assertion[], extract?: Capture[], graphql_query?: string,
-  wait_until?: WaitUntil, repeat?: number,
+  wait_until?: WaitUntil, repeat?: number, tags?: string[],
 }
 export type Journey = {
   name?: string, weight?: number, target_request_rate?: number, steps: PlanStep[],

@@ -74,8 +74,22 @@ def _step_value(snapshot: dict, step: str, metric: str) -> float | None:
     return None
 
 
+def _tag_value(snapshot: dict, tag: str, metric: str) -> float | None:
+    """A value over every request with a step tag, from the run's per-tag breakdown."""
+    from perfagent.contracts.load_model import tag_key
+
+    entry = next((item for item in snapshot.get("per_tag") or [] if item.get("tag") == tag_key(tag)), None)
+    if not entry or not entry.get("requests"):
+        return None
+    if metric == "error_rate":
+        return min(1.0, (entry.get("failed") or 0) / entry["requests"])
+    return entry.get({"median_ms": "p50_ms"}.get(metric, metric))
+
+
 def _scope(th) -> dict:
     scope = {}
+    if getattr(th, "tag", ""):
+        scope["tag"] = th.tag
     if getattr(th, "step", ""):
         scope["step"] = th.step
     if getattr(th, "journey", ""):
@@ -116,6 +130,8 @@ def evaluate(model: LoadModel, snapshot: dict) -> dict:
             actual = _step_value(snapshot, th.step, th.metric)
         elif th.journey:
             actual = None  # journey timings are only in k6's own summary
+        elif getattr(th, "tag", ""):
+            actual = _tag_value(snapshot, th.tag, th.metric)
         else:
             actual = _metric_value(snapshot, th.metric)
 

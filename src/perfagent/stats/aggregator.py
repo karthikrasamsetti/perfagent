@@ -50,6 +50,8 @@ class Aggregator:
         self._start = time.time()
         # per-endpoint (by k6 tag "name") latency + counts
         self._by_name: dict[str, dict] = {}
+        # per request tag (k6 tags "pa_tag_*", from step tags) for tag pass rules
+        self._by_tag: dict[str, dict] = {}
         # per-check pass/fail (by check name) — for the UI "Checks" panel
         self._checks: dict[str, dict] = {}
         self._endpoint_check_failures: Counter = Counter()
@@ -80,6 +82,16 @@ class Aggregator:
                 count[metric] += int(value)
             elif metric == "checks":
                 count["checks_passed" if value else "checks_failed"] += 1
+
+        if metric in ("http_req_duration", "http_req_failed", "errors"):
+            for key in tags:
+                if key.startswith("pa_tag_"):
+                    t = self._by_tag.setdefault(key, {"durations": [], "count": 0, "failed": 0, "errors": 0})
+                    if metric == "http_req_duration":
+                        t["durations"].append(float(value))
+                        t["count"] += 1
+                    elif value:
+                        t["failed" if metric == "http_req_failed" else "errors"] += int(value)
 
         if metric == "http_req_duration":
             self._durations.append(float(value))
@@ -227,6 +239,21 @@ class Aggregator:
                 }
             )
 
+        per_tag = [
+            {
+                "tag": key,
+                "requests": t["count"],
+                "failed": max(t["failed"], t["errors"]),
+                "p50_ms": self._pctl(t["durations"], 50),
+                "p90_ms": self._pctl(t["durations"], 90),
+                "p95_ms": self._pctl(t["durations"], 95),
+                "p99_ms": self._pctl(t["durations"], 99),
+                "avg_ms": round(sum(t["durations"]) / len(t["durations"]), 2) if t["durations"] else 0.0,
+                "max_ms": round(max(t["durations"]), 2) if t["durations"] else 0.0,
+            }
+            for key, t in sorted(self._by_tag.items())
+        ]
+
         # per-check breakdown for the UI (failed checks first)
         checks = [
             {"name": k, "passed": v["passed"], "failed": v["failed"], "total": v["passed"] + v["failed"]}
@@ -283,6 +310,7 @@ class Aggregator:
                 "max_ms": round(max(durations), 2) if durations else 0.0,
             },
             "per_endpoint": per_endpoint,
+            **({"per_tag": per_tag} if per_tag else {}),
             "latency_histogram": latency_histogram(values) if n else None,
             "timeline": self._timeline.series(),
         }

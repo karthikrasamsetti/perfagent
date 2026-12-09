@@ -67,14 +67,19 @@ _LATENCY_METRICS = {"p50_ms", "p90_ms", "p95_ms", "p99_ms", "avg_ms", "median_ms
 def _sanitize_thresholds(model: LoadModel) -> LoadModel:
     """Fix or drop nonsensical thresholds so the pass/fail criteria are meaningful."""
     fixed: list[Threshold] = []
-    seen_metrics: set[tuple[str, str, str]] = set()
+    seen_metrics: set[tuple[str, str, str, str]] = set()
+    step_tags = {tag for scenario in model.scenarios for step in scenario.steps for tag in step.tags}
     step_names = {step.name for scenario in model.scenarios for step in scenario.steps}
     journey_names = {scenario.name for scenario in model.scenarios}
     for th in model.thresholds:
-        key = (th.metric, th.step, th.journey)
+        key = (th.metric, th.step, th.journey, th.tag)
         if key in seen_metrics:
             continue  # drop duplicate metric for the same scope
-        if (th.step and th.step not in step_names) or (th.journey and th.journey not in journey_names):
+        if (
+            (th.step and th.step not in step_names)
+            or (th.journey and th.journey not in journey_names)
+            or (th.tag and th.tag not in step_tags)
+        ):
             continue  # a rule for a request or journey that is not in the plan
         seen_metrics.add(key)
 

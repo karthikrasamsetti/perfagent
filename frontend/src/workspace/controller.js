@@ -1766,18 +1766,22 @@ const RULES=[
 ];
 function addRuleScope(row,rule){
   const options=document.createElement('details');
-  const summary=document.createElement('summary');summary.textContent=rule.step||rule.journey||'Rule scope and early stop';options.append(summary);
+  const scopeText=()=>rule.step||rule.journey||(rule.tag?'Tag · '+rule.tag:'')||'Rule scope and early stop';
+  const summary=document.createElement('summary');summary.textContent=scopeText();options.append(summary);
   const select=document.createElement('select');select.setAttribute('aria-label','Apply pass rule to');
   select.add(new Option('Entire test',''));
   for(const journey of planModel.scenarios){
     select.add(new Option('Journey · '+journey.name,'journey:'+journey.name));
     for(const step of journey.steps)select.add(new Option('Request · '+step.name,'step:'+step.name));
   }
-  select.value=rule.step?'step:'+rule.step:rule.journey?'journey:'+rule.journey:'';
+  // Request tags group several requests under one rule (not for the check pass rate).
+  const tags=[...new Set(planModel.scenarios.flatMap(journey=>journey.steps.flatMap(step=>step.tags||[])))];
+  if(rule.metric!=='checks_rate')for(const tag of tags)select.add(new Option('Requests tagged · '+tag,'tag:'+tag));
+  select.value=rule.step?'step:'+rule.step:rule.journey?'journey:'+rule.journey:rule.tag?'tag:'+rule.tag:'';
   select.onchange=()=>{
-    delete rule.step;delete rule.journey;
+    delete rule.step;delete rule.journey;delete rule.tag;
     if(select.value){const separator=select.value.indexOf(':');rule[select.value.slice(0,separator)]=select.value.slice(separator+1);}
-    summary.textContent=rule.step||rule.journey||'Rule scope and early stop';renderSummary();
+    summary.textContent=scopeText();renderSummary();
   };
   const label=document.createElement('label'),abort=document.createElement('input');abort.type='checkbox';abort.checked=!!rule.abort_on_fail;
   abort.onchange=()=>{rule.abort_on_fail=abort.checked;renderSummary();};

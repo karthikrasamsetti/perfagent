@@ -383,7 +383,7 @@ def apply_pass_rules(summary: dict, thresholds: list[dict]) -> int:
     }
     judged = 0
     for rule in thresholds:
-        if rule.get("step") or rule.get("journey") or rule.get("op") not in ops:
+        if rule.get("step") or rule.get("journey") or rule.get("tag") or rule.get("op") not in ops:
             continue
         metric, value = rule.get("metric"), float(rule.get("value", 0))
         if metric in _K6_AGG:

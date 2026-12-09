@@ -18,7 +18,7 @@ import re
 
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
-from perfagent.contracts.load_model import LoadModel
+from perfagent.contracts.load_model import LoadModel, tag_key
 from perfagent.generator.generators import FAKER_HELPERS, UUID_IMPORT, needs_faker, needs_uuid_import
 from perfagent.generator.k6_corr import (
     RESPONSE_SHAPE_HELPER,
@@ -128,6 +128,8 @@ def _threshold_metric(model: LoadModel, th) -> tuple[str, str] | None:
     if th.step:
         tag = {"checks": "perfagent_endpoint"}.get(metric, "name")
         return f"{metric}{{{tag}:{th.step}}}", agg
+    if getattr(th, "tag", ""):
+        return f"{metric}{{{tag_key(th.tag)}:1}}", agg
     if th.journey:
         if metric == "http_req_duration":
             return f"journey_duration{{journey:{th.journey}}}", agg
@@ -280,7 +282,9 @@ def _step_js(
     if step.headers:
         local_headers = headers_expr(step.headers, cap, has_data)
         hdr = f"Object.assign({{}}, {hdr}, {local_headers})" if hdr else local_headers
-    tags = f"tags: {{ name: {json.dumps(name)} }}, timeout: REQUEST_TIMEOUT"
+    # Step tags go out as their own k6 tags, so a tag pass rule can filter on them.
+    tag_fields = "".join(f", {tag_key(tag)}: '1'" for tag in step.tags)
+    tags = f"tags: {{ name: {json.dumps(name)}{tag_fields} }}, timeout: REQUEST_TIMEOUT"
     capture = extract_code(step, indent="      ")
 
     lines = ["    {"]
@@ -373,7 +377,7 @@ def _step_js(
     lines.append(
         f"      const ok = check(res, {{ {all_checks} }}, {{ perfagent_endpoint: {json.dumps(name)}{phase_tag} }});"
     )
-    lines.append(f"      errorRate.add(res.status >= 400 || !ok, {{ name: {json.dumps(name)} }});")
+    lines.append(f"      errorRate.add(res.status >= 400 || !ok, {{ name: {json.dumps(name)}{tag_fields} }});")
     # Response bodies may contain credentials or user data.
     sname = json.dumps(step.name)
     lines.append(

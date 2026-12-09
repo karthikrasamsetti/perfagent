@@ -1,4 +1,4 @@
-export type Rule = { metric: string; op: string; value: number; step?: string; journey?: string }
+export type Rule = { metric: string; op: string; value: number; step?: string; journey?: string; tag?: string }
 export type LibraryTest = {
   plan_id: string; project_id: string; project_name: string; test_name: string; uses: 'all' | 'some'
   latest: { run_id: string; at: string; outcome: 'met' | 'missed' | 'unknown'; missed: string[]; unknown: string[] } | null
@@ -10,7 +10,7 @@ const OPS: Record<string, string> = { '<=': '≤', '>=': '≥' }
 /** 'p95 ≤ 800 ms', 'error rate < 1%', with ' for Checkout' when the rule is scoped. */
 export function ruleLabel(rule: Rule) {
   const op = OPS[rule.op] || rule.op
-  const scope = rule.step || rule.journey
+  const scope = rule.step || rule.journey || (rule.tag ? 'requests tagged ' + rule.tag : '')
   const text = rule.metric === 'error_rate' ? `error rate ${op} ${+(rule.value * 100).toPrecision(6)}%`
     : rule.metric === 'checks_rate' ? `checks passed ${op} ${+(rule.value * 100).toPrecision(6)}%`
     : `${rule.metric.replace(/_ms$/, '')} ${op} ${rule.value} ms`
