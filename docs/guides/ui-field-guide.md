@@ -26,7 +26,7 @@ The screenshots use sample data. Open the [screenshot gallery](screenshots.md) f
 Start the agent and the bundled checkout target from the repository root in separate terminals. Follow the setup guide first if you need to install dependencies or configure the planning provider. [Local setup](../getting-started/local-setup.md)
 
 ```bash
-uv run uvicorn perfagent.api.app:app --reload --host 127.0.0.1 --port 8080
+uv run uvicorn perfagent.api.app:app --reload --reload-dir src --host 127.0.0.1 --port 8080
 ```
 
 ```bash

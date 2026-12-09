@@ -71,7 +71,7 @@ Add your AI provider key to `.env` if you have one. Every other setting has a wo
 **3. Start PerfAgent and the sample target** in two terminals, both from the repository root:
 
 ```bash
-uv run uvicorn perfagent.api.app:app --reload --host 127.0.0.1 --port 8080   # PerfAgent
+uv run uvicorn perfagent.api.app:app --reload --reload-dir src --host 127.0.0.1 --port 8080   # PerfAgent
 uv run python -m perfagent.sample_target.app                                 # safe local target on port 8000
 ```
 
