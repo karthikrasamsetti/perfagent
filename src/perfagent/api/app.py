@@ -1689,6 +1689,19 @@ def _plan_script_versions(session, plan) -> list[dict]:
     return versions
 
 
+@app.get("/api/plans/{plan_id}/rule-suggestions", **doc("GET", "/api/plans/{plan_id}/rule-suggestions"))
+def plan_rule_suggestions(plan_id: str) -> dict:
+    """Whole-test pass rules suggested from this test's own earlier full runs. Nothing is saved."""
+    from perfagent.analyzer.rule_history import history_rows, suggest_rules
+
+    with get_session() as s:
+        plan = s.get(PlanRow, plan_id)
+        if plan is None:
+            raise HTTPException(404, "This test was not found.")
+        current = json.loads(plan.load_model_json).get("thresholds") or []
+        return suggest_rules(history_rows(s, plan_id), current)
+
+
 @app.get("/api/plans/{plan_id}", **doc("GET", "/api/plans/{plan_id}"))
 def get_plan(plan_id: str) -> dict:
     with get_session() as s:

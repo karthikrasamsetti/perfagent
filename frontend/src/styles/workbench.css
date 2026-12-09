@@ -94,3 +94,10 @@ dialog.execution-dialog { padding: clamp(1rem,3vw,1.8rem); border-radius: 16px; 
 .verify-inspector .verify-fix-where { color: var(--pa-muted); font-size: 12.5px; }
 .verify-inspector .verify-checks { margin: 8px 0 0; padding-left: 18px; }
 .verify-inspector .verify-check.fail { color: var(--red); }
+
+/* Review: pass rules suggested from earlier runs */
+.rules-history { margin: 10px 0 4px; }
+.rules-history ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
+.rules-history li { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start;
+  padding: 10px 12px; border: 1px solid var(--pa-rule); border-radius: 8px; background: var(--pa-surface); }
+.rules-history li .hint { margin: 2px 0 0; max-width: 70ch; }

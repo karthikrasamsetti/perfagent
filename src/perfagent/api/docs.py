@@ -120,6 +120,12 @@ def _e(tag, summary, description, access="read", uses_ai=False, returns="Success
 
 
 ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
+    ("GET", "/api/plans/{plan_id}/rule-suggestions"): _e(
+        "Planning",
+        "Suggest pass rules from earlier runs",
+        "p95, p99 and error-rate limits suggested from this test's last full runs (at least three; smoke, stopped and sample runs are left out), each with the range it is based on and the rule the test has now. Nothing is saved.",
+        "read",
+    ),
     ("POST", "/api/runs/{result_id}/ask"): _e(
         "Reports & history",
         "Ask about this run",
