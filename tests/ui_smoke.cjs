@@ -1881,6 +1881,7 @@ async function main(){
   await evaluate(`(()=>{const set=(q,v)=>{const e=document.querySelector(q);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}))};set('.ds-account input[type=email]','qa@fixture.test');set('.ds-account input[type=password]','fixture-pass');document.querySelector('.ds-account button[type=submit]').click()})()`);await pause(400);
   await check('A test account clears the account to-do without editing JSON', "!document.querySelector('.ds-account')&&!document.querySelector('.ds-footer').textContent.includes('test account')");
   await evaluate("[...document.querySelectorAll('.ds-card[data-card=requests] button')].find(b=>b.textContent==='Try them on my site').click()");await pause(150);
+  await check('Try them on my site opens its own panel without the request editor', "!!document.querySelector('.ds-try #exploreRun')&&!document.querySelector('.ds-editor .ds-request')");
   await check('Try them on my site starts with the test account and allows writes for a journey that creates data', "document.getElementById('exploreUser')?.value==='qa@fixture.test'&&!!document.getElementById('explorePassword')?.value&&document.getElementById('exploreWrites')?.checked===true");
   await evaluate("document.getElementById('exploreRun').click()");await pause(400);
   await check('Requests that worked on the site are marked Confirmed; the rest stay Suggested', "[...document.querySelectorAll('.ds-step')].map(b=>!!b.dataset.confirmed).join()==='false,false,false,false,true'&&!document.querySelector('.ds-confirmed-tag')");
@@ -1926,7 +1927,6 @@ async function main(){
   await evaluate(`(()=>{const setv=(el,v,proto)=>{Object.getOwnPropertyDescriptor(proto.prototype,'value').set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}))};
     setv(document.querySelector('input[aria-label="Path of request 2"]'),'/orders',HTMLInputElement);
     setv(document.querySelector('textarea[aria-label="Example JSON body of request 2"]'),'{"email":"a@b.test","quantity":1,"product_id":5}',HTMLTextAreaElement);})()`);await pause(50);
-  await check('Try them on my site lives in the Requests card', "!!document.querySelector('.ds-card[data-card=requests] .ds-explore')");
   await evaluate("[...document.querySelectorAll('.ds-card[data-card=requests] .ds-step')][1].click()");await pause(100);
   await check('A request opens a panel where PerfAgent suggests where each value comes from, with a reason', `(()=>{const rows=[...document.querySelectorAll('.ds-fields tbody tr')];const src=p=>document.querySelector('select[aria-label="Where '+p+' comes from"]').value;
     return rows.length===3&&src('email')==='gen'&&document.querySelector('select[aria-label="Generator for email"]').value==='randomEmail'&&src('quantity')==='gen'&&src('product_id')==='resp'&&rows[2].querySelector('.ds-why').textContent.includes('/products/list')&&document.querySelectorAll('.ds-users tbody tr').length===3})()`);

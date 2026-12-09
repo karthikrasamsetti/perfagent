@@ -489,22 +489,18 @@ export function DescribeStart() {
           {tryNote && tried?.key === stepsKey(steps) && <p className="ds-try-note" role="status">{tryNote}</p>}
           {steps.length > 0 && <div className="btnrow ds-tries">
             <button type="button" className="btn ghost sm" onClick={() => setOpenStep(Math.max(0, steps.findIndex(s => s.method !== 'GET')))}>Try one request</button>
-            <button type="button" className="btn ghost sm" onClick={() => { setEditing('requests'); setExploreOpen(true) }}>Try them on my site</button></div>}</div>{editButton('requests')}
+            <button type="button" className="btn ghost sm" onClick={() => { setOpenStep(null); setExploreOpen(true) }}>Try them on my site</button></div>}</div>{editButton('requests')}
         {openStep != null && steps[openStep] && <div className="ds-card-panel">
           <RequestPanel key={readSeq + ':' + openStep} step={steps[openStep]} index={openStep} target={target} data={data}
             earlierPaths={steps.slice(0, openStep).map(s => s.path)} onClose={() => setOpenStep(null)}
             onChange={next => setSteps(current => current.map((s, i) => i === openStep ? next : s))} /></div>}
-        {editing === 'requests' && <div className="ds-editor">
-          <label className="ds-field">Site address <input value={target} onChange={event => setTarget(event.target.value.trim())} placeholder="https://your-site" /></label>
-          {steps.map((s, i) => <div key={i} className="ds-request">
-            <select aria-label={'Method of request ' + (i + 1)} value={s.method} onChange={event => updateStep(i, { method: event.target.value as Method })}>{METHODS.map(m => <option key={m}>{m}</option>)}</select>
-            <input aria-label={'Path of request ' + (i + 1)} value={s.path} onChange={event => updateStep(i, { path: event.target.value })} />
-            <button type="button" className="iconbtn" aria-label={'Remove request ' + (i + 1)} onClick={() => setSteps(current => current.filter((_, j) => j !== i))}>×</button>
-            {s.method !== 'GET' && <textarea aria-label={'Example JSON body of request ' + (i + 1)} value={s.body} placeholder="No body" onChange={event => updateStep(i, { body: event.target.value })} />}
-          </div>)}
-          <div className="btnrow"><button type="button" className="btn ghost sm" onClick={() => setSteps(current => [...current, newStep('GET', '/')])}>+ Add request</button></div>
-          <details className="ds-explore" open={exploreOpen} onToggle={event => setExploreOpen((event.target as HTMLDetailsElement).open)}><summary>Try them on my site</summary>
-            <ExplorePanel input={() => {
+        {exploreOpen && steps.length > 0 && <section className="ds-card-panel ds-try" aria-labelledby="dsTryTitle">
+          <header className="ds-try-head">
+            <div><h5 id="dsTryTitle">Try them on my site</h5>
+              <p className="hint">Sends each of the {plural(steps.length, 'request')} once to {(() => { try { return new URL(target).host } catch { return 'your site' } })()} and keeps what works.</p></div>
+            <button type="button" className="btn ghost sm" onClick={() => setExploreOpen(false)}>Close</button>
+          </header>
+          <ExplorePanel bare input={() => {
               let origin: string
               try { origin = new URL(target).origin } catch { throw new Error('Enter the site address first, for example https://staging.example.com.') }
               if (!steps.length) throw new Error('Add the requests to try first.')
@@ -517,13 +513,23 @@ export function DescribeStart() {
                 setSteps(current => current.map((st, i) => ({ ...st, confirmed: ok.has(i) })))
                 setTried(result.journey && ok.size === steps.length ? { journey: result.journey, key: stepsKey(steps) } : null)
                 // Everything worked: close the editor so the Requests card shows the confirmed steps.
-                if (ok.size === steps.length && steps.length) { setExploreOpen(false); setEditing(null); setTryNote(`All ${plural(steps.length, 'request')} worked on your site. Review uses what Try learned.`) }
+                if (ok.size === steps.length && steps.length) { setExploreOpen(false); if (editing === 'requests') setEditing(null); setTryNote(`All ${plural(steps.length, 'request')} worked on your site. Review uses what Try learned.`) }
                 else setTryNote('')
               }}
               onUseJourney={keepJourney}
               useJourney={{ label: 'Keep these steps', busy: 'Keeping…', hint: 'Replaces the requests above with the ones that worked, in the order that worked. Review stays one click away.' }}
               onUseTransactions={(journeys, rate) => review({ explored_journeys: journeys, ...(rate ? { target_iteration_rate: rate, max_users: Math.max(users, rate * 2) } : {}) })} />
-          </details>
+          <p className="hint ds-try-edit">Need to fix a request first? <button type="button" className="btn ghost sm" onClick={() => setEditing('requests')}>Change requests</button></p>
+        </section>}
+        {editing === 'requests' && <div className="ds-editor">
+          <label className="ds-field">Site address <input value={target} onChange={event => setTarget(event.target.value.trim())} placeholder="https://your-site" /></label>
+          {steps.map((s, i) => <div key={i} className="ds-request">
+            <select aria-label={'Method of request ' + (i + 1)} value={s.method} onChange={event => updateStep(i, { method: event.target.value as Method })}>{METHODS.map(m => <option key={m}>{m}</option>)}</select>
+            <input aria-label={'Path of request ' + (i + 1)} value={s.path} onChange={event => updateStep(i, { path: event.target.value })} />
+            <button type="button" className="iconbtn" aria-label={'Remove request ' + (i + 1)} onClick={() => setSteps(current => current.filter((_, j) => j !== i))}>×</button>
+            {s.method !== 'GET' && <textarea aria-label={'Example JSON body of request ' + (i + 1)} value={s.body} placeholder="No body" onChange={event => updateStep(i, { body: event.target.value })} />}
+          </div>)}
+          <div className="btnrow"><button type="button" className="btn ghost sm" onClick={() => setSteps(current => [...current, newStep('GET', '/')])}>+ Add request</button></div>
         </div>}
       </div>
 
