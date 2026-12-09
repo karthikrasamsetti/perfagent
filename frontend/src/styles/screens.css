@@ -475,3 +475,18 @@
 .app .report-sample-banner p { margin: 0; }
 .app .report-sample-banner .btnrow { margin: 0 0 0 auto; }
 .app .report-sample-banner .hint { flex-basis: 100%; }
+
+/* Requirements library (SCR-3) */
+.app .project-presets .rule-library > li { display: grid; gap: 6px; }
+.app .rule-library-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.app .rule-library-head > span:first-child { display: grid; min-width: 0; }
+.app .rule-library-usage { font-size: 13px; }
+.app .rule-library-usage summary { cursor: pointer; color: var(--pa-muted); }
+.app .rule-library-usage summary.has-missed { color: var(--red); }
+.app .rule-library-usage ul { display: grid; gap: 6px; margin: 8px 0 2px; padding: 10px 12px; list-style: none; border-radius: 8px; background: var(--pa-surface-2); box-shadow: inset 0 0 0 1px var(--pa-rule); }
+.app .rule-library-usage li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; border: 0; padding: 0; }
+.app .rule-library-usage li small { grid-column: 1; color: var(--pa-muted); }
+.app .rule-library-outcome { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-weight: 600; }
+.app .rule-outcome-met .rule-library-outcome { color: var(--ok-d); }
+.app .rule-outcome-missed .rule-library-outcome { color: var(--red); }
+.app .rule-outcome-unknown .rule-library-outcome, .app .rule-outcome-none .rule-library-outcome { color: var(--pa-muted); font-weight: 500; }

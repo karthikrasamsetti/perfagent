@@ -1018,6 +1018,14 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
     ("GET", "/api/sla"): _e(
         "SLA profiles", "List SLA profiles", "The saved sets of pass/fail thresholds.", returns="`profiles`."
     ),
+    ("GET", "/api/sla/usage"): _e(
+        "SLA profiles",
+        "Where pass-rule sets are used",
+        "For each saved set, the tests whose pass rules include it (all or part) and whether each "
+        "test's latest finished full run meets the set, judged from the values the run measured. "
+        "Reads stored data only; no AI.",
+        returns="`profiles`: `id`, `tests`, `met`, `missed`, `not_run`.",
+    ),
     ("POST", "/api/sla"): _e(
         "SLA profiles",
         "Save an SLA profile",

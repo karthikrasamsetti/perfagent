@@ -775,8 +775,8 @@ return <>
 {"— choose —"}
 </option>
 </select>
-<button className={"btn ghost sm"} onClick={handlers.h53}>
-{"Apply"}
+<button className={"btn ghost sm"} onClick={handlers.h53} title={"Adds the set's rules. A rule for the same measure and request replaces yours; your other rules stay."}>
+{"Add to rules"}
 </button>
 <button className={"btn ghost sm"} onClick={handlers.h54}>
 {"Save these…"}
