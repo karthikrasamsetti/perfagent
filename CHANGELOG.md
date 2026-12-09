@@ -5,6 +5,8 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 ## Unreleased (develop)
 
 ### Added
+- **One readiness checklist in Verify:** load engine, target, test data, script syntax, each journey and an optional smoke test, each marked Not checked, Checking, Ready or Needs a fix with a plain reason, and fixes only where something needs one. **Check everything** runs the checks that send no load (setup, syntax, then each journey once) and never starts a run. *Ready to load* shows only when every required check passed; the line under Start load test says what is still open. After a reload Verify remembers the last Verify test and smoke run for that script version. Journeys that worked in Describe's Try are noted, but still need Verify test.
+- **Review warns when a rate test is too short:** if the steady part is shorter than three passes through the journey (with its pauses), Review says the measured rate will lag and suggests a length, for example "Run for at least 1 min".
 - **Push to Git with this computer's Git sign-in:** Project settings → Git push access offers *Use this computer's Git sign-in* (any host: GitHub, Azure DevOps, GitLab, Bitbucket, others; https or SSH; nothing stored; checked with a dry-run push) or *Save an access token*, with the narrowest token to create for each host and a short "Why does pushing need a sign-in?".
 - **Save to Git without a token every time:** save push access once in Project settings (encrypted, checked that it can push). **Save to Git** now sits in Verify's header and opens a dialog with the project's destination, an editable commit message, and a one-time token field only when needed.
 - **Project cards show the latest run:** verdict and when, plus the target host, tests and environment.
@@ -40,6 +42,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 - **Frontend dependencies updated:** Vite 8.4, Vitest 5.1.2.
 
 ### Fixed
+- **Invitations:** an organization can no longer send a second invitation to an address that already has one waiting, or invite an existing member; both get a plain message.
 - **Git never uses the server's own credentials by accident:** a push or read with no token now clears the credential helper unless the project chose this computer's sign-in in local mode; SSH addresses are refused outside local mode; git never waits for a prompt (closed input, `BatchMode` for SSH unless your gitconfig sets `core.sshCommand`); access checks time out after 60 s.
 - **Past Review, found by a real run:** Ask PerfAgent can change the load ("5 requests per second for 30 seconds") without the AI failing, and lists the change in words; the Review sentence updates after Accept; clicking the load in the sentence opens its editor; the smoke test reaches the last step of long journeys; Start locally is the focused choice in the run dialog; the Report no longer says a rate requirement failed when k6 and the traffic panel say it was met.
 - **Try them on my site** opens its own panel instead of the full request editor.

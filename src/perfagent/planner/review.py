@@ -13,6 +13,7 @@ Severity:
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import asdict, dataclass
 from urllib.parse import urlsplit
@@ -384,6 +385,7 @@ def review_plan(model: LoadModel) -> list[Finding]:
                         field="thresholds",
                     )
                 )
+    findings += _short_hold_findings(model)
     findings += _step_option_findings(model)
     findings += _criteria_findings(model)
     findings += _inferred_capture_findings(model)
@@ -634,3 +636,48 @@ def blocking(findings: list[Finding]) -> list[Finding]:
 
 
 __all__ = ["Finding", "review_plan", "blocking"]
+
+
+def _journey_seconds(scenario) -> float:
+    """About how long one pass through a journey takes: the pauses between its steps."""
+    steps = scenario.iteration_steps
+    total = 0.0
+    for step in steps[:-1]:
+        pause = step.think_time or scenario.think_time
+        total += (pause.min_seconds + pause.max_seconds) / 2
+    return total
+
+
+def _short_hold_findings(model: LoadModel) -> list[Finding]:
+    """A requests-per-second test whose steady part is shorter than a few journeys.
+
+    Requests are counted when they finish, so journeys that start during the ramp or end
+    after the hold make the measured rate lag the target. Found by a real 30 s run at 5 req/s:
+    the hold was 18 s, a journey took about 10 s, and the rate measured 3.9 req/s.
+    """
+    profile = model.load_profile
+    if not profile.target_request_rate:
+        return []
+    hold = profile.request_hold
+    hold_seconds = hold[1] if hold else profile.total_seconds
+    longest = max(model.scenarios, key=_journey_seconds, default=None)
+    if longest is None or len(longest.iteration_steps) < 2:
+        return []
+    journey = _journey_seconds(longest)
+    if journey <= 0 or hold_seconds >= 3 * journey:
+        return []
+    # Ramped tests hold for about 60% of their length (ramp up and down take a fifth each).
+    share = hold_seconds / profile.total_seconds if profile.total_seconds else 1
+    needed = math.ceil(3 * journey / max(share, 0.2) / 30) * 30
+    length = f"{needed // 60} min" if needed % 60 == 0 else f"{needed} s"
+    steps = len(longest.iteration_steps)
+    return [
+        Finding(
+            "warning",
+            "short_rate_hold",
+            f"One pass through the {steps} steps of “{longest.name}” takes about {journey:.0f} s with its pauses, "
+            f"but the rate is held for only {hold_seconds} s, so the measured rate will lag behind "
+            f"{profile.target_request_rate} requests/s. Run for at least {length}.",
+            field="load_profile",
+        )
+    ]

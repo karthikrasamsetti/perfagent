@@ -7,7 +7,7 @@ import { RunLink } from '../components/RunLink'
 import { ReleaseContext } from '../components/ReleaseContext'
 import { Icon } from '../components/Icon'
 import type { CSSProperties } from 'react'
-import { actions, applyDescribePreset, closeGitDialog, gitDialogClosed, openGitDialog, refreshGitDialog, createNextExperiment, applyTestIntent, assistScript, clearTestIntent, applyTrafficRate, chooseProjectRunner, downloadReportJson, openClientSummary, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, setMode, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
+import { actions, applyDescribePreset, checkEverything, closeGitDialog, gitDialogClosed, openGitDialog, refreshGitDialog, createNextExperiment, applyTestIntent, assistScript, clearTestIntent, applyTrafficRate, chooseProjectRunner, downloadReportJson, openClientSummary, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, setMode, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
 import { initializeDisabled } from '../components/initializeDisabled'
 
 import { TrafficImport } from '../components/TrafficImport'
@@ -861,39 +861,69 @@ return <>
       </div>
       <div className="section-header-actions">
         <span className="pill ghost" id="scriptPill" style={{display: 'none'}} />
+        <span className="verify-ready-pill" id="verifyReadyPill" data-ready="false" role="status" />
+        <button className="btn sm" type="button" id="checkAllBtn" title="Checks setup and syntax, then sends each journey once. Runs no load." onClick={() => void checkEverything()} ref={initializeDisabled}>Check everything</button>
         <button className="btn ghost sm" type="button" id="gitOpenBtn" onClick={() => void openGitDialog()} ref={initializeDisabled}><Icon name="git" /> Save to Git</button>
       </div>
     </header>
     <ol className="verify-checklist" aria-label="Checks before the load test">
-      <li className="verify-check" aria-labelledby="verifyLocalHeading">
+      <li className="verify-check" data-item="engine" data-state="unchecked">
         <span className="verify-check-icon" aria-hidden="true" />
         <div className="verify-check-body">
-          <h3 id="verifyLocalHeading">Script and setup</h3>
-          <p className="hint">Checks k6 syntax and the execution inputs. Sends no traffic.</p>
-          <div id="readinessResult" className="note info" style={{display: 'none'}} role="status" />
+          <div className="verify-check-title"><h3>Load engine</h3><span className="verify-check-state" /></div>
+          <p className="hint verify-check-detail" />
+        </div>
+        <div className="verify-check-actions">
+        </div>
+      </li>
+      <li className="verify-check" data-item="target" data-state="unchecked">
+        <span className="verify-check-icon" aria-hidden="true" />
+        <div className="verify-check-body">
+          <div className="verify-check-title"><h3>Target</h3><span className="verify-check-state" /></div>
+          <p className="hint verify-check-detail" />
+        </div>
+        <div className="verify-check-actions">
+          <button className="btn ghost sm verify-fix" type="button" onClick={handlers.h60}>Change in plan</button>
+        </div>
+      </li>
+      <li className="verify-check" data-item="data" data-state="unchecked">
+        <span className="verify-check-icon" aria-hidden="true" />
+        <div className="verify-check-body">
+          <div className="verify-check-title"><h3>Test data</h3><span className="verify-check-state" /></div>
+          <p className="hint verify-check-detail" />
+        </div>
+        <div className="verify-check-actions">
+          <button className="btn ghost sm verify-fix" type="button" onClick={handlers.h60}>Change in plan</button>
+        </div>
+      </li>
+      <li className="verify-check" data-item="syntax" data-state="unchecked" aria-labelledby="verifyLocalHeading">
+        <span className="verify-check-icon" aria-hidden="true" />
+        <div className="verify-check-body">
+          <div className="verify-check-title"><h3 id="verifyLocalHeading">Script syntax</h3><span className="verify-check-state" /></div>
+          <p className="hint verify-check-detail" />
+          <div id="readinessResult" className="note info" hidden role="status" />
           <div className="note" id="validateResult" role="status" style={{display: 'none'}} />
         </div>
         <div className="verify-check-actions">
-          <button className="btn ghost sm" type="button" id="validateBtn" onClick={handlers.h64} ref={initializeDisabled}>Validate syntax</button>
-          <button className="btn ghost sm" type="button" onClick={handlers.h58}>Check readiness</button>
+          <button className="btn ghost sm" type="button" id="validateBtn" onClick={handlers.h64} ref={initializeDisabled}>Check syntax</button>
         </div>
       </li>
-      <li className="verify-check" aria-labelledby="verifyTrafficHeading">
+      <li className="verify-check" data-item="journeys" data-state="unchecked" aria-labelledby="verifyTrafficHeading">
         <span className="verify-check-icon" aria-hidden="true" />
         <div className="verify-check-body">
-          <h3 id="verifyTrafficHeading">Requests reach the target</h3>
-          <p className="hint">Sends each journey once with one virtual user and evaluates its checks.</p>
+          <div className="verify-check-title"><h3 id="verifyTrafficHeading">Each journey works</h3><span className="verify-check-state" /></div>
+          <p className="hint verify-check-detail" />
           <div className="note" id="preflightResult" role="status" style={{display: 'none'}} />
         </div>
         <div className="verify-check-actions">
           <button className="btn ghost sm" id="preflightBtn" onClick={handlers.h65} ref={initializeDisabled}>Verify test</button>
         </div>
       </li>
-      <li className="verify-check verify-check-optional">
+      <li className="verify-check verify-check-optional" data-item="smoke" data-state="unchecked">
         <span className="verify-check-icon" aria-hidden="true" />
         <div className="verify-check-body">
-          <h3>Smoke test <span className="muted">(optional)</span></h3>
-          <p className="hint">Runs a short 10-second k6 workload before the full load.</p>
+          <div className="verify-check-title"><h3>Smoke test <span className="muted">(optional)</span></h3><span className="verify-check-state" /></div>
+          <p className="hint verify-check-detail" />
           <div className="note" id="verifySmokeResult" role="status" style={{display: 'none'}} />
         </div>
         <div className="verify-check-actions">
@@ -925,6 +955,7 @@ return <>
         <p className="hint" id="verifyExecutionStatus" role="status" />
         <dl id="verifyExecutionSummary" className="verify-execution-summary" hidden />
       </section>
+      <p className="hint verify-launch-note" id="verifyLaunchNote" role="status" />
       <div className="verify-launch-actions">
         <button className="btn ghost" onClick={handlers.h60}>Back to plan</button>
         <button className="btn" id="runBtn" aria-describedby="verifyExecutionTitle verifyExecutionStatus" onClick={handlers.h66} ref={initializeDisabled}>Start load test</button>

@@ -33,7 +33,7 @@ const releaseComparison={baseline:releaseSeries,candidate:candidateSeries,phases
  endpoints:[{name:'<img src=x onerror=alert(1)>',baseline_ms:100,candidate_ms:120}],
  baseline_metrics:{p95_ms:100,rps:20,error_percent:0},candidate_metrics:{p95_ms:120,rps:21,error_percent:0}};
 let savedReleasePolicy, fixtureRunStarts=0;
-const profiles={},slaProfiles=[],workspaceDrafts=new Map();let guidedMultipart,guidedName='Guided sample',describeSamples=0,describeSampleFailure=false,lastSuggestChecks=null,lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],pending=new Map();let sequence=0;
+const profiles={},slaProfiles=[],workspaceDrafts=new Map();let guidedMultipart,guidedName='Guided sample',describeSamples=0,describeSampleFailure=false,lastSuggestChecks=null,lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],readinessCalls=[],verifyOrder=[],pending=new Map();let sequence=0;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 let showScriptHistoryFixture=false, lastDescribeRead="";
 let dashboardRequests=0, dashboardDelay=0, homeRunStage=null;
@@ -295,13 +295,13 @@ async function main(){
    res.setHeader('Content-Type','text/plain');res.end('// '+p.split('/')[3]);return;
   }else if(p==='/api/scripts/script-a/download'){
    res.setHeader('Content-Type','text/plain');res.end('// original report script');return;
-  }else if(p==='/api/scripts/script-a/validate'){validationCalls.push(req.method);data={ok:true};}
+  }else if(p==='/api/scripts/script-a/validate'){validationCalls.push(req.method);verifyOrder.push('validate');data={ok:true};}
   else if(p==='/api/scripts/script-bad/validate')data={ok:false,status:'failed',detail:'time="2026-12-05T10:00:00Z" level=error msg="SyntaxError: file:///private/var/folders/ab/cd/T/tmp1234/imported.js: Unexpected token (3:4)"\nERRO[0000] ../../var/folders/x1/y2/T/perfagent-abc/imported.js:3:4 Unexpected token'};
   else if(p==='/api/validation/explain')data={items:[{explanation:'Line 3 has a character k6 cannot read, so the script stops before it starts.',suggested_fix:'Close the bracket on line 3 and validate again.'}]};
   else if(p==='/api/scripts/script-bad/readiness')data={checks:[{name:'Load engine',ok:true,detail:'k6 installed'},{name:'Target',ok:true,detail:'http://fixture.test'}],target:'http://fixture.test',
     execution:{generated:false,load_source:'script',duration_seconds:30,peak_users:3,arrival_rate:null,load_description:'Keeps 3 virtual users busy for 30s.'},smoke_supported:false,verification:null};
   else if(p==='/api/scripts/script-a/run'){fixtureRunStarts++;data={run_id:'fixture-live',status:'running'};}
-  else if(p==='/api/preflight'){preflightCalls.push({method:req.method,body});data={all_ok:true,ok:1,total:1,results:[{method:'GET',path:'/products',status:200,ok:true}]};}
+  else if(p==='/api/preflight'){preflightCalls.push({method:req.method,body});verifyOrder.push('preflight');data={all_ok:true,ok:1,total:1,results:[{method:'GET',path:'/products',status:200,ok:true}]};}
   else if(p==='/api/runs/saved-a'){res.statusCode=404;data={detail:'run not found'};}
   else if(p==='/api/runs/fixture-home-run/report')data={...report,run_id:'fixture-home-run'};
   else if(p==='/api/runs/fixture-home-run')data={run_id:'fixture-home-run',script_id:'version-latest',
@@ -318,8 +318,8 @@ async function main(){
     error_rate:.004,latency:{samples:632,p95_ms:120,p99_ms:149},
     per_endpoint:[{name:'GET /products',requests:316,failed:0,avg_ms:54,p95_ms:90},
       {name:'POST /checkout',requests:316,failed:2,avg_ms:85,p95_ms:120}]},logs:['running checkout workload']};
-  else if(p.endsWith('/readiness'))data={checks:[{name:'Engine',ok:true,detail:'Ready'}],target:'https://shop.example.test',execution:{duration_seconds:30,peak_users:3,environment:'staging',executor:'ramping-vus',generated:!p.includes('version-latest'),script_edited:p.includes('version-latest')},smoke_supported:true,
-    verification:p.includes('version-latest')?{all_ok:true,journeys_checked:1,verified_at:1700000000}:null};
+  else if(p.endsWith('/readiness')){readinessCalls.push(p);verifyOrder.push('readiness');data={checks:[{key:'engine',name:'Engine',ok:true,detail:'Ready'},{key:'target',name:'Target',ok:true,detail:'https://shop.example.test'},{key:'data',name:'Test data',ok:true,detail:'No data file required'}],target:'https://shop.example.test',journeys:[{key:'journey:0',name:'Checkout',tried:true}],smoke:null,execution:{duration_seconds:30,peak_users:3,environment:'staging',executor:'ramping-vus',generated:!p.includes('version-latest'),script_edited:p.includes('version-latest')},smoke_supported:true,
+    verification:p.includes('version-latest')?{all_ok:true,journeys_checked:1,verified_at:1700000000}:null};}
   else if(p.endsWith('/report/download')){downloads.push(p);res.setHeader('Content-Disposition','attachment; filename="fixture-report.html"');res.setHeader('Content-Type','text/html');res.end('<h1>Fixture report</h1>');return;}
   else if(p==='/api/runs/saved-a/release-policy'&&req.method==='PUT'){
    savedReleasePolicy=body;
@@ -1499,6 +1499,13 @@ async function main(){
  await check('Pre-flight endpoint result appears',"document.getElementById('preflightResult').textContent.includes('1/1 endpoints responded OK')&&document.getElementById('preflightResult').textContent.includes('/products')");
  if(spaMode){
    await evaluate("goStep(3);window.scrollTo(0,0)");
+   await check('Verify shows one checklist with a state on every row', "['engine','target','data','syntax','journeys','smoke'].every(key=>document.querySelector('.verify-checklist [data-item='+key+']')?.dataset.state)&&document.querySelector('[data-item=smoke]').dataset.required==='false'");
+   await check('Verify test results mark the journeys row ready and the pill counts checks', "document.querySelector('[data-item=journeys]').dataset.state==='ready'&&document.querySelector('[data-item=syntax]').dataset.state==='ready'&&/Ready to load|of \\d+ checked/.test(document.getElementById('verifyReadyPill').textContent)");
+   await evaluate("window.__verifyOrder=[];const realFetch=window.fetch;window.__realFetch=realFetch;window.fetch=(url,options)=>{const u=String(url);if(/\\/readiness$/.test(u))window.__verifyOrder.push('readiness');else if(/\\/validate$/.test(u))window.__verifyOrder.push('validate');else if(u.endsWith('/api/preflight'))window.__verifyOrder.push('preflight');else if(/\\/run$/.test(u))window.__verifyOrder.push('run');return realFetch(url,options)}");
+   await evaluate("document.getElementById('checkAllBtn').disabled=false;document.getElementById('checkAllBtn').click()");await pause(600);
+   await check('Check everything runs readiness, syntax, then Verify test, and never starts a run', "window.__verifyOrder.join(',')==='readiness,validate,preflight'");
+   await evaluate("window.fetch=window.__realFetch");
+   await check('Every required check passed: Ready to load, and the launch note says so', "document.getElementById('verifyReadyPill').dataset.ready==='true'&&document.getElementById('verifyReadyPill').textContent==='Ready to load'&&document.getElementById('verifyLaunchNote').textContent==='Every required check passed.'");
    await check('Verify separates local checks from target traffic', "document.getElementById('validateBtn').closest('.verify-check').getAttribute('aria-labelledby')==='verifyLocalHeading'&&document.getElementById('preflightBtn').closest('.verify-check').getAttribute('aria-labelledby')==='verifyTrafficHeading'&&document.getElementById('runBtn').closest('.verify-launch')!==null");
    await pause(200);
    await evaluate("currentPlanId='plan-a';window.dispatchEvent(new Event('perfagent:verify-execution'))");await pause(250);

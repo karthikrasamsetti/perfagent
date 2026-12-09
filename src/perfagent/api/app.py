@@ -2077,17 +2077,20 @@ def execution_readiness(script_id: str) -> dict:
         blocked = managed_execution_blocked()
         checks = [
             {
+                "key": "engine",
                 "name": "Load engine",
                 "ok": not blocked and script.tool == "k6" and k6_available(),
                 "detail": MANAGED_EXECUTION_DETAIL if blocked else "k6 installed or available for first-run setup",
             },
-            {"name": "Target", "ok": bool(model.target_base_url), "detail": model.target_base_url},
+            {"key": "target", "name": "Target", "ok": bool(model.target_base_url), "detail": model.target_base_url},
             {
+                "key": "data",
                 "name": "Test data",
                 "ok": not model.data_file or bool(content),
                 "detail": filename or "No data file required",
             },
             {
+                "key": "version",
                 "name": "Execution version",
                 "ok": bool(saved),
                 "detail": "Frozen plan and data" if saved else "Legacy script: inputs freeze on its next run",
@@ -2096,7 +2099,8 @@ def execution_readiness(script_id: str) -> dict:
         if blocked:
             settings = access.get_settings()
             checks.extend(
-                admission_checks(
+                {"key": "admission", **check}
+                for check in admission_checks(
                     model,
                     metadata,
                     settings.perfagent_managed_target_origins.get(plan.project_id if plan else "", [])
@@ -2109,14 +2113,21 @@ def execution_readiness(script_id: str) -> dict:
             try:
                 check_run_limits(model, current_org_id())
                 checks.append(
-                    {"name": "Organization limits", "ok": True, "detail": "Within your organization's limits"}
+                    {
+                        "key": "limits",
+                        "name": "Organization limits",
+                        "ok": True,
+                        "detail": "Within your organization's limits",
+                    }
                 )
             except HTTPException as refused:
-                checks.append({"name": "Organization limits", "ok": False, "detail": refused.detail})
+                checks.append({"key": "limits", "name": "Organization limits", "ok": False, "detail": refused.detail})
         return {
             "checks": checks,
             "target": model.target_base_url,
             "verification": _latest_verification(s, script_id) if saved is not None else None,
+            "journeys": _readiness_journeys(model, plan),
+            "smoke": _latest_smoke(s, script.plan_id, metadata.get("workload_version")),
             "execution": {
                 **metadata,
                 "duration_seconds": model.load_profile.total_seconds,
@@ -2135,6 +2146,43 @@ def execution_readiness(script_id: str) -> dict:
             and bool(metadata.get("generated"))
             and not metadata.get("script_edited"),
         }
+
+
+def _readiness_journeys(model: LoadModel, plan: PlanRow | None) -> list[dict]:
+    """Each journey, and whether its requests worked when tried in Describe (unchanged since)."""
+    try:
+        sources = json.loads(plan.review_sources_json) if plan and plan.review_sources_json else {}
+    except ValueError:
+        sources = {}
+    tried = [item.get("source") == "explored" for item in (sources.get("journeys") or [])]
+    return [
+        {"key": f"journey:{index}", "name": scenario.name, "tried": index < len(tried) and tried[index]}
+        for index, scenario in enumerate(model.scenarios)
+    ]
+
+
+def _latest_smoke(s, plan_id: str, workload_version: str | None) -> dict | None:
+    """The newest finished smoke run of this plan for exactly this script version."""
+    if not workload_version:
+        return None
+    rows = s.execute(
+        select(RunResultRow).where(RunResultRow.plan_id == plan_id).order_by(RunResultRow.created_at.desc()).limit(50)
+    ).scalars()
+    for row in rows:
+        try:
+            execution = (json.loads(row.report_json or "{}") or {}).get("execution") or {}
+        except ValueError:
+            continue
+        if execution.get("mode") == "smoke" and execution.get("workload_version") == workload_version:
+            return {
+                "run_id": row.id,
+                "passed": row.verdict == "pass",
+                "verdict": row.verdict,
+                "finished_at": row.created_at.isoformat(),
+                "requests": row.requests,
+                "error_rate": row.error_rate,
+            }
+    return None
 
 
 class RunOptions(BaseModel):

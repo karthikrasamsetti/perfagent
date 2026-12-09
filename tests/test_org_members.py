@@ -6,6 +6,8 @@ own throw-away database (conftest safety net).
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -66,6 +68,43 @@ def test_an_invitation_works_once_and_only_its_hash_is_stored(hosted):
     assert hosted("POST", "/api/invitations/accept", "dana", json={"token": token}).json()["role"] == "member"
     assert hosted("POST", "/api/invitations/accept", "eve", json={"token": token}).status_code == 404
     assert hosted("POST", "/api/invitations/accept", "eve", json={"token": "x" * 40}).status_code == 404
+
+
+def test_one_waiting_invitation_per_address(hosted):
+    acme = _new_org(hosted)
+
+    def invite(email, org=acme):
+        return hosted("POST", "/api/organization/invitations", "founder", org, json={"email": email})
+
+    first = invite("dana@example.com")
+    assert first.status_code == 200
+    again = invite("  DANA@Example.com ")
+    assert again.status_code == 409
+    assert again.json()["detail"] == (
+        "An invitation to dana@example.com is already waiting. Revoke it to send a new link."
+    )
+    # Another organization can still invite the same address.
+    other = _new_org(hosted, slug="other")
+    assert invite("dana@example.com", other).status_code == 200
+
+    # A revoked invitation no longer blocks a new one.
+    assert hosted("DELETE", f"/api/organization/invitations/{first.json()['id']}", "founder", acme).status_code == 200
+    second = invite("dana@example.com")
+    assert second.status_code == 200
+
+    # Nor does an expired one.
+    with unscoped(), get_session() as session:
+        row = session.get(InvitationRow, second.json()["id"])
+        row.expires_at = row.expires_at - timedelta(days=30)
+        session.commit()
+    third = invite("dana@example.com")
+    assert third.status_code == 200
+
+    # Once accepted, the address is a member and cannot be invited again.
+    assert hosted("POST", "/api/invitations/accept", "dana", json={"token": third.json()["token"]}).status_code == 200
+    member = invite(" Dana@example.com")
+    assert member.status_code == 409
+    assert member.json()["detail"] == "dana@example.com is already a member of this organization."
 
 
 def test_members_only_see_their_own_organization(hosted):
