@@ -39,6 +39,15 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 - **Frontend dependencies updated:** Vite 8.4, Vitest 5.1.2.
 
 ### Fixed
+- **Describe, found by using it on the practice shop:**
+  - Notes like "pages should load under 1 second" no longer make a 1-second test that Review refused. Describe also catches a too-short test before Review, and the error says to change it under Traffic.
+  - "50 people", "customers", "visitors" and "shoppers" are read as users. When notes give people but no rate, the traffic line says the requests per second is an assumption.
+  - After a reload, Try them on my site signs in with the attached test account (read on the server; the password never stays in the browser).
+  - Review uses the journey Try proved instead of drafting again and guessing ids. Once everything works, the editor closes with a confirmation.
+  - A suggested test name that clashes is renamed after a reload too.
+  - The login step no longer shows a "normal for a login request" note under Before you approve.
+  - The traffic line no longer says "over 0 min".
+- **Projects:** a new project opens its Tests page after saving.
 - **Project settings:** the Delete project card was hidden by a leftover style rule and now shows.
 - **Dark theme:** radio buttons and checkboxes no longer show as bright white circles.
 - 58 of 63 bugs found by hand testing in December 2026. The worst was that a test using a CSV of accounts could not be approved. The full list is in the features workbook.

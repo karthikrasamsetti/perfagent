@@ -711,6 +711,7 @@ async function main(){
  }
  await evaluate("document.querySelector('#view-projects .btn').click();document.getElementById('projectName').value='New app';document.getElementById('projectTarget').value='http://fixture.test';document.querySelector('#projectForm .btn').click()");await pause(200);
  await check('Project created and selected',"currentProject?.project_id==='project-new'");
+ await check('A new project opens its Tests page', "location.pathname==='/projects/project-new/tests'&&document.getElementById('view-history').classList.contains('show')");
  await evaluate("document.querySelector('#activeProject .btn').click();document.getElementById('newTestName').value='Named checkout';document.getElementById('newTestPurpose').value='Verify checkout';document.querySelector('#newTestForm .btn').click()");
  await check('Test is named before planning',"newTestName==='Named checkout'&&document.getElementById('modeScriptBtn').style.display==='none'");
  if(spaMode){

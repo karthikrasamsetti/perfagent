@@ -39,8 +39,10 @@ export function thresholdsFrom(text: string): { metric: string, op: string, valu
 /** What plain notes say without AI: requests ("GET /health"), users, duration and limits. */
 export function readNotes(text: string): { steps: ['GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', string][], users: number, seconds: number, must: string[] } {
   const steps = [...text.matchAll(/\b(GET|POST|PUT|PATCH|DELETE)\s+(\/[^\s,;)]*)/g)].map(m => [m[1], m[2].replace(/[.:]+$/, '')] as ['GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', string])
-  const users = Number(/(\d+)\s*(?:virtual\s+)?users?\b/i.exec(text)?.[1] ?? 0)
-  const time = /(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m)\b/i.exec(text)
+  const users = Number(/(\d+)\s*(?:virtual\s+|concurrent\s+|simultaneous\s+)?(?:users?|people|persons|customers|visitors|shoppers|players)\b/i.exec(text)?.[1] ?? 0)
+  // A time is the test's length only when it is not a response-time limit ("load under 1 second").
+  const time = [...text.matchAll(/(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m)\b/gi)].find(match =>
+    !/(?:under|below|within|less than|faster than|no more than|at most|<|in)\s*$/i.test(text.slice(Math.max(0, (match.index ?? 0) - 16), match.index)))
   const seconds = time ? Number(time[1]) * (/^m/i.test(time[2]) ? 60 : 1) : 0
   const must = text.split(/[.\n;]/).map(line => line.trim()).filter(line => thresholdsFrom(line).length)
   return { steps, users, seconds, must }

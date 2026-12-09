@@ -184,7 +184,9 @@ class PlanRequest(BaseModel):
     @model_validator(mode="after")
     def validate_workload(self) -> PlanRequest:
         if self.ramp_request_rate and (not self.target_request_rate or self.duration_seconds < 5):
-            raise ValueError("A staged HTTP rate needs a target and at least five seconds.")
+            raise ValueError(
+                "A requests-per-second test needs a target rate and at least 5 seconds. Change it under Traffic."
+            )
         if self.target_iteration_rate is not None and self.target_request_rate is not None:
             raise ValueError("Choose requests per second or journey starts per second.")
         if self.executor_options:

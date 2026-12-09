@@ -66,6 +66,11 @@ class ExploreRequest(BaseModel):
     site_kind: Literal["test", "staging", "production"] = "test"
     allow_writes: bool = False
     headers: dict[str, str] = Field(default_factory=dict)
+    data_file_id: str | None = Field(
+        None,
+        max_length=64,
+        description="Sign in with the first row of this uploaded data file when no account is typed.",
+    )
 
 
 @dataclass
@@ -534,7 +539,7 @@ class Explorer:
                 step.pop("extract", None)
         if steps[0].get("once_per_user") and len(steps) == 1:
             steps[0].pop("once_per_user")
-        return {"name": "explored journey", "steps": steps}
+        return {"name": "Main journey", "steps": steps}
 
 
 def explore(req: ExploreRequest, client: httpx.Client | None = None) -> dict:

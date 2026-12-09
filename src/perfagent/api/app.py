@@ -1766,10 +1766,29 @@ def _check_execution_revision(session, script, saved, expected: str | None):
         raise HTTPException(409, "This test has a newer plan or script. Open the current revision before running.")
 
 
+_ACCOUNT_COLUMNS = ("email", "username", "login", "user", "password")
+
+
+def _account_from_data_file(data_file_id: str) -> dict:
+    """The first row's sign-in values from an uploaded data file, so Try works after a reload
+    without the browser keeping the password. The journey still sends ${column} for them."""
+    with get_session() as s:
+        row = s.get(DataFileRow, data_file_id)
+        if row is None:
+            raise HTTPException(404, "The test data file was not found. Attach it again under Test data.")
+        filename, content = row.filename, row.content
+    rows = load_data(filename, content).rows
+    first = rows[0] if rows else {}
+    account = {k: str(v) for k, v in first.items() if k.lower() in _ACCOUNT_COLUMNS and v not in (None, "")}
+    return {"account": account, "account_columns": list(account)}
+
+
 @app.post("/api/explore", **doc("POST", "/api/explore"))
 def api_explore(body: ExploreRequest) -> dict:
     """Try the endpoints one request at a time and build a working journey (G2)."""
     require_local_execution()
+    if body.data_file_id and not body.account:
+        body = body.model_copy(update=_account_from_data_file(body.data_file_id))
     result = explore(body)
     audit.record(
         "api.explored",

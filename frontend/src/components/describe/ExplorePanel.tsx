@@ -73,7 +73,7 @@ function Record({ record, index }: { record: ExploreRecord; index: number }) {
 type Input = { target: string; endpoints: unknown[] }
 /** Explore the requests once each. Without props it reads the older Describe form; the new
  * Describe page passes its own requests and drafts through its own handlers. */
-export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions, account: given, accountColumns, siteKind, allowWrites, onResult, useJourney }: {
+export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions, account: given, accountColumns, accountFile, siteKind, allowWrites, onResult, useJourney }: {
   input?: () => Input, onUseJourney?: (journey: unknown) => Promise<string>,
   /** The journey button's words when it keeps the steps on the page instead of opening Review. */
   useJourney?: { label: string, busy: string, hint: string },
@@ -82,6 +82,8 @@ export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions
   account?: { user: string, password: string },
   /** Account fields that are data-file columns: the journey sends ${column} for them. */
   accountColumns?: string[],
+  /** The attached test-data file: Try signs in with its first row when no account is typed. */
+  accountFile?: { id: string, name: string },
   /** Starting choices from the project (its environment) and the journey (writes it needs). */
   siteKind?: SiteKind, allowWrites?: boolean,
   onResult?: (result: Exploration) => void,
@@ -120,6 +122,7 @@ export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ target_base_url: input.target, endpoints: input.endpoints, account,
           ...(accountColumns?.length ? { account_columns: accountColumns.filter(c => c in account) } : {}),
+          ...(!Object.keys(account).length && accountFile ? { data_file_id: accountFile.id } : {}),
           site_kind: site, allow_writes: writesAllowed }),
       })
       setResult(found)
@@ -155,6 +158,7 @@ export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions
           <span>Allow requests that create or change data
             <small>{site === 'production' ? 'Never on a production site.' : 'Such as creating a cart or placing an order. Sign-in is always allowed; deletes and resets are never sent.'}</small></span>
         </label>
+        {accountFile && !user.trim() && !password && <p className="hint" id="exploreAccountFromFile">Signs in with the first account in {accountFile.name}. Type an account below to use a different one.</p>}
         <div className="explore-account">
           <label>Test account email or username
             <input id="exploreUser" value={user} autoComplete="off" onChange={event => setUser(event.target.value)} placeholder="user001@practice.test" /></label>

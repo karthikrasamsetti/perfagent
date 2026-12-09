@@ -77,7 +77,9 @@ def test_header_tokens_follow_the_login_pattern():
     )
     home = Step(name="home", path="/home", assertions=CHECK)
     findings = review_plan(model(login, home, headers={"Authorization": "Bearer ${token}"}))
-    assert codes(findings) == {"header_before_capture"} and not blocking(findings)
+    assert not findings  # the login step itself sends it empty: nothing to look at
+    before = review_plan(model(home, login, headers={"Authorization": "Bearer ${token}"}))
+    assert codes(before) == {"header_before_capture"} and not blocking(before)
     missing = review_plan(model(home, headers={"X-Api-Key": "${api_key}"}))
     assert [finding.code for finding in blocking(missing)] == ["unresolved_value"]
 

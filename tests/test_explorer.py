@@ -186,3 +186,23 @@ def test_query_and_headers_from_the_tester_are_kept(monkeypatch):
 
     ep = ExploreEndpoint(method="GET", path="/products", query_params={"page": "2"}, headers={"X-QA": "hello"})
     assert ep.query_params == {"page": "2"} and ep.headers == {"X-QA": "hello"}
+
+
+def test_try_signs_in_from_the_attached_data_file_after_a_reload(setup, shop):  # noqa: F811
+    """The browser keeps only the data file id; the password stays on the server."""
+    client, *_ = setup
+    httpx.post(shop + "/practice/reset")
+    csv = "email,password\nuser001@practice.test,Practice-123\n"
+    data = client.post("/api/data", files={"file": ("test-account.csv", csv, "text/csv")}).json()
+    assert data["sample_rows"][0]["password"] != "Practice-123"
+    body = {"target_base_url": shop, "endpoints": _endpoints(), "site_kind": "test", "allow_writes": True}
+    without = client.post("/api/explore", json=body).json()
+    with_file = client.post("/api/explore", json=body | {"data_file_id": data["data_file_id"]})
+    assert with_file.status_code == 200, with_file.text
+    result = with_file.json()
+    assert result["worked"] > without["worked"]
+    sign_in = result["journey"]["steps"][0]
+    assert sign_in["name"] == "sign in"
+    # The journey sends the data-file columns, never the stored password itself.
+    assert sign_in["body"] == {"email": "${email}", "password": "${password}"}
+    assert client.post("/api/explore", json=body | {"data_file_id": "missing"}).status_code == 404

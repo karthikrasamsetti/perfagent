@@ -5085,7 +5085,12 @@ async function saveProject(){
     }
     if(importAfterProject){importAfterProject=false;startProjectImport('git');}
     else if(newTestAfterProject&&!editingProjectId){newTestAfterProject=false;showNewTestForm();}
-    else if(editingProjectId){showView('history');}
+    else{
+      // A saved project opens its own Tests page: that is where its first test starts.
+      showView('history');
+      publishRoute(projectPath()+'/tests');
+      if(!editingProjectId)showInfo('Created '+currentProject.name+'. Start its first test with Create test.');
+    }
   }catch(e){status.textContent=e.message;}
 
 if(currentProject && document.getElementById('view-projects').classList.contains('show') && document.getElementById('projectForm').style.display==='none') publishRoute('/projects/' + encodeURIComponent(currentProject.project_id));
