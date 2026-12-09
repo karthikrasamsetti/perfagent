@@ -6,6 +6,7 @@
     python -m perfagent.evaluation.run --case banking-login-balance --min-score 0.7
     python -m perfagent.evaluation.run --set describe     # Describe accuracy (requests, order, values)
     python -m perfagent.evaluation.run --set describe --planner ai
+    python -m perfagent.evaluation.run --set report       # report narratives: grounded, verdict, rules named
 
 The AI planner goes through ``build_provider`` (guardrails and redaction included).
 When no provider is configured, the command explains that and exits with code 2.
@@ -58,9 +59,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--set",
         dest="eval_set",
-        choices=["plan", "describe"],
+        choices=["plan", "describe", "report"],
         default="plan",
-        help="plan: plan quality (default). describe: Describe accuracy from notes and an API description.",
+        help=(
+            "plan: plan quality (default). describe: Describe accuracy from notes and an API description. "
+            "report: report narratives (every number traces to the run)."
+        ),
     )
     parser.add_argument("--cases", type=Path, default=None, help="Folder of case JSON files (default: built-in set).")
     parser.add_argument("--case", action="append", default=[], help="Run only this case id (repeatable).")
@@ -74,6 +78,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.eval_set == "describe":
         return _run_describe(args)
+    if args.eval_set == "report":
+        return _run_report(args)
 
     try:
         cases = load_cases(args.cases)
@@ -157,6 +163,48 @@ def _run_describe(args) -> int:
             print(f"Full result written to {args.json_path}")
     if args.min_score is not None and result.score < args.min_score:
         print(f"Accuracy {result.score:.0%} is below the minimum {args.min_score:.0%}.", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _run_report(args) -> int:
+    from perfagent.evaluation.report_set import (
+        format_report_table,
+        load_report_cases,
+        provider_writer,
+        rules_writer,
+        run_report_set,
+    )
+
+    try:
+        cases = load_report_cases(args.cases)
+    except FileNotFoundError as exc:
+        print(f"{exc}. Check the --cases path.", file=sys.stderr)
+        return 2
+    if args.case:
+        unknown = set(args.case) - {case.id for case in cases}
+        if unknown:
+            print(f"Unknown case id: {', '.join(sorted(unknown))}", file=sys.stderr)
+            return 2
+        cases = [case for case in cases if case.id in set(args.case)]
+    if args.planner == "ai":
+        provider, problem = _build_provider()
+        if provider is None:
+            print(problem, file=sys.stderr)
+            return 2
+        writer = provider_writer(provider)
+    else:
+        writer = rules_writer
+    result = run_report_set(writer, cases, name=args.planner)
+    if args.json_path == "-":
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        print(format_report_table(result))
+        if args.json_path:
+            Path(args.json_path).write_text(json.dumps(result.to_dict(), indent=2) + "\n")
+            print(f"Full result written to {args.json_path}")
+    if args.min_score is not None and result.score < args.min_score:
+        print(f"Score {result.score:.0%} is below the minimum {args.min_score:.0%}.", file=sys.stderr)
         return 1
     return 0
 

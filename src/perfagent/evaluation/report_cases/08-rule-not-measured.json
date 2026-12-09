@@ -1,0 +1,162 @@
+{
+  "id": "rule-not-measured",
+  "description": "A rule k6 could not judge",
+  "target": "https://shop.example.test",
+  "snapshot": {
+    "requests": 320,
+    "failed": 0,
+    "error_rate": 0.0,
+    "rps": 3.9,
+    "latency": {
+      "samples": 320,
+      "avg_ms": 22.43,
+      "p50_ms": 17.16,
+      "p90_ms": 46.32,
+      "p95_ms": 48.97,
+      "p99_ms": 50.98,
+      "max_ms": 53.27
+    },
+    "per_endpoint": [
+      {
+        "name": "add item",
+        "requests": 60,
+        "failure_example_ms": {},
+        "status_codes": {
+          "201": 60
+        },
+        "failed": 0,
+        "checks_failed": 0,
+        "p95_ms": 18.41,
+        "avg_ms": 17.01
+      },
+      {
+        "name": "list products",
+        "requests": 60,
+        "failure_example_ms": {},
+        "status_codes": {
+          "200": 60
+        },
+        "failed": 0,
+        "checks_failed": 0,
+        "p95_ms": 18.14,
+        "avg_ms": 16.54
+      },
+      {
+        "name": "new cart",
+        "requests": 60,
+        "failure_example_ms": {},
+        "status_codes": {
+          "201": 60
+        },
+        "failed": 0,
+        "checks_failed": 0,
+        "p95_ms": 18.07,
+        "avg_ms": 16.82
+      },
+      {
+        "name": "place order",
+        "requests": 60,
+        "failure_example_ms": {},
+        "status_codes": {
+          "201": 60
+        },
+        "failed": 0,
+        "checks_failed": 0,
+        "p95_ms": 50.98,
+        "avg_ms": 46.94
+      },
+      {
+        "name": "search",
+        "requests": 60,
+        "failure_example_ms": {},
+        "status_codes": {
+          "200": 60
+        },
+        "failed": 0,
+        "checks_failed": 0,
+        "p95_ms": 17.91,
+        "avg_ms": 16.58
+      },
+      {
+        "name": "sign in",
+        "requests": 20,
+        "failure_example_ms": {},
+        "status_codes": {
+          "200": 20
+        },
+        "failed": 0,
+        "checks_failed": 0,
+        "p95_ms": 18.25,
+        "avg_ms": 17.17
+      }
+    ],
+    "checks": [
+      {
+        "name": "add item status ok",
+        "passed": 60,
+        "failed": 0,
+        "total": 60
+      },
+      {
+        "name": "list products status ok",
+        "passed": 60,
+        "failed": 0,
+        "total": 60
+      },
+      {
+        "name": "new cart status ok",
+        "passed": 60,
+        "failed": 0,
+        "total": 60
+      },
+      {
+        "name": "place order status ok",
+        "passed": 60,
+        "failed": 0,
+        "total": 60
+      },
+      {
+        "name": "search status ok",
+        "passed": 60,
+        "failed": 0,
+        "total": 60
+      },
+      {
+        "name": "sign in status ok",
+        "passed": 20,
+        "failed": 0,
+        "total": 20
+      },
+      {
+        "name": "status eq 200",
+        "passed": 140,
+        "failed": 0,
+        "total": 140
+      },
+      {
+        "name": "status eq 201",
+        "passed": 180,
+        "failed": 0,
+        "total": 180
+      }
+    ],
+    "checks_total": 640,
+    "checks_passed": 640,
+    "observed_peak_vus": 11,
+    "elapsed_s": 82.0
+  },
+  "verdict": {
+    "checks": [
+      {
+        "metric": "p95_ms",
+        "op": "<",
+        "target": 300.0,
+        "actual": null,
+        "passed": null,
+        "reason": "k6 did not provide the threshold outcome"
+      }
+    ],
+    "has_unevaluable": false,
+    "overall_passed": null
+  }
+}

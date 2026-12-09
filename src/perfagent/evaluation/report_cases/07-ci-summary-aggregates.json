@@ -1,0 +1,32 @@
+{
+  "id": "ci-summary-aggregates",
+  "description": "An imported CI summary without per-request numbers",
+  "target": "https://shop.example.test",
+  "snapshot": {
+    "requests": 12000,
+    "rps": 40.0,
+    "error_rate": 0.002,
+    "failed": 24,
+    "latency": {
+      "avg_ms": 88.0,
+      "p50_ms": 71.0,
+      "p90_ms": 150.0,
+      "p95_ms": 190.0,
+      "p99_ms": null,
+      "max_ms": 900.0
+    }
+  },
+  "verdict": {
+    "overall_passed": true,
+    "checks": [
+      {
+        "metric": "http_req_duration p(95)",
+        "op": "<",
+        "target": 300.0,
+        "actual": 190.0,
+        "passed": true,
+        "reason": ""
+      }
+    ]
+  }
+}
