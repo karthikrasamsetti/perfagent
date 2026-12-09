@@ -66,6 +66,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 - **Frontend dependencies updated:** Vite 8.4, Vitest 5.1.2.
 
 ### Fixed
+- **Dashboard capacity panel:** an unexpected reply no longer crashes the Dashboard (the GitHub Actions browser checks failed on it); the workloads and test data lists are guarded the same way.
 - **Review findings follow test data (bug 78):** changing only the data file's columns or shared headers now refreshes Review's findings.
 - **Members list loads reliably (bug 79):** opening Organization settings before the account details arrived left the members and sites lists empty; they now load as soon as the workspace is known to be hosted.
 - **Browser checks on slow machines (bug 77):** a check that only reads the page retries for up to 3 s before it fails (`PERFAGENT_UI_CHECK_RETRY_MS`); checks that click or change something still run once.

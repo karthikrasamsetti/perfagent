@@ -311,10 +311,12 @@ Docs organized (2026-12-09, `docs/organize`): `docs/overview.md` (PerfAgent at a
 
 Working rule from 2026-12-09: the owner runs all servers, builds and tests in their own terminals. Do not start anything unless they say "run"; give the exact commands instead.
 
-## Batch of 9 December 2026 (Claude Code, local, not pushed)
+## Batch of 9 December 2026 (Claude Code, pushed to origin develop)
 
 Merged into `develop` with `--no-ff`, one feature branch each: AI-3 Describe accuracy set, R4 results from JMeter/Gatling/Locust, FEAT-1 Ask about this run, FEAT-3 Verify request inspector, FEAT-4 rules from history, SCR-7 search, SCR-8 first-run checklist, AI-4 report narrative set, CLEAN (bugs 77-79, lint), SCR-4 release timeline, AI-6 AI quality (`/api/ai-quality`, `evaluation/history.py`), SCR-3 requirements library (`analyzer/rule_library.py`, `GET /api/sla/usage`; Review's Apply became *Add to rules* and merges by scope), SCR-2 test data manager (`api/test_data.py`), SCR-5 capacity planner (`analyzer/capacity_planner.py`, `GET /api/plans/{id}/capacity`), purpose in Conversation (`test_intent` on build), HAR fidelity. Details in the CHANGELOG.
 
 Checks run: backend suite 1140 passed (`-m "not k6"`), vitest 126 passed, tsc, eslint and the SPA build clean. **Not run:** the Chrome suite (`node tests/ui_smoke.cjs`) and real-k6 tests; the owner runs those.
 
 Waiting on the owner: the secret store / environments / HMAC design in [development/secret-store-plan.md](development/secret-store-plan.md) has seven questions. Later the same day: imported results into plans (`importers/result_plan.py`, `POST /api/plans/{id}/plan-from-result`, *Make a plan* in the Test Library) and tag-scoped pass rules (`Step.tags`, `Threshold.tag`, `tag_key`, `per_tag` in the aggregator, `_tag_value` in the verdict; `k6 inspect` accepts the generated thresholds). Still open and needing nothing: R3 browser tests and the CSS merge from CLEAN.
+
+CI follow-up (9 December): the Chrome suite and the GitHub Actions frontend job failed because the Dashboard capacity panel crashed on the smoke suite's fallback reply for `/api/plans/<id>/capacity`. Fixed in `5dae090` (reply validated, route mocked, workloads and data-file lists guarded); backend 1147 passed, vitest 126 passed. The owner reruns the Chrome suite and checks the new Actions run.
