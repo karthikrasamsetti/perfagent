@@ -1721,6 +1721,17 @@ def plan_rule_suggestions(plan_id: str) -> dict:
         return suggest_rules(history_rows(s, plan_id), current)
 
 
+@app.get("/api/plans/{plan_id}/capacity", **doc("GET", "/api/plans/{plan_id}/capacity"))
+def plan_capacity(plan_id: str) -> dict:
+    """Capacity planner (SCR-5): every judged load stage of this test's full runs. No AI."""
+    from perfagent.analyzer.capacity_planner import test_capacity
+
+    with get_session() as s:
+        if s.get(PlanRow, plan_id) is None:
+            raise HTTPException(404, "This test was not found.")
+        return test_capacity(s, plan_id)
+
+
 @app.get("/api/plans/{plan_id}", **doc("GET", "/api/plans/{plan_id}"))
 def get_plan(plan_id: str) -> dict:
     with get_session() as s:

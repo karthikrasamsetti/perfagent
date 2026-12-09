@@ -145,6 +145,12 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "write",
         returns="`file`, `warnings`.",
     ),
+    ("GET", "/api/plans/{plan_id}/capacity"): _e(
+        "Reports & history",
+        "Capacity from past runs",
+        "Every load stage of this test's finished full runs (last 40) that was measured and judged against its whole-test p95 and error-rate rules: load, throughput, p95, error rate and whether it stayed within the rules. Also the highest load proven within the rules, the lowest load that broke them, and whether a lower load failed in another run. Nothing is extrapolated; no AI.",
+        "read",
+    ),
     ("GET", "/api/plans/{plan_id}/rule-suggestions"): _e(
         "Planning",
         "Suggest pass rules from earlier runs",

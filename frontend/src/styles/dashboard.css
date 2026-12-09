@@ -222,3 +222,27 @@
   .app #view-dashboard .release-timeline-list > li { grid-template-columns: minmax(0, 1fr); }
   .app #view-dashboard .release-timeline-tests li { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
+
+/* ---------- Capacity planner (SCR-5) ---------- */
+.app #view-dashboard .capacity-planner .section-header { align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.app #view-dashboard .capacity-planner-test { display: grid; gap: 4px; min-width: 220px; }
+.app #view-dashboard .capacity-planner-note { margin: 4px 0 0; color: var(--pa-muted); font-size: 14px; }
+.app #view-dashboard .capacity-planner-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 4px 0 0; }
+.app #view-dashboard .capacity-planner-facts > div { display: grid; gap: 2px; padding: 12px 14px; border-radius: 10px; background: var(--pa-surface-2); box-shadow: inset 0 0 0 1px var(--pa-rule), var(--pa-elev-2); }
+.app #view-dashboard .capacity-planner-facts dt { font-size: 12.5px; color: var(--pa-text-2); }
+.app #view-dashboard .capacity-planner-facts dd { margin: 0; font: 650 22px/1.2 var(--pa-font-sans); color: var(--pa-ink); font-variant-numeric: tabular-nums; }
+.app #view-dashboard .capacity-planner-facts small { font-size: 12.5px; color: var(--pa-muted); overflow-wrap: anywhere; }
+.app #view-dashboard .capacity-planner-warning { margin: 12px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--amber-l); color: var(--pa-ink); font-size: 13.5px; }
+.app #view-dashboard .capacity-planner-whatif { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 16px 0 0; }
+.app #view-dashboard .capacity-planner-whatif label { margin: 0; font-weight: 600; }
+.app #view-dashboard .capacity-planner-whatif input { width: 140px; }
+.app #view-dashboard .capacity-planner-whatif span { color: var(--pa-text-2); }
+.app #view-dashboard .capacity-planner-answer { margin: 10px 0 0; padding: 10px 14px; border-radius: 10px; border-left: 4px solid var(--pa-muted); background: var(--pa-surface-2); font-size: 14px; }
+.app #view-dashboard .capacity-planner-answer.good { border-left-color: var(--ok); }
+.app #view-dashboard .capacity-planner-answer.warn { border-left-color: var(--amber); }
+.app #view-dashboard .capacity-planner-answer.bad { border-left-color: var(--red); background: var(--red-l); }
+.app #view-dashboard .capacity-planner-points { margin-top: 14px; }
+.app #view-dashboard .capacity-planner-points summary { cursor: pointer; font-weight: 600; }
+.app #view-dashboard .capacity-planner-points td { font-variant-numeric: tabular-nums; }
+.app #view-dashboard .capacity-planner-points td.ok { color: var(--ok-d); font-weight: 600; }
+.app #view-dashboard .capacity-planner-points td.bad { color: var(--red); font-weight: 600; }
