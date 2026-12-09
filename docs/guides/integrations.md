@@ -74,10 +74,26 @@ The importer accepts aggregate HTTP summaries up to 2 MB. It preserves the avail
 
 ### Save to Git (Step 3)
 
-After generating a k6 script, the **Save to Git for CI/CD** card exports it into a named
-framework and pushes it. Enter a framework name, a test name, the repository URL, branch
-and an access token with push rights (not needed for SSH URLs). The token is used for that
-push only and is never stored; no user name is needed. The exported script is built by the
+After generating a k6 script, **Save to Git** in Verify's header exports it into a named
+framework and pushes it to the project's repository on GitHub, Azure DevOps, GitLab,
+Bitbucket or any other Git server.
+
+How the push signs in is set once under **Project settings → Git push access**:
+
+- **Use this computer's Git sign-in** (local mode only). PerfAgent pushes the way `git push`
+  does in your terminal: your credential helper or Git Credential Manager for https://
+  addresses, your SSH key for SSH addresses. Nothing is stored in PerfAgent. **Check and use**
+  proves it with a dry-run push, which changes nothing. Git never prompts: if the sign-in is
+  missing or expired, the check or the push fails with a plain message.
+- **Save an access token** for https:// addresses. It is checked, encrypted and used only for
+  that repository. Create the narrowest token that can push: a GitHub fine-grained token with
+  Contents read and write; an Azure DevOps token with Code read & write (tokens for all
+  organizations stop working in January 2027); a GitLab project access token with
+  `write_repository`; a Bitbucket repository access token or API token with write (app
+  passwords no longer work).
+- With neither, Save to Git asks for a one-time token, used for that push only.
+
+A hosted PerfAgent never uses the server's own Git sign-in or SSH key: it needs a token. The exported script is built by the
 **same deterministic generator** used in the app, so it carries your assertions, correlation,
 dynamic data, GraphQL and TLS settings — with secret header values swapped for CI-provided
 environment variables.

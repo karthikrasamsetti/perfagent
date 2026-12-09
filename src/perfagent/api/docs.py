@@ -320,9 +320,10 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Git",
         "Read saved Git push access",
         "Whether the project can push to its saved repository without a one-time token: through "
-        "saved push access, or through its GitHub token connection when that token can push. "
-        "Never returns the token.",
-        returns="`repo_url`, `saved`, `checked_at`, `via` (`saved`, `github_connection` or null), `push_checked`.",
+        "a saved token, this computer's own Git sign-in, or its GitHub token connection when that "
+        "token can push. Never returns the token.",
+        returns="`repo_url`, `saved`, `checked_at`, `via` (`saved`, `machine`, `github_connection` or null), "
+        "`push_checked`, `method` (`token`, `machine` or null).",
     ),
     ("PUT", "/api/projects/{project_id}/git-push"): _e(
         "Git",
@@ -330,7 +331,9 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         'Checks that an access token (`{"token": ...}`) can push to the project\'s saved https '
         "repository, then stores it encrypted for later pushes from this project. github.com "
         "tokens need push permission; other hosts must be in GIT_ALLOWED_HOSTS. The token is "
-        "never returned.",
+        'never returned. `{"method": "machine"}` instead checks that this computer\'s own Git '
+        "sign-in (credential helper or SSH key) can push to the repository, https or SSH, and "
+        "remembers to use it; no credential is stored. Local mode only.",
         "integrate",
         returns="the same fields as reading saved Git push access.",
     ),

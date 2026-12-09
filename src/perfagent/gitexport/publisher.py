@@ -8,7 +8,13 @@ Credentials:
     git's GIT_CONFIG_* environment variables. It never appears in the remote URL,
     in the process list (argv), in .git/config, in the database, or in any error
     message we return. It is used for this one push and then discarded.
-  * SSH (git@host:org/repo.git): uses the server's SSH key; no token needed.
+  * No token, with GitTarget.use_machine_credentials (only when PerfAgent runs on the
+    user's own computer): git uses whatever sign-in the machine already has, the
+    credential helper (Git Credential Manager, osxkeychain) for HTTPS and the SSH
+    agent/keys for SSH. Prompts are switched off (GIT_TERMINAL_PROMPT=0,
+    GCM_INTERACTIVE=never, ssh BatchMode), so a missing sign-in fails instead of hanging.
+  * No token without that opt-in: the credential helper is switched off and SSH URLs are
+    refused, so a hosted server never lends its own Git credentials to a request.
 
 Every publish works in a fresh temporary clone that is deleted afterwards, so
 nothing about the repository is left on the PerfAgent server.
@@ -33,6 +39,7 @@ from .framework import ExportError
 _SSH_URL = re.compile(r"^(?:ssh://)?[A-Za-z0-9._-]+@([A-Za-z0-9.-]+)[:/][A-Za-z0-9._/~-]+$")
 _BRANCH_OK = re.compile(r"^(?!-)(?!.*\.\.)(?!.*//)[A-Za-z0-9._/-]{1,100}(?<![./])$")
 _TIMEOUT = 180
+_CHECK_TIMEOUT = 60  # access checks run while someone waits on a settings page
 
 
 @dataclass
@@ -44,6 +51,9 @@ class GitTarget:
     author_email: str = "perfagent@localhost"
     allowed_hosts: list[str] = field(default_factory=list)  # empty = any host
     allow_local: bool = False  # file:// and local paths, for tests only
+    # Let a token-less operation use this machine's own Git sign-in (credential helper,
+    # SSH keys). Only for local mode: a hosted server must never lend its credentials.
+    use_machine_credentials: bool = False
 
 
 @dataclass
@@ -112,6 +122,11 @@ def validate_target(t: GitTarget) -> None:
         host = parsed.hostname
     elif m := _SSH_URL.match(url):
         host = m.group(1)
+        if not t.use_machine_credentials:
+            raise ExportError(
+                "SSH repositories use this computer's SSH key, which PerfAgent only uses when it runs "
+                "on your own computer. Use an https:// URL with an access token."
+            )
     elif t.allow_local and (url.startswith("file://") or Path(url).exists()):
         return
     else:
@@ -136,6 +151,24 @@ def token_username(repo_url: str) -> str:
     return "perfagent"
 
 
+def _user_ssh_command() -> bool:
+    """True when the user's gitconfig sets core.sshCommand (for example to pick a key).
+
+    GIT_SSH_COMMAND would override it, so it is left alone; stdin is closed, so ssh still
+    cannot wait for a typed passphrase."""
+    try:
+        found = subprocess.run(
+            ["git", "config", "--global", "--get", "core.sshCommand"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return found.returncode == 0 and bool(found.stdout.strip())
+
+
 def _git_env(t: GitTarget) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_CONFIG_")}
     env.update(
@@ -148,6 +181,8 @@ def _git_env(t: GitTarget) -> dict[str, str]:
             "GIT_COMMITTER_EMAIL": t.author_email,
         }
     )
+    if "GIT_SSH_COMMAND" not in env and "GIT_SSH" not in env and not _user_ssh_command():
+        env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes"  # fail instead of asking for a passphrase
     if t.token and t.repo_url.startswith("https://"):
         basic = base64.b64encode(f"{token_username(t.repo_url)}:{t.token}".encode()).decode()
         env.update(
@@ -159,12 +194,15 @@ def _git_env(t: GitTarget) -> dict[str, str]:
                 "GIT_CONFIG_VALUE_1": "",
             }
         )
+    elif not t.use_machine_credentials:
+        # No token and no opt-in: never fall back to the server's own credential helper.
+        env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "credential.helper", "GIT_CONFIG_VALUE_0": ""})
     return env
 
 
 class _Git:
-    def __init__(self, t: GitTarget, cwd: Path):
-        self.t, self.cwd, self.env = t, cwd, _git_env(t)
+    def __init__(self, t: GitTarget, cwd: Path, timeout: int = _TIMEOUT):
+        self.t, self.cwd, self.env, self.timeout = t, cwd, _git_env(t), timeout
         self._hide = [s for s in (t.token, self.env.get("GIT_CONFIG_VALUE_0", "")) if s]
 
     def _scrub(self, text: str) -> str:
@@ -178,14 +216,15 @@ class _Git:
                 ["git", *args],
                 cwd=cwd or self.cwd,
                 env=self.env,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
-                timeout=_TIMEOUT,
+                timeout=self.timeout,
             )
         except FileNotFoundError as e:
             raise GitPublishError("git is not installed on the PerfAgent server") from e
         except subprocess.TimeoutExpired as e:
-            raise GitPublishError(f"git {args[0]} timed out after {_TIMEOUT}s") from e
+            raise GitPublishError(f"git {args[0]} timed out after {self.timeout}s") from e
         if check and proc.returncode != 0:
             raise _failure(f"git {args[0]} failed: {self._scrub(proc.stderr or proc.stdout)}")
         return proc
@@ -279,7 +318,8 @@ def cloned_repo(target: GitTarget) -> Iterator[tuple[Path, str]]:
 
 
 def check_push_access(target: GitTarget) -> bool:
-    """Prove the token can reach target.repo_url without changing it.
+    """Prove the credential (the token, or with use_machine_credentials and no token this
+    machine's own Git sign-in) can reach target.repo_url without changing it.
 
     Returns True when a dry-run push was accepted (the host advertised receive-pack to
     this credential), False when only reading could be proven. Raises GitAuthError when
@@ -287,7 +327,7 @@ def check_push_access(target: GitTarget) -> bool:
     """
     validate_target(target)
     work = Path(tempfile.mkdtemp(prefix="perfagent_git_"))
-    git = _Git(target, work)
+    git = _Git(target, work, timeout=_CHECK_TIMEOUT)
     try:
         git("init", "-q", str(work / "probe"))
         probe = work / "probe"

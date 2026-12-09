@@ -162,6 +162,14 @@ Describe tested by real use (2026-12-09), on a scratch server against the practi
   - A saved new project opens `/projects/<id>/tests`.
 - **Done since (2026-12-09, `feat/describe-try-run`):** Try them on my site opens in its own panel (`.ds-try`, ExplorePanel `bare`), not inside the six-row request editor; "Change requests" opens the editor when needed.
 
+Git push with this computer's sign-in (2026-12-09, `feat/git-machine-signin`; backend by fixer).
+- `PUT /api/projects/{id}/git-push` accepts `{"method": "machine"}` (local mode only): dry-run push with no token and the machine's credential helper or SSH key; stored as `git_push = {method: "machine", repo_url, host, checked_at, push_checked}` with no credential. Status adds `via: "machine"` and `method`.
+- `export_git` order: one-time token → saved token or machine access (same repo) → GitHub connection. Machine access is ignored outside local mode.
+- `GitTarget.use_machine_credentials` (default False): without it and without a token, `credential.helper` is cleared (URL-scoped helpers too) and SSH URLs are refused. Export and the git import routes opt in only in local mode. `stdin=DEVNULL` on every git call; `GIT_SSH_COMMAND=ssh -o BatchMode=yes` unless `GIT_SSH_COMMAND`/`GIT_SSH` or a global `core.sshCommand` is set; checks time out at 60 s.
+- Frontend: `ProjectPushAccess` offers the two methods with per-host token help (`gitHost`, `TOKEN_HELP`) and a "Why does pushing need a sign-in?" note; the Save to Git dialog and the Tests Git panel name the machine method.
+- Verified by real use: the scratch project pointed at the owner's GitHub repo passed **Check and use** with this Mac's sign-in, and the Save to Git dialog hid the token field.
+- **Checks:** 476 browser checks, 104 frontend tests and 1093 backend tests pass.
+
 Past Review by real use (2026-12-09, same branch). Same test: Ask PerfAgent to lower the load → Approve → Verify (readiness, Verify test, smoke) → a 30 s run at 5 req/s on the practice shop → Report.
 - **Fixed:**
   - Clicking a value in the Review sentence ("50 requests/s", "5 min", the target) now opens that section's editor as well as scrolling to it.
