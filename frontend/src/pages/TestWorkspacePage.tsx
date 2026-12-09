@@ -144,6 +144,14 @@ return <>
 <div className={"note ok"} id={"convGuard"} style={{"display": "none"} as CSSProperties}>
 
 </div>
+<div className="conv-purpose">
+  <label htmlFor="convPurpose">What must this test prove?</label>
+  <select id="convPurpose" defaultValue="">
+    <option value="">Let the conversation decide</option>
+    {TEST_INTENT_ORDER.map(id => <option key={id} value={id}>{TEST_INTENTS[id].label}: {TEST_INTENTS[id].question}</option>)}
+  </select>
+  <p className="hint">Frames the report's answer. Spike, Endurance and Breaking point also shape the load unless the conversation named a shape.</p>
+</div>
 <div className={"btnrow"} style={{"marginTop": "12px"} as CSSProperties}>
 <button className={"btn"} id={"convBuildBtn"} onClick={handlers.h21} ref={initializeDisabled}>
 {"Build plan"}
