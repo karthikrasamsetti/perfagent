@@ -60,6 +60,7 @@ _PROJECT_ROUTES = {
     ("DELETE", "/api/projects/{project_id}"): ("project_id", "editor"),
     ("GET", "/api/plans/{plan_id}"): ("plan_id", "editor"),
     ("GET", "/api/plans/{plan_id}/workloads"): ("plan_id", "viewer"),
+    ("GET", "/api/plans/{plan_id}/rule-suggestions"): ("plan_id", "viewer"),
     ("POST", "/api/plans/{plan_id}/workloads"): ("plan_id", "editor"),
     ("GET", "/api/reporting/trend"): ("plan_id", "viewer"),
     ("GET", "/api/scripts/{script_id}/readiness"): ("script_id", "viewer"),
