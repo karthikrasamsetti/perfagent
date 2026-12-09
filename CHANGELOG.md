@@ -57,6 +57,10 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 - **Frontend dependencies updated:** Vite 8.4, Vitest 5.1.2.
 
 ### Fixed
+- **Review findings follow test data (bug 78):** changing only the data file's columns or shared headers now refreshes Review's findings.
+- **Members list loads reliably (bug 79):** opening Organization settings before the account details arrived left the members and sites lists empty; they now load as soon as the workspace is known to be hosted.
+- **Browser checks on slow machines (bug 77):** a check that only reads the page retries for up to 3 s before it fails (`PERFAGENT_UI_CHECK_RETRY_MS`); checks that click or change something still run once.
+- **Lint:** 15 React warnings down to 9 (typed text in Review inputs, the pipeline run time, the router reference).
 - **Describe reads notes more carefully:** clauses that say what users do not do ("Nobody buys anything") no longer add a cart and an order; "browse" chooses reads only, never "add item to cart"; "enrol" finds `/enrollments`; a request that reads an item (a menu) comes before one that only refers to it (an order); `/courses` gives `course_id` (it gave `cours_id`) and `status` stays `status`.
 - **Invitations:** an organization can no longer send a second invitation to an address that already has one waiting, or invite an existing member; both get a plain message.
 - **Git never uses the server's own credentials by accident:** a push or read with no token now clears the credential helper unless the project chose this computer's sign-in in local mode; SSH addresses are refused outside local mode; git never waits for a prompt (closed input, `BatchMode` for SSH unless your gitconfig sets `core.sshCommand`); access checks time out after 60 s.

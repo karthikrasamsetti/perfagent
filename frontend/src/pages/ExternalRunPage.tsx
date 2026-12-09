@@ -75,8 +75,7 @@ function RunDetail({ endpoint }: { endpoint: string }) {
     ['Runs on', [run.provider, config.runner].filter(Boolean).join(' · ')],
     ['Traffic to', [config.target, config.environment].filter(Boolean).join(' · ')],
     ['Script', [config.test, config.ref, config.reviewed_commit?.slice(0, 12)].filter(Boolean).join(' · ')],
-    ['Requested', new Date(run.created_at).toLocaleString() +
-      (Date.now() - new Date(run.created_at).getTime() < 86400000 ? ' · ' + relativeTime(run.created_at) : '')],
+    ['Requested', new Date(run.created_at).toLocaleString() + withinADay(run.created_at)],
   ]
   return <div className="viewwrap run-page">
     {error && <p className="note err" role="alert">{error}</p>}
@@ -120,4 +119,9 @@ export function ExternalRunPage() {
   const route = resolveRoute(useLocation().pathname)
   return <section className="view" id="view-external-run">{route.kind === 'external-run' &&
     <RunDetail key={route.runId} endpoint={`/api/projects/${route.projectId}/external-runs/${route.runId}`} />}</section>
+}
+
+/** " · 5 minutes ago" for a time within the last day, otherwise nothing. */
+function withinADay(iso: string) {
+  return Date.now() - new Date(iso).getTime() < 86400000 ? ' · ' + relativeTime(iso) : ''
 }
