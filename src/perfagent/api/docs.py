@@ -145,6 +145,13 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "write",
         returns="`file`, `warnings`.",
     ),
+    ("POST", "/api/plans/{plan_id}/plan-from-result"): _e(
+        "Planning",
+        "Draft a test from an imported result",
+        "For a report-only test that holds an imported k6, JMeter, Gatling or Locust result: creates a new test in the same project whose requests are the result's request names that state a path (GET /api/cart, /login or a full URL), weighted by how often each ran, with the success statuses seen and a load at the measured throughput. Other names are returned in `unmatched` to add in Review. No AI and no traffic.",
+        "write",
+        returns="`plan_id`, `project_id`, `test_name`, `requests`, `unmatched`.",
+    ),
     ("GET", "/api/plans/{plan_id}/capacity"): _e(
         "Reports & history",
         "Capacity from past runs",
