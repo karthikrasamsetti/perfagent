@@ -195,7 +195,7 @@ def _rules(execution: dict, verdict: dict, only_request: str | None = None) -> t
         if op not in _OPS or limit is None or not isinstance(metric, str):
             continue
         label = f"{'p95' if metric == 'p95_ms' else metric.removesuffix('_ms').replace('_', ' ')} {op} {format_threshold_value(metric, limit)}"
-        scope = row.get("step") or row.get("journey")
+        scope = row.get("step") or row.get("journey") or (f"tag {row['tag']}" if row.get("tag") else "")
         if scope and not (row.get("step") and row["step"] == only_request):
             unjudged.append(f"{label} ({scope})")
             continue

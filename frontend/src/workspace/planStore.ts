@@ -12,7 +12,7 @@ export const PLAN_CHANGED = 'perfagent:plan-changed'
 
 export type ReviewState = {
   draftEvidence?: { original?: Plan, assumptions: { source:string, text:string }[] } | null,
-  requirements: {id:string,ref?:string,kind?:'threshold'|'check'|'traffic',metric:string,op:string,target:number|null,step:string,journey:string,check?:string}[],
+  requirements: {id:string,ref?:string,kind?:'threshold'|'check'|'traffic',metric:string,op:string,target:number|null,step:string,journey:string,tag?:string,check?:string}[],
   catalog: RequirementRef[],
   version: number,
   planId: string | null,

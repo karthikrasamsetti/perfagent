@@ -133,6 +133,11 @@ export function StepEditor({ state, si, sti, insight }: Props) {
           if(!text.trim())delete current.think_time
           else if(Number.isFinite(Number(text))&&Number(text)>=0)current.think_time={min_seconds:Number(text),max_seconds:Number(text)}
         })}/></label>
+        <label>Tags for pass rules (comma-separated, e.g. writes)<DraftInput value={(step.tags||[]).join(', ')} onCommit={text=>editStep(current=>{
+          const tags=[...new Set(text.split(',').map(tag=>tag.trim()).filter(Boolean))].slice(0,5)
+          if(tags.length)current.tags=tags
+          else delete current.tags
+        })}/></label>
         {protectedHeaders.map(([name]) => <label key={name}>{name} (saved value hidden)
           <input type="password" autoComplete="off" placeholder="Enter a replacement value" onBlur={event => {
             const value = event.currentTarget.value

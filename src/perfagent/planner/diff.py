@@ -208,7 +208,13 @@ def _diff_profile(d: _Diff, before: LoadModel, after: LoadModel) -> None:
 def _diff_thresholds(d: _Diff, before: LoadModel, after: LoadModel) -> None:
     def scope(rule):
         return rule.metric + (
-            f" (step {rule.step})" if rule.step else f" (journey {rule.journey})" if rule.journey else ""
+            f" (step {rule.step})"
+            if rule.step
+            else f" (journey {rule.journey})"
+            if rule.journey
+            else f" (tag {rule.tag})"
+            if rule.tag
+            else ""
         )
 
     old = {scope(t): t for t in before.thresholds}

@@ -24,11 +24,17 @@ def rule_key(rule: dict) -> tuple:
         round(float(rule.get("value", rule.get("target", 0)) or 0), 6),
         str(rule.get("step") or ""),
         str(rule.get("journey") or ""),
+        str(rule.get("tag") or ""),
     )
 
 
 def _scope_key(rule: dict) -> tuple:
-    return (str(rule.get("metric") or ""), str(rule.get("step") or ""), str(rule.get("journey") or ""))
+    return (
+        str(rule.get("metric") or ""),
+        str(rule.get("step") or ""),
+        str(rule.get("journey") or ""),
+        str(rule.get("tag") or ""),
+    )
 
 
 def rule_label(rule: dict) -> str:
@@ -40,7 +46,7 @@ def rule_label(rule: dict) -> str:
         text = f"{'error rate' if metric == 'error_rate' else 'checks passed'} {op} {value * 100:g}%"
     else:
         text = f"{metric.removesuffix('_ms')} {op} {value:g} ms"
-    scope = rule.get("step") or rule.get("journey")
+    scope = rule.get("step") or rule.get("journey") or (f"requests tagged {rule['tag']}" if rule.get("tag") else "")
     return text + (f" for {scope}" if scope else "")
 
 

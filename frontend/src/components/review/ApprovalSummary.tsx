@@ -123,7 +123,7 @@ export function ApprovalSummary() {
         const percent = ['error_rate', 'checks_rate'].includes(rule.metric)
         const unit = percent ? '%' : rule.metric.endsWith('_ms') ? ' ms' : ''
         const what = proves(rule.ref ?? '')
-        return <tr key={rule.id + index} data-requirement={rule.id}><td>{rule.step ? 'Request · ' + rule.step : rule.journey ? 'Journey · ' + rule.journey : 'Whole test'}</td>
+        return <tr key={rule.id + index} data-requirement={rule.id}><td>{rule.step ? 'Request · ' + rule.step : rule.journey ? 'Journey · ' + rule.journey : rule.tag ? 'Requests tagged · ' + rule.tag : 'Whole test'}</td>
           <td>{rule.metric.replace(/_ms$/, '').replaceAll('_', ' ')}</td>
           <td>{rule.op} {Number(((rule.target ?? 0) * (percent ? 100 : 1)).toPrecision(8))}{unit}</td>
           <td className={what.length ? '' : 'muted'}>{what.length ? what.join('; ') : 'No requirement yet'}</td></tr>
@@ -154,9 +154,9 @@ function RulesFromHistory({ planId }: { planId: string }) {
   }
   function use(item: RuleSuggestion) {
     editPlan(plan => {
-      type Rule = { metric: string, op: string, value: number, step?: string, journey?: string }
+      type Rule = { metric: string, op: string, value: number, step?: string, journey?: string, tag?: string }
       const rules = (plan.thresholds || (plan.thresholds = [])) as Rule[]
-      const existing = rules.find(rule => rule.metric === item.metric && !rule.step && !rule.journey && ['<', '<='].includes(rule.op))
+      const existing = rules.find(rule => rule.metric === item.metric && !rule.step && !rule.journey && !rule.tag && ['<', '<='].includes(rule.op))
       if (existing) { existing.op = item.op; existing.value = item.value }
       else rules.push({ metric: item.metric, op: item.op, value: item.value })
     }, { form: true })
