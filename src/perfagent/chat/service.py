@@ -205,7 +205,7 @@ class ChatService:
             )
             return self._finish(session_id)
 
-    def build(self, session_id: str) -> dict:
+    def build(self, session_id: str, test_intent: str | None = None) -> dict:
         """Build a plan from the draft. Refuses if essentials are missing."""
         with self._lock(session_id):
             state = self._state(session_id)
@@ -214,7 +214,7 @@ class ChatService:
                 raise NotReady(readiness.prompts)
             self._require_provider()
             self._settle(session_id)
-            self._graph.invoke(Command(resume={"type": "build"}), self._config(session_id))
+            self._graph.invoke(Command(resume={"type": "build", "test_intent": test_intent}), self._config(session_id))
             return self._finish(session_id)
 
     def get(self, session_id: str) -> dict:

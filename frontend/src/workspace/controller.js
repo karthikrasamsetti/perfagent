@@ -330,6 +330,8 @@ function convScroll(){ const log=document.getElementById('convLog'); log.scrollT
 
 function convRender(v){
   convView=v; convId=v?v.session_id:null; convRemember(convId);
+  const purposePick=document.getElementById('convPurpose');
+  if(purposePick && (!v || v.plan)) purposePick.value=v?.plan?.load_model?.test_intent||'';
   const log=document.getElementById('convLog'); log.innerHTML='';
   if(!v){
     const e=document.createElement('div'); e.className='conv-empty';
@@ -435,13 +437,16 @@ async function convSend(){
 
 async function convBuild(){
   if(convBusy || !convView || !convView.ready) return;
-  if(convView.plan_current){ convOpenPlan(convView.plan); return; }   // already built, nothing changed
+  const purpose=document.getElementById('convPurpose')?.value||'';
+  // Already built and nothing changed, including the purpose picked next to the draft.
+  if(convView.plan_current && (convView.plan?.load_model?.test_intent||'')===purpose){ convOpenPlan(convView.plan); return; }
   convShowError('');
   const log=document.getElementById('convLog');
   const typing=convBubble('assistant','typing','Drafting the plan…'); log.appendChild(typing); convScroll();
   convSetBusy(true);
   try{
-    const v=await convApi('/sessions/'+encodeURIComponent(convId)+'/build',{method:'POST'});
+    const v=await convApi('/sessions/'+encodeURIComponent(convId)+'/build',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({test_intent:purpose||null})});
     convBusy=false; convRender(v); refreshUsage(); convLoadHistory();
     if(v.plan_current) convOpenPlan(v.plan);
     else if(v.error) convShowError('The plan could not be drafted. Try again in a moment.');

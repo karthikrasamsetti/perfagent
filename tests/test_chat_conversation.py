@@ -525,3 +525,24 @@ def test_quick_one_shot_endpoint_is_gone(client):
     """Conversation mode replaced the single-message describe box."""
     paths = client.app.openapi()["paths"]
     assert "/api/chat-plan" not in paths and "/api/chat/sessions" in paths
+
+
+def test_a_purpose_picked_next_to_the_conversation_reaches_the_plan(temp_db):
+    from perfagent.chat.planning import plan_request_from_intent
+    from perfagent.contracts.load_model import LoadProfileType
+
+    draft = ChatIntent(target_base_url="https://shop.test", endpoints=[LOGIN])
+    assert plan_request_from_intent(draft, test_intent="spike").profile_type == LoadProfileType.SPIKE
+    assert plan_request_from_intent(draft, test_intent="endurance").profile_type == LoadProfileType.SOAK
+    assert plan_request_from_intent(draft, test_intent="release").profile_type == LoadProfileType.RAMP
+    stated = draft.model_copy(update={"profile_type": LoadProfileType.SOAK})
+    assert plan_request_from_intent(stated, test_intent="spike").profile_type == LoadProfileType.SOAK  # the chat wins
+    assert plan_request_from_intent(draft).test_intent is None
+
+    provider = ScriptedProvider(
+        [ChatTurn(reply="Got it.", intent=ChatIntent(target_base_url="https://shop.test", endpoints=[LOGIN]))]
+    )
+    svc = _service(provider)
+    v = svc.start("load test the login on https://shop.test")
+    v = svc.build(v["session_id"], test_intent="peak")
+    assert v["status"] == "planned" and v["plan"]["load_model"]["test_intent"] == "peak"

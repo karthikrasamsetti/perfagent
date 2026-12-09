@@ -33,6 +33,7 @@ from perfagent.chat import (
     TurnLimitReached,
 )
 from perfagent.config import get_settings
+from perfagent.contracts.load_model import TestIntent
 from perfagent.db import ChatSessionRow, PlanRow, get_session
 from perfagent.providers import build_provider
 
@@ -157,9 +158,15 @@ def send_message(session_id: str, body: ChatMessageBody) -> dict:
     return _project_view(_call(_enabled_service().send, session_id, body.message, body.collection_text))
 
 
+class ChatBuildBody(BaseModel):
+    """What the test must prove, picked next to the conversation (optional)."""
+
+    test_intent: TestIntent | None = None
+
+
 @router.post("/api/chat/sessions/{session_id}/build", **doc("POST", "/api/chat/sessions/{session_id}/build"))
-def build_plan(session_id: str) -> dict:
-    return _project_view(_call(_enabled_service().build, session_id))
+def build_plan(session_id: str, body: ChatBuildBody | None = None) -> dict:
+    return _project_view(_call(_enabled_service().build, session_id, body.test_intent if body else None))
 
 
 @router.delete("/api/chat/sessions/{session_id}", **doc("DELETE", "/api/chat/sessions/{session_id}"))

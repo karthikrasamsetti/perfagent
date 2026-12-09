@@ -582,3 +582,9 @@
 .manual-section .intent-card .intent-question { font-size: 13.5px; }
 .describe-rate-only > label:has(#draftRampRate) { display: flex; gap: 8px; align-items: center; font-weight: 400; }
 .describe-rate-only > label #draftRampRate { width: auto; margin: 0; }
+
+/* Conversation: what the test must prove (GAPS) */
+.conv-purpose { display: grid; gap: 4px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--pa-rule); }
+.conv-purpose label { font-weight: 600; font-size: 13.5px; margin: 0; }
+.conv-purpose select { width: 100%; }
+.conv-purpose .hint { margin: 2px 0 0; font-size: 12.5px; }

@@ -15,6 +15,7 @@ import json
 from perfagent import audit, tracing
 from perfagent.chat.draft import DEFAULT_DURATION_SECONDS, DEFAULT_USERS
 from perfagent.chat_intent import ChatIntent
+from perfagent.contracts.load_model import LoadProfileType
 from perfagent.db import PlanRow, get_session
 from perfagent.evaluation import evaluate_plan
 from perfagent.plan_summary import plan_rationale, usage_summary
@@ -24,15 +25,28 @@ from perfagent.planner.review_sources import draft_review_sources
 from perfagent.planner.spec import EndpointSpec
 from perfagent.providers.base import LLMProvider
 
+# A purpose picked in the UI shapes the load when the conversation did not name a shape.
+PURPOSE_PROFILES = {
+    "spike": LoadProfileType.SPIKE,
+    "endurance": LoadProfileType.SOAK,
+    "breaking_point": LoadProfileType.STRESS,
+}
 
-def plan_request_from_intent(intent: ChatIntent, fallback_goal: str = "") -> PlanRequest:
+
+def plan_request_from_intent(
+    intent: ChatIntent, fallback_goal: str = "", test_intent: str | None = None
+) -> PlanRequest:
     """Map the draft onto the planner's input. Raises ValueError if it isn't usable."""
+    profile_type = intent.profile_type
+    if test_intent in PURPOSE_PROFILES and profile_type == LoadProfileType.RAMP:
+        profile_type = PURPOSE_PROFILES[test_intent]
     return PlanRequest(
+        test_intent=test_intent or None,
         target_base_url=intent.target_base_url,
         goal=intent.goal or fallback_goal[:120],
         max_users=intent.max_users or DEFAULT_USERS,
         duration_seconds=intent.duration_seconds or DEFAULT_DURATION_SECONDS,
-        profile_type=intent.profile_type,
+        profile_type=profile_type,
         thresholds=intent.thresholds,
         endpoints=[
             EndpointSpec(method=e.method, path=e.path, example_body=e.example_body, assertions=e.assertions)
@@ -47,9 +61,10 @@ def build_plan_from_intent(
     *,
     session_id: str = "",
     fallback_goal: str = "",
+    test_intent: str | None = None,
 ) -> dict:
     """Draft, save, audit and evaluate a plan. Returns the Review-step payload."""
-    request = plan_request_from_intent(intent, fallback_goal)
+    request = plan_request_from_intent(intent, fallback_goal, test_intent)
 
     tracing.set_step("chat")
     plan = draft_plan(request, provider)

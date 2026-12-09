@@ -55,6 +55,7 @@ class ChatState(TypedDict, total=False):
     wants_plan: bool  # the user asked to go ahead this turn
     plan: dict | None  # the last plan built from this conversation
     plan_current: bool  # False once the draft changed after that plan
+    purpose: str | None  # what the test must prove, picked in the UI (a TestIntent), or None
     redactions: dict  # cumulative guardrail counts for this conversation
     usage: dict  # token usage of the last AI call
     tokens_total: int  # tokens used by this conversation so far
@@ -206,7 +207,7 @@ def build_chat_graph(
 
         if kind == "build":
             if state.get("ready"):
-                return Command(goto="build_plan")
+                return Command(goto="build_plan", update={"purpose": (cmd or {}).get("test_intent") or None})
             # Fail closed: never build from an incomplete draft, whoever asked.
             prompts = assess(_intent_of(state)).prompts
             return Command(
@@ -247,6 +248,7 @@ def build_chat_graph(
                 provider,
                 session_id=_thread_id(config),
                 fallback_goal=first_user,
+                test_intent=state.get("purpose"),
             )
         except Exception as e:  # noqa: BLE001
             _log.warning("chat.build_failed", error=f"{type(e).__name__}: {e}")
