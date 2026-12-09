@@ -1124,3 +1124,21 @@ dialog.execution-dialog {
 .ai-quality details { margin-top: 10px; font-size: 13px; }
 .ai-quality details ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
 .ai-quality-cost .table-scroll { margin-top: 12px; }
+
+/* Test data manager (SCR-2) */
+.project-test-data summary { cursor: pointer; font-weight: 650; }
+.project-test-data-status { margin: 8px 0 0; color: var(--muted); font-size: 13.5px; }
+.project-test-data-status:empty { display: none; }
+.project-test-data-file { margin-top: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 11px; background: var(--pa-surface-2); box-shadow: var(--shadow-sm); }
+.project-test-data-file header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.project-test-data-file h4 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.project-test-data-file header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.project-test-data-file label.btn { flex: none; cursor: pointer; }
+.project-test-data-file label.btn:focus-within { outline: 2px solid var(--teal-d); outline-offset: 2px; }
+.project-test-data-file label.btn.disabled { opacity: .6; cursor: progress; }
+.project-test-data-left { margin: 10px 0 0; font-weight: 600; font-size: 13.5px; }
+.project-test-data-left.short { color: var(--red); }
+.project-test-data-left.low { color: var(--amber); }
+.project-test-data-file ul { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.project-test-data-file li { display: grid; gap: 1px; font-size: 13.5px; }
+.project-test-data-file li small { color: var(--muted); }

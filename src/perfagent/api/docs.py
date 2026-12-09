@@ -132,6 +132,19 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "One entry per release label and environment, newest first: the release decision (ready, blocked or needs evidence) of the latest full run of each test for that release, its p95, error rate and throughput, and the change in p95 from the previous release of the same test.",
         "read",
     ),
+    ("GET", "/api/projects/{project_id}/data-files"): _e(
+        "Request data",
+        "Test data files",
+        "Every data file a test of this project uses: name, columns, rows and when it was uploaded; the tests that use it, how each hands out rows, whether its newest script has the current rows, and for 'each row once' tests the rows the latest full run needed and the rows left. Values are never returned.",
+        "read",
+    ),
+    ("POST", "/api/projects/{project_id}/data-files/{data_file_id}"): _e(
+        "Request data",
+        "Replace a data file's rows",
+        "Uploads new rows for a data file the project's tests use. The file keeps its name and id; the new file must parse in the same format and keep every column the tests use. Refused when tests in another project use the same file. Verified scripts keep the rows they were made with until the script is generated again.",
+        "write",
+        returns="`file`, `warnings`.",
+    ),
     ("GET", "/api/plans/{plan_id}/rule-suggestions"): _e(
         "Planning",
         "Suggest pass rules from earlier runs",
