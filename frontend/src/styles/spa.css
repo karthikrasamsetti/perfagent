@@ -1012,6 +1012,7 @@ html[data-tour] #workspace-content {
 .github-execution dd { overflow-wrap: anywhere; }
 .execution-dialog { max-width: min(680px, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; color: var(--ink); }
 .execution-dialog::backdrop { background: #111a32a6; }
+.execution-dialog .execution-runner-hint { margin: .75rem 0 0; }
 .github-job { margin-top: 12px; }
 
 #workspaceRunner[hidden] { display: none; }

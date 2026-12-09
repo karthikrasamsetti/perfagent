@@ -2178,10 +2178,16 @@ def run_script(script_id: str, body: RunOptions | None = None) -> dict:
             for scenario in model.scenarios:
                 scenario.target_request_rate = None
             smoke_users = len(model.scenarios)
+            # Let the journey a user is in finish after the 10 seconds, so a smoke test always
+            # reaches the last step (6 steps with 1-3 s think time take longer than 10 s).
+            journey_seconds = max(
+                len(scenario.steps) * (5 + (scenario.think_time.max_seconds if scenario.think_time else 0))
+                for scenario in model.scenarios
+            )
             model.load_profile = LoadProfile.model_validate(
                 {
                     "type": "ramp",
-                    "graceful_stop_seconds": 0,
+                    "graceful_stop_seconds": min(120, max(10, round(journey_seconds))),
                     "start_users": smoke_users,
                     "stages": [{"duration_seconds": 10, "target_users": smoke_users}],
                 }

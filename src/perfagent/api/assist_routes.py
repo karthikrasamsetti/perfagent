@@ -33,7 +33,7 @@ from perfagent.importers.k6_script import (
 from perfagent.logging_config import get_logger
 from perfagent.plan_summary import summarize_redactions, usage_summary
 from perfagent.planner.diff import change_counts, diff_dicts
-from perfagent.planner.refine import RefineRejected, check_instruction, refine_plan
+from perfagent.planner.refine import RefineRejected, check_instruction, load_change, refine_plan
 from perfagent.planner.review import blocking, review_plan
 from perfagent.planner.validation_help import (
     VALIDATION_SYSTEM_PROMPT,
@@ -113,8 +113,36 @@ def refine(plan_id: str, body: RefineBody) -> dict:
         raise HTTPException(400, "Describe the change you want, for example “add a check that the order id exists”.")
     try:
         check_instruction(instruction, base)
+        quick = load_change(base, instruction)
     except RefineRejected as exc:
         raise HTTPException(400, str(exc)) from exc
+    if quick is not None:
+        # A plain load change is made by code: no AI call, nothing to guess.
+        proposed, explanation = quick
+        changes = diff_dicts(base, proposed)
+        findings, errors = _findings(proposed)
+        audit.record(
+            "plan.refine_proposed",
+            entity="plan",
+            entity_id=plan_id,
+            target=base.target_base_url,
+            summary=f"Load change proposed ({len(changes)} change(s)), no AI used",
+        )
+        return {
+            "plan_id": plan_id,
+            "instruction": instruction,
+            "proposed": proposed.model_dump(mode="json"),
+            "changes": changes,
+            "counts": change_counts(changes),
+            "unchanged": not changes,
+            "findings": findings,
+            "errors": errors,
+            "explanation": explanation,
+            "notes": [],
+            "provider": "",
+            "guardrail": summarize_redactions({}),
+            "usage": {},
+        }
     provider = _optional_provider()
     if provider is None:
         raise HTTPException(503, NO_AI)

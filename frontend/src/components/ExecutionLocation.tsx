@@ -196,7 +196,6 @@ function RunOptions({ planId }: { planId: string }) {
             {azureAvailable && <option value="azure">Azure Pipelines</option>}
           </select>
         </div>}
-        {!githubAvailable && !azureAvailable && project && <Link className="btn ghost sm" to={'/projects/'+encodeURIComponent(project.project_id)+'/integrations?setup=github'} onClick={() => dialog.current?.close()}>Connect an external runner</Link>}
         {destination === 'azure' && project ? <AzureRun projectId={project.project_id} planId={planId} /> : destination === 'local' ? (
           <>
             <p className="hint">Uses the workload and release shown on Verify. k6 runs on the machine hosting PerfAgent.</p>
@@ -243,10 +242,11 @@ function RunOptions({ planId }: { planId: string }) {
         )}
         <div className="btnrow">
           {destination === 'local'
-            ? <button type="button" className="btn" onClick={startLocal}>Start locally</button>
+            ? <button type="button" className="btn" autoFocus onClick={startLocal}>Start locally</button>
             : destination !== 'azure' && <button type="button" className="btn" disabled={busy || !!job || !configuration || !review?.ready || editWorkflow} onClick={() => void launch()}>Start on GitHub Actions</button>}
           <button type="button" className="btn ghost" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button>
         </div>
+        {!githubAvailable && !azureAvailable && project && <p className="hint execution-runner-hint">To run on GitHub Actions or Azure Pipelines instead, <Link to={'/projects/'+encodeURIComponent(project.project_id)+'/integrations?setup=github'} onClick={() => dialog.current?.close()}>connect a runner</Link>.</p>}
       </dialog>
       {job && statusSlot && createPortal(<section className="card github-job" aria-labelledby="githubRunStatus">
         <div>

@@ -185,7 +185,12 @@ def test_smoke_uses_separate_bounded_script_and_does_not_change_full_version(set
     r = client.post(f"/api/scripts/{script_id}/run", json={"smoke": True})
     assert r.status_code == 200, r.text
     assert captured["script_id"] != script_id
-    assert "duration: '10s'" in captured["content"] and "gracefulStop: '0s'" in captured["content"]
+    assert "duration: '10s'" in captured["content"]
+    # The journey a user is in may finish after 10 s, so the smoke run reaches every step.
+    import re
+
+    grace = int(re.search(r"gracefulStop: '(\d+)s'", captured["content"]).group(1))
+    assert 10 <= grace <= 120
     with Session(engine) as s:
         original = LoadModel.model_validate_json(s.get(ScriptSnapshotRow, script_id).load_model_json)
         assert original.load_profile.total_seconds == 30

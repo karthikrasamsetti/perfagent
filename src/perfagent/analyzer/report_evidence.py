@@ -116,6 +116,7 @@ def traffic_delivery(execution: dict, snapshot: dict, samples: list[dict], statu
                     }
                 )
     objective = None
+    target_met = None
     if rates and rates[0]["unit"] == "req/s":
         rate = rates[0]
         outcome = (
@@ -135,6 +136,7 @@ def traffic_delivery(execution: dict, snapshot: dict, samples: list[dict], statu
                     f"Target met within the allowance of {allowance:g} requests "
                     "for journeys in flight at the edges of the hold"
                 )
+        target_met = None if outcome == "Insufficient evidence" else outcome != "Below target"
         window = f" during the {hold['end_s'] - hold['start_s']} s steady state" if hold else " across the run"
         observed = f" · measured {rate['achieved']:.2f} req/s" if rate["achieved"] is not None else ""
         objective = f"{outcome} · goal {rate['target']} req/s{window}{observed}."
@@ -180,6 +182,8 @@ def traffic_delivery(execution: dict, snapshot: dict, samples: list[dict], statu
     return {
         "journeys": journeys,
         "objective": objective,
+        # The same pass mark as the k6 threshold: True also when within the in-flight allowance.
+        "target_met": target_met,
         "consistency": steady_consistency(snapshot, hold, status) if hold and objective else None,
         "rates": rates,
         "first_drop": first_drop,

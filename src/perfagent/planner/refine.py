@@ -241,6 +241,123 @@ def apply_refine_controls(base: LoadModel, proposed: LoadModel, instruction: str
     return model, notes
 
 
+_RATE = re.compile(
+    r"(\d[\d,]*)\s*(?:(?:http\s+)?(?:requests?|reqs?|calls?|hits?)\s*(?:per|/|a|an|each)\s*(?:second|sec|s)\b|rps\b|req/s\b)",
+    re.IGNORECASE,
+)
+_USERS = re.compile(
+    r"(\d[\d,]*)\s*(?:concurrent\s+|virtual\s+|simultaneous\s+)?(?:users?|vus?|people)\b", re.IGNORECASE
+)
+_LENGTH = re.compile(r"(\d+(?:\.\d+)?)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h)\b", re.IGNORECASE)
+# Words that may surround a plain load change. Anything else ("add a check", "remove step 3")
+# goes to the AI, so this path never drops part of what the tester asked for.
+_LOAD_FILLER = set(
+    "please run it at for with of a an the to and change set make lower raise reduce increase decrease drop "
+    "load test traffic rate duration length time instead only just go use keep hold steady constant total "
+    "about around approximately should be is runs running last lasting over during make it can we let try "
+    "shorter longer smaller bigger quick quickly short".split()
+)
+
+
+def _number(text: str) -> int:
+    return int(text.replace(",", ""))
+
+
+def _length_line(seconds: int) -> str:
+    return f"{seconds // 60} min" if seconds >= 120 and seconds % 60 == 0 else f"{seconds} s"
+
+
+def load_change(base: LoadModel, instruction: str) -> tuple[LoadModel, str] | None:
+    """A plain load change ("5 requests per second for 30 seconds") is made by code, not the AI.
+
+    Returns None when the instruction asks for anything else, or for a shape this path does not
+    build, so the AI handles it as before.
+    """
+    text = instruction.strip().rstrip(".!")
+    rate_match = _RATE.search(text)
+    rest = _RATE.sub(" ", text) if rate_match else text
+    users_match = _USERS.search(rest)
+    rest = _USERS.sub(" ", rest) if users_match else rest
+    length_match = _LENGTH.search(rest)
+    rest = _LENGTH.sub(" ", rest) if length_match else rest
+    if not (rate_match or users_match or length_match):
+        return None
+    if any(word not in _LOAD_FILLER for word in re.findall(r"[a-z]+", rest.lower())):
+        return None
+
+    profile = base.load_profile
+    options = profile.executor_options
+    seconds = profile.total_seconds
+    if length_match:
+        value, unit = float(length_match.group(1)), length_match.group(2).lower()
+        seconds = round(value * (3600 if unit.startswith("h") else 60 if unit.startswith("m") else 1))
+    if seconds < 1:
+        return None
+
+    from perfagent.contracts.load_model import ExecutorOptions, LoadProfile, RateStage, Stage
+
+    model = base.model_copy(deep=True)
+    if profile.target_request_rate:
+        if users_match and not rate_match:
+            return None  # users on a requests-per-second test is a different kind of test
+        rate = _number(rate_match.group(1)) if rate_match else profile.target_request_rate
+        if rate < 1:
+            return None
+        if seconds < 5:
+            raise RefineRejected(
+                "A requests-per-second test needs at least 5 seconds so the rate can ramp up and hold."
+            )
+        vus = max(profile.pre_allocated_vus, min(rate, 1_000_000))
+        ramped = bool(options and options.executor == "ramping-arrival-rate")
+        new = LoadProfile(
+            stages=[Stage(duration_seconds=seconds, target_users=vus)],
+            arrival_rate=None if ramped else rate,
+            target_request_rate=rate,
+            pre_allocated_vus=vus,
+            graceful_stop_seconds=profile.graceful_stop_seconds,
+        )
+        if ramped:
+            ramp = max(1, seconds // 5)
+            new.executor_options = ExecutorOptions(
+                executor="ramping-arrival-rate",
+                start_rate=0,
+                rate_stages=[
+                    RateStage(duration_seconds=ramp, target_rate=rate),
+                    RateStage(duration_seconds=seconds - 2 * ramp, target_rate=rate),
+                    RateStage(duration_seconds=ramp, target_rate=0),
+                ],
+            )
+        model.load_profile = LoadProfile.model_validate(new.model_dump())
+        for item in model.success_criteria:
+            item.text = re.sub(rf"\b{profile.target_request_rate} req/s\b", f"{rate} req/s", item.text)
+        what = f"{rate} requests per second for {_length_line(seconds)}"
+        shape = ", ramping up, holding and ramping down as before" if ramped else ""
+    elif not options and not profile.arrival_rate and not rate_match:
+        # A virtual-user test: keep its ramp shape, scaled to the new peak and length.
+        old_peak = max(1, profile.peak_users)
+        peak = _number(users_match.group(1)) if users_match else profile.peak_users
+        if peak < 1:
+            return None
+        old_total = max(1, profile.total_seconds)
+        stages = []
+        for stage in profile.stages:
+            users = round(stage.target_users * peak / old_peak)
+            stages.append(
+                Stage(duration_seconds=max(1, round(stage.duration_seconds * seconds / old_total)), target_users=users)
+            )
+        stages[-1].duration_seconds = max(
+            1, stages[-1].duration_seconds + seconds - sum(s.duration_seconds for s in stages)
+        )
+        model.load_profile = LoadProfile.model_validate(
+            profile.model_copy(update={"stages": stages, "start_users": min(profile.start_users, peak)}).model_dump()
+        )
+        what = f"up to {peak} virtual user{'s' if peak != 1 else ''} for {_length_line(seconds)}"
+        shape = ", keeping the same ramp shape" if len(stages) > 1 else ""
+    else:
+        return None
+    return model, f"Changed the load to {what}{shape}. Nothing else in the plan changed."
+
+
 def refine_plan(base: LoadModel, instruction: str, provider: LLMProvider) -> tuple[LoadModel, str, list[str]]:
     """Return (proposed plan, explanation, notes). Raises RefineRejected for unsafe instructions."""
     if not instruction.strip():
