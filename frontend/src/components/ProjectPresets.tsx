@@ -60,8 +60,9 @@ export function ProjectPresets({ projectId }: { projectId: string }) {
     setWorkloadStatus('Loading workload profiles…')
     requestJson<{ workloads: Workload[] }>('/api/plans/' + encodeURIComponent(testId) + '/workloads', { signal }).then(data => {
       if (signal.aborted) return
-      setWorkloads(data.workloads)
-      setWorkloadStatus(data.workloads.length ? '' : 'This test has no saved workloads.')
+      const list = Array.isArray(data?.workloads) ? data.workloads : []
+      setWorkloads(list)
+      setWorkloadStatus(list.length ? '' : 'This test has no saved workloads.')
     }).catch(() => { if (!signal.aborted) setWorkloadStatus('Workload profiles could not be loaded.') })
     return () => controller.abort()
   }, [testId])

@@ -256,6 +256,7 @@ async function main(){
     {id:'other-project',project_id:'project-b',plan_id:'plan-b',provider:'GitHub Actions',configuration:{test:'elsewhere'},status:'queued',release:'',created_at:'2026-11-22T12:31:00',url:''}]};
   else if(p==='/api/plans/plan-a/github-actions/42')data={run_id:42,url:'https://github.com/example/performance/actions/runs/42',status:'completed',conclusion:'success'};
   else if(p==='/api/plans/plan-a/github-actions/42/import')data={run_id:'saved-a',project_id:'project-a'};
+  else if(/^\/api\/plans\/[^/]+\/capacity$/.test(p))data={plan_id:p.split('/')[3],unit:null,rules:[],runs:0,points:[],proven:null,first_break:null,unstable:false};
   else if(p.startsWith('/api/plans/')){
    const planId=p.split('/')[3],run=runs.find(r=>r.plan_id===planId);
    if(planId==='guided-post')data={plan_id:planId,project_id:'project-a',scripts:[],load_model:{
