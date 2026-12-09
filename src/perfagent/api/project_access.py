@@ -70,6 +70,7 @@ _PROJECT_ROUTES = {
     ("POST", "/api/plan/{plan_id}/refine"): ("plan_id", "editor"),
     ("GET", "/api/runs/{result_id}/saved-report"): ("result_id", "viewer"),
     ("POST", "/api/runs/{result_id}/next-experiment"): ("result_id", "editor"),
+    ("POST", "/api/runs/{result_id}/ask"): ("result_id", "viewer"),
     ("GET", "/api/runs/{run_id}/report/download"): ("run_id", "viewer"),
     ("GET", "/api/runs/{run_id}/summary"): ("run_id", "viewer"),
     ("POST", "/api/runs/{run_id}/ci-analysis"): ("run_id", "editor"),
