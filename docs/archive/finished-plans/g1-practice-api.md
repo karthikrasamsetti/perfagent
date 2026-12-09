@@ -1,6 +1,6 @@
 # G1: the practice shop API
 
-Part of [plan-real-world-testing.md](plan-real-world-testing.md). Done 2 December 2026 on `feat/g1-practice-api`. See [Results](#results).
+Part of [plan-real-world-testing.md](../../status/plan-real-world-testing.md). Done 2 December 2026 on `feat/g1-practice-api`. See [Results](#results).
 
 ## Why
 

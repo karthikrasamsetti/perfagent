@@ -8,16 +8,7 @@ To refresh them, run the browser checks with `PERFAGENT_SCREENSHOT_DIR=docs/scre
 
 ## The test workflow
 
-Every test follows the same five steps. Nothing sends load until you start the run.
-
-```mermaid
-flowchart LR
-  D[Describe<br/>what to test] --> R[Review plan<br/>and approve]
-  R --> V[Verify<br/>readiness checklist]
-  V --> Run[Run<br/>live readings]
-  Run --> Rep[Report<br/>answer first]
-  Rep -. what to test next .-> R
-```
+Every test follows the same five steps: Describe, Review plan, Verify, Run, Report. Nothing sends load until you start the run. Diagrams of how it works are in [PerfAgent in diagrams](../diagrams/README.md).
 
 ## 1. Start: Home and Projects
 

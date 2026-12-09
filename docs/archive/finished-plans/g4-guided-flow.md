@@ -1,6 +1,6 @@
 # G4: the guided flow for clients
 
-Part of [plan-real-world-testing.md](plan-real-world-testing.md). Done 3 December 2026; see [Results](#results).
+Part of [plan-real-world-testing.md](../../status/plan-real-world-testing.md). Done 3 December 2026; see [Results](#results).
 
 ## Why
 

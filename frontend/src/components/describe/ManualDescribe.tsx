@@ -1,6 +1,6 @@
 /* Manual form (Describe and Review redesign, P2): the two kinds side by side as one choice, and the
  * rail's sentence read from the legacy form fields that controller.js owns by id.
- * Plan: docs/status/describe-review-redesign.md */
+ * Plan: docs/archive/finished-plans/describe-review-redesign.md */
 import { useEffect, useState } from 'react'
 import { testSentence, type SentencePart } from '../../workspace/testSentence'
 import { thresholdsFrom } from './describeRules'

@@ -174,7 +174,7 @@ Open [Prometheus targets](http://127.0.0.1:9090/targets) and confirm `perfagent`
 
 ## Share and repeat tests
 
-- **Script history.** Approve a plan twice unchanged and confirm version reuse. Change a threshold, approve again, and inspect or download the previous version. This helps trace which workload a report came from. [Script history screenshot](../screenshots/script-history.png)
+- **Script history.** Approve a plan twice unchanged and confirm version reuse. Change a threshold, approve again, and inspect or download the previous version. This helps trace which workload a report came from.
 - **Git framework.** From Verify use **Save to Git** for a repeatable package. Review the target repository, branch, framework path, and data before exporting. Use the Git import flow to bring it back into a project. [Git and Jenkins guide](integrations.md)
 - **Jenkins.** With an approved Jenkins connection, trigger a configured test and follow the build status, logs, and archived results. A live Jenkins check needs a real configured instance. [Jenkins setup](integrations.md#run-in-jenkins-from-verify)
 - **CI release gate.** Feed the saved JSON report to the gate with the intended release and environment. This consumes run evidence without generating load. PerfAgent generates scripts for other supported engines, while integrated live execution centers on k6. [Saved-report release gate](../development/release-verification.md#gate-an-existing-release-report)

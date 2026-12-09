@@ -286,15 +286,15 @@ The worktrees for R5, R2b, and R2a were integrated into local `develop` in that 
 
 ### R2a advanced steps
 
-Review supports bounded polling, fixed repeats, random selection from a response list, and an OAuth2 client-credentials helper. Local Verify and Run pass the secret at runtime and generated scripts use an environment variable. Managed broker execution still requires worker-side secret delivery. Paced workloads use an explicit in-flight request allowance at the steady-stage boundary. See [R2a advanced steps](status/r2a-steps.md).
+Review supports bounded polling, fixed repeats, random selection from a response list, and an OAuth2 client-credentials helper. Local Verify and Run pass the secret at runtime and generated scripts use an environment variable. Managed broker execution still requires worker-side secret delivery. Paced workloads use an explicit in-flight request allowance at the steady-stage boundary. See [R2a advanced steps](archive/finished-plans/r2a-steps.md).
 
 ### R2b request bodies and imports
 
-Describe imports cURL and JMeter. Review supports multipart uploads, raw text, and XML with a traffic-free request preview. The practice-shop acceptance test checks both a receipt upload and an XML shipping quote. See [R2b request coverage](status/r2b-bodies-import.md).
+Describe imports cURL and JMeter. Review supports multipart uploads, raw text, and XML with a traffic-free request preview. The practice-shop acceptance test checks both a receipt upload and an XML shipping quote. See [R2b request coverage](archive/finished-plans/r2b-bodies-import.md).
 
 ### R5 run charts
 
-The Run and Report screens show interval latency, users, throughput, errors, bandwidth, latency distribution, endpoint trends, and check pass rates when those measurements exist. The HTML report includes the same evidence where available. The headless harness uses focus emulation for keyboard checks. The latency histogram keeps fractional single-sample runs reportable even when a floating-point boundary rounds above the measured value. See [R5 chart coverage](status/r5-charts.md).
+The Run and Report screens show interval latency, users, throughput, errors, bandwidth, latency distribution, endpoint trends, and check pass rates when those measurements exist. The HTML report includes the same evidence where available. The headless harness uses focus emulation for keyboard checks. The latency histogram keeps fractional single-sample runs reportable even when a floating-point boundary rounds above the measured value. See [R5 chart coverage](archive/finished-plans/r5-charts.md).
 
 **Earlier handoff checkpoints:**
 - `develop` pushed to `f5cd915`.
@@ -306,3 +306,7 @@ The Run and Report screens show interval latency, users, throughput, errors, ban
 The OpenAPI importer can create a k6 check for JSON types, required object properties and array items on a single documented success response. The Review step editor shows the imported shape with a remove action. Unsupported schema constraints are listed in the import notice. The real-k6 practice shop test proves a type change fails the check even when the endpoint returns HTTP 200.
 
 Docs refresh (2026-12-09, `docs/refresh`): a stale-content audit of every guide (scripted link and anchor check, then fixes): current labels throughout; single explanations for Verify (ui-field-guide), Describe modes (workflow) and Git credentials (integrations), linked elsewhere; sample project in testing-guide, local-setup, README. `docs/reference/architecture.md` has Mermaid diagrams (system, end-to-end sequence, organizations, Verify, Git push) and module rows for `frontend/`, tenancy, organizations, push access, sample project, practice shop. `docs/guides/screenshots.md` is a step-by-step gallery; screenshots come from `PERFAGENT_SCREENSHOT_DIR=docs/screenshots` browser runs (new captures: verify-checklist, project-push-access, describe-try-on-site, home-sample-offer, projects-sample-offer, projects-sample-line) plus `sample-report.png`/`sample-dashboard.png` from a real scratch run. Diagrams were checked by reading, not rendered locally.
+
+Docs organized (2026-12-09, `docs/organize`): `docs/overview.md` (PerfAgent at a glance) and `docs/diagrams/README.md` (all nine Mermaid diagrams, moved out of `reference/architecture.md` and the screenshot gallery, plus new ones: AI proposes / code decides, running in CI). Screenshots stay in `docs/screenshots/`; the gallery is images only. Finished plans (G1-G4, R2a, R2b, R5, Describe and Review redesign plans) moved to `docs/archive/finished-plans/`, the 29 November briefing to `docs/archive/briefing-2026-11/`; every Markdown link was rewritten to the new paths, and code comments that named those files were updated. `script-history.png` removed (no capture produces it). The guided-tour screenshots still show the old tour text until the owner regenerates them with `PERFAGENT_SCREENSHOT_DIR=docs/screenshots`.
+
+Working rule from 2026-12-09: the owner runs all servers, builds and tests in their own terminals. Do not start anything unless they say "run"; give the exact commands instead.
