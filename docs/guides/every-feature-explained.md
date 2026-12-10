@@ -381,6 +381,7 @@ flowchart TB
 - **Why we have it:** Live features (prices, chat, notifications) use WebSockets, and they break under load too.
 - **How to find it:** Review → a step → **Kind of step: WebSocket**. Practice with `/ws/prices` on the practice shop.
 - **Where it lives in the code:** `WebSocketStep` in `src/perfagent/contracts/load_model.py`; `websocket_step_js` in `src/perfagent/generator/k6_renderer.py`; `frontend/src/components/review/StepWebSocket.tsx`.
+- **Good to know:** It can **save a value** from the reply it waits for (a JSON field or a text pattern) and pass it to a later step as `${name}`, just like a web request.
 
 ```mermaid
 sequenceDiagram
@@ -399,6 +400,7 @@ sequenceDiagram
 - **How to find it:** Review → a step → **Kind of step: gRPC**. Practice service on port 8011 (`uv sync --group grpc`, then start the practice shop with `--grpc-port 8011`).
 - **Where it lives in the code:** `GrpcStep` in `src/perfagent/contracts/load_model.py`; `grpc_step_js` in `src/perfagent/generator/k6_renderer.py`; `src/perfagent/practice_api/grpc_prices.py`; `frontend/src/components/review/StepGrpc.tsx`.
 - **Good to know:** The service must have **server reflection** on; that is how k6 finds the method without a `.proto` file.
+- **Saving values:** It can **save a value** from its reply (for example `symbol`) and use it in a later step as `${symbol}`.
 
 ---
 
@@ -956,7 +958,7 @@ flowchart LR
 - **Where it lives in the code:** See features 117 and 118.
 - **What's missing:**
   - **Kafka** isn't built.
-  - WebSocket and gRPC are version 1: k6 only, and gRPC needs server reflection.
+  - WebSocket and gRPC are version 1: k6 only, gRPC needs server reflection, and there is no streaming or `.proto` upload yet. Both can save values from their replies.
 
 ### 88. Distributed runs · Not built
 - **What it is:** One test spread over several machines or regions.

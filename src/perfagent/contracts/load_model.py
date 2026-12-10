@@ -372,6 +372,16 @@ class GrpcStep(BaseModel):
         return self
 
 
+def _check_reply_captures(step, label: str) -> None:
+    """A WebSocket or gRPC step saves values from its reply: a JSON field or a text pattern."""
+    for capture in step.extract:
+        if capture.source not in {"json", "regex"}:
+            raise ValueError(
+                f"{label} step {step.name!r} saves {capture.var!r} from a {capture.source}: "
+                "a reply has no headers or cookies, so save a JSON field or a text pattern."
+            )
+
+
 class Step(BaseModel):
     """A single request within a scenario (one call in a user journey).
 
@@ -523,7 +533,6 @@ class Step(BaseModel):
             or self.files
             or self.graphql_query
             or self.assertions
-            or self.extract
             or self.wait_until
             or self.run_once
             or self.once_per_user
@@ -533,9 +542,10 @@ class Step(BaseModel):
             or self.body_format != "json"
         ):
             raise ValueError(
-                f"gRPC step {self.name!r} only has a method, a message, metadata and a reply check. "
-                "Remove its body, headers, checks, captures, repeats and run-once settings."
+                f"gRPC step {self.name!r} only has a method, a message, metadata, a reply check and saved values. "
+                "Remove its body, headers, checks, repeats and run-once settings."
             )
+        _check_reply_captures(self, "gRPC")
         if not _GRPC_METHOD.fullmatch(self.path):
             raise ValueError(f"gRPC step {self.name!r}: write the method as package.Service/Method.")
         if _TAG_UNSAFE.search(self.name) or self.name != self.name.strip():
@@ -557,7 +567,6 @@ class Step(BaseModel):
             or self.files
             or self.graphql_query
             or self.assertions
-            or self.extract
             or self.wait_until
             or self.run_once
             or self.once_per_user
@@ -566,9 +575,15 @@ class Step(BaseModel):
             or self.body_format != "json"
         ):
             raise ValueError(
-                f"WebSocket step {self.name!r} only has a path, headers, messages and a reply to wait for. "
-                "Remove its body, checks, captures, repeats and run-once settings."
+                f"WebSocket step {self.name!r} only has a path, headers, messages, a reply to wait for "
+                "and values saved from that reply. Remove its body, checks, repeats and run-once settings."
             )
+        if self.extract and not self.ws.expect:
+            raise ValueError(
+                f"WebSocket step {self.name!r} saves a value from its reply: set the reply to wait for, "
+                "so PerfAgent knows which message to read."
+            )
+        _check_reply_captures(self, "WebSocket")
         if self.path.startswith("//") or _PAGE_PATH_BAD.search(self.path):
             raise ValueError(f"WebSocket step {self.name!r} needs a path on the site, such as /ws/prices.")
         if _TAG_UNSAFE.search(self.name) or self.name != self.name.strip():
