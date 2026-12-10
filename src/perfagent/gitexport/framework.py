@@ -19,6 +19,8 @@ Layout written inside the repository (``<framework>`` is the user's name, slugge
       scripts/run-tests.sh          run one test or all (POSIX sh)    (managed)
       scripts/run-tests.ps1         same, for Windows                 (managed)
       scripts/validate-tests.sh     k6 inspect each test, no traffic  (managed)
+      scripts/workload_identity.py  record which workload ran         (managed)
+      scripts/release_gate.py       PerfAgent release gate for CI     (managed)
       ci/Jenkinsfile                                                  (managed)
       ci/azure-pipelines.yml                                          (managed)
       ci/gitlab-ci.yml                                                (managed)
@@ -239,6 +241,10 @@ def _all_tests(fw_dir: Path) -> dict[str, dict]:
     return tests
 
 
+def _script_file(body: str) -> str:
+    return "# Managed by PerfAgent - regenerated on every export.\n" + body
+
+
 def build_framework(
     repo_root: Path,
     *,
@@ -379,6 +385,8 @@ def build_framework(
     _write(repo_root, f"{fw_rel}scripts/run-tests.sh", templates.RUN_SH, result, executable=True)
     _write(repo_root, f"{fw_rel}scripts/run-tests.ps1", templates.RUN_PS1, result)
     _write(repo_root, f"{fw_rel}scripts/validate-tests.sh", templates.VALIDATE_SH, result, executable=True)
+    _write(repo_root, f"{fw_rel}scripts/workload_identity.py", _script_file(templates.WORKLOAD_PY), result)
+    _write(repo_root, f"{fw_rel}scripts/release_gate.py", _script_file(templates.RELEASE_GATE_PY), result)
 
     k6_tar, k6_sha = _ARCHIVES[("linux", "amd64")]
     k6_win_zip, k6_win_sha = _ARCHIVES[("windows", "amd64")]

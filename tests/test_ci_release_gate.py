@@ -246,3 +246,63 @@ def test_a_smoke_run_is_published_but_never_gated(tmp_path, stub):
     }
     done = subprocess.run(["sh", "-c", step["run"]], cwd=work, env=env, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0 and "Smoke runs are not release candidates" in done.stdout and len(Stub.seen) == 1
+
+
+# ----- Jenkins and GitLab run the same scripts from files -----
+
+
+def test_jenkins_gates_in_post_after_archiving_on_unix_agents(tmp_path):
+    _build(tmp_path)
+    text = (tmp_path / "fw/ci/Jenkinsfile").read_text()
+    post = text[text.index("  post {") :]
+    assert post.index("archiveArtifacts") < post.index("release_gate.py")
+    assert "if (env.PERFAGENT_RESULTS_URL?.trim())" in post and "isUnix()" in post
+    assert "credentialsId: 'PERFAGENT_RESULTS_TOKEN'" in post
+    assert "sh 'python3 scripts/workload_identity.py && python3 scripts/release_gate.py'" in post
+    assert "PATH+K6=${env.WORKSPACE}/.bin/k6-" in post and "\\" not in text  # no Groovy escapes
+
+
+def test_gitlab_runs_the_gate_in_a_python_job_after_the_k6_job(tmp_path):
+    _build(tmp_path)
+    jobs = yaml.safe_load((tmp_path / "fw/ci/gitlab-ci.yml").read_text())
+    k6_job, gate = jobs["perf-fw"], jobs["perf-fw-release-gate"]
+    assert "k6 version > results/k6-version.txt" in k6_job["script"][1]
+    assert gate["image"] == "python:3.12-slim" and gate["needs"] == [{"job": "perf-fw", "artifacts": True}]
+    assert gate["rules"] == [{"if": "$PERFAGENT_RESULTS_URL", "when": "always"}]
+    assert gate["script"][-2:] == ["python3 scripts/workload_identity.py", "python3 scripts/release_gate.py"]
+
+
+def test_the_script_files_work_without_k6_or_git(tmp_path, stub):
+    """GitLab's gate job: a Python image, the k6 version from a file, the commit from CI."""
+    _build(tmp_path)
+    fw = tmp_path / "fw"
+    results = fw / "results"
+    results.mkdir(exist_ok=True)
+    (results / "checkout-summary.json").write_text(json.dumps(summary(200)))
+    (results / "k6-version.txt").write_text("k6 v1.0.0\n")
+    env = {
+        "PATH": str(__import__("pathlib").Path(sys.executable).parent),  # python only: no k6, no git
+        "TEST": "checkout",
+        "PERF_ENV": "dev",
+        "PERF_TIER": "load",
+        "CI_COMMIT_SHA": "c" * 40,
+        "CI_RELEASE": "c" * 40,
+        "PERFAGENT_RESULTS_URL": stub,
+        "PERFAGENT_RESULTS_TOKEN": "tok",
+    }
+    for script in ("workload_identity.py", "release_gate.py"):
+        assert (fw / "scripts" / script).read_text().startswith("# Managed by PerfAgent")
+    identity = subprocess.run(
+        [sys.executable, "scripts/workload_identity.py"], cwd=fw, env=env, capture_output=True, text=True
+    )
+    assert identity.returncode == 0, identity.stderr
+    workload = json.loads((results / "checkout-workload.json").read_text())
+    assert workload["commit"] == "c" * 40 and len(workload["version"]) == 64
+    Stub.answer = {"status": "ready", "reason": "Fine.", "rules": []}
+    gate = subprocess.run([sys.executable, "scripts/release_gate.py"], cwd=fw, env=env, capture_output=True, text=True)
+    assert gate.returncode == 0 and "Ready" in gate.stdout, gate.stdout + gate.stderr
+    assert json.loads(Stub.seen[0]["workload"]) == workload
+    skipped = subprocess.run(
+        [sys.executable, "scripts/release_gate.py"], cwd=fw, env={**env, "TEST": "all"}, capture_output=True, text=True
+    )
+    assert skipped.returncode == 0 and "single test" in skipped.stdout and len(Stub.seen) == 1
