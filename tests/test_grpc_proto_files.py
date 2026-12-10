@@ -66,8 +66,14 @@ def test_practice_proto_passes_and_round_trips():
         (PRICES_PROTO.replace("package perfagent.practice.v1;", ""), "has no package"),
         (PRICES_PROTO.replace("service Prices", "service Quotes"), "has no service Prices"),
         (PRICES_PROTO.replace("rpc GetPrice", "rpc GetQuote"), "has no method GetPrice"),
-        (PRICES_PROTO.replace("(PriceRequest)", "(stream PriceRequest)"), "streaming method"),
-        (PRICES_PROTO.replace("returns (PriceReply)", "returns (stream PriceReply)"), "streaming method"),
+        (
+            PRICES_PROTO.replace("GetPrice (PriceRequest)", "GetPrice (stream PriceRequest)"),
+            "is a client stream in the .proto",
+        ),
+        (
+            PRICES_PROTO.replace("returns (PriceReply);", "returns (stream PriceReply);", 1),
+            "is a server stream in the .proto",
+        ),
         (PRICES_PROTO.replace("package", 'import "shop/common.proto";\npackage'), "imports 'shop/common.proto'"),
         ('import "google/protobuf/empty.proto";\n' + PRICES_PROTO, "must start with its syntax line"),
         (PRICES_PROTO + "//" + "x" * MAX_PROTO_BYTES, "at most 256 KB"),

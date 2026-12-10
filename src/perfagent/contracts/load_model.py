@@ -342,12 +342,31 @@ _GRPC_METHOD = re.compile(r"/[A-Za-z_][\w.]*/[A-Za-z_]\w*")
 _GRPC_META_KEY = re.compile(r"[a-z0-9][a-z0-9_.-]*")
 
 
-class GrpcStep(BaseModel):
-    """A unary gRPC call. The method is the step's path (/package.Service/Method). k6 finds the
-    method through server reflection, or from `proto` (the service's .proto file) when it is set.
-    The call goes to the target's host, on `port` if set."""
+GRPC_STREAMING = ("none", "server", "client", "both")
 
+
+class GrpcStep(BaseModel):
+    """A gRPC call. The method is the step's path (/package.Service/Method). k6 finds the
+    method through server reflection, or from `proto` (the service's .proto file) when it is set.
+    The call goes to the target's host, on `port` if set.
+
+    streaming: none = one request and one reply; server = one request (`message`), many replies;
+    client = many requests (`messages`), one reply; both = many requests and many replies."""
+
+    streaming: Literal[GRPC_STREAMING] = "none"  # type: ignore[valid-type]
     message: dict = Field(default_factory=dict, description="Request message as JSON; may use ${name}.")
+    messages: list[dict] = Field(
+        default_factory=list, max_length=50, description="Messages a client or two-way stream sends, in order."
+    )
+    listen_seconds: int | None = Field(
+        default=None,
+        ge=1,
+        le=300,
+        description="Server or two-way stream: stop listening after this long and count the call as passed.",
+    )
+    min_replies: int | None = Field(
+        default=None, ge=1, le=10_000, description="Server or two-way stream: replies needed to pass."
+    )
     metadata: dict[str, str] = Field(default_factory=dict, description="gRPC metadata (lowercase keys).")
     port: int | None = Field(default=None, ge=1, le=65535, description="gRPC port; empty = the target's port.")
     timeout_seconds: int = Field(default=10, ge=1, le=60)
@@ -364,7 +383,11 @@ class GrpcStep(BaseModel):
             serialize(self),
             self,
             {
+                "streaming": "none",
                 "message": {},
+                "messages": [],
+                "listen_seconds": None,
+                "min_replies": None,
                 "metadata": {},
                 "port": None,
                 "timeout_seconds": 10,
@@ -376,8 +399,17 @@ class GrpcStep(BaseModel):
 
     @model_validator(mode="after")
     def check_grpc(self) -> GrpcStep:
-        if len(json.dumps(self.message)) > 65_536:
+        if len(json.dumps(self.message)) > 65_536 or len(json.dumps(self.messages)) > 65_536:
             raise ValueError("A gRPC message can be at most 64 KB.")
+        sends_many = self.streaming in ("client", "both")
+        if sends_many and not self.messages:
+            raise ValueError("A client or two-way stream needs at least one message to send.")
+        if sends_many and self.message:
+            raise ValueError("A client or two-way stream sends its list of messages; leave the single message empty.")
+        if not sends_many and self.messages:
+            raise ValueError("Only a client or two-way stream sends a list of messages; use the single message.")
+        if self.streaming in ("none", "client") and (self.listen_seconds or self.min_replies):
+            raise ValueError("Listening time and reply counts apply to streams with many replies.")
         for key in self.metadata:
             if not _GRPC_META_KEY.fullmatch(key) or key.startswith("grpc-"):
                 raise ValueError(f"gRPC metadata {key!r}: use lowercase names, not starting with grpc- or ':'.")
@@ -563,7 +595,7 @@ class Step(BaseModel):
         if not _GRPC_METHOD.fullmatch(self.path):
             raise ValueError(f"gRPC step {self.name!r}: write the method as package.Service/Method.")
         if self.grpc.proto:
-            check_proto(self.grpc.proto, self.path, self.name)
+            check_proto(self.grpc.proto, self.path, self.name, self.grpc.streaming)
         if _TAG_UNSAFE.search(self.name) or self.name != self.name.strip():
             raise ValueError(
                 f"gRPC step {self.name!r}: the name cannot contain commas or curly braces, or start or end with a space."
@@ -1129,6 +1161,13 @@ class LoadModel(BaseModel):
         protos = {step.grpc.proto for sc in self.scenarios for step in sc.steps if step.grpc and step.grpc.proto}
         if len(protos) > MAX_PROTO_FILES:
             raise ValueError(f"A test can use at most {MAX_PROTO_FILES} different .proto files.")
+        listening = {step.name for sc in self.scenarios for step in sc.steps if step.grpc and step.grpc.listen_seconds}
+        for rule in self.thresholds:
+            if rule.step in listening and rule.metric in ("grpc_p95_ms", "grpc_p99_ms"):
+                raise ValueError(
+                    f"{rule.step!r} listens to a stream for a set time, so it has no call time to limit. "
+                    "Limit its failed calls, or ask for a number of replies."
+                )
         return self._validate_protocol_steps("grpc", GRPC_METRICS, "gRPC", "call time or failed calls")
 
     def _validate_protocol_steps(self, kind: str, metrics: tuple[str, ...], label: str, use: str):

@@ -165,6 +165,11 @@ def review_plan(model: LoadModel) -> list[Finding]:
                 fields.append(("GraphQL query", step.graphql_query))
             if step.ws:
                 fields += [(f"WebSocket message {index + 1}", m.text) for index, m in enumerate(step.ws.messages)]
+            if step.grpc:
+                fields += list(_strings(step.grpc.message, "gRPC message"))
+                for index, message in enumerate(step.grpc.messages):
+                    fields += list(_strings(message, f"gRPC message {index + 1}"))
+                fields += [(f"gRPC metadata {key}", value) for key, value in step.grpc.metadata.items()]
             check_headers(si, sti, available)
             for field, text in fields:
                 for token in _tokens(text):

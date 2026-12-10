@@ -401,6 +401,7 @@ sequenceDiagram
 - **Where it lives in the code:** `GrpcStep` in `src/perfagent/contracts/load_model.py`; `grpc_step_js` in `src/perfagent/generator/k6_renderer.py`; `src/perfagent/practice_api/grpc_prices.py`; `frontend/src/components/review/StepGrpc.tsx`.
 - **Good to know:** k6 finds the method through **server reflection** (the service describes itself). If reflection is off, add the service's **`.proto` file** to the step (Review → the step → **Add .proto file**). One file, up to 256 KB; it may import Google's standard types. To practise, start the practice shop with `--grpc-port 8011 --grpc-no-reflection` and download `http://localhost:8010/practice/prices.proto`.
 - **Saving values:** It can **save a value** from its reply (for example `symbol`) and use it in a later step as `${symbol}`.
+- **Streams:** **Call type** can also be a **server stream** (many replies, like a live price feed), a **client stream** (send a list of messages, get one reply) or a **two-way stream**. For a feed that never ends, set **Stop listening after**; you can also ask for **at least N replies**. Practise with `StreamPrices`, `RecordPrices`, `WatchPrices` and `TickPrices` on the practice service.
 
 ---
 
@@ -958,7 +959,7 @@ flowchart LR
 - **Where it lives in the code:** See features 117 and 118.
 - **What's missing:**
   - **Kafka** isn't built.
-  - WebSocket and gRPC are version 1: k6 only, gRPC needs server reflection or a `.proto` file, and there is no streaming yet. Both can save values from their replies.
+  - WebSocket and gRPC are version 1: k6 only, gRPC needs server reflection or a `.proto` file, and handles single calls and all three kinds of stream. Both can save values from their replies.
 
 ### 88. Distributed runs · Not built
 - **What it is:** One test spread over several machines or regions.

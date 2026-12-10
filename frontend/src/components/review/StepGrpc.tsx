@@ -1,6 +1,6 @@
 import { editPlan } from '../../workspace/planStore'
 import { useState } from 'react'
-import { MAX_PROTO_BYTES, grpcService, parseObject, protoSummary, type GrpcSettings, type Plan, type PlanStep } from '../../workspace/reviewModel'
+import { GRPC_CALL_TYPES, MAX_PROTO_BYTES, grpcService, parseMessageList, parseObject, protoSummary, setGrpcStreaming, type GrpcSettings, type GrpcStreaming, type Plan, type PlanStep } from '../../workspace/reviewModel'
 import { DraftInput } from './DraftInput'
 
 type Rule = { metric: string, op: string, value: number, step?: string }
@@ -45,12 +45,42 @@ export function StepGrpc({ plan, step, si, sti }: { plan: Plan, step: PlanStep, 
         }} />
     </label>
   const expect = grpc.expect
+  const streaming = grpc.streaming || 'none'
+  const sendsMany = streaming === 'client' || streaming === 'both'
+  const repliesMany = streaming === 'server' || streaming === 'both'
+  // A step that listens for a set time has no call time to limit (k6 records none).
+  const limits = LIMITS.filter(([metric]) => !(grpc.listen_seconds && metric !== 'grpc_error_rate'))
+  const dropTimeRules = (current: Plan) => {
+    current.thresholds = ((current.thresholds || []) as Rule[])
+      .filter(rule => !(rule.step === name && (rule.metric === 'grpc_p95_ms' || rule.metric === 'grpc_p99_ms')))
+  }
 
   return <div className="review-step-part review-grpc">
     <h5 id="reviewStepSends">gRPC call</h5>
-    <p className="hint">One call to the method above, on the target's host. Each call counts once in the error rate.</p>
+    <p className="hint">{{
+      none: 'One request and one reply, on the target\'s host.',
+      server: 'One request, then the service sends replies until it ends the stream (or until the listening time is over).',
+      client: 'The messages below are sent in order, then the service sends one reply.',
+      both: 'The messages below are sent in order while the service replies.',
+    }[streaming]} Each call counts once in the error rate.</p>
+    <label>Call type
+      <select value={streaming} onChange={event => editGrpc(current => setGrpcStreaming(current, event.target.value as GrpcStreaming))}>
+        {GRPC_CALL_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+    </label>
     <ProtoFile plan={plan} step={step} si={si} sti={sti} />
-    {jsonBox('Request message (JSON)', 'message', false, 'Write a JSON object, for example {"symbol": "AAA"}.')}
+    {sendsMany
+      ? <label>Messages to send (JSON list, in order)
+        <textarea className="review-json" aria-label="Messages to send (JSON list, in order)" rows={4} key={JSON.stringify(grpc.messages || [])}
+          defaultValue={JSON.stringify(grpc.messages || [{}], null, 2)}
+          onBlur={event => {
+            const value = parseMessageList(event.currentTarget.value)
+            event.currentTarget.setCustomValidity(value ? '' : 'Write a list of 1 to 50 JSON objects, for example [{"symbol": "AAA"}, {"symbol": "BBB"}].')
+            event.currentTarget.reportValidity()
+            if (value) editGrpc(current => { current.messages = value })
+          }} />
+      </label>
+      : jsonBox('Request message (JSON)', 'message', false, 'Write a JSON object, for example {"symbol": "AAA"}.')}
     {jsonBox('Metadata (JSON, lowercase names)', 'metadata', true, 'Write a JSON object of text values, for example {"x-team": "qa"}.')}
     <div className="review-ws-expect" role="group" aria-label="gRPC connection and reply">
       <label>Port
@@ -60,12 +90,31 @@ export function StepGrpc({ plan, step, si, sti }: { plan: Plan, step: PlanStep, 
           if (value != null) editGrpc(current => { current.port = value })
         }} />
       </label>
-      <label>Timeout (s)
+      {repliesMany && <label>Stop listening after (s)
+        <DraftInput type="number" min="1" max="300" placeholder="When the stream ends" value={grpc.listen_seconds ? String(grpc.listen_seconds) : ''} onCommit={text => {
+          if (!text.trim()) { editGrpc(current => { delete current.listen_seconds }); return }
+          const value = number(text, 1, 300)
+          if (value != null) editPlan(current => {
+            const target = current.scenarios[si].steps[sti]
+            target.grpc = { ...(target.grpc || {}), listen_seconds: value }
+            dropTimeRules(current)
+          })
+        }} />
+      </label>}
+      {repliesMany && <label>At least this many replies
+        <DraftInput type="number" min="1" max="10000" placeholder="Any number" value={grpc.min_replies ? String(grpc.min_replies) : ''} onCommit={text => {
+          if (!text.trim()) { editGrpc(current => { delete current.min_replies }); return }
+          const value = number(text, 1, 10000)
+          if (value != null) editGrpc(current => { current.min_replies = value })
+        }} />
+      </label>}
+      {/* While listening, the listening time ends the call instead. */}
+      {!grpc.listen_seconds && <label>Timeout (s)
         <DraftInput type="number" min="1" max="60" value={String(grpc.timeout_seconds ?? 10)} onCommit={text => {
           const value = number(text, 1, 60)
           if (value != null) editGrpc(current => { if (value === 10) delete current.timeout_seconds; else current.timeout_seconds = value })
         }} />
-      </label>
+      </label>}
       <label>Expected status
         <select value={grpc.expect_status || 'OK'} onChange={event => editGrpc(current => {
           if (event.target.value === 'OK') delete current.expect_status
@@ -74,7 +123,7 @@ export function StepGrpc({ plan, step, si, sti }: { plan: Plan, step: PlanStep, 
           {GRPC_STATUSES.map(status => <option key={status}>{status}</option>)}
         </select>
       </label>
-      <label>Reply field must equal
+      <label>{repliesMany ? 'Some reply field must equal' : 'Reply field must equal'}
         <select value={expect ? 'json_field' : ''} onChange={event => editGrpc(current => {
           if (event.target.value) current.expect = { kind: 'json_field', path: current.expect?.path || 'id', value: current.expect?.value || '1' }
           else delete current.expect
@@ -92,7 +141,8 @@ export function StepGrpc({ plan, step, si, sti }: { plan: Plan, step: PlanStep, 
     </div>
     <fieldset className="review-ws-limits">
       <legend>Pass rules for this gRPC step</legend>
-      {LIMITS.map(([metric, label, unit]) => {
+      {grpc.listen_seconds ? <p className="hint">This step listens for a set time, so it has no call time to limit. Limit failed calls, or ask for a number of replies above.</p> : null}
+      {limits.map(([metric, label, unit]) => {
         const rule = limit(metric)
         const shown = rule ? +(rule.value * (unit === '%' ? 100 : 1)).toFixed(4) : ''
         return <label key={metric}>{label} ({unit})

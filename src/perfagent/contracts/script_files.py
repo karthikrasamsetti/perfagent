@@ -76,8 +76,17 @@ def _block(code: str, opening: str) -> str | None:
     return None
 
 
-def check_proto(text: str, method: str, step_name: str) -> None:
-    """Light checks that a .proto file can serve `method` (/package.Service/Method) in one unary call.
+_STREAM_KIND = {(False, False): "none", (False, True): "server", (True, False): "client", (True, True): "both"}
+_STREAM_WORDS = {
+    "none": "a single call",
+    "server": "a server stream",
+    "client": "a client stream",
+    "both": "a two-way stream",
+}
+
+
+def check_proto(text: str, method: str, step_name: str, streaming: str = "none") -> None:
+    """Light checks that a .proto file can serve `method` (/package.Service/Method) as `streaming`.
 
     k6 parses the file itself when the test starts; these checks catch the common mistakes earlier
     and explain them in plain words."""
@@ -113,5 +122,9 @@ def check_proto(text: str, method: str, step_name: str) -> None:
     )
     if not call:
         raise ValueError(f"{label}: service {service} in the .proto file has no method {rpc}.")
-    if call.group(1) or call.group(2):
-        raise ValueError(f"{label}: {rpc} is a streaming method. Only single request, single reply calls run yet.")
+    declared_kind = _STREAM_KIND[(bool(call.group(1)), bool(call.group(2)))]
+    if declared_kind != streaming:
+        raise ValueError(
+            f"{label}: {rpc} is {_STREAM_WORDS[declared_kind]} in the .proto file, but the step is set up as "
+            f"{_STREAM_WORDS[streaming]}. Change the step's call type to match."
+        )
