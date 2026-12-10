@@ -270,3 +270,10 @@ def test_preflight_checks_pages_return_html(monkeypatch):
     assert pages["Home page"]["ok"] is True
     assert pages["Product"]["ok"] is False and pages["Product"]["error"] == "Page Product did not return HTML."
     assert result["all_ok"] is False
+
+
+def test_verify_skips_browser_page_scenarios():
+    """Verify replays API journeys; page speed scenarios only run in Chrome during a load test."""
+    from perfagent.runner.validator import _VERIFICATION_WRAPPER
+
+    assert "!(scenario.options && scenario.options.browser)" in _VERIFICATION_WRAPPER

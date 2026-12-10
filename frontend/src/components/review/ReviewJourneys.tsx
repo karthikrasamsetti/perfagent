@@ -89,7 +89,8 @@ export function ReviewJourneys() {
             const status = stepStatus(state.findings, journeyIndex, stepIndex)
             const insight = analysis?.steps[journeyIndex]?.[stepIndex]
             const checks = (step.assertions || []).length
-            const meta = [checks ? checks + (checks === 1 ? ' check' : ' checks') : 'status check only',
+            const meta = [step.kind === 'websocket' ? (step.ws?.expect ? 'waits for a reply' : 'connect check only')
+              : checks ? checks + (checks === 1 ? ' check' : ' checks') : 'status check only',
               ...(insight?.captures || []).map(capture => captureChip(capture).replace(/^Saves/, 'saves')),
               ...(repeatChip(step) ? [repeatChip(step).replace(/^./, letter => letter.toLowerCase())] : [])]
             const current = journeyIndex === si && stepIndex === sti
