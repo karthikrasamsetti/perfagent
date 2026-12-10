@@ -1,13 +1,14 @@
 import { openSuggestChecks, delScenario, delStep } from '../../workspace/controller'
 import { editPlan, selectStep, type ReviewState } from '../../workspace/planStore'
 import {
-  CAPTURE_SOURCES, CHECK_OPS, CHECK_TYPES, FINDING_LABEL, STATUS_LABEL, captureChip, checkChip, provenance, renameStepReferences, stepStatus, valueUseChip,
+  CAPTURE_SOURCES, CHECK_OPS, setStepKind, CHECK_TYPES, FINDING_LABEL, STATUS_LABEL, captureChip, checkChip, provenance, renameStepReferences, stepStatus, valueUseChip,
   type Assertion, type Capture, type Journey, type PlanStep, type StepInsight,
 } from '../../workspace/reviewModel'
 import { DraftInput } from './DraftInput'
 import { BodyType, setBodyFormat } from './BodyType'
 import { RequestData } from './RequestData'
 import { StepRepeat } from './StepRepeat'
+import { StepWebSocket } from './StepWebSocket'
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
 const secretHeader = (key: string) => /(?:token|secret|api[-_]?key|session|password|auth)|^cookie$/i.test(key)
@@ -50,13 +51,14 @@ export function StepEditor({ state, si, sti, insight }: Props) {
   const sendsBody = !['GET', 'DELETE', 'HEAD', 'OPTIONS'].includes(step.method || 'GET')
   const think = journey.think_time || { min_seconds: 1, max_seconds: 3 }
   const totalWeight = plan.scenarios.reduce((sum, item) => sum + (item.weight || 0), 0) || 1
+  const socket = step.kind === 'websocket'
 
   return <section className="review-step-editor" aria-labelledby="reviewStepEditorTitle" data-status={status}>
     <header className="review-step-editor-head">
       <div>
         <p className="review-step-kicker">{journey.name || 'Journey'} · step {sti + 1} of {journey.steps.length}</p>
         <h4 id="reviewStepEditorTitle" tabIndex={-1}>
-          <span className={'review-method-badge ' + (step.method || 'GET')}>{step.method || 'GET'}</span> {step.name || step.path || 'Request'}
+          <span className={'review-method-badge ' + (socket ? 'WS' : step.method || 'GET')}>{socket ? 'WS' : step.method || 'GET'}</span> {step.name || step.path || 'Request'}
         </h4>
       </div>
       <span className="review-step-state" data-status={status}><span className="status-dot" data-status={status} aria-hidden="true" />{STATUS_LABEL[status]}</span>
@@ -90,11 +92,16 @@ export function StepEditor({ state, si, sti, insight }: Props) {
           }} />
       </div>
       <div className="field review-step-request">
-        <label htmlFor="reviewStepPath">Request</label>
+        <label htmlFor="reviewStepPath">{socket ? 'WebSocket path' : 'Request'}</label>
         <div>
-          <select id="reviewStepMethod" aria-label="Method" value={step.method || 'GET'} onChange={event => editStep(current => { current.method = event.target.value })}>
-            {METHODS.map(method => <option key={method}>{method}</option>)}
+          <select id="reviewStepKind" aria-label="Kind of step" value={socket ? 'websocket' : 'http'}
+            onChange={event => editStep(current => setStepKind(current, event.target.value as 'http' | 'websocket'))}>
+            <option value="http">HTTP</option>
+            <option value="websocket">WebSocket</option>
           </select>
+          {!socket && <select id="reviewStepMethod" aria-label="Method" value={step.method || 'GET'} onChange={event => editStep(current => { current.method = event.target.value })}>
+            {METHODS.map(method => <option key={method}>{method}</option>)}
+          </select>}
           <input id="reviewStepPath" value={step.path || ''} placeholder="/orders/${order_id}" aria-describedby="reviewStepPathHint"
             onChange={event => editStep(current => { current.path = event.target.value })} />
         </div>
@@ -111,6 +118,7 @@ export function StepEditor({ state, si, sti, insight }: Props) {
       </ul>
     </div>}
 
+    {socket ? <StepWebSocket plan={plan} step={step} si={si} sti={sti} /> : <>
     <div className="review-step-part">
       <h5 id="reviewStepSends">What it sends</h5>
       <details><summary>Request execution options</summary>
@@ -231,6 +239,7 @@ export function StepEditor({ state, si, sti, insight }: Props) {
         if ((current.method || 'GET') === 'GET') current.method = 'POST'
       })}>Send this step as a GraphQL query</button>}
     </details>
+    </>}
 
     <div className="review-step-actions">
       <button type="button" className="btn ghost sm" disabled={journey.steps.length <= 1}

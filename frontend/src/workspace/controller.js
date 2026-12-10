@@ -1318,7 +1318,7 @@ function renderSummary(){
   const typeLabel={ramp:'Load',stress:'Stress',spike:'Spike',soak:'Soak'}[type]||type;
   const arrival=profile?.arrival_rate;
   const requestRate=profile?.target_request_rate;
-  const repeatedSteps=scenarios.length===1?scenarios[0].steps.filter(step=>!step.run_once&&!step.once_per_user).reduce((sum,step)=>sum+(step.repeat||1),0):0;
+  const repeatedSteps=scenarios.length===1?scenarios[0].steps.filter(step=>!step.run_once&&!step.once_per_user&&step.kind!=='websocket').reduce((sum,step)=>sum+(step.repeat||1),0):0;
   const journeyRate=requestRate&&repeatedSteps?requestRate/repeatedSteps:null;
   const options=profile?.executor_options;
   const executor=options?.executor||(arrival?'constant-arrival-rate':'ramping-vus');
@@ -1531,7 +1531,8 @@ function renderPlanForm(){
   renderEnvironmentPresets();
   const th=document.getElementById('thresholds'); th.innerHTML='';
   // Page speed rules are edited with their page, in the Page speed section.
-  (planModel.thresholds||[]).forEach((t,ti)=>{if(!t.page)th.appendChild(thresholdRow(t,ti));});
+  // WebSocket step rules are edited in that step's editor.
+  (planModel.thresholds||[]).forEach((t,ti)=>{if(!t.page&&!(t.step&&String(t.metric).startsWith('ws_')))th.appendChild(thresholdRow(t,ti));});
   renderPages();
   if(!(planModel.thresholds||[]).length){
     th.innerHTML='<div class="note warn">No rules yet — without at least one, the result cannot be judged pass or fail.</div>';
@@ -1774,7 +1775,8 @@ function addRuleScope(row,rule){
   select.add(new Option('Entire test',''));
   for(const journey of planModel.scenarios){
     select.add(new Option('Journey · '+journey.name,'journey:'+journey.name));
-    for(const step of journey.steps)select.add(new Option('Request · '+step.name,'step:'+step.name));
+    // WebSocket steps have their own rules, set in the step editor.
+    for(const step of journey.steps)if(step.kind!=='websocket')select.add(new Option('Request · '+step.name,'step:'+step.name));
   }
   // Request tags group several requests under one rule (not for the check pass rate).
   const tags=[...new Set(planModel.scenarios.flatMap(journey=>journey.steps.flatMap(step=>step.tags||[])))];
@@ -2749,7 +2751,9 @@ function renderRunChartSection(prefix, snapshot, options={}){
 }
 const METRIC_LABELS={p50_ms:'p50',p90_ms:'p90',p95_ms:'p95',p99_ms:'p99',avg_ms:'Average latency',median_ms:'Median latency',
   max_ms:'Maximum latency',error_rate:'Error rate',lcp_p75_ms:'Largest paint p75',lcp_p95_ms:'Largest paint p95',
-  fcp_p75_ms:'First paint p75',ttfb_p75_ms:'First byte p75',cls_p75:'Layout shift p75',page_error_rate:'Failed page visits'};
+  fcp_p75_ms:'First paint p75',ttfb_p75_ms:'First byte p75',cls_p75:'Layout shift p75',page_error_rate:'Failed page visits',
+  ws_connect_p95_ms:'WebSocket connect p95',ws_connect_p99_ms:'WebSocket connect p99',ws_reply_p95_ms:'WebSocket reply p95',
+  ws_session_error_rate:'Failed WebSocket sessions'};
 let inFlightRunPoll=null;
 async function pollRun(existing){
   const runId=currentRunId, timer=pollTimer;
@@ -5770,7 +5774,7 @@ function renderReportDetails(j){
   const endpoints=[...(snap.per_endpoint||[])].sort((a,b)=>(b.p95_ms||0)-(a.p95_ms||0));
   const formatThreshold=(metric,value)=>{
     if(value==null) return 'Unavailable';
-    if(metric==='error_rate'||metric==='checks_rate'||metric==='page_error_rate') return Number((value*100).toPrecision(15))+'%';
+    if(['error_rate','checks_rate','page_error_rate','ws_session_error_rate'].includes(metric)) return Number((value*100).toPrecision(15))+'%';
     if(metric.endsWith('_ms')) return Number(value.toPrecision(8))+' ms';
     return value;
   };
@@ -5778,10 +5782,15 @@ function renderReportDetails(j){
     [page.name||page.page,page.visits,formatThreshold('lcp_p75_ms',page.lcp_p75_ms),formatThreshold('fcp_p75_ms',page.fcp_p75_ms),
       formatThreshold('ttfb_p75_ms',page.ttfb_p75_ms),page.cls_p75==null?'Unavailable':Number(page.cls_p75).toFixed(3),page.failed]
       .map(value=>'<td>'+esc(value)+'</td>').join('')+'</tr>').join('');
+  const wsRows=(snap.per_websocket||[]).map(row=>'<tr>'+
+    [row.step,row.sessions,formatThreshold('ws_session_error_rate',row.error_rate),formatThreshold('ws_connect_p95_ms',row.connect_p95_ms),
+      formatThreshold('ws_connect_p99_ms',row.connect_p99_ms),formatThreshold('ws_reply_p95_ms',row.reply_p95_ms),row.msgs_sent,row.msgs_received]
+      .map(value=>'<td>'+esc(value??'Unavailable')+'</td>').join('')+'</tr>').join('');
+  const wsTable=wsRows?'<h3 id="reportWebSocket">WebSocket sessions</h3><p class="hint">Each session counts once in the error rate, beside the HTTP requests.</p><div class="table-scroll"><table class="report-websocket"><thead><tr><th scope="col">Step</th><th scope="col">Sessions</th><th scope="col">Failed</th><th scope="col">Connect p95</th><th scope="col">Connect p99</th><th scope="col">Reply p95</th><th scope="col">Messages sent</th><th scope="col">Messages received</th></tr></thead><tbody>'+wsRows+'</tbody></table></div>':'';
   const pageTable=pageRows?'<h3 id="reportPageSpeed">Page speed</h3><p class="hint">Pages opened in Chrome while the load ran; 75th percentile of the visits.</p><div class="table-scroll"><table class="report-page-speed"><thead><tr><th scope="col">Page</th><th scope="col">Visits</th><th scope="col">Largest paint</th><th scope="col">First paint</th><th scope="col">First byte</th><th scope="col">Layout shift</th><th scope="col">Failed visits</th></tr></thead><tbody>'+pageRows+'</tbody></table></div>':'';
   const thresholdList=j.evidence?.thresholds||[...(j.verdict?.checks||[])].sort((a,b)=>
     (a.passed===false?0:a.passed==null?1:2)-(b.passed===false?0:b.passed==null?1:2));
-  const rules=thresholdList.map(c=>'<tr><td>'+esc((METRIC_LABELS[c.metric]||c.metric)+(c.page?' · '+c.page:''))+'</td><td>'+esc(c.target==null?'':c.op+' '+formatThreshold(c.metric,c.target))+'</td><td>'+esc(formatThreshold(c.metric,c.actual))+'</td><td>'+(c.passed===true?'Pass':c.passed===false?'Fail':'Inconclusive')+'</td></tr>').join('');
+  const rules=thresholdList.map(c=>'<tr><td>'+esc((METRIC_LABELS[c.metric]||c.metric)+(c.page?' · '+c.page:'')+(String(c.metric).startsWith('ws_')&&c.step?' · '+c.step:''))+'</td><td>'+esc(c.target==null?'':c.op+' '+formatThreshold(c.metric,c.target))+'</td><td>'+esc(formatThreshold(c.metric,c.actual))+'</td><td>'+(c.passed===true?'Pass':c.passed===false?'Fail':'Inconclusive')+'</td></tr>').join('');
   const measurements=[
     [lat.samples,'latency samples'], [snap.iterations,'completed iterations'], [x.script_edited?null:x.planned_iterations,'planned iterations'],
     [snap.iterations_per_second,'achieved iterations/s'], [snap.dropped_iterations,'dropped iterations'],
@@ -5827,7 +5836,7 @@ function renderReportDetails(j){
     <div class="table-scroll"><table>
       <thead><tr><th scope="col">Endpoint</th><th scope="col">Requests</th><th scope="col">HTTP failures</th><th scope="col">Failed response checks</th><th scope="col">HTTP status counts</th><th scope="col">p95</th></tr></thead>
       <tbody>${endpointRows}</tbody>
-    </table></div>`:''}${pageTable}${journeyTable}${timing}`;
+    </table></div>`:''}${wsTable}${pageTable}${journeyTable}${timing}`;
   const selector=document.getElementById('reportEndpointMetric');
   if(selector){
     const ranking=document.getElementById('reportEndpointRanking');

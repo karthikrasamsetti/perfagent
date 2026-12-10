@@ -20,7 +20,8 @@ What comes next, in order. The [feature tracker](feature-tracker.md) is the sing
 | P1 | Secret store, project environments and signed requests (R2, SCR-1) | Designed in [secret-store-plan.md](../development/secret-store-plan.md); waiting on the owner's answers to its seven questions. |
 | Done (v1) | Browser tests and page speed (R3) | Up to five pages per test opened in Chrome (k6 browser) beside the API load: largest and first paint, first byte, layout shift and failed visits, with page pass rules and a Page speed report section. Local runs only; other sites are blocked. Next: clicks and multi-step browser journeys, sign-in, INP (10 December 2026). |
 | P1 | AI evaluations | Explicit checks, ambiguous rates, missing metrics and unsupported diagnoses have local regression coverage. A live OpenAI rerun scored 88.1% across 11 synthetic cases. Improve response capture when the source field is uncertain or the producer and consumer are split across journeys. |
-| P2 | Broader coverage | Browser and hybrid workloads, distributed runners, live JMeter and Gatling, gRPC and WebSocket evaluation, external notifications and issue-tracker delivery. |
+| Done (v1) | WebSocket steps (ENG-3, part 1) | WebSocket sessions as journey steps with their own rules and report table (10 December 2026). Next: gRPC, then capturing values from messages and HAR WebSocket import. |
+| P2 | Broader coverage | Distributed runners, live JMeter and Gatling, gRPC, external notifications and issue-tracker delivery. |
 
 ## Waiting on others
 

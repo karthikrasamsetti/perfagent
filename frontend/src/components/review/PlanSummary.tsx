@@ -150,7 +150,7 @@ export function PlanSummary() {
           <h3><Icon name="runs" /> What we send</h3>
           {plan.scenarios.map((journey, index) => <div key={index} className="plan-summary-journey">
             <p className="hint">{journey.name}{plan.scenarios.length > 1 ? ` · ${Math.round(100 * (journey.weight ?? 0) / totalWeight)}% of traffic` : ''}</p>
-            <ol>{journey.steps.map((step, i) => <li key={i}><code>{step.method}</code> {step.path}
+            <ol>{journey.steps.map((step, i) => <li key={i}><code>{step.kind === 'websocket' ? 'WS' : step.method}</code> {step.path}
               <span className="hint">{[step.assertions?.length ? `${step.assertions.length} check${step.assertions.length === 1 ? '' : 's'}` : 'no checks',
                 ...(step.extract ?? []).map(e => 'saves ' + e.var + (e.inferred ? ' (guess)' : ''))].join(' · ')}</span></li>)}</ol>
           </div>)}

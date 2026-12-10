@@ -20,6 +20,13 @@ export type PlanStep = {
   run_once?: boolean, once_per_user?: boolean, body_format?: BodyFormat, raw_body?: string, content_type?: string, files?: FilePart[],
   assertions?: Assertion[], extract?: Capture[], graphql_query?: string,
   wait_until?: WaitUntil, repeat?: number, tags?: string[],
+  kind?: 'http' | 'websocket', ws?: WsSettings,
+}
+/** A WebSocket session step: messages sent after connecting, the reply waited for, how long it stays open. */
+export type WsSettings = {
+  messages?: { text: string }[], send_interval_ms?: number,
+  expect?: { kind: 'contains' | 'json_field', path?: string, value: string },
+  reply_timeout_seconds?: number, hold_seconds?: number,
 }
 export type Journey = {
   name?: string, weight?: number, target_request_rate?: number, steps: PlanStep[],
@@ -302,4 +309,18 @@ export function provenance(source: string | null | undefined, previous: unknown,
   const key = JSON.stringify(previous) === JSON.stringify(current) ? source : 'edited'
   return ({ user: 'From you', suggested: 'Suggested by PerfAgent', profile: 'Load shape uses profile defaults',
     traffic: 'From an aggregate traffic sample', explored: 'Worked when PerfAgent tried it', edited: 'Edited in Review' } as Record<string, string>)[key] || ''
+}
+
+/** Turn a request into a WebSocket session, or back. Only a path, headers and tags carry over. */
+export function setStepKind(step: PlanStep, kind: 'http' | 'websocket') {
+  if (kind === 'websocket') {
+    for (const key of ['body', 'raw_body', 'content_type', 'files', 'graphql_query', 'assertions', 'extract', 'wait_until',
+      'run_once', 'once_per_user', 'repeat', 'query_params', 'body_format'] as const) delete step[key]
+    step.method = 'GET'
+    step.kind = 'websocket'
+    step.ws = { messages: [] }
+  } else {
+    delete step.kind
+    delete step.ws
+  }
 }

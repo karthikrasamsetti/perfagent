@@ -593,3 +593,10 @@
 .page-field input[type="number"] { font-variant-numeric: tabular-nums; }
 .page-users select { width: auto; }
 .report-page-speed td:not(:first-child) { font-variant-numeric: tabular-nums; }
+.report-websocket td:not(:first-child) { font-variant-numeric: tabular-nums; }
+
+/* Review: WebSocket step */
+.review-ws-expect { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; align-items: end; margin: 12px 0; }
+.review-ws-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 12px 0; padding: 12px 16px 16px; border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-card); background: var(--pa-surface-2); }
+.review-ws-limits legend { padding: 0 4px; font-weight: 600; font-size: 13.5px; }
+.review-ws-limits input { font-variant-numeric: tabular-nums; }
