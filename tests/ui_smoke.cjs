@@ -1411,13 +1411,13 @@ async function main(){
  await evaluate(`document.getElementById('reportReleasePolicy').open=true;
    const releaseForm=document.getElementById('releasePolicyForm');
    releaseForm.elements.max_p95_regression_percent.value='15';
-   const requestLimit=releaseForm.querySelector('input[data-request="GET /products"]');if(requestLimit)requestLimit.value='5';
+   const requestLimit=releaseForm.querySelector('input[data-request="Search"]');if(requestLimit)requestLimit.value='5';
    releaseForm.querySelector('button').focus();releaseForm.requestSubmit();`);
  await pause(150);
  await check('Saving budgets refreshes the decision and restores focus',
    "document.getElementById('releasePolicyStatus').textContent.includes('Baseline approved')&&document.getElementById('reportReleaseDecision').textContent.includes('Needs evidence')&&document.activeElement===document.querySelector('#releasePolicyForm button')");
  checks.push({name:'Budget uses the selected saved report and numeric input',result:savedReleasePolicy?.budgets.max_p95_regression_percent===15});
- checks.push({name:'Budget per request is saved by request name',result:savedReleasePolicy?.budgets.request_p95_regression_percent?.['GET /products']===5});
+ checks.push({name:'Budget per request is saved by request name',result:savedReleasePolicy?.budgets.request_p95_regression_percent?.Search===5});
  await check('Report summary uses the release explanation and formats measured latency', `(()=>{
    const fixture=${JSON.stringify(report)};
    fixture.saved_result_id=reportContext.savedId;
