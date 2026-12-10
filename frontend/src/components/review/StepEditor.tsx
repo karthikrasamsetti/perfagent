@@ -55,6 +55,31 @@ export function StepEditor({ state, si, sti, insight }: Props) {
   const socket = step.kind === 'websocket'
   const call = step.kind === 'grpc'
 
+  // A WebSocket or gRPC reply has no headers or cookies: save a JSON field or a text pattern.
+  const reply = socket || call
+  const waitsForReply = !socket || Boolean(step.ws?.expect)
+  const saves = <div className="review-step-part">
+      <h5 id="reviewStepSaves">Values saved for later steps</h5>
+      {insight && insight.captures.length > 0 && <ul className="plan-chips" aria-label="Saved values">
+        {insight.captures.map(capture => <li key={capture.name} className="plan-chip" data-kind="saves">{captureChip(capture)}</li>)}
+      </ul>}
+      {!(step.extract || []).length && <p className="hint">{socket
+        ? <>Save a value from the reply this step waits for, to use it in a later step as <code>{'${name}'}</code>.</>
+        : call
+          ? <>Save a value from this call's reply, to use it in a later step as <code>{'${name}'}</code>.</>
+          : <>Save a value from this response (an ID or a token) to use it in a later step as <code>{'${name}'}</code>.</>}</p>}
+      {!waitsForReply && <p className="hint">Set the reply to wait for above first: PerfAgent reads saved values from that message.</p>}
+      {(step.extract || []).map((capture, index) => <CaptureRow key={index} capture={capture} reply={reply}
+        onChange={mutate => editStep(current => mutate(current.extract![index]))}
+        onRemove={() => editStep(current => { current.extract!.splice(index, 1) })} />)}
+      <button type="button" className="btn ghost sm" disabled={!waitsForReply} onClick={() => editStep(current => {
+        const taken = new Set((current.extract || []).map(item => item.var))
+        let name = 'value', n = 1
+        while (taken.has(name)) name = 'value' + ++n
+        current.extract = [...(current.extract || []), { var: name, source: 'json', path: '' }]
+      })}>{reply ? '+ Save a value from the reply' : '+ Save a value from this response'}</button>
+    </div>
+
   return <section className="review-step-editor" aria-labelledby="reviewStepEditorTitle" data-status={status}>
     <header className="review-step-editor-head">
       <div>
@@ -123,7 +148,10 @@ export function StepEditor({ state, si, sti, insight }: Props) {
       </ul>
     </div>}
 
-    {socket ? <StepWebSocket plan={plan} step={step} si={si} sti={sti} /> : call ? <StepGrpc plan={plan} step={step} si={si} sti={sti} /> : <>
+    {reply ? <>
+      {socket ? <StepWebSocket plan={plan} step={step} si={si} sti={sti} /> : <StepGrpc plan={plan} step={step} si={si} sti={sti} />}
+      {saves}
+    </> : <>
     <div className="review-step-part">
       <h5 id="reviewStepSends">What it sends</h5>
       <details><summary>Request execution options</summary>
@@ -215,22 +243,7 @@ export function StepEditor({ state, si, sti, insight }: Props) {
       {origin.checks && <small className="review-source">Checks · {origin.checks}</small>}
     </div>
 
-    <div className="review-step-part">
-      <h5 id="reviewStepSaves">Values saved for later steps</h5>
-      {insight && insight.captures.length > 0 && <ul className="plan-chips" aria-label="Saved values">
-        {insight.captures.map(capture => <li key={capture.name} className="plan-chip" data-kind="saves">{captureChip(capture)}</li>)}
-      </ul>}
-      {!(step.extract || []).length && <p className="hint">Save a value from this response (an ID or a token) to use it in a later step as <code>{'${name}'}</code>.</p>}
-      {(step.extract || []).map((capture, index) => <CaptureRow key={index} capture={capture}
-        onChange={mutate => editStep(current => mutate(current.extract![index]))}
-        onRemove={() => editStep(current => { current.extract!.splice(index, 1) })} />)}
-      <button type="button" className="btn ghost sm" onClick={() => editStep(current => {
-        const taken = new Set((current.extract || []).map(item => item.var))
-        let name = 'value', n = 1
-        while (taken.has(name)) name = 'value' + ++n
-        current.extract = [...(current.extract || []), { var: name, source: 'json', path: '' }]
-      })}>+ Save a value from this response</button>
-    </div>
+    {saves}
 
     <details className="review-step-part review-graphql" open={Boolean(step.graphql_query) || undefined}>
       <summary>GraphQL</summary>
@@ -335,7 +348,8 @@ function CheckRow({ check, onChange, onRemove }: { check: Assertion, onChange: (
   </div>
 }
 
-function CaptureRow({ capture, onChange: change, onRemove }: { capture: Capture, onChange: (mutate: (capture: Capture) => void) => void, onRemove: () => void }) {
+function CaptureRow({ capture, reply = false, onChange: change, onRemove }: { capture: Capture, reply?: boolean, onChange: (mutate: (capture: Capture) => void) => void, onRemove: () => void }) {
+  const sources = reply ? CAPTURE_SOURCES.filter(([value]) => value === 'json' || value === 'regex') : CAPTURE_SOURCES
   const source = CAPTURE_SOURCES.find(item => item[0] === (capture.source || 'json')) || CAPTURE_SOURCES[0]
   // Any edit by the tester confirms a capture PerfAgent guessed from names.
   const onChange = (mutate: (capture: Capture) => void) => change(current => { mutate(current); delete current.inferred })
@@ -350,7 +364,7 @@ function CaptureRow({ capture, onChange: change, onRemove }: { capture: Capture,
       current.source = event.target.value
       if (current.source !== 'json') { delete current.pick; delete current.item_field }
     })}>
-      {CAPTURE_SOURCES.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+      {sources.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
     </select>
     {(capture.source || 'json') === 'json' && <select aria-label="Which value" value={capture.pick || 'value'}
       onChange={event => onChange(current => {
@@ -360,7 +374,7 @@ function CaptureRow({ capture, onChange: change, onRemove }: { capture: Capture,
       <option value="value">the field</option>
       <option value="random">a random item from the list</option>
     </select>}
-    <input aria-label={capture.pick === 'random' ? 'List in the response' : 'Field, header, cookie or pattern'}
+    <input aria-label={capture.pick === 'random' ? 'List in the response' : reply ? 'Field or pattern' : 'Field, header, cookie or pattern'}
       placeholder={capture.pick === 'random' ? 'e.g. items (empty: the whole response)' : source[2]} value={capture.path || ''}
       onChange={event => onChange(current => { current.path = event.target.value })} />
     {capture.pick === 'random' && <input aria-label="Field of the item" placeholder="field of the item, e.g. id" value={capture.item_field || ''}

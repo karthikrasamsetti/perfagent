@@ -538,6 +538,7 @@ def websocket_step_js(step, cap, dynamic, has_headers, has_data, indent: str = "
             f"{json.dumps(e.value)})) {{",
             f"{i}        wsMatched = true;",
             f"{i}        wsReplyTime.add(Date.now() - sentAt, wsTags);",
+            *reply_capture_js(step, "perfagentReply(undefined, data)", i + "        "),
             f"{i}        socket.setTimeout(function () {{ socket.close(); }}, wsHold);",
             f"{i}      }}",
             f"{i}    }});",
@@ -584,6 +585,41 @@ function perfagentGrpcMatch(message, path, value) {
   }
   return found !== null && found !== undefined && String(found) === value;
 }"""
+
+
+# A WebSocket or gRPC reply wrapped like an HTTP response, so the usual capture code
+# (res.json(path), res.body) can read it.
+REPLY_DECLS = """function perfagentReply(message, text) {
+  return {
+    body: text === undefined ? JSON.stringify(message) : String(text),
+    json(path) {
+      let node = message;
+      if (text !== undefined) {
+        try { node = JSON.parse(text); } catch (e) { return undefined; }
+      }
+      for (const part of path ? String(path).split('.') : []) {
+        if (node === null || node === undefined) return undefined;
+        node = node[part];
+      }
+      return node;
+    },
+  };
+}"""
+
+
+def reply_capture_js(step, reply: str, indent: str) -> list[str]:
+    """Save a WebSocket or gRPC step's captures from `reply` (an expression), like an HTTP step's."""
+    if not step.extract:
+        return []
+    lines = [f"{indent}{{", f"{indent}  const res = {reply};", extract_code(step, indent=indent + "  ")]
+    for capture in step.extract:
+        label = json.dumps(f"{step.name} captured {capture.var}")
+        lines.append(
+            f"{indent}  if (__ENV.PERFAGENT_VERIFY === '1') check(vars.{capture.var}, "
+            f"{{ {label}: (v) => v !== undefined && v !== null && v !== '' }});"
+        )
+    lines.append(f"{indent}}}")
+    return lines
 
 
 def grpc_status_js(status: str) -> str:
@@ -649,6 +685,7 @@ def grpc_step_js(step, index: int, cap, has_data, indent: str = "    ") -> str:
         f"{i}  errorRate.add(!grpcOk, grpcTags);",
         f"{i}  if (!grpcOk) console.error(`[FAIL][VU ${{__VU}}] gRPC {_js_template_safe(step.name)} "
         "status ${grpcRes ? grpcRes.status : 'none'} ${grpcError}`);",
+        *reply_capture_js(step, "perfagentReply(grpcRes ? grpcRes.message : undefined)", i + "  "),
         f"{i}}}",
     ]
     return "\n".join(lines)
@@ -1110,6 +1147,8 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     if grpc_steps(model):
         decl_parts.append(GRPC_DECLS)
         decl_parts.append(grpc_client_decls(model))
+    if any(step.extract for step in websocket_steps(model) + grpc_steps(model)):
+        decl_parts.append(REPLY_DECLS)
     header_decls = ("\n".join(decl_parts) + "\n") if decl_parts else ""
     pages = browser_pages(model, {meta["key"] for meta in scenarios_meta})
     if pages:
