@@ -284,7 +284,7 @@ def test_exported_workflow_declares_a_commit_input(tmp_path):
     )
     exported = (tmp_path / ".github/workflows/perf-demo.yml").read_text()
     assert "ref: ${{ inputs.commit || github.ref }}" in exported
-    assert '"commit": subprocess.check_output(["git", "rev-parse", "HEAD"]' in exported
+    assert 'or subprocess.check_output(["git", "rev-parse", "HEAD"]' in exported  # GitHub sets no CI_COMMIT_SHA
     assert declares_commit_input(_contents(exported))
     legacy = exported.replace("      commit:\n", "      unrelated:\n")
     assert not declares_commit_input(_contents(legacy))

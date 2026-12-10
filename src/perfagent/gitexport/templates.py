@@ -73,8 +73,7 @@ def _indent(text: str, spaces: int) -> str:
 
 # Writes results/<test>-workload.json: a hash of every input that shapes the load, so PerfAgent
 # can tell whether two runs used the same workload.
-WORKLOAD_SCRIPT = """\
-python3 - <<'PYCODE'
+WORKLOAD_PY = """\
 import hashlib, json, os, re, subprocess
 from pathlib import Path
 
@@ -95,25 +94,29 @@ digest = hashlib.sha256()
 for path in sorted(inputs):
     digest.update(str(path).encode() + bytes(1))
     digest.update(hashlib.sha256(path.read_bytes()).digest())
-digest.update(subprocess.check_output(["k6", "version"]))
+version_file = Path("results/k6-version.txt")  # written by jobs whose image has k6 but no Python
+digest.update(version_file.read_bytes() if version_file.is_file() else subprocess.check_output(["k6", "version"]))
 summary.with_name(f"{test}-workload.json").write_text(json.dumps({
     "version": digest.hexdigest(), "test": test, "environment": environment,
-    "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+    "commit": os.environ.get("CI_COMMIT_SHA")
+    or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
     "tier": os.environ.get("PERF_TIER", "load"),
 }))
-PYCODE
 """
+WORKLOAD_SCRIPT = "python3 - <<'PYCODE'\n" + WORKLOAD_PY + "PYCODE\n"
 
 
 # Sends the k6 summary to a PerfAgent result publisher and exits with its release decision.
 # Plain Python 3 standard library, so it runs on any runner without installing anything.
-RELEASE_GATE_SCRIPT = """\
-python3 - <<'PYCODE'
+RELEASE_GATE_PY = """\
 import json, os, sys, urllib.error, urllib.request, uuid
 from pathlib import Path
 
 strict = os.environ.get("PERFAGENT_GATE_STRICT", "").strip().lower() == "true"
-test = os.environ["TEST"]
+test = os.environ.get("TEST", "all")
+if test == "all":
+    print("PerfAgent release gate: runs for a single test, not 'all'.")
+    sys.exit(0)
 summary = Path("results") / f"{test}-summary.json"
 token = os.environ.get("PERFAGENT_RESULTS_TOKEN", "")
 if not token:
@@ -163,8 +166,8 @@ if os.environ.get("GITHUB_STEP_SUMMARY"):
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as step_summary:
         step_summary.write("\\n".join(lines) + "\\n")
 sys.exit(1 if label == "Blocked" or (strict and label != "Ready") else 0)
-PYCODE
 """
+RELEASE_GATE_SCRIPT = "python3 - <<'PYCODE'\n" + RELEASE_GATE_PY + "PYCODE\n"
 
 
 def github(ctx: dict) -> str:
@@ -380,6 +383,24 @@ pipeline {
   post {
     always {
       archiveArtifacts artifacts: '@@FW@@/results/*.json', allowEmptyArchive: true
+      // Optional release gate: set the job's environment variable PERFAGENT_RESULTS_URL to a PerfAgent
+      // result publisher URL and add a "Secret text" credential PERFAGENT_RESULTS_TOKEN with its token.
+      // The build fails when the release is Blocked (PERFAGENT_GATE_STRICT=true: when not Ready).
+      script {
+        if (env.PERFAGENT_RESULTS_URL?.trim()) {
+          if (isUnix()) {
+            dir('@@FW@@') {
+              withCredentials([string(credentialsId: 'PERFAGENT_RESULTS_TOKEN', variable: 'PERFAGENT_RESULTS_TOKEN')]) {
+                withEnv(["PATH+K6=${env.WORKSPACE}/@@K6_BIN@@", "CI_RELEASE=${env.GIT_COMMIT ?: env.BUILD_TAG}", "CI_RUN_URL=${env.BUILD_URL ?: ''}"]) {
+                  sh 'python3 scripts/workload_identity.py && python3 scripts/release_gate.py'
+                }
+              }
+            }
+          } else {
+            echo 'PerfAgent release gate: runs on Linux and macOS agents, which have python3.'
+          }
+        }
+      }
     }
   }
 }
@@ -388,6 +409,7 @@ pipeline {
         body.replace("@@UNIX_INSTALL@@", _indent(unix_install, 12))
         .replace("@@WIN_INSTALL@@", _indent(win_install, 12))
         .replace("@@RUN@@", _indent(run_block, 10))
+        .replace("@@K6_BIN@@", k6_dir)
     )
     return _sub(out, fw=ctx["fw"])
 
@@ -523,12 +545,33 @@ perf-@@FW@@:
     - when: manual
   script:
     - cd @@FW@@
+    - mkdir -p results && k6 version > results/k6-version.txt
+    - printf '%s' "$TEST" > results/run-test.txt && printf '%s' "$PERF_ENV" > results/run-env.txt && printf '%s' "$PERF_TIER" > results/run-tier.txt
     - sh scripts/validate-tests.sh "$TEST" "$PERF_ENV" "$PERF_TIER"
     - sh scripts/run-tests.sh "$TEST" "$PERF_ENV" "$PERF_TIER"
   artifacts:
     when: always
     paths:
       - @@FW@@/results/
+
+# Optional release gate: set the CI/CD variables PERFAGENT_RESULTS_URL (a PerfAgent result publisher
+# URL) and PERFAGENT_RESULTS_TOKEN (masked, its token). Fails when the release is Blocked
+# (PERFAGENT_GATE_STRICT=true: when not Ready). Runs after the job above, for a single test.
+perf-@@FW@@-release-gate:
+  stage: test
+  image: python:3.12-slim
+  needs:
+    - job: perf-@@FW@@
+      artifacts: true
+  rules:
+    - if: $PERFAGENT_RESULTS_URL
+      when: always
+  script:
+    - cd @@FW@@
+    - export TEST="$(cat results/run-test.txt)" PERF_ENV="$(cat results/run-env.txt)" PERF_TIER="$(cat results/run-tier.txt)"
+    - export CI_RELEASE="$CI_COMMIT_SHA" CI_RUN_URL="$CI_JOB_URL"
+    - python3 scripts/workload_identity.py
+    - python3 scripts/release_gate.py
 """
     return _sub(body, fw=ctx["fw"], note=note, k6_num=ctx["k6_version"].lstrip("v"))
 
