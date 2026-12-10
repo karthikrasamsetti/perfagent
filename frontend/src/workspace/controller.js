@@ -384,8 +384,7 @@ function convRenderDraft(v){
   } else { h+='<div class="drow" style="border:0"><span class="dv todo">needed</span></div>'; }
   if(d.thresholds?.length){
     h+='<div class="dsec">Pass rules</div>'+d.thresholds.map(rule=>{
-      const value=rule.metric==='error_rate'?Number((rule.value*100).toPrecision(15))+'%':rule.value+' ms';
-      return '<div class="drow">'+esc(rule.metric+' '+rule.op+' '+value)+'</div>';
+      return '<div class="drow">'+esc(rule.metric+' '+rule.op+' '+ruleValueText(rule.metric,rule.value))+'</div>';
     }).join('');
   }
   const open=(v.questions||[]);
@@ -1342,8 +1341,8 @@ function renderSummary(){
     '</span><strong>'+esc(stage.target_users)+' VUs · '+esc(stage.duration_seconds)+' s</strong></li>').join('');
   const rules=(planModel.thresholds||[]).map(rule=>{
     const labels=METRIC_LABELS;
-    const value=rule.metric==='error_rate'?Number((rule.value*100).toPrecision(15))+'%':rule.value+' ms';
-    return '<li><span>'+esc(labels[rule.metric]||rule.metric)+'</span><strong>'+esc(rule.op+' '+value)+'</strong></li>';
+    const scope=rule.page?' · '+rule.page:rule.step?' · '+rule.step:rule.journey?' · '+rule.journey:rule.tag?' · tagged '+rule.tag:'';
+    return '<li><span>'+esc((labels[rule.metric]||rule.metric)+scope)+'</span><strong>'+esc(rule.op+' '+ruleValueText(rule.metric,rule.value))+'</strong></li>';
   }).join('');
   const question=intentQuestion(planModel.test_intent);
   summary.innerHTML='<h3>What will run</h3>'+(question?'<p class="review-intent"><strong>Question this test answers:</strong> '+esc(question)+'</p>':'')+'<p>'+esc(requestCount)+' '+(requestCount===1?'request':'requests')+' across '+
@@ -3500,6 +3499,12 @@ const SD_COLS=[
   ['requests','Requests'],['error_rate','Errors'],['p95_ms','p95'],['p99_ms','p99'],
   ['avg_ms','Avg'],['rps','RPS'],['environment','Environment'],['release_label','Release'],['mode','Mode'],
 ];
+// A pass rule's limit as people read it: rates as percentages, timings in ms, scores (CLS) bare.
+const RATE_METRICS=['error_rate','checks_rate','page_error_rate','ws_session_error_rate','grpc_error_rate'];
+function ruleValueText(metric,value){
+  if(RATE_METRICS.includes(metric))return Number((value*100).toPrecision(15))+'%';
+  return String(metric).endsWith('_ms')?value+' ms':String(value);
+}
 function msLabel(v){const n=+v;return (n<10?n.toFixed(1):Math.round(n).toLocaleString())+' ms';}
 function sdFmt(k,v){
   if(v===null||v===undefined) return '';
@@ -5774,7 +5779,7 @@ function renderReportDetails(j){
   const endpoints=[...(snap.per_endpoint||[])].sort((a,b)=>(b.p95_ms||0)-(a.p95_ms||0));
   const formatThreshold=(metric,value)=>{
     if(value==null) return 'Unavailable';
-    if(['error_rate','checks_rate','page_error_rate','ws_session_error_rate'].includes(metric)) return Number((value*100).toPrecision(15))+'%';
+    if(RATE_METRICS.includes(metric)) return Number((value*100).toPrecision(15))+'%';
     if(metric.endsWith('_ms')) return Number(value.toPrecision(8))+' ms';
     return value;
   };

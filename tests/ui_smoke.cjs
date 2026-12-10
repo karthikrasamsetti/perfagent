@@ -865,13 +865,13 @@ async function main(){
    const thresholds=planModel.thresholds, browser=planModel.browser;
    try{
      planModel.thresholds=[...(thresholds||[])];delete planModel.browser;renderPlanForm();
-     const before=document.querySelectorAll('#thresholds > div').length;
+     const before=document.querySelectorAll('#thresholds > div:not(.note)').length;
      const empty=document.getElementById('reviewPagesOverview').textContent.startsWith('No pages');
      [...document.querySelectorAll('#pagesPanel button')].find(b=>b.textContent==='+ Add page').click();
      const row=document.querySelector('#pagesPanel .page-row');
      const rules=planModel.thresholds.filter(t=>t.page==='Home page').map(t=>t.metric).sort().join();
      return empty&&row&&row.querySelector('legend').textContent==='Home page'&&planModel.browser.pages[0].path==='/'
-       &&rules==='lcp_p75_ms,page_error_rate'&&document.querySelectorAll('#thresholds > div').length===before
+       &&rules==='lcp_p75_ms,page_error_rate'&&document.querySelectorAll('#thresholds > div:not(.note)').length===before
        &&document.getElementById('reviewPagesOverview').textContent.includes('1 page opened in Chrome');
    }finally{planModel.thresholds=thresholds;if(browser)planModel.browser=browser;else delete planModel.browser;renderPlanForm();}
  })()`);

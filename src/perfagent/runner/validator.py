@@ -134,7 +134,9 @@ import { check, group } from 'k6';
 import * as source from './loadtest.js';
 
 const { scenarios, stages, duration, iterations, vus, thresholds, ...settings } = source.options || {};
-const journeys = Object.entries(scenarios || { default: { exec: 'default' } });
+// Page speed scenarios run only in Chrome during a load test; Verify checks the API journeys.
+const journeys = Object.entries(scenarios || { default: { exec: 'default' } })
+  .filter(([, scenario]) => !(scenario.options && scenario.options.browser));
 if (journeys.length < 1 || journeys.length > 20) {
   throw new Error('Verification supports 1 to 20 journeys.');
 }

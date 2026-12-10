@@ -120,10 +120,11 @@ export function ApprovalSummary() {
     </div>
     <div className="table-scroll"><table className="must-pass"><thead><tr><th>Applies to</th><th>Measure</th><th>Pass rule</th><th>Proves</th></tr></thead>
       <tbody>{rules.map((rule, index) => {
-        const percent = ['error_rate', 'checks_rate', 'page_error_rate'].includes(rule.metric)
+        const percent = ['error_rate', 'checks_rate', 'page_error_rate', 'ws_session_error_rate', 'grpc_error_rate'].includes(rule.metric)
+        const stepKind = rule.metric.startsWith('ws_') ? 'WebSocket step · ' : rule.metric.startsWith('grpc_') ? 'gRPC step · ' : 'Request · '
         const unit = percent ? '%' : rule.metric.endsWith('_ms') ? ' ms' : ''
         const what = proves(rule.ref ?? '')
-        return <tr key={rule.id + index} data-requirement={rule.id}><td>{rule.step ? 'Request · ' + rule.step : rule.journey ? 'Journey · ' + rule.journey : rule.tag ? 'Requests tagged · ' + rule.tag : rule.page ? 'Page · ' + rule.page : 'Whole test'}</td>
+        return <tr key={rule.id + index} data-requirement={rule.id}><td>{rule.step ? stepKind + rule.step : rule.journey ? 'Journey · ' + rule.journey : rule.tag ? 'Requests tagged · ' + rule.tag : rule.page ? 'Page · ' + rule.page : 'Whole test'}</td>
           <td>{rule.metric.replace(/_ms$/, '').replaceAll('_', ' ')}</td>
           <td>{rule.op} {Number(((rule.target ?? 0) * (percent ? 100 : 1)).toPrecision(8))}{unit}</td>
           <td className={what.length ? '' : 'muted'}>{what.length ? what.join('; ') : 'No requirement yet'}</td></tr>
