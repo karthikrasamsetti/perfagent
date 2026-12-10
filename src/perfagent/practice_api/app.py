@@ -28,7 +28,18 @@ from typing import Literal
 from urllib.parse import unquote
 from xml.sax.saxutils import escape as xml_escape
 
-from fastapi import FastAPI, Form, Header, HTTPException, Query, Request, Response, UploadFile
+from fastapi import (
+    FastAPI,
+    Form,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -540,6 +551,59 @@ async def stats() -> dict:
         "peak_in_flight": STATE.peak_in_flight,
         "capacity": STATE.settings.capacity,
     }
+
+
+# ---------------------------------------------------------------- live prices (WebSocket practice)
+_WS_LIMIT = 500  # open sessions at most
+_WS_MAX_SECONDS = 120
+_WS_MAX_MESSAGE = 65_536
+_ws_open = 0
+
+
+@app.websocket("/ws/prices")
+async def ws_prices(socket: WebSocket) -> None:
+    """Live prices: {"type":"subscribe","symbol":"AAA"} gets {"type":"subscribed",...}; anything else
+    is echoed. A tick for the subscribed symbol arrives every 500 ms. Sessions end after 120 s."""
+    global _ws_open
+    if _ws_open >= _WS_LIMIT:
+        await socket.close(code=1013)
+        return
+    await socket.accept()
+    _ws_open += 1
+    symbol = ["AAA"]
+    rng = random.Random()
+
+    async def ticks() -> None:
+        while True:
+            await asyncio.sleep(0.5)
+            await socket.send_json({"type": "tick", "symbol": symbol[0], "price": round(rng.uniform(90, 110), 2)})
+
+    ticker = asyncio.create_task(ticks())
+    started = time.monotonic()
+    try:
+        while (left := _WS_MAX_SECONDS - (time.monotonic() - started)) > 0:
+            try:
+                text = await asyncio.wait_for(socket.receive_text(), timeout=left)
+            except TimeoutError:
+                break
+            if len(text) > _WS_MAX_MESSAGE:
+                await socket.close(code=1009)
+                return
+            try:
+                message = json.loads(text)
+            except ValueError:
+                message = None
+            if isinstance(message, dict) and message.get("type") == "subscribe":
+                symbol[0] = str(message.get("symbol") or "AAA")[:12]
+                await socket.send_json({"type": "subscribed", "symbol": symbol[0]})
+            else:
+                await socket.send_text(text)
+        await socket.close()
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        ticker.cancel()
+        _ws_open -= 1
 
 
 @app.post("/practice/reset", tags=["Practice helpers"])

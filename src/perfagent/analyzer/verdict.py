@@ -16,7 +16,7 @@ import re
 from decimal import Decimal
 
 from perfagent.analyzer.k6_summary import metric_values, threshold_result
-from perfagent.contracts.load_model import PAGE_METRICS, LoadModel, page_key
+from perfagent.contracts.load_model import PAGE_METRICS, WS_METRICS, LoadModel, page_key
 
 # The metrics the verdict knows how to read from a snapshot.
 _KNOWN_METRICS = {
@@ -30,7 +30,16 @@ _KNOWN_METRICS = {
     "error_rate",
     "checks_rate",
     *PAGE_METRICS,
+    *WS_METRICS,
 }
+# k6 WebSocket metric + aggregation -> rule name.
+_WS_RULES = {
+    ("ws_connecting", "p(95)"): "ws_connect_p95_ms",
+    ("ws_connecting", "p(99)"): "ws_connect_p99_ms",
+    ("ws_reply_time", "p(95)"): "ws_reply_p95_ms",
+    ("ws_session_failed", "rate"): "ws_session_error_rate",
+}
+_WS_BASES = {"ws_connecting", "ws_reply_time", "ws_session_failed", "ws_session_duration"}
 # k6 browser metric -> page rule name prefix (the aggregation adds _p75 or _p95).
 _PAGE_BASES = {
     "browser_web_vital_lcp": "lcp",
@@ -104,6 +113,22 @@ def _page_value(snapshot: dict, page: str, metric: str) -> float | None:
     return entry.get(metric)
 
 
+def _ws_value(snapshot: dict, step: str, metric: str) -> float | None:
+    """A WebSocket value for one step, or over every WebSocket session when step is empty."""
+    rows = snapshot.get("per_websocket") or []
+    if step:
+        rows = [row for row in rows if row.get("step") == step]
+    if not rows:
+        return None
+    if metric == "ws_session_error_rate":
+        sessions = sum(row.get("sessions") or 0 for row in rows)
+        return sum(row.get("failed") or 0 for row in rows) / sessions if sessions else None
+    key = {"ws_connect_p95_ms": "connect_p95_ms", "ws_connect_p99_ms": "connect_p99_ms"}.get(metric, "reply_p95_ms")
+    values = [row.get(key) for row in rows if row.get(key) is not None]
+    # Across several steps the snapshot has no combined percentile; use the worst step.
+    return max(values) if values else None
+
+
 def _scope(th) -> dict:
     scope = {}
     if getattr(th, "page", ""):
@@ -146,6 +171,8 @@ def evaluate(model: LoadModel, snapshot: dict) -> dict:
         scope = _scope(th)
         if not known:
             actual = None
+        elif th.metric in WS_METRICS:
+            actual = _ws_value(snapshot, th.step, th.metric)
         elif th.step:
             actual = _step_value(snapshot, th.step, th.metric)
         elif th.journey:
@@ -264,6 +291,8 @@ def evaluate_k6_summary(metrics: dict, page_names: dict[str, str] | None = None)
                 label = _PAGE_BASES[base] + suffix + ("" if base == "browser_web_vital_cls" else "_ms")
             elif scope and "page" in scope and base == "page_visit_failed" and aggregation == "rate":
                 label = "page_error_rate"
+            elif (base, aggregation) in _WS_RULES and scope is not None and "page" not in scope:
+                label = _WS_RULES[(base, aggregation)]
             elif aggregation == "count" and base in {"http_reqs", "dropped_iterations", "steady_http_requests"}:
                 label = {
                     "steady_http_requests": "Steady-state requests",
@@ -317,9 +346,17 @@ def _split_submetric(metric: str) -> tuple[str, dict | None]:
         return base, None
     if (tag == "pa_page") != (base in _PAGE_BASES or base == "page_visit_failed"):
         return base, None
+    if base in _WS_BASES and tag != "name":
+        return base, None
     return base, {_SCOPE_TAGS[tag]: value}
 
 
+_WS_LABELS = {
+    "ws_connect_p95_ms": "WebSocket connect p95",
+    "ws_connect_p99_ms": "WebSocket connect p99",
+    "ws_reply_p95_ms": "WebSocket reply p95",
+    "ws_session_error_rate": "Failed WebSocket sessions",
+}
 _PAGE_LABELS = {
     "lcp_p75_ms": "LCP p75",
     "lcp_p95_ms": "LCP p95",
@@ -333,17 +370,22 @@ _PAGE_LABELS = {
 def threshold_label(check: dict) -> str:
     """Plain-language name of a pass rule, including the request or journey it covers."""
     metric = check.get("metric", "")
-    label = _PAGE_LABELS.get(metric) or (
-        "Error rate"
-        if metric == "error_rate"
-        else ("Check pass rate" if metric == "checks_rate" else metric.removesuffix("_ms"))
+    label = (
+        _PAGE_LABELS.get(metric)
+        or _WS_LABELS.get(metric)
+        or (
+            "Error rate"
+            if metric == "error_rate"
+            else ("Check pass rate" if metric == "checks_rate" else metric.removesuffix("_ms"))
+        )
     )
     if check.get("page"):
         return f"{label} for page {check['page']!r}"
     if check.get("tag"):
         return f"{label} for requests tagged {check['tag']!r}"
     if check.get("step"):
-        return f"{label} for request {check['step']!r}"
+        kind = "WebSocket step" if metric in WS_METRICS else "request"
+        return f"{label} for {kind} {check['step']!r}"
     if check.get("journey"):
         return f"{label} for journey {check['journey']!r}"
     return label
@@ -352,7 +394,7 @@ def threshold_label(check: dict) -> str:
 def format_threshold_value(metric: str, value: float | None) -> str:
     if value is None:
         return "Unavailable"
-    if metric in ("error_rate", "checks_rate", "page_error_rate"):
+    if metric in ("error_rate", "checks_rate", "page_error_rate", "ws_session_error_rate"):
         return f"{(Decimal(str(value)) * 100).normalize():f}%"
     number = f"{value:.8g}"
     return f"{number} ms" if metric.endswith("_ms") else number

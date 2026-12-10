@@ -80,6 +80,15 @@ PAGE_SUMMARY_METRICS = (
     "page_visit_failed",
 )
 
+# WebSocket rules: k6 metric and aggregation (k6/ws metrics plus PerfAgent's own).
+WS_METRIC_MAP = {
+    "ws_connect_p95_ms": ("ws_connecting", "p(95)"),
+    "ws_connect_p99_ms": ("ws_connecting", "p(99)"),
+    "ws_reply_p95_ms": ("ws_reply_time", "p(95)"),
+    "ws_session_error_rate": ("ws_session_failed", "rate"),
+}
+WS_SUMMARY_METRICS = ("ws_connecting", "ws_reply_time", "ws_session_failed", "ws_session_duration")
+
 # Default per-request timeout. Matches k6's own default, but stated explicitly so it
 # is visible in the script and can be changed per test or per run.
 DEFAULT_REQUEST_TIMEOUT_SECONDS = 60
@@ -144,6 +153,9 @@ def _threshold_metric(model: LoadModel, th) -> tuple[str, str] | None:
             return None
         metric, agg = PAGE_METRIC_MAP[th.metric]
         return f"{metric}{{pa_page:{page_key(th.page)}}}", agg
+    if th.metric in WS_METRIC_MAP:
+        metric, agg = WS_METRIC_MAP[th.metric]
+        return (f"{metric}{{name:{th.step}}}" if th.step else metric), agg
     if th.metric not in _METRIC_MAP:
         return None
     metric, agg = _METRIC_MAP[th.metric]
@@ -243,6 +255,9 @@ def _thresholds(model: LoadModel) -> list[dict]:
     # An empty rule list still makes k6 report each journey's timing in its summary.
     for sc in model.scenarios:
         rules.setdefault(f"journey_duration{{journey:{sc.name}}}", [])
+    for step in websocket_steps(model):
+        for metric in WS_SUMMARY_METRICS:
+            rules.setdefault(f"{metric}{{name:{step.name}}}", [])
     for page in model.browser.pages if model.browser else []:
         for metric in PAGE_SUMMARY_METRICS:
             rules.setdefault(f"{metric}{{pa_page:{page_key(page.name)}}}", [])
@@ -438,6 +453,111 @@ def _rate_literal(value) -> str:
     return str(value).removesuffix(".0")
 
 
+def websocket_steps(model: LoadModel) -> list:
+    return [step for sc in model.scenarios for step in sc.steps if step.kind == "websocket"]
+
+
+WS_DECLS = """import k6ws from 'k6/ws';
+const wsReplyTime = new Trend('ws_reply_time', true);
+const wsSessionFailed = new Rate('ws_session_failed');
+const WS_BASE_URL = BASE_URL.replace(/^http(s?):\\/\\//i, 'ws$1://');
+// Verify and smoke runs shorten how long WebSocket connections stay open.
+const WS_HOLD_MAX = __ENV.PERFAGENT_WS_HOLD_MAX_MS ? Number(__ENV.PERFAGENT_WS_HOLD_MAX_MS) : Infinity;
+function perfagentWsMatch(data, kind, path, value) {
+  const text = String(data);
+  if (kind === 'contains') return text.indexOf(value) >= 0;
+  try {
+    let found = JSON.parse(text);
+    for (const part of path.split('.')) {
+      if (found === null || found === undefined) return false;
+      found = found[part];
+    }
+    return found !== null && found !== undefined && String(found) === value;
+  } catch (err) {
+    return false;
+  }
+}"""
+
+
+def websocket_step_js(step, cap, dynamic, has_headers, has_data, indent: str = "    ") -> str:
+    """One WebSocket session (k6/ws blocks until it closes): connect, send, wait for the reply, hold, close.
+
+    Message bodies are never logged. The hold counts as think time, not journey time."""
+    ws = step.ws
+    name = json.dumps(step.name)
+    if has_headers and dynamic:
+        hdr = "DYN_HEADERS(vars, typeof row !== 'undefined' ? row : {})"
+    elif has_headers:
+        hdr = "HEADERS"
+    else:
+        hdr = None
+    if step.headers:
+        local = headers_expr(step.headers, cap, has_data)
+        hdr = f"Object.assign({{}}, {hdr}, {local})" if hdr else local
+    tag_fields = "".join(f", {tag_key(tag)}: '1'" for tag in step.tags)
+    params = "{ " + (f"headers: {hdr}, " if hdr else "") + "tags: wsTags }"
+    last_send = max(0, len(ws.messages) - 1) * ws.send_interval_ms
+    i = indent
+    lines = [
+        f"{i}{{",
+        f"{i}  let wsMatched = {'false' if ws.expect else 'true'};",
+        f"{i}  let wsError = '';",
+        f"{i}  const wsTags = {{ name: {name}, pa_ws: '1'{tag_fields} }};",
+        f"{i}  const wsHold = Math.min({ws.hold_seconds * 1000}, WS_HOLD_MAX);",
+        f"{i}  const wsRes = k6ws.connect(`${{WS_BASE_URL}}{path_expr(step.path, cap, has_data)}`, {params}, "
+        "function (socket) {",
+        f"{i}    let sentAt = Date.now();",
+        f"{i}    socket.on('open', function () {{",
+        f"{i}      sentAt = Date.now();",
+    ]
+    for index, message in enumerate(ws.messages):
+        text = f"`{path_expr(message.text, cap, has_data)}`"
+        if index and ws.send_interval_ms:
+            lines.append(
+                f"{i}      socket.setTimeout(function () {{ socket.send({text}); }}, {index * ws.send_interval_ms});"
+            )
+        else:
+            lines.append(f"{i}      socket.send({text});")
+    if not ws.expect:
+        lines.append(f"{i}      socket.setTimeout(function () {{ socket.close(); }}, {last_send} + wsHold);")
+    lines.append(f"{i}    }});")
+    if ws.expect:
+        e = ws.expect
+        lines += [
+            f"{i}    socket.on('message', function (data) {{",
+            f"{i}      if (!wsMatched && perfagentWsMatch(data, {json.dumps(e.kind)}, {json.dumps(e.path)}, "
+            f"{json.dumps(e.value)})) {{",
+            f"{i}        wsMatched = true;",
+            f"{i}        wsReplyTime.add(Date.now() - sentAt, wsTags);",
+            f"{i}        socket.setTimeout(function () {{ socket.close(); }}, wsHold);",
+            f"{i}      }}",
+            f"{i}    }});",
+            f"{i}    socket.setTimeout(function () {{ if (!wsMatched) socket.close(); }}, "
+            f"{last_send + ws.reply_timeout_seconds * 1000});",
+        ]
+    lines += [
+        f"{i}    socket.on('error', function (e) {{ wsError = String(e && e.error ? e.error() : e); }});",
+        f"{i}  }});",
+        f"{i}  const wsChecks = {{ {json.dumps(step.name + ' connected')}: (r) => !!r && r.status === 101 }};",
+    ]
+    if ws.expect:
+        lines.append(f"{i}  wsChecks[{json.dumps(step.name + ' ' + ws.expect.label)}] = () => wsMatched;")
+    lines += [
+        f"{i}  const wsOk = check(wsRes, wsChecks, {{ perfagent_endpoint: {name} }});",
+        f"{i}  wsSessionFailed.add(!wsOk, wsTags);",
+        f"{i}  errorRate.add(!wsOk, wsTags);",
+        f"{i}  if (!wsOk) console.error(`[FAIL][VU ${{__VU}}] WebSocket {_js_template_safe(step.name)} "
+        "status ${wsRes ? wsRes.status : 'none'} ${wsError}`);",
+        f"{i}  thinkMs += {last_send} + wsHold;",
+        f"{i}}}",
+    ]
+    return "\n".join(lines)
+
+
+def _js_template_safe(text: str) -> str:
+    return " ".join(text.splitlines()).replace("\\", "\\\\").replace("`", "\\`").replace("${", "\\${")
+
+
 def _scenario_js(
     sc,
     si,
@@ -466,6 +586,13 @@ def _scenario_js(
 
     def emit(index, step, indent="    "):
         repeats = not step.run_once and not step.once_per_user
+        if step.kind == "websocket":
+            out.append(websocket_step_js(step, cap, dynamic, has_headers, data_on, indent=indent))
+            pause = step.think_time or sc.think_time
+            think, lo = round(pause.max_seconds - pause.min_seconds, 3), pause.min_seconds
+            if not arrival or index < len(sc.steps) - 1:
+                out.append(f"{indent}thinkMs += perfagentThink({think}, {lo});")
+            return
         out.append(
             _step_js(
                 step,
@@ -859,6 +986,8 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         check.kind == "json_shape" for journey in model.scenarios for step in journey.steps for check in step.assertions
     ):
         decl_parts.append(RESPONSE_SHAPE_HELPER)
+    if websocket_steps(model):
+        decl_parts.append(WS_DECLS)
     header_decls = ("\n".join(decl_parts) + "\n") if decl_parts else ""
     pages = browser_pages(model, {meta["key"] for meta in scenarios_meta})
     if pages:

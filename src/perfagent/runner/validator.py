@@ -71,7 +71,7 @@ def validate_script(content: str, data_filename: str = "", data_content: str = "
             proc = subprocess.run(
                 cmd,
                 cwd=tmpdir,
-                env=k6_process_environment(tmpdir),
+                env=k6_process_environment(tmpdir, short_sessions=True),
                 capture_output=True,
                 text=True,
                 timeout=timeout,
@@ -276,7 +276,7 @@ def preflight_script(
                     str(entry),
                 ],
                 cwd=tmpdir,
-                env=k6_process_environment(tmpdir, oauth_client_secret=oauth_client_secret),
+                env=k6_process_environment(tmpdir, oauth_client_secret=oauth_client_secret, short_sessions=True),
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 timeout=timeout,

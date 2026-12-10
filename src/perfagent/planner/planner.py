@@ -15,7 +15,7 @@ Flow:
 from __future__ import annotations
 
 from perfagent.contracts.artifacts import PlanArtifact
-from perfagent.contracts.load_model import PAGE_METRICS, LoadModel, LoadProfile, Stage, Threshold
+from perfagent.contracts.load_model import PAGE_METRICS, WS_METRICS, LoadModel, LoadProfile, Stage, Threshold
 from perfagent.planner.evidence import apply_evidence, frequent_journey
 from perfagent.planner.profile import build_profile
 from perfagent.planner.prompts import SYSTEM_PROMPT, build_user_prompt
@@ -100,6 +100,9 @@ def _sanitize_thresholds(model: LoadModel) -> LoadModel:
         elif th.metric == "checks_rate":
             # share of checks that must pass, 0..1, as a lower bound
             if th.op in (">", ">="):
+                fixed.append(th)
+        elif th.metric in WS_METRICS:
+            if th.op in ("<", "<=") and th.value > 0:
                 fixed.append(th)
         elif th.metric in PAGE_METRICS:
             # page speed rules are upper limits on a positive number
