@@ -318,6 +318,60 @@ class WebSocketStep(BaseModel):
         )
 
 
+GRPC_STATUSES = (
+    "OK",
+    "CANCELLED",
+    "UNKNOWN",
+    "INVALID_ARGUMENT",
+    "DEADLINE_EXCEEDED",
+    "NOT_FOUND",
+    "ALREADY_EXISTS",
+    "PERMISSION_DENIED",
+    "RESOURCE_EXHAUSTED",
+    "FAILED_PRECONDITION",
+    "ABORTED",
+    "OUT_OF_RANGE",
+    "UNIMPLEMENTED",
+    "INTERNAL",
+    "UNAVAILABLE",
+    "DATA_LOSS",
+    "UNAUTHENTICATED",
+)
+_GRPC_METHOD = re.compile(r"/[A-Za-z_][\w.]*/[A-Za-z_]\w*")
+_GRPC_META_KEY = re.compile(r"[a-z0-9][a-z0-9_.-]*")
+
+
+class GrpcStep(BaseModel):
+    """A unary gRPC call. The method is the step's path (/package.Service/Method); the server
+    must have reflection turned on. The call goes to the target's host, on `port` if set."""
+
+    message: dict = Field(default_factory=dict, description="Request message as JSON; may use ${name}.")
+    metadata: dict[str, str] = Field(default_factory=dict, description="gRPC metadata (lowercase keys).")
+    port: int | None = Field(default=None, ge=1, le=65535, description="gRPC port; empty = the target's port.")
+    timeout_seconds: int = Field(default=10, ge=1, le=60)
+    expect_status: Literal[GRPC_STATUSES] = "OK"  # type: ignore[valid-type]
+    expect: WsExpect | None = Field(default=None, description="A reply field that must have a value.")
+
+    @model_serializer(mode="wrap")
+    def serialize_grpc(self, serialize):
+        return _omit_defaults(
+            serialize(self),
+            self,
+            {"message": {}, "metadata": {}, "port": None, "timeout_seconds": 10, "expect_status": "OK", "expect": None},
+        )
+
+    @model_validator(mode="after")
+    def check_grpc(self) -> GrpcStep:
+        if len(json.dumps(self.message)) > 65_536:
+            raise ValueError("A gRPC message can be at most 64 KB.")
+        for key in self.metadata:
+            if not _GRPC_META_KEY.fullmatch(key) or key.startswith("grpc-"):
+                raise ValueError(f"gRPC metadata {key!r}: use lowercase names, not starting with grpc- or ':'.")
+        if self.expect and self.expect.kind != "json_field":
+            raise ValueError("A gRPC reply check compares a reply field with a value.")
+        return self
+
+
 class Step(BaseModel):
     """A single request within a scenario (one call in a user journey).
 
@@ -395,8 +449,11 @@ class Step(BaseModel):
         max_length=5,
         description="Group names for pass rules that cover several requests, e.g. ['writes'].",
     )
-    kind: Literal["http", "websocket"] = Field(default="http", description="'websocket' for a WebSocket session.")
+    kind: Literal["http", "websocket", "grpc"] = Field(
+        default="http", description="'websocket' for a WebSocket session, 'grpc' for a gRPC call."
+    )
     ws: WebSocketStep | None = Field(default=None, description="The WebSocket session, for kind 'websocket'.")
+    grpc: GrpcStep | None = Field(default=None, description="The gRPC call, for kind 'grpc'.")
 
     @field_validator("tags")
     @classmethod
@@ -432,6 +489,7 @@ class Step(BaseModel):
                 "tags": [],
                 "kind": "http",
                 "ws": None,
+                "grpc": None,
             },
         )
 
@@ -446,7 +504,45 @@ class Step(BaseModel):
     @property
     def planned_requests(self) -> int:
         """HTTP requests this step sends per iteration (at least one for a wait-until step)."""
-        return 0 if self.kind == "websocket" else self.repeat
+        return self.repeat if self.is_http else 0
+
+    @property
+    def is_http(self) -> bool:
+        return self.kind == "http"
+
+    @model_validator(mode="after")
+    def check_grpc_step(self) -> Step:
+        if (self.kind == "grpc") != (self.grpc is not None):
+            raise ValueError(f"Step {self.name!r}: a gRPC step needs its call settings, and only it has them.")
+        if self.kind != "grpc":
+            return self
+        if (
+            self.method != HttpMethod.GET
+            or self.body
+            or self.raw_body
+            or self.files
+            or self.graphql_query
+            or self.assertions
+            or self.extract
+            or self.wait_until
+            or self.run_once
+            or self.once_per_user
+            or self.repeat != 1
+            or self.query_params
+            or self.headers
+            or self.body_format != "json"
+        ):
+            raise ValueError(
+                f"gRPC step {self.name!r} only has a method, a message, metadata and a reply check. "
+                "Remove its body, headers, checks, captures, repeats and run-once settings."
+            )
+        if not _GRPC_METHOD.fullmatch(self.path):
+            raise ValueError(f"gRPC step {self.name!r}: write the method as package.Service/Method.")
+        if _TAG_UNSAFE.search(self.name) or self.name != self.name.strip():
+            raise ValueError(
+                f"gRPC step {self.name!r}: the name cannot contain commas or curly braces, or start or end with a space."
+            )
+        return self
 
     @model_validator(mode="after")
     def check_websocket(self) -> Step:
@@ -680,6 +776,9 @@ class LoadProfile(BaseModel):
         return sum(s.duration_seconds for s in self.stages)
 
 
+GRPC_METRICS = ("grpc_p95_ms", "grpc_p99_ms", "grpc_error_rate")
+"""Pass-rule metrics for gRPC calls; the whole test or one gRPC step."""
+
 WS_METRICS = ("ws_connect_p95_ms", "ws_connect_p99_ms", "ws_reply_p95_ms", "ws_session_error_rate")
 """Pass-rule metrics for WebSocket sessions; the whole test or one WebSocket step."""
 
@@ -794,7 +893,9 @@ class Threshold(BaseModel):
             )
         if self.metric in WS_METRICS and (self.journey or self.tag):
             raise ValueError("A WebSocket rule covers the whole test or one WebSocket step.")
-        if self.metric in ("page_error_rate", "ws_session_error_rate") and not 0 <= self.value <= 1:
+        if self.metric in GRPC_METRICS and (self.journey or self.tag):
+            raise ValueError("A gRPC rule covers the whole test or one gRPC step.")
+        if self.metric in ("page_error_rate", "ws_session_error_rate", "grpc_error_rate") and not 0 <= self.value <= 1:
             raise ValueError("A page error-rate limit must be between 0 and 1 (for example 0.05).")
         if self.tag:
             if not _STEP_TAG.fullmatch(self.tag):
@@ -988,28 +1089,35 @@ class LoadModel(BaseModel):
 
     @model_validator(mode="after")
     def validate_websocket_steps(self):
-        ws_steps = [step for scenario in self.scenarios for step in scenario.steps if step.kind == "websocket"]
-        if not ws_steps:
+        return self._validate_protocol_steps(
+            "websocket", WS_METRICS, "WebSocket", "connect time, reply time or failed sessions"
+        )
+
+    @model_validator(mode="after")
+    def validate_grpc_steps(self):
+        return self._validate_protocol_steps("grpc", GRPC_METRICS, "gRPC", "call time or failed calls")
+
+    def _validate_protocol_steps(self, kind: str, metrics: tuple[str, ...], label: str, use: str):
+        steps = [step for scenario in self.scenarios for step in scenario.steps if step.kind == kind]
+        if not steps:
             for rule in self.thresholds:
-                if rule.metric in WS_METRICS:
-                    raise ValueError("WebSocket rules need a WebSocket step in the plan.")
+                if rule.metric in metrics:
+                    raise ValueError(f"{label} rules need a {label} step in the plan.")
             return self
-        names = [step.name for step in ws_steps]
+        names = [step.name for step in steps]
         all_names = [step.name for scenario in self.scenarios for step in scenario.steps]
         for name in names:
             if all_names.count(name) > 1:
-                raise ValueError(f"The WebSocket step name {name!r} is used twice. Give each its own name.")
+                raise ValueError(f"The {label} step name {name!r} is used twice. Give each its own name.")
         if self.load_profile.target_request_rate or any(sc.target_request_rate for sc in self.scenarios):
             raise ValueError(
-                "A test with WebSocket steps cannot set an HTTP request-rate target yet. Use users instead."
+                f"A test with {label} steps cannot set an HTTP request-rate target yet. Use users instead."
             )
         for rule in self.thresholds:
-            if rule.metric in WS_METRICS and rule.step and rule.step not in names:
-                raise ValueError(f"The WebSocket rule's step {rule.step!r} is not a WebSocket step.")
-            if rule.metric not in WS_METRICS and rule.step in names:
-                raise ValueError(
-                    f"{rule.step!r} is a WebSocket step; use connect time, reply time or failed sessions for it."
-                )
+            if rule.metric in metrics and rule.step and rule.step not in names:
+                raise ValueError(f"The {label} rule's step {rule.step!r} is not a {label} step.")
+            if rule.metric not in metrics and rule.step in names:
+                raise ValueError(f"{rule.step!r} is a {label} step; use {use} for it.")
         return self
 
     @model_validator(mode="after")

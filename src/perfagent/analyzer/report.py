@@ -441,6 +441,19 @@ def render_report_html(
         if ws_rows
         else ""
     )
+    grpc_rows = "".join(
+        f"<tr><td>{cell(g.get('step'))}</td><td>{cell(g.get('calls'))}</td><td>{rate(g.get('error_rate'))}</td>"
+        f"<td>{latency(g.get('p50_ms'))}</td><td>{latency(g.get('p95_ms'))}</td><td>{latency(g.get('p99_ms'))}</td></tr>"
+        for g in snapshot.get("per_grpc") or []
+    )
+    grpc_section = (
+        '<h2 id="grpc">gRPC calls</h2>'
+        "<p>Each call counts once in the error rate, beside the HTTP requests.</p>"
+        "<table><thead><tr><th>Step</th><th>Calls</th><th>Failed</th><th>p50</th><th>p95</th><th>p99</th>"
+        f"</tr></thead><tbody>{grpc_rows}</tbody></table>"
+        if grpc_rows
+        else ""
+    )
     journey_rows = rows(
         snapshot.get("per_journey", []),
         ("name", "requests", "failed", "iterations", "dropped_iterations", "checks_failed"),
@@ -619,6 +632,7 @@ def render_report_html(
 
 {page_section}
 {ws_section}
+{grpc_section}
 
 <h2>Journeys</h2>
 <table><thead><tr><th>Journey</th><th>Requests</th><th>HTTP failures</th><th>Iterations</th><th>Dropped</th><th>Failed checks</th></tr></thead>

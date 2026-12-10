@@ -202,7 +202,19 @@ def review_plan(model: LoadModel) -> list[Finding]:
                             f"assertions[{index}].value",
                         )
                     )
-            if not step.assertions and step.kind != "websocket":
+            if step.kind == "grpc":
+                findings.append(
+                    Finding(
+                        "info",
+                        "grpc_reflection",
+                        "gRPC calls find the method through server reflection. Turn reflection on in the "
+                        "service, or the call fails with “service not found”.",
+                        si,
+                        sti,
+                        "grpc",
+                    )
+                )
+            if not step.assertions and step.is_http:
                 severity = "warning" if step.method.value in _WRITE_METHODS else "info"
                 findings.append(
                     Finding(

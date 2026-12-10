@@ -36,6 +36,7 @@ _COMMON_GAPS = (
     "Release decisions and baselines only use k6 results.",
     "Page speed checks (browser pages and their pass rules) are only in the k6 script.",
     "WebSocket steps are k6 only; generation stops with an error for a plan that has them.",
+    "gRPC steps are k6 only; generation stops with an error for a plan that has them.",
 )
 
 TOOLS: dict[str, ToolInfo] = {

@@ -9,6 +9,7 @@ import { BodyType, setBodyFormat } from './BodyType'
 import { RequestData } from './RequestData'
 import { StepRepeat } from './StepRepeat'
 import { StepWebSocket } from './StepWebSocket'
+import { StepGrpc } from './StepGrpc'
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
 const secretHeader = (key: string) => /(?:token|secret|api[-_]?key|session|password|auth)|^cookie$/i.test(key)
@@ -52,6 +53,7 @@ export function StepEditor({ state, si, sti, insight }: Props) {
   const think = journey.think_time || { min_seconds: 1, max_seconds: 3 }
   const totalWeight = plan.scenarios.reduce((sum, item) => sum + (item.weight || 0), 0) || 1
   const socket = step.kind === 'websocket'
+  const call = step.kind === 'grpc'
 
   return <section className="review-step-editor" aria-labelledby="reviewStepEditorTitle" data-status={status}>
     <header className="review-step-editor-head">
@@ -92,20 +94,23 @@ export function StepEditor({ state, si, sti, insight }: Props) {
           }} />
       </div>
       <div className="field review-step-request">
-        <label htmlFor="reviewStepPath">{socket ? 'WebSocket path' : 'Request'}</label>
+        <label htmlFor="reviewStepPath">{socket ? 'WebSocket path' : call ? 'gRPC method' : 'Request'}</label>
         <div>
-          <select id="reviewStepKind" aria-label="Kind of step" value={socket ? 'websocket' : 'http'}
-            onChange={event => editStep(current => setStepKind(current, event.target.value as 'http' | 'websocket'))}>
+          <select id="reviewStepKind" aria-label="Kind of step" value={step.kind || 'http'}
+            onChange={event => editStep(current => setStepKind(current, event.target.value as 'http' | 'websocket' | 'grpc'))}>
             <option value="http">HTTP</option>
             <option value="websocket">WebSocket</option>
+            <option value="grpc">gRPC</option>
           </select>
-          {!socket && <select id="reviewStepMethod" aria-label="Method" value={step.method || 'GET'} onChange={event => editStep(current => { current.method = event.target.value })}>
+          {!socket && !call && <select id="reviewStepMethod" aria-label="Method" value={step.method || 'GET'} onChange={event => editStep(current => { current.method = event.target.value })}>
             {METHODS.map(method => <option key={method}>{method}</option>)}
           </select>}
-          <input id="reviewStepPath" value={step.path || ''} placeholder="/orders/${order_id}" aria-describedby="reviewStepPathHint"
+          <input id="reviewStepPath" value={step.path || ''} placeholder={call ? '/package.Service/Method' : '/orders/${order_id}'} aria-describedby="reviewStepPathHint"
             onChange={event => editStep(current => { current.path = event.target.value })} />
         </div>
-        <p className="hint" id="reviewStepPathHint">Relative to the target. Use <code>{'${name}'}</code> for a value saved earlier or a data-file column.</p>
+        <p className="hint" id="reviewStepPathHint">{call
+          ? <>The full method name, for example <code>/shop.v1.Orders/GetOrder</code>. The call goes to the target's host.</>
+          : <>Relative to the target. Use <code>{'${name}'}</code> for a value saved earlier or a data-file column.</>}</p>
         {origin.endpoint && <small className="review-source">Endpoint · {origin.endpoint}</small>}
       </div>
     </div>
@@ -118,7 +123,7 @@ export function StepEditor({ state, si, sti, insight }: Props) {
       </ul>
     </div>}
 
-    {socket ? <StepWebSocket plan={plan} step={step} si={si} sti={sti} /> : <>
+    {socket ? <StepWebSocket plan={plan} step={step} si={si} sti={sti} /> : call ? <StepGrpc plan={plan} step={step} si={si} sti={sti} /> : <>
     <div className="review-step-part">
       <h5 id="reviewStepSends">What it sends</h5>
       <details><summary>Request execution options</summary>

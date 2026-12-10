@@ -49,7 +49,7 @@ flowchart LR
 
 ## 3. System at a glance
 
-The browser talks to one FastAPI server. AI calls go through the guardrail; load comes from k6; results are stored in SQLite or PostgreSQL.
+The browser talks to one FastAPI server. AI calls go through the guardrail; load comes from k6 (HTTP, WebSocket and gRPC steps, plus pages timed in Chrome); results are stored in SQLite or PostgreSQL.
 
 ```mermaid
 flowchart TB
@@ -61,9 +61,10 @@ flowchart TB
     ROUTES["API routes<br/>api/*.py"]
     PLAN["Planner and Describe<br/>planner/, describe/, importers/"]
     GUARD["Guardrails<br/>guardrails/ (redact in, scrub out)"]
-    GEN["Script renderer<br/>generator/ (k6, Locust, JMeter, Gatling)"]
+    GEN["Script renderer<br/>generator/k6_renderer.py (HTTP, WebSocket, gRPC, pages)<br/>Locust, JMeter, Gatling: HTTP only"]
+    VER["Verify and preflight<br/>runner/validator.py, preflight.py"]
     RUN["Runner<br/>runner/k6_runner.py"]
-    AGG["Aggregation and verdict<br/>stats/, analyzer/"]
+    AGG["Aggregation and verdict<br/>stats/aggregator.py, analyzer/verdict.py, analyzer/report.py"]
     GIT["Git export and push<br/>gitexport/, api/git_push_access.py"]
   end
   subgraph Stores["Storage"]
@@ -73,13 +74,16 @@ flowchart TB
   subgraph Outside["Outside services"]
     AI["OpenAI or Anthropic"]
     K6["k6 process"]
-    SITE["Your site or the practice shop"]
+    CHROME["Chrome<br/>page speed, local runs"]
+    SITE["Your site or the practice shop<br/>HTTP and WebSocket on 8010, gRPC on 8011"]
     HOST["Git host and CI<br/>GitHub, Azure DevOps, GitLab, Jenkins"]
     PROM["Prometheus and Grafana"]
   end
   SPA -->|"JSON over HTTP"| MW --> ROUTES
   ROUTES --> PLAN --> GUARD --> AI
   ROUTES --> GEN --> RUN --> K6 -->|"load"| SITE
+  GEN --> VER -->|"one pass per journey"| SITE
+  K6 --> CHROME -->|"page visits"| SITE
   K6 -->|"metrics stream"| AGG --> DB
   ROUTES <--> DB
   PLAN <--> CHAT

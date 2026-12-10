@@ -68,6 +68,22 @@ def _websocket_handshake(base: str, step, headers: dict, sample_row: dict | None
     return result
 
 
+def _grpc_port_probe(base: str, step, timeout: float) -> dict:
+    """Open and close one TCP connection to the gRPC port; sends no call."""
+    import socket
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(base)
+    port = step.grpc.port or parts.port or (443 if parts.scheme == "https" else 80)
+    result = {"method": "gRPC", "path": step.path, "step": step.name, "status": None, "ok": False, "error": ""}
+    try:
+        with socket.create_connection((parts.hostname or "localhost", port), timeout=timeout):
+            result["ok"] = True
+    except OSError as exc:
+        result["error"] = f"Nothing answered on port {port} ({type(exc).__name__}). Check the gRPC port."
+    return result
+
+
 def preflight(model: LoadModel, sample_row: dict | None = None, timeout: float = 5.0) -> dict:
     """Send one request per unique endpoint. Returns a summary with per-endpoint status."""
     base = model.target_base_url.rstrip("/")
@@ -88,6 +104,11 @@ def preflight(model: LoadModel, sample_row: dict | None = None, timeout: float =
     ok_count = 0
     with httpx.Client(timeout=timeout, follow_redirects=False) as client:
         for st in endpoints:
+            if st.kind == "grpc":
+                result = _grpc_port_probe(base, st, timeout)
+                results.append(result)
+                ok_count += int(bool(result["ok"]))
+                continue
             if st.kind == "websocket":
                 result = _websocket_handshake(base, st, headers, sample_row, timeout)
                 results.append(result)
