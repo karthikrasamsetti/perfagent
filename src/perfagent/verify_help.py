@@ -147,7 +147,12 @@ def suggest_fixes(journeys: list[dict], model: LoadModel | None = None) -> list[
             if kind in ("websocket", "grpc"):
                 # Its checks are listed with it; say which one failed rather than guess at HTTP causes.
                 error = str(request.get("error") or "")
-                if kind == "grpc" and ("list services" in error or "reflection" in error.lower()):
+                if kind == "grpc" and "can't get method on service" in error:
+                    detail = (
+                        "Server reflection listed a service it could not describe, so k6 stopped. The service's "
+                        "reflection must describe every service it lists (or list only the ones it can describe)."
+                    )
+                elif kind == "grpc" and ("list services" in error or "reflection" in error.lower()):
                     detail = (
                         "The service did not answer server reflection, so the method could not be found. Turn "
                         "reflection on in the service (both grpc.reflection.v1 and v1alpha are safest)."

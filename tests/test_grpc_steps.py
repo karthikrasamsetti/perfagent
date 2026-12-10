@@ -337,9 +337,14 @@ def test_practice_grpc_service_answers_reflection_v1_too():
                     request_serializer=reflection_pb2.ServerReflectionRequest.SerializeToString,
                     response_deserializer=reflection_pb2.ServerReflectionResponse.FromString,
                 )
-                request = reflection_pb2.ServerReflectionRequest(file_containing_symbol="perfagent.practice.v1.Prices")
-                answer = next(call(iter([request]), timeout=5))
-                assert answer.file_descriptor_response.file_descriptor_proto, service
+                listed = next(call(iter([reflection_pb2.ServerReflectionRequest(list_services="")]), timeout=5))
+                names = [item.name for item in listed.list_services_response.service]
+                assert names == ["perfagent.practice.v1.Prices"], service
+                # k6 looks up every listed service; each must resolve.
+                for name in names:
+                    request = reflection_pb2.ServerReflectionRequest(file_containing_symbol=name)
+                    answer = next(call(iter([request]), timeout=5))
+                    assert answer.file_descriptor_response.file_descriptor_proto, (service, name)
     finally:
         server.stop(grace=None)
 
