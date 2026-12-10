@@ -1893,8 +1893,14 @@ export async function previewJourneyWeights(file){
   }
 }
 /* Journey and step structure: React calls these; alerts keep the old guard rails. */
+// Pass rules name their step, so every step gets a name no other step has.
+function uniqueStepName(){
+  const taken=new Set((planModel.scenarios||[]).flatMap(journey=>journey.steps.map(step=>String(step.name||'').toLowerCase())));
+  let n=1;while(taken.has((n===1?'new step':'new step '+n)))n++;
+  return n===1?'New step':'New step '+n;
+}
 export function addScenario(){
-  planModel.scenarios.push({name:'New journey',weight:1,steps:[{name:'New step',method:'GET',path:'/',body:null}],
+  planModel.scenarios.push({name:'New journey',weight:1,steps:[{name:uniqueStepName(),method:'GET',path:'/',body:null}],
     think_time:{min_seconds:1,max_seconds:3}});
   renderPlanForm();
   return planModel.scenarios.length-1;
@@ -1904,7 +1910,7 @@ export function delScenario(si){
   planModel.scenarios.splice(si,1); renderPlanForm(); return true;
 }
 export function addStep(si){
-  const steps=planModel.scenarios[si].steps; steps.push({name:'New step',method:'GET',path:'/',body:null});
+  const steps=planModel.scenarios[si].steps; steps.push({name:uniqueStepName(),method:'GET',path:'/',body:null});
   renderPlanForm();
   return steps.length-1;
 }

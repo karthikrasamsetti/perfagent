@@ -1108,7 +1108,9 @@ class LoadModel(BaseModel):
         all_names = [step.name for scenario in self.scenarios for step in scenario.steps]
         for name in names:
             if all_names.count(name) > 1:
-                raise ValueError(f"The {label} step name {name!r} is used twice. Give each its own name.")
+                raise ValueError(
+                    f"Two steps are named {name!r} (one is a {label} step). Rename one; pass rules find steps by name."
+                )
         if self.load_profile.target_request_rate or any(sc.target_request_rate for sc in self.scenarios):
             raise ValueError(
                 f"A test with {label} steps cannot set an HTTP request-rate target yet. Use users instead."
