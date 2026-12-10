@@ -26,6 +26,41 @@ export type PlanStep = {
 export type GrpcSettings = {
   message?: Record<string, unknown>, metadata?: Record<string, string>, port?: number, timeout_seconds?: number,
   expect_status?: string, expect?: { kind: 'json_field', path: string, value: string }, proto?: string,
+  streaming?: GrpcStreaming, messages?: Record<string, unknown>[], listen_seconds?: number, min_replies?: number,
+}
+/** none: one request, one reply; server: many replies; client: many requests; both: many of each. */
+export type GrpcStreaming = 'none' | 'server' | 'client' | 'both'
+export const GRPC_CALL_TYPES: [GrpcStreaming, string][] = [
+  ['none', 'Single call'], ['server', 'Server stream (many replies)'], ['client', 'Client stream (many requests)'],
+  ['both', 'Two-way stream'],
+]
+
+/** Change a gRPC call's type, keeping what still applies: the message becomes the first of a list, and back. */
+export function setGrpcStreaming(grpc: GrpcSettings, kind: GrpcStreaming) {
+  const sendsMany = (value?: GrpcStreaming) => value === 'client' || value === 'both'
+  const repliesMany = (value?: GrpcStreaming) => value === 'server' || value === 'both'
+  if (sendsMany(kind) && !sendsMany(grpc.streaming)) {
+    grpc.messages = [grpc.message && Object.keys(grpc.message).length ? grpc.message : {}]
+    delete grpc.message
+  } else if (!sendsMany(kind) && sendsMany(grpc.streaming)) {
+    const first = grpc.messages?.[0]
+    if (first && Object.keys(first).length) grpc.message = first
+    delete grpc.messages
+  }
+  if (!repliesMany(kind)) { delete grpc.listen_seconds; delete grpc.min_replies }
+  if (kind === 'none') delete grpc.streaming
+  else grpc.streaming = kind
+}
+
+/** Parse a JSON list of message objects (a client stream's messages); null if it is not one. */
+export function parseMessageList(text: string): Record<string, unknown>[] | null {
+  try {
+    const value = JSON.parse(text.trim() || '[]')
+    if (!Array.isArray(value) || !value.length || value.length > 50) return null
+    return value.every(item => item && typeof item === 'object' && !Array.isArray(item)) ? value : null
+  } catch {
+    return null
+  }
 }
 
 /** Largest .proto file a gRPC step can carry (the server checks the same limit). */

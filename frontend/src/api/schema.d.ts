@@ -3939,11 +3939,20 @@ export interface components {
         };
         /**
          * GrpcStep
-         * @description A unary gRPC call. The method is the step's path (/package.Service/Method). k6 finds the
+         * @description A gRPC call. The method is the step's path (/package.Service/Method). k6 finds the
          *     method through server reflection, or from `proto` (the service's .proto file) when it is set.
          *     The call goes to the target's host, on `port` if set.
+         *
+         *     streaming: none = one request and one reply; server = one request (`message`), many replies;
+         *     client = many requests (`messages`), one reply; both = many requests and many replies.
          */
         GrpcStep: {
+            /**
+             * Streaming
+             * @default none
+             * @enum {string}
+             */
+            streaming?: "none" | "server" | "client" | "both";
             /**
              * Message
              * @description Request message as JSON; may use ${name}.
@@ -3951,6 +3960,23 @@ export interface components {
             message?: {
                 [key: string]: unknown;
             };
+            /**
+             * Messages
+             * @description Messages a client or two-way stream sends, in order.
+             */
+            messages?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Listen Seconds
+             * @description Server or two-way stream: stop listening after this long and count the call as passed.
+             */
+            listen_seconds?: number | null;
+            /**
+             * Min Replies
+             * @description Server or two-way stream: replies needed to pass.
+             */
+            min_replies?: number | null;
             /**
              * Metadata
              * @description gRPC metadata (lowercase keys).
