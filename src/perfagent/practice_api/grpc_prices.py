@@ -46,7 +46,8 @@ def _reflection_handlers(pool) -> tuple:
     import grpc
     from grpc_reflection.v1alpha import reflection, reflection_pb2
 
-    servicer = reflection.ReflectionServicer((SERVICE, reflection.SERVICE_NAME, REFLECTION_V1), pool=pool)
+    # List only the Prices service: k6 looks up every listed service, and this pool describes only Prices.
+    servicer = reflection.ReflectionServicer((SERVICE,), pool=pool)
     method = grpc.stream_stream_rpc_method_handler(
         servicer.ServerReflectionInfo,
         request_deserializer=reflection_pb2.ServerReflectionRequest.FromString,
