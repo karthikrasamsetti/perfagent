@@ -317,3 +317,45 @@ def test_k6_inspect_grpc_script(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert "grpc_req_duration{name:Get price}" in json.loads(result.stdout)["thresholds"]
+
+
+def test_practice_grpc_service_answers_reflection_v1_too():
+    """Current k6 asks for grpc.reflection.v1; grpcio-reflection only registers v1alpha by itself."""
+    grpc = pytest.importorskip("grpc")
+    pytest.importorskip("grpc_reflection")
+    from grpc_reflection.v1alpha import reflection_pb2
+
+    from perfagent.practice_api.grpc_prices import build_server
+
+    server, port = build_server(0)
+    server.start()
+    try:
+        with grpc.insecure_channel(f"127.0.0.1:{port}") as channel:
+            for service in ("grpc.reflection.v1.ServerReflection", "grpc.reflection.v1alpha.ServerReflection"):
+                call = channel.stream_stream(
+                    f"/{service}/ServerReflectionInfo",
+                    request_serializer=reflection_pb2.ServerReflectionRequest.SerializeToString,
+                    response_deserializer=reflection_pb2.ServerReflectionResponse.FromString,
+                )
+                request = reflection_pb2.ServerReflectionRequest(file_containing_symbol="perfagent.practice.v1.Prices")
+                answer = next(call(iter([request]), timeout=5))
+                assert answer.file_descriptor_response.file_descriptor_proto, service
+    finally:
+        server.stop(grace=None)
+
+
+def test_verify_shows_why_a_grpc_call_failed():
+    from perfagent.runner.validator import _attach_session_errors
+    from perfagent.verify_help import suggest_fixes
+
+    journeys = [{"name": "trade", "requests": [{"kind": "grpc", "name": "Get price", "ok": False}], "checks": []}]
+    stderr = (
+        'time="2026-12-10T14:59:32+05:30" level=error msg="[FAIL][VU 1] gRPC Get price status none GoError: '
+        "can't list services: rpc error: code = Unimplemented desc = unknown service "
+        'grpc.reflection.v1.ServerReflection" source=console\n'
+    )
+    _attach_session_errors(journeys, stderr)
+    row = journeys[0]["requests"][0]
+    assert row["error"].startswith("GoError: can't list services") and "source=" not in row["error"]
+    fix = suggest_fixes(journeys, _model())[0]["requests"][0]["fix"]
+    assert "reflection" in fix["detail"] and "k6 said:" in fix["detail"]
