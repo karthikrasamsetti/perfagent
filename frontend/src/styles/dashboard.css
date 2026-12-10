@@ -165,8 +165,7 @@
 
 /* ---------- Recent runs ---------- */
 .app #view-dashboard .dashboard-history-title { margin: 0 0 var(--pa-space-3); font: 600 16px/1.3 var(--pa-font-sans); letter-spacing: 0; }
-.app #view-dashboard #sdTable { margin: 0; inline-size: 100%; border-collapse: collapse; }
-.app #view-dashboard #sdTable { background: none; }
+.app #view-dashboard #sdTable { margin: 0; inline-size: 100%; border-collapse: collapse; background: none; }
 .app #view-dashboard #sdTable :is(th, td) { padding: var(--pa-space-3) var(--pa-space-2); border-bottom: 1px solid var(--pa-rule-soft); font-size: 13px; text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
 .app #view-dashboard #sdTable :is(th, td):first-child { padding-inline-start: 0; }
 .app #view-dashboard #sdTable td:last-child { padding-inline-end: 0; text-align: right; white-space: nowrap; }

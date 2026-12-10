@@ -84,9 +84,8 @@
 .guided-record-detail pre { margin: 0; max-height: 220px; overflow: auto; padding: 8px 8px; border-radius: 8px; border: 1px solid var(--pa-rule); background: var(--pa-surface-2); font: 12.5px/1.45 var(--pa-font-mono); color: var(--pa-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .guided-requirements { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 8px; padding: 16px 16px; border-radius: 14px; background: var(--pa-surface-2); border: 1px solid var(--pa-rule); }
 .guided-requirements h3 { flex-basis: 100%; }
-.guided-requirements p { margin: 0; }
 .guided-inline { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 400; }
-.guided-requirements p { font-size: 15px; }
+.guided-requirements p { margin: 0; font-size: 15px; }
 .guided-inline input { width: 96px; padding: 8px 8px; }
 .guided-meter { height: 12px; border-radius: 999px; background: var(--pa-surface-3); overflow: hidden; }
 .guided-meter span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--pa-trace), var(--pa-trace-ring)); transition: inline-size .6s ease; }
