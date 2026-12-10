@@ -18,6 +18,7 @@ Run the app locally on three ports:
 | 5173 | Frontend (all screens) | `npm --prefix frontend run dev` |
 | 8080 | Backend API | `uv run uvicorn perfagent.api.app:app --reload --reload-dir src --host 127.0.0.1 --port 8080` |
 | 8010 | Practice shop (safe test target) | `uv run python -m perfagent.practice_api --port 8010` |
+| 8011 | Practice gRPC service (optional, for gRPC steps) | `uv sync --group grpc`, then add `--grpc-port 8011` to the practice shop command |
 
 `--reload-dir src` makes the backend restart only when Python code changes. Without it the reloader watches the whole folder (frontend builds, screenshots, `node_modules`) and keeps a CPU core busy.
 

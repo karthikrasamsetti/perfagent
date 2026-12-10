@@ -90,6 +90,7 @@ export function ReviewJourneys() {
             const insight = analysis?.steps[journeyIndex]?.[stepIndex]
             const checks = (step.assertions || []).length
             const meta = [step.kind === 'websocket' ? (step.ws?.expect ? 'waits for a reply' : 'connect check only')
+              : step.kind === 'grpc' ? 'expects ' + (step.grpc?.expect_status || 'OK') + (step.grpc?.expect ? ' and a reply field' : '')
               : checks ? checks + (checks === 1 ? ' check' : ' checks') : 'status check only',
               ...(insight?.captures || []).map(capture => captureChip(capture).replace(/^Saves/, 'saves')),
               ...(repeatChip(step) ? [repeatChip(step).replace(/^./, letter => letter.toLowerCase())] : [])]
@@ -100,7 +101,7 @@ export function ReviewJourneys() {
                 <span className="status-dot" data-status={status} aria-hidden="true" />
                 <span className="review-outline-number" aria-hidden="true">{stepIndex + 1}</span>
                 <span className="review-outline-text">
-                  <span className="review-outline-request"><span className="review-method">{step.kind === 'websocket' ? 'WS' : step.method || 'GET'}</span> <code>{step.path || '/'}</code></span>
+                  <span className="review-outline-request"><span className="review-method">{step.kind === 'websocket' ? 'WS' : step.kind === 'grpc' ? 'gRPC' : step.method || 'GET'}</span> <code>{step.path || '/'}</code></span>
                   {step.name && <span className="review-outline-name">{step.name}</span>}
                   <span className="review-outline-meta">{meta.join(' · ')}</span>
                 </span>

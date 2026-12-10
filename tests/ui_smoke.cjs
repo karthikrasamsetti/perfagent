@@ -1495,6 +1495,17 @@ async function main(){
        &&rule.includes('WebSocket connect p95 · Live prices');
    } finally { renderReportDetails(report); }
  })()`);
+ await check('Report shows gRPC calls per step and names the step in its rules', `(()=>{
+   const report=${JSON.stringify(report)};
+   try {
+     renderReportDetails({...report,verdict:{checks:[{metric:'grpc_p95_ms',op:'<',target:300,actual:18,passed:true,step:'Get price'}]},
+       snapshot:{per_grpc:[{step:'Get price',calls:20,failed:1,error_rate:0.05,p50_ms:9,p95_ms:18,p99_ms:25}]}});
+     const table=document.querySelector('.report-grpc');
+     const rule=document.getElementById('reportHighlights').textContent;
+     return !!table&&table.textContent.includes('Get price')&&table.textContent.includes('5%')&&table.textContent.includes('18 ms')
+       &&rule.includes('gRPC call p95 · Get price');
+   } finally { renderReportDetails(report); }
+ })()`);
  await check('Report ranks endpoints by the selected metric', `(()=>{
    const report=${JSON.stringify(report)};
    try {

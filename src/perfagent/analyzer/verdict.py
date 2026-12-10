@@ -16,7 +16,7 @@ import re
 from decimal import Decimal
 
 from perfagent.analyzer.k6_summary import metric_values, threshold_result
-from perfagent.contracts.load_model import PAGE_METRICS, WS_METRICS, LoadModel, page_key
+from perfagent.contracts.load_model import GRPC_METRICS, PAGE_METRICS, WS_METRICS, LoadModel, page_key
 
 # The metrics the verdict knows how to read from a snapshot.
 _KNOWN_METRICS = {
@@ -31,6 +31,7 @@ _KNOWN_METRICS = {
     "checks_rate",
     *PAGE_METRICS,
     *WS_METRICS,
+    *GRPC_METRICS,
 }
 # k6 WebSocket metric + aggregation -> rule name.
 _WS_RULES = {
@@ -38,8 +39,18 @@ _WS_RULES = {
     ("ws_connecting", "p(99)"): "ws_connect_p99_ms",
     ("ws_reply_time", "p(95)"): "ws_reply_p95_ms",
     ("ws_session_failed", "rate"): "ws_session_error_rate",
+    ("grpc_req_duration", "p(95)"): "grpc_p95_ms",
+    ("grpc_req_duration", "p(99)"): "grpc_p99_ms",
+    ("grpc_failed", "rate"): "grpc_error_rate",
 }
-_WS_BASES = {"ws_connecting", "ws_reply_time", "ws_session_failed", "ws_session_duration"}
+_WS_BASES = {
+    "ws_connecting",
+    "ws_reply_time",
+    "ws_session_failed",
+    "ws_session_duration",
+    "grpc_req_duration",
+    "grpc_failed",
+}
 # k6 browser metric -> page rule name prefix (the aggregation adds _p75 or _p95).
 _PAGE_BASES = {
     "browser_web_vital_lcp": "lcp",
@@ -129,6 +140,22 @@ def _ws_value(snapshot: dict, step: str, metric: str) -> float | None:
     return max(values) if values else None
 
 
+def _grpc_value(snapshot: dict, step: str, metric: str) -> float | None:
+    """A gRPC value for one step, or over every gRPC call when step is empty."""
+    rows = snapshot.get("per_grpc") or []
+    if step:
+        rows = [row for row in rows if row.get("step") == step]
+    if not rows:
+        return None
+    if metric == "grpc_error_rate":
+        calls = sum(row.get("calls") or 0 for row in rows)
+        return sum(row.get("failed") or 0 for row in rows) / calls if calls else None
+    key = "p99_ms" if metric == "grpc_p99_ms" else "p95_ms"
+    values = [row.get(key) for row in rows if row.get(key) is not None]
+    # Across several steps the snapshot has no combined percentile; use the worst step.
+    return max(values) if values else None
+
+
 def _scope(th) -> dict:
     scope = {}
     if getattr(th, "page", ""):
@@ -173,6 +200,8 @@ def evaluate(model: LoadModel, snapshot: dict) -> dict:
             actual = None
         elif th.metric in WS_METRICS:
             actual = _ws_value(snapshot, th.step, th.metric)
+        elif th.metric in GRPC_METRICS:
+            actual = _grpc_value(snapshot, th.step, th.metric)
         elif th.step:
             actual = _step_value(snapshot, th.step, th.metric)
         elif th.journey:
@@ -374,6 +403,9 @@ _WS_LABELS = {
     "ws_connect_p99_ms": "WebSocket connect p99",
     "ws_reply_p95_ms": "WebSocket reply p95",
     "ws_session_error_rate": "Failed WebSocket sessions",
+    "grpc_p95_ms": "gRPC call p95",
+    "grpc_p99_ms": "gRPC call p99",
+    "grpc_error_rate": "Failed gRPC calls",
 }
 _PAGE_LABELS = {
     "lcp_p75_ms": "LCP p75",
@@ -402,7 +434,7 @@ def threshold_label(check: dict) -> str:
     if check.get("tag"):
         return f"{label} for requests tagged {check['tag']!r}"
     if check.get("step"):
-        kind = "WebSocket step" if metric in WS_METRICS else "request"
+        kind = "WebSocket step" if metric in WS_METRICS else "gRPC step" if metric in GRPC_METRICS else "request"
         return f"{label} for {kind} {check['step']!r}"
     if check.get("journey"):
         return f"{label} for journey {check['journey']!r}"
@@ -412,7 +444,7 @@ def threshold_label(check: dict) -> str:
 def format_threshold_value(metric: str, value: float | None) -> str:
     if value is None:
         return "Unavailable"
-    if metric in ("error_rate", "checks_rate", "page_error_rate", "ws_session_error_rate"):
+    if metric in ("error_rate", "checks_rate", "page_error_rate", "ws_session_error_rate", "grpc_error_rate"):
         return f"{(Decimal(str(value)) * 100).normalize():f}%"
     number = f"{value:.8g}"
     return f"{number} ms" if metric.endswith("_ms") else number

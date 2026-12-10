@@ -20,7 +20,12 @@ export type PlanStep = {
   run_once?: boolean, once_per_user?: boolean, body_format?: BodyFormat, raw_body?: string, content_type?: string, files?: FilePart[],
   assertions?: Assertion[], extract?: Capture[], graphql_query?: string,
   wait_until?: WaitUntil, repeat?: number, tags?: string[],
-  kind?: 'http' | 'websocket', ws?: WsSettings,
+  kind?: 'http' | 'websocket' | 'grpc', ws?: WsSettings, grpc?: GrpcSettings,
+}
+/** A unary gRPC call: the method is the step's path (/package.Service/Method), found through server reflection. */
+export type GrpcSettings = {
+  message?: Record<string, unknown>, metadata?: Record<string, string>, port?: number, timeout_seconds?: number,
+  expect_status?: string, expect?: { kind: 'json_field', path: string, value: string },
 }
 /** A WebSocket session step: messages sent after connecting, the reply waited for, how long it stays open. */
 export type WsSettings = {
@@ -312,15 +317,32 @@ export function provenance(source: string | null | undefined, previous: unknown,
 }
 
 /** Turn a request into a WebSocket session, or back. Only a path, headers and tags carry over. */
-export function setStepKind(step: PlanStep, kind: 'http' | 'websocket') {
-  if (kind === 'websocket') {
-    for (const key of ['body', 'raw_body', 'content_type', 'files', 'graphql_query', 'assertions', 'extract', 'wait_until',
-      'run_once', 'once_per_user', 'repeat', 'query_params', 'body_format'] as const) delete step[key]
-    step.method = 'GET'
-    step.kind = 'websocket'
-    step.ws = { messages: [] }
-  } else {
+/** Reads a JSON object typed into a box; null when it is not an object (or, for metadata, not all strings). */
+export function parseObject(text: string, stringsOnly = false): Record<string, unknown> | null {
+  try {
+    const value = JSON.parse(text.trim() || '{}')
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+    if (stringsOnly && Object.values(value).some(item => typeof item !== 'string')) return null
+    return value
+  } catch { return null }
+}
+
+export function setStepKind(step: PlanStep, kind: 'http' | 'websocket' | 'grpc') {
+  delete step.ws
+  delete step.grpc
+  if (kind === 'http') {
     delete step.kind
-    delete step.ws
+    return
+  }
+  for (const key of ['body', 'raw_body', 'content_type', 'files', 'graphql_query', 'assertions', 'extract', 'wait_until',
+    'run_once', 'once_per_user', 'repeat', 'query_params', 'body_format'] as const) delete step[key]
+  step.method = 'GET'
+  step.kind = kind
+  if (kind === 'websocket') step.ws = { messages: [] }
+  else {
+    // A gRPC call has metadata instead of headers.
+    delete step.headers
+    if (!/^\/[A-Za-z_][\w.]*\/[A-Za-z_]\w*$/.test(step.path || '')) step.path = '/package.Service/Method'
+    step.grpc = {}
   }
 }

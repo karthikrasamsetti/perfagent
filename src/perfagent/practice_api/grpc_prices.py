@@ -1,0 +1,74 @@
+"""Practice gRPC service for gRPC steps (local use only).
+
+perfagent.practice.v1.Prices/GetPrice takes {"symbol": "AAA"} and answers {"symbol": "AAA", "price": 101.5}.
+The symbol MISSING answers NOT_FOUND, so a test can practise an expected error status.
+Server reflection is on, which is how k6 finds the method without a .proto file.
+
+Needs the optional grpc packages: uv sync --group grpc
+"""
+
+from __future__ import annotations
+
+import random
+
+PACKAGE = "perfagent.practice.v1"
+SERVICE = f"{PACKAGE}.Prices"
+METHOD = f"/{SERVICE}/GetPrice"
+
+
+def _descriptors():
+    from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
+
+    proto = descriptor_pb2.FileDescriptorProto(
+        name="perfagent/practice/v1/prices.proto", package=PACKAGE, syntax="proto3"
+    )
+    request = proto.message_type.add(name="PriceRequest")
+    request.field.add(name="symbol", number=1, type=9, label=1)  # string
+    reply = proto.message_type.add(name="PriceReply")
+    reply.field.add(name="symbol", number=1, type=9, label=1)  # string
+    reply.field.add(name="price", number=2, type=1, label=1)  # double
+    service = proto.service.add(name="Prices")
+    service.method.add(name="GetPrice", input_type=f".{PACKAGE}.PriceRequest", output_type=f".{PACKAGE}.PriceReply")
+    pool = descriptor_pool.DescriptorPool()
+    pool.Add(proto)
+    request_cls = message_factory.GetMessageClass(pool.FindMessageTypeByName(f"{PACKAGE}.PriceRequest"))
+    reply_cls = message_factory.GetMessageClass(pool.FindMessageTypeByName(f"{PACKAGE}.PriceReply"))
+    return pool, request_cls, reply_cls
+
+
+def build_server(port: int, host: str = "127.0.0.1"):
+    """A started-ready grpc.Server on host:port (port 0 picks a free one). Returns (server, port)."""
+    from concurrent import futures
+
+    import grpc
+    from grpc_reflection.v1alpha import reflection
+
+    pool, request_cls, reply_cls = _descriptors()
+    rng = random.Random()
+
+    def get_price(request, context):
+        symbol = request.symbol or "AAA"
+        if symbol == "MISSING":
+            context.abort(grpc.StatusCode.NOT_FOUND, "No price for this symbol.")
+        return reply_cls(symbol=symbol, price=round(rng.uniform(90, 110), 2))
+
+    handler = grpc.method_handlers_generic_handler(
+        SERVICE,
+        {
+            "GetPrice": grpc.unary_unary_rpc_method_handler(
+                get_price,
+                request_deserializer=request_cls.FromString,
+                response_serializer=reply_cls.SerializeToString,
+            )
+        },
+    )
+    server = grpc.server(futures.ThreadPoolExecutor(max_workers=8))
+    server.add_generic_rpc_handlers((handler,))
+    reflection.enable_server_reflection((SERVICE, reflection.SERVICE_NAME), server, pool=pool)
+    bound = server.add_insecure_port(f"{host}:{port}")
+    if not bound:
+        raise OSError(f"Could not listen on {host}:{port}.")
+    return server, bound
+
+
+__all__ = ["METHOD", "SERVICE", "build_server"]

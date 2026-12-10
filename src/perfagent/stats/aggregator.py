@@ -72,6 +72,8 @@ class Aggregator:
         # per WebSocket step (k6 tag "name") and sessions overall, for the error rate
         self._by_ws: dict[str, dict] = {}
         self._ws_sessions = 0
+        self._by_grpc: dict[str, dict] = {}
+        self._grpc_calls = 0
         # per-check pass/fail (by check name) — for the UI "Checks" panel
         self._checks: dict[str, dict] = {}
         self._endpoint_check_failures: Counter = Counter()
@@ -102,6 +104,8 @@ class Aggregator:
         self._timeline.add_point(obj)
         if metric in _WS_TRENDS or metric in ("ws_session_failed", "ws_msgs_sent", "ws_msgs_received"):
             self._add_ws_point(name, metric, value)
+        if metric in ("grpc_req_duration", "grpc_failed"):
+            self._add_grpc_point(name, metric, value)
 
         journey = tags.get("scenario")
         if journey:
@@ -225,6 +229,34 @@ class Aggregator:
         else:
             entry[_WS_TRENDS[metric]].append(float(value))
 
+    def _add_grpc_point(self, name: str, metric: str, value) -> None:
+        entry = self._by_grpc.setdefault(name, {"calls": 0, "failed": 0, "durations": []})
+        if metric == "grpc_failed":
+            entry["calls"] += 1
+            entry["failed"] += int(bool(value))
+            self._grpc_calls += 1
+        else:
+            entry["durations"].append(float(value))
+
+    def _grpc_rows(self) -> list[dict]:
+        rows = []
+        for name, entry in sorted(self._by_grpc.items()):
+            if not entry["calls"]:
+                continue  # k6 gRPC metrics without a PerfAgent gRPC step
+            durations = entry["durations"]
+            rows.append(
+                {
+                    "step": name,
+                    "calls": entry["calls"],
+                    "failed": entry["failed"],
+                    "error_rate": round(entry["failed"] / entry["calls"], 4),
+                    "p50_ms": self._pctl(durations, 50) if durations else None,
+                    "p95_ms": self._pctl(durations, 95) if durations else None,
+                    "p99_ms": self._pctl(durations, 99) if durations else None,
+                }
+            )
+        return rows
+
     def _ws_rows(self) -> list[dict]:
         rows = []
         for name, entry in sorted(self._by_ws.items()):
@@ -307,9 +339,9 @@ class Aggregator:
         rates = []
         if self._req_count:
             rates.append(self._http_failed / self._req_count)  # transport failures
-        if self._req_count or self._ws_sessions:
-            # custom errors (incl. !ok); WebSocket sessions add one sample each
-            rates.append(self._errors / (self._req_count + self._ws_sessions))
+        if other := self._req_count + self._ws_sessions + self._grpc_calls:
+            # custom errors (incl. !ok); WebSocket sessions and gRPC calls add one sample each
+            rates.append(self._errors / other)
         if self._checks_total:
             rates.append((self._checks_total - self._checks_passed) / self._checks_total)  # overall check failure
         error_rate = max(rates) if rates else 0.0
@@ -415,6 +447,7 @@ class Aggregator:
             **({"per_tag": per_tag} if per_tag else {}),
             **({"per_page": self._page_rows()} if self._by_page else {}),
             **({"per_websocket": ws_rows} if (ws_rows := self._ws_rows()) else {}),
+            **({"per_grpc": grpc_rows} if (grpc_rows := self._grpc_rows()) else {}),
             "latency_histogram": latency_histogram(values) if n else None,
             "timeline": self._timeline.series(),
         }

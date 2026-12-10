@@ -50,6 +50,10 @@ def rule_label(rule: dict) -> str:
         text = f"page errors {op} {value * 100:g}%"
     elif metric == "ws_session_error_rate":
         text = f"failed WebSocket sessions {op} {value * 100:g}%"
+    elif metric == "grpc_error_rate":
+        text = f"failed gRPC calls {op} {value * 100:g}%"
+    elif metric.startswith("grpc_"):
+        text = f"gRPC call {metric.removeprefix('grpc_').removesuffix('_ms')} {op} {value:g} ms"
     elif metric.startswith("ws_"):
         text = f"WebSocket {metric.removeprefix('ws_').removesuffix('_ms').replace('_', ' ')} {op} {value:g} ms"
     elif metric == "cls_p75":

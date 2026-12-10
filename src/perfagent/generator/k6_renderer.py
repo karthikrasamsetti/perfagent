@@ -88,6 +88,12 @@ WS_METRIC_MAP = {
     "ws_session_error_rate": ("ws_session_failed", "rate"),
 }
 WS_SUMMARY_METRICS = ("ws_connecting", "ws_reply_time", "ws_session_failed", "ws_session_duration")
+GRPC_METRIC_MAP = {
+    "grpc_p95_ms": ("grpc_req_duration", "p(95)"),
+    "grpc_p99_ms": ("grpc_req_duration", "p(99)"),
+    "grpc_error_rate": ("grpc_failed", "rate"),
+}
+GRPC_SUMMARY_METRICS = ("grpc_req_duration", "grpc_failed")
 
 # Default per-request timeout. Matches k6's own default, but stated explicitly so it
 # is visible in the script and can be changed per test or per run.
@@ -153,8 +159,8 @@ def _threshold_metric(model: LoadModel, th) -> tuple[str, str] | None:
             return None
         metric, agg = PAGE_METRIC_MAP[th.metric]
         return f"{metric}{{pa_page:{page_key(th.page)}}}", agg
-    if th.metric in WS_METRIC_MAP:
-        metric, agg = WS_METRIC_MAP[th.metric]
+    if th.metric in WS_METRIC_MAP or th.metric in GRPC_METRIC_MAP:
+        metric, agg = WS_METRIC_MAP.get(th.metric) or GRPC_METRIC_MAP[th.metric]
         return (f"{metric}{{name:{th.step}}}" if th.step else metric), agg
     if th.metric not in _METRIC_MAP:
         return None
@@ -257,6 +263,9 @@ def _thresholds(model: LoadModel) -> list[dict]:
         rules.setdefault(f"journey_duration{{journey:{sc.name}}}", [])
     for step in websocket_steps(model):
         for metric in WS_SUMMARY_METRICS:
+            rules.setdefault(f"{metric}{{name:{step.name}}}", [])
+    for step in grpc_steps(model):
+        for metric in GRPC_SUMMARY_METRICS:
             rules.setdefault(f"{metric}{{name:{step.name}}}", [])
     for page in model.browser.pages if model.browser else []:
         for metric in PAGE_SUMMARY_METRICS:
@@ -554,6 +563,97 @@ def websocket_step_js(step, cap, dynamic, has_headers, has_data, indent: str = "
     return "\n".join(lines)
 
 
+def grpc_steps(model: LoadModel) -> list:
+    return [step for sc in model.scenarios for step in sc.steps if step.kind == "grpc"]
+
+
+GRPC_DECLS = """import grpc from 'k6/net/grpc';
+const grpcFailed = new Rate('grpc_failed');
+// gRPC calls go to the target's host; TLS when the target is https.
+const GRPC_TLS = /^https:/i.test(BASE_URL);
+function perfagentGrpcAddress(port) {
+  const m = BASE_URL.match(/^[a-z]+:\\/\\/(\\[[^\\]]+\\]|[^\\/:?#]+)(?::(\\d+))?/i);
+  const host = m ? m[1] : 'localhost';
+  return `${host}:${port || (m && m[2]) || (GRPC_TLS ? 443 : 80)}`;
+}
+function perfagentGrpcMatch(message, path, value) {
+  let found = message;
+  for (const part of path.split('.')) {
+    if (found === null || found === undefined) return false;
+    found = found[part];
+  }
+  return found !== null && found !== undefined && String(found) === value;
+}"""
+
+
+def grpc_status_js(status: str) -> str:
+    """OK -> grpc.StatusOK, NOT_FOUND -> grpc.StatusNotFound."""
+    if status == "OK":
+        return "grpc.StatusOK"
+    return "grpc.Status" + "".join(part.capitalize() for part in status.split("_"))
+
+
+def grpc_client_decls(model: LoadModel) -> str:
+    """One client per gRPC step, made in the init context (so one per user); each connects on first use."""
+    return "\n".join(
+        f"const grpcClient{index} = new grpc.Client();\nlet grpcReady{index} = false;"
+        for index, _ in enumerate(grpc_steps(model))
+    )
+
+
+def grpc_step_js(step, index: int, cap, has_data, indent: str = "    ") -> str:
+    """One unary gRPC call through server reflection. Reply bodies are never logged."""
+    call = step.grpc
+    name = json.dumps(step.name)
+    tag_fields = "".join(f", {tag_key(tag)}: '1'" for tag in step.tags)
+    client, ready = f"grpcClient{index}", f"grpcReady{index}"
+    timeout = json.dumps(f"{call.timeout_seconds}s")
+    params = f"tags: grpcTags, timeout: {timeout}"
+    if call.metadata:
+        params = f"metadata: {headers_expr(call.metadata, cap, has_data)}, " + params
+    i = indent
+    lines = [
+        f"{i}{{",
+        f"{i}  const grpcTags = {{ name: {name}, pa_grpc: '1'{tag_fields} }};",
+        f"{i}  let grpcRes = null;",
+        f"{i}  let grpcError = '';",
+        f"{i}  if (!{ready}) {{",
+        f"{i}    try {{",
+        f"{i}      {client}.connect(perfagentGrpcAddress({call.port or 0}), "
+        f"{{ plaintext: !GRPC_TLS, reflect: true, timeout: {timeout} }});",
+        f"{i}      {ready} = true;",
+        f"{i}    }} catch (e) {{",
+        f"{i}      grpcError = String(e);",
+        f"{i}    }}",
+        f"{i}  }}",
+        f"{i}  if ({ready}) {{",
+        f"{i}    try {{",
+        f"{i}      grpcRes = {client}.invoke({json.dumps(step.path.lstrip('/'))}, "
+        f"{body_expr(call.message, cap, has_data)}, {{ {params} }});",
+        f"{i}    }} catch (e) {{",
+        f"{i}      grpcError = String(e);",
+        f"{i}    }}",
+        f"{i}  }}",
+        f"{i}  const grpcChecks = {{ {json.dumps(step.name + ' status ' + call.expect_status)}: "
+        f"(r) => !!r && r.status === {grpc_status_js(call.expect_status)} }};",
+    ]
+    if call.expect:
+        e = call.expect
+        lines.append(
+            f"{i}  grpcChecks[{json.dumps(step.name + ' ' + e.label)}] = (r) => "
+            f"!!r && perfagentGrpcMatch(r.message, {json.dumps(e.path)}, {json.dumps(e.value)});"
+        )
+    lines += [
+        f"{i}  const grpcOk = check(grpcRes, grpcChecks, {{ perfagent_endpoint: {name} }});",
+        f"{i}  grpcFailed.add(!grpcOk, grpcTags);",
+        f"{i}  errorRate.add(!grpcOk, grpcTags);",
+        f"{i}  if (!grpcOk) console.error(`[FAIL][VU ${{__VU}}] gRPC {_js_template_safe(step.name)} "
+        "status ${grpcRes ? grpcRes.status : 'none'} ${grpcError}`);",
+        f"{i}}}",
+    ]
+    return "\n".join(lines)
+
+
 def _js_template_safe(text: str) -> str:
     return " ".join(text.splitlines()).replace("\\", "\\\\").replace("`", "\\`").replace("${", "\\${")
 
@@ -571,6 +671,7 @@ def _scenario_js(
     arrival=False,
     measure_hold=False,
     auth_var: str | None = None,
+    grpc_index: dict[str, int] | None = None,
 ) -> str:
     fn = _func_name(sc.name, si)
     key = scenario_key(sc, si)
@@ -586,8 +687,11 @@ def _scenario_js(
 
     def emit(index, step, indent="    "):
         repeats = not step.run_once and not step.once_per_user
-        if step.kind == "websocket":
-            out.append(websocket_step_js(step, cap, dynamic, has_headers, data_on, indent=indent))
+        if step.kind in ("websocket", "grpc"):
+            if step.kind == "grpc":
+                out.append(grpc_step_js(step, (grpc_index or {})[step.name], cap, data_on, indent=indent))
+            else:
+                out.append(websocket_step_js(step, cap, dynamic, has_headers, data_on, indent=indent))
             pause = step.think_time or sc.think_time
             think, lo = round(pause.max_seconds - pause.min_seconds, 3), pause.min_seconds
             if not arrival or index < len(sc.steps) - 1:
@@ -964,6 +1068,7 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
                 arrival=open_model,
                 measure_hold=(sc.target_request_rate or request_rate) if profile.request_hold else False,
                 auth_var=auth_var,
+                grpc_index={step.name: n for n, step in enumerate(grpc_steps(model))},
             )
         )
 
@@ -1002,6 +1107,9 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         decl_parts.append(RESPONSE_SHAPE_HELPER)
     if websocket_steps(model):
         decl_parts.append(WS_DECLS)
+    if grpc_steps(model):
+        decl_parts.append(GRPC_DECLS)
+        decl_parts.append(grpc_client_decls(model))
     header_decls = ("\n".join(decl_parts) + "\n") if decl_parts else ""
     pages = browser_pages(model, {meta["key"] for meta in scenarios_meta})
     if pages:

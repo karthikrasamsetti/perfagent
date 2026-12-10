@@ -47,6 +47,8 @@ def render(model: LoadModel, tool: str = DEFAULT_TOOL) -> tuple[str, str]:
         )
     if key != "k6" and any(step.kind == "websocket" for journey in model.scenarios for step in journey.steps):
         raise ValueError("WebSocket steps are only supported in k6. Remove them before exporting to another engine.")
+    if key != "k6" and any(step.kind == "grpc" for journey in model.scenarios for step in journey.steps):
+        raise ValueError("gRPC steps are only supported in k6. Remove them before exporting to another engine.")
     if key not in _RENDERERS:
         raise ValueError(f"unsupported tool {tool!r}; supported: {', '.join(supported_tools())}")
     filename, fn = _RENDERERS[key]

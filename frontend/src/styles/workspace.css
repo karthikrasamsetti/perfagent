@@ -593,7 +593,7 @@
 .page-field input[type="number"] { font-variant-numeric: tabular-nums; }
 .page-users select { width: auto; }
 .report-page-speed td:not(:first-child) { font-variant-numeric: tabular-nums; }
-.report-websocket td:not(:first-child) { font-variant-numeric: tabular-nums; }
+.report-websocket td:not(:first-child), .report-grpc td:not(:first-child) { font-variant-numeric: tabular-nums; }
 
 /* Review: WebSocket step */
 .review-ws-expect { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; align-items: end; margin: 12px 0; }
