@@ -97,7 +97,7 @@ jinja2==3.1.6
     # via
     #   instructor
     #   perfagent
-jiter==0.18.0
+jiter==0.19.0
     # via
     #   anthropic
     #   instructor
