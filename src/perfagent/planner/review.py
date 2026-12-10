@@ -202,13 +202,13 @@ def review_plan(model: LoadModel) -> list[Finding]:
                             f"assertions[{index}].value",
                         )
                     )
-            if step.kind == "grpc":
+            if step.kind == "grpc" and not step.grpc.proto:
                 findings.append(
                     Finding(
                         "info",
                         "grpc_reflection",
                         "gRPC calls find the method through server reflection. Turn reflection on in the "
-                        "service, or the call fails with “service not found”.",
+                        "service, or add the service's .proto file to this step.",
                         si,
                         sti,
                         "grpc",

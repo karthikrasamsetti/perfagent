@@ -3334,6 +3334,11 @@ export interface components {
              * @default
              */
             pipeline_url?: string;
+            /**
+             * Workload
+             * @default
+             */
+            workload?: string;
         };
         /** Body_refresh_data_file_api_projects__project_id__data_files__data_file_id__post */
         Body_refresh_data_file_api_projects__project_id__data_files__data_file_id__post: {
@@ -3934,8 +3939,9 @@ export interface components {
         };
         /**
          * GrpcStep
-         * @description A unary gRPC call. The method is the step's path (/package.Service/Method); the server
-         *     must have reflection turned on. The call goes to the target's host, on `port` if set.
+         * @description A unary gRPC call. The method is the step's path (/package.Service/Method). k6 finds the
+         *     method through server reflection, or from `proto` (the service's .proto file) when it is set.
+         *     The call goes to the target's host, on `port` if set.
          */
         GrpcStep: {
             /**
@@ -3970,6 +3976,12 @@ export interface components {
             expect_status?: "OK" | "CANCELLED" | "UNKNOWN" | "INVALID_ARGUMENT" | "DEADLINE_EXCEEDED" | "NOT_FOUND" | "ALREADY_EXISTS" | "PERMISSION_DENIED" | "RESOURCE_EXHAUSTED" | "FAILED_PRECONDITION" | "ABORTED" | "OUT_OF_RANGE" | "UNIMPLEMENTED" | "INTERNAL" | "UNAVAILABLE" | "DATA_LOSS" | "UNAUTHENTICATED";
             /** @description A reply field that must have a value. */
             expect?: components["schemas"]["WsExpect"] | null;
+            /**
+             * Proto
+             * @description The service's .proto file (one file, up to 256 KB), for services without server reflection.
+             * @default
+             */
+            proto?: string;
         };
         /** GuidedNotesBody */
         GuidedNotesBody: {

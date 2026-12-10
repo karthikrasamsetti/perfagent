@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
+from perfagent.contracts.script_files import write_side_files
 from perfagent.data.filenames import safe_runner_data_filename
 
 _IMAGE = re.compile(r"(?:[a-z0-9][a-z0-9./:_-]*@)?sha256:[a-f0-9]{64}")
@@ -53,9 +54,10 @@ def docker_worker(
         script = inputs / "loadtest.js"
         script.write_text(content, encoding="utf-8")
         script.chmod(0o444)
+        side = write_side_files(inputs, content, read_only=True)
         if data_filename and data_content:
             dataset = inputs / safe_runner_data_filename(data_filename)
-            if dataset == script:
+            if dataset == script or dataset.name in side:
                 raise ValueError("The dataset filename conflicts with the saved script.")
             dataset.write_text(data_content, encoding="utf-8")
             dataset.chmod(0o444)

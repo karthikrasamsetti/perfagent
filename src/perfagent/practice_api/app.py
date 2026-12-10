@@ -541,6 +541,14 @@ async def users_csv() -> str:
     return "email,password\n" + "".join(f"user{n:03d}@practice.test,{USER_PASSWORD}\n" for n in range(1, 201))
 
 
+@app.get("/practice/prices.proto", response_class=PlainTextResponse, include_in_schema=False)
+async def prices_proto() -> str:
+    """The practice gRPC service's .proto file, for gRPC steps when reflection is off."""
+    from perfagent.practice_api.grpc_prices import PRICES_PROTO
+
+    return PRICES_PROTO
+
+
 @app.get("/practice/stats", tags=["Practice helpers"])
 async def stats() -> dict:
     """What the server actually received and created since the last reset."""

@@ -22,10 +22,27 @@ export type PlanStep = {
   wait_until?: WaitUntil, repeat?: number, tags?: string[],
   kind?: 'http' | 'websocket' | 'grpc', ws?: WsSettings, grpc?: GrpcSettings,
 }
-/** A unary gRPC call: the method is the step's path (/package.Service/Method), found through server reflection. */
+/** A unary gRPC call: the method is the step's path (/package.Service/Method), found through server reflection or its .proto file. */
 export type GrpcSettings = {
   message?: Record<string, unknown>, metadata?: Record<string, string>, port?: number, timeout_seconds?: number,
-  expect_status?: string, expect?: { kind: 'json_field', path: string, value: string },
+  expect_status?: string, expect?: { kind: 'json_field', path: string, value: string }, proto?: string,
+}
+
+/** Largest .proto file a gRPC step can carry (the server checks the same limit). */
+export const MAX_PROTO_BYTES = 256 * 1024
+
+/** What a .proto file declares, for a one-line summary: its package and services. */
+export function protoSummary(text: string): { package: string, services: string[] } {
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ')
+  return {
+    package: /\bpackage\s+([A-Za-z_][\w.]*)\s*;/.exec(code)?.[1] || '',
+    services: [...code.matchAll(/\bservice\s+([A-Za-z_]\w*)\s*\{/g)].map(match => match[1]),
+  }
+}
+
+/** The service part of a gRPC method path: /shop.v1.Prices/GetPrice -> shop.v1.Prices. */
+export function grpcService(path: string | undefined): string {
+  return /^\/([A-Za-z_][\w.]*)\/[A-Za-z_]\w*$/.exec(path || '')?.[1] || ''
 }
 /** A WebSocket session step: messages sent after connecting, the reply waited for, how long it stays open. */
 export type WsSettings = {

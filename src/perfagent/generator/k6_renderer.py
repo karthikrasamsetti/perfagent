@@ -19,6 +19,7 @@ import re
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
 from perfagent.contracts.load_model import LoadModel, page_key, tag_key
+from perfagent.contracts.script_files import embed_lines, proto_filename
 from perfagent.generator.generators import FAKER_HELPERS, UUID_IMPORT, needs_faker, needs_uuid_import
 from perfagent.generator.k6_corr import (
     RESPONSE_SHAPE_HELPER,
@@ -630,15 +631,24 @@ def grpc_status_js(status: str) -> str:
 
 
 def grpc_client_decls(model: LoadModel) -> str:
-    """One client per gRPC step, made in the init context (so one per user); each connects on first use."""
-    return "\n".join(
-        f"const grpcClient{index} = new grpc.Client();\nlet grpcReady{index} = false;"
-        for index, _ in enumerate(grpc_steps(model))
-    )
+    """One client per gRPC step, made in the init context (so one per user); each connects on first use.
+    A step with a .proto file loads it here (k6 reads files only in the init context)."""
+    lines = []
+    for index, step in enumerate(grpc_steps(model)):
+        lines.append(f"const grpcClient{index} = new grpc.Client();")
+        if step.grpc.proto:
+            lines.append(f"grpcClient{index}.load(null, {json.dumps(proto_filename(step.grpc.proto))});")
+        lines.append(f"let grpcReady{index} = false;")
+    return "\n".join(lines)
+
+
+def proto_files(model: LoadModel) -> dict[str, str]:
+    """The .proto files the plan's gRPC steps load, by file name."""
+    return {proto_filename(step.grpc.proto): step.grpc.proto for step in grpc_steps(model) if step.grpc.proto}
 
 
 def grpc_step_js(step, index: int, cap, has_data, indent: str = "    ") -> str:
-    """One unary gRPC call through server reflection. Reply bodies are never logged."""
+    """One unary gRPC call, found through server reflection or the step's .proto file. Reply bodies are never logged."""
     call = step.grpc
     name = json.dumps(step.name)
     tag_fields = "".join(f", {tag_key(tag)}: '1'" for tag in step.tags)
@@ -656,7 +666,7 @@ def grpc_step_js(step, index: int, cap, has_data, indent: str = "    ") -> str:
         f"{i}  if (!{ready}) {{",
         f"{i}    try {{",
         f"{i}      {client}.connect(perfagentGrpcAddress({call.port or 0}), "
-        f"{{ plaintext: !GRPC_TLS, reflect: true, timeout: {timeout} }});",
+        f"{{ plaintext: !GRPC_TLS, reflect: {'false' if call.proto else 'true'}, timeout: {timeout} }});",
         f"{i}      {ready} = true;",
         f"{i}    }} catch (e) {{",
         f"{i}      grpcError = String(e);",
@@ -1157,7 +1167,7 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         ]
 
     template = _env.get_template("k6.js.j2")
-    return template.render(
+    script = template.render(
         target_base_url=" ".join(model.target_base_url.splitlines()),
         target_js=json.dumps(model.target_base_url),
         filename=" ".join(filename.splitlines()),
@@ -1183,3 +1193,8 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         browser_pages=pages,
         browser_decls=BROWSER_DECLS if pages else "",
     )
+    files = proto_files(model)
+    if not files:
+        return script
+    # The .proto files travel inside the script; runners write them beside it (contracts/script_files.py).
+    return script.rstrip("\n") + "\n\n" + embed_lines(files)
