@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     # k6 is found or downloaded automatically (see runner/k6_binary.py). Set this to
     # use a specific k6 binary instead, e.g. on machines without internet access.
     perfagent_k6_path: str = Field(default="")
+    # Chrome or Chromium for page speed checks (k6 browser). Empty = look in the usual places.
+    perfagent_browser_path: str = Field(default="")
     # Base folder for PerfAgent's own files, including the downloaded k6.
     # Empty = ~/.perfagent
     perfagent_home: str = Field(default="")

@@ -29,6 +29,17 @@ _HTTP_PHASES = {
 }
 
 
+# k6 browser metrics kept per page (scenario tag pa_page); short names for the snapshot.
+_PAGE_METRICS = {
+    "browser_web_vital_lcp": "lcp",
+    "browser_web_vital_fcp": "fcp",
+    "browser_web_vital_ttfb": "ttfb",
+    "browser_web_vital_cls": "cls",
+    "browser_web_vital_inp": "inp",
+    "browser_http_req_duration": "resource",
+}
+
+
 class Aggregator:
     def __init__(self) -> None:
         self._durations: list[float] = []  # http_req_duration values (ms)
@@ -52,6 +63,8 @@ class Aggregator:
         self._by_name: dict[str, dict] = {}
         # per request tag (k6 tags "pa_tag_*", from step tags) for tag pass rules
         self._by_tag: dict[str, dict] = {}
+        # per browser page (k6 scenario tag "pa_page") for page speed
+        self._by_page: dict[str, dict] = {}
         # per-check pass/fail (by check name) — for the UI "Checks" panel
         self._checks: dict[str, dict] = {}
         self._endpoint_check_failures: Counter = Counter()
@@ -72,6 +85,12 @@ class Aggregator:
         tags = data.get("tags", {}) or {}
         name = tags.get("name", "(unnamed)")
         if value is None:
+            return
+        page = tags.get("pa_page")
+        if page:
+            # Browser users run beside the API load; keep their iterations and timings
+            # out of the API throughput, error rate, checks and journeys.
+            self._add_page_point(str(page), metric, value)
             return
         self._timeline.add_point(obj)
 
@@ -171,6 +190,41 @@ class Aggregator:
                     if phase not in {"Ramp up", "Steady state", "Ramp down", "Graceful stop"}:
                         phase = ""
                     self._failed_checks_by_scope[(endpoint, check_name, phase)] += 1
+
+    def _add_page_point(self, page: str, metric: str, value) -> None:
+        entry = self._by_page.setdefault(
+            page, {"visits": 0, "failed": 0, **{short: [] for short in _PAGE_METRICS.values()}}
+        )
+        if metric == "page_visit_failed":
+            entry["visits"] += 1
+            entry["failed"] += int(bool(value))
+        elif metric in _PAGE_METRICS:
+            entry[_PAGE_METRICS[metric]].append(float(value))
+
+    def _page_rows(self) -> list[dict]:
+        rows = []
+        for page, entry in sorted(self._by_page.items()):
+
+            def pct(short: str, p: float, digits: int = 2, entry: dict = entry):
+                values = entry[short]
+                return round(float(np.percentile(values, p)), digits) if values else None
+
+            rows.append(
+                {
+                    "page": page,
+                    "visits": entry["visits"],
+                    "failed": entry["failed"],
+                    "lcp_p75_ms": pct("lcp", 75),
+                    "lcp_p95_ms": pct("lcp", 95),
+                    "fcp_p75_ms": pct("fcp", 75),
+                    "ttfb_p75_ms": pct("ttfb", 75),
+                    "cls_p75": pct("cls", 75, 4),
+                    "inp_p75_ms": pct("inp", 75),
+                    "resource_p95_ms": pct("resource", 95),
+                    "samples": {short: len(entry[short]) for short in ("lcp", "fcp", "ttfb", "cls", "inp")},
+                }
+            )
+        return rows
 
     def latency_window(self, min_seconds: float) -> dict | None:
         """p95 of the requests completed since the previous window, once it spans min_seconds.
@@ -311,6 +365,7 @@ class Aggregator:
             },
             "per_endpoint": per_endpoint,
             **({"per_tag": per_tag} if per_tag else {}),
+            **({"per_page": self._page_rows()} if self._by_page else {}),
             "latency_histogram": latency_histogram(values) if n else None,
             "timeline": self._timeline.series(),
         }

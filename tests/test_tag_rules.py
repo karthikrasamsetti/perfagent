@@ -43,7 +43,7 @@ def test_tags_are_validated_and_rules_must_use_a_tag_in_the_plan():
         _model(thresholds=[{"metric": "p95_ms", "op": "<", "value": 1, "tag": "reads"}])
     with pytest.raises(ValidationError, match="not the check pass rate"):
         Threshold(metric="checks_rate", op=">", value=0.9, tag="writes")
-    with pytest.raises(ValidationError, match="one request, one journey or one tag"):
+    with pytest.raises(ValidationError, match="one request, one journey, one tag or one page"):
         Threshold(metric="p95_ms", op="<", value=1, step="a", tag="writes")
     # A rule without a tag serializes exactly as before.
     assert "tag" not in Threshold(metric="p95_ms", op="<", value=1).model_dump()

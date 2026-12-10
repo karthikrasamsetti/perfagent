@@ -21,7 +21,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -38,6 +40,7 @@ from perfagent.guardrails.redaction import redact_text, restore
 from perfagent.observability.hooks import on_aggregator_snapshot, on_k6_point
 from perfagent.observability.metrics import MetricsSink
 from perfagent.runner.admission import admission_checks, https_origin
+from perfagent.runner.browser_binary import BROWSER_MISSING, find_browser
 from perfagent.runner.docker_worker import docker_worker
 from perfagent.runner.k6_binary import K6Unavailable, ensure_k6, find_k6, k6_ready_or_provisionable
 from perfagent.runner.managed_egress import ManagedEgress
@@ -94,6 +97,7 @@ class RunState:
     _deadline_reached: bool = False
     _log_secrets: tuple[str, ...] = ()
     _oauth_client_secret: str = field(default="", repr=False)
+    _browser_path: str = ""
     _agg: Aggregator = field(default_factory=Aggregator)
     _tmpdir: str | None = None
 
@@ -128,7 +132,7 @@ def stop_run(run_id: str) -> bool:
         run._stop_requested = True
         if run._stop_egress:
             run._stop_egress()
-        run._proc.terminate()
+        _kill(run._proc, signal.SIGTERM)
         return True
     return False
 
@@ -160,6 +164,12 @@ def start_run(
     run.data_filename = data_filename
     run.data_content = data_content
     run.metadata = dict(metadata or {})
+    if not managed and tool == "k6" and load_model_json:
+        browser_model = LoadModel.model_validate_json(load_model_json)
+        if browser_model.browser:
+            run._browser_path = find_browser() or ""
+            if not run._browser_path:
+                raise ValueError(BROWSER_MISSING)
     if managed:
         model = LoadModel.model_validate_json(load_model_json)
         checks = admission_checks(
@@ -238,8 +248,11 @@ def _run_with_limits(
         done.set()
         try:
             if run._proc and run._proc.poll() is None:
-                run._proc.kill()
+                _kill(run._proc)
                 run._proc.wait()
+            elif run._proc and getattr(run._proc, "_perfagent_group", False):
+                # k6 ended; stop any browser it left behind.
+                _kill(run._proc)
         finally:
             if run._tmpdir:
                 shutil.rmtree(run._tmpdir, ignore_errors=True)
@@ -249,12 +262,26 @@ def _run_with_limits(
                 on_complete(run.run_id)
 
 
+def _kill(proc: subprocess.Popen, sig: int = signal.SIGKILL if os.name != "nt" else 0) -> None:
+    """Stop k6 and, on macOS and Linux, the browsers it started (they share its process group)."""
+    if os.name != "nt" and getattr(proc, "_perfagent_group", False):
+        try:
+            os.killpg(proc.pid, sig)
+            return
+        except (ProcessLookupError, PermissionError):
+            pass
+    if sig == getattr(signal, "SIGTERM", None):
+        proc.terminate()
+    else:
+        proc.kill()
+
+
 def _expire_run(run: RunState, proc: subprocess.Popen) -> None:
     if proc.poll() is None:
         run._deadline_reached = True
         if run._stop_egress:
             run._stop_egress()
-        proc.kill()
+        _kill(proc)
 
 
 def _request_log_secrets(load_model_json: str) -> tuple[str, ...]:
@@ -366,8 +393,13 @@ def _run_worker(run: RunState, content: str, max_seconds: int) -> None:
             errors="replace",  # OS default (cp1252 on Windows) which garbles them
             bufsize=1,
             cwd=tmpdir,
-            env=k6_process_environment(tmpdir, oauth_client_secret=run._oauth_client_secret),
+            env=k6_process_environment(
+                tmpdir, oauth_client_secret=run._oauth_client_secret, browser_path=run._browser_path
+            ),
+            # Own process group, so stopping the run also stops the browsers k6 started.
+            start_new_session=bool(run._browser_path) and os.name != "nt",
         )
+        proc._perfagent_group = bool(run._browser_path) and os.name != "nt"
     except Exception as e:  # noqa: BLE001
         run.message = f"failed to launch k6: {e}"
         run.status = "error"

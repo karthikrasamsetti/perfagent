@@ -79,7 +79,7 @@ def check_run_limits(model, org_id: str) -> None:
     if profile.executor_options and profile.executor_options.rate_stages:
         rate = max([rate or 0] + [s.target_rate for s in profile.executor_options.rate_stages])
     planned = {
-        "max_virtual_users": profile.peak_users,
+        "max_virtual_users": profile.peak_users + getattr(model, "browser_vus", 0),
         "max_requests_per_second": rate,
         "max_run_seconds": profile.total_seconds,
     }

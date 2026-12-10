@@ -43,6 +43,9 @@ function recordSteadyResponse(targetRps) {
   return elapsedMs < {{ total_seconds * 1000 }} ? 'Ramp down' : 'Graceful stop';
 }
 {% endif %}
+{% if browser_decls %}
+{{ browser_decls }}
+{% endif %}
 const REQUEST_TIMEOUT = __ENV.REQUEST_TIMEOUT || '{{ request_timeout }}';
 const errorRate = new Rate('errors');
 // Time to complete one journey, without think time.
@@ -97,7 +100,21 @@ export const options = {
 {% endif %}
     },
 {% endfor %}
+{% for page in browser_pages %}
+    {{ page.key }}: {
+      executor: 'constant-vus',
+      vus: {{ page.vus }},
+      duration: '{{ total_seconds }}s',
+      exec: '{{ page.func_name }}',
+      gracefulStop: '{{ graceful_stop_seconds }}s',
+      tags: { pa_page: '{{ page.tag }}' },
+      options: { browser: { type: 'chromium' } },
+    },
+{% endfor %}
   },
+{% if browser_pages %}
+  summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(75)', 'p(90)', 'p(95)', 'p(99)'],
+{% endif %}
   thresholds: {
 {% for th in thresholds %}
     {{ th.expr }}

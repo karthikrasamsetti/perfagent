@@ -409,6 +409,24 @@ def render_report_html(
         f"<td>{cell(', '.join(f'{code}: {count}' for code, count in sorted((e.get('status_codes') or {}).items())) or None)}</td></tr>"
         for e in snapshot.get("per_endpoint", [])
     )
+
+    def cls(value) -> str:
+        return f"{value:.3f}" if value is not None else "Unavailable"
+
+    page_rows = "".join(
+        f"<tr><td>{cell(p.get('name') or p.get('page'))}</td><td>{cell(p.get('visits'))}</td>"
+        f"<td>{latency(p.get('lcp_p75_ms'))}</td><td>{latency(p.get('fcp_p75_ms'))}</td>"
+        f"<td>{latency(p.get('ttfb_p75_ms'))}</td><td>{cls(p.get('cls_p75'))}</td><td>{cell(p.get('failed'))}</td></tr>"
+        for p in snapshot.get("per_page") or []
+    )
+    page_section = (
+        '<h2 id="page-speed">Page speed</h2>'
+        "<p>Pages opened in a real browser while the load ran (75th percentile of the visits).</p>"
+        "<table><thead><tr><th>Page</th><th>Visits</th><th>LCP p75</th><th>FCP p75</th><th>TTFB p75</th>"
+        f"<th>CLS p75</th><th>Failed visits</th></tr></thead><tbody>{page_rows}</tbody></table>"
+        if page_rows
+        else ""
+    )
     journey_rows = rows(
         snapshot.get("per_journey", []),
         ("name", "requests", "failed", "iterations", "dropped_iterations", "checks_failed"),
@@ -584,6 +602,8 @@ def render_report_html(
 <h2 id="endpoints">Per-endpoint</h2>
 <table><thead><tr><th>Endpoint</th><th>Requests</th><th>HTTP failures</th><th>Avg</th><th>p95</th><th>Failed response checks</th><th>Status counts</th></tr></thead>
 <tbody>{ep_rows or '<tr><td colspan="7">No per-endpoint data was recorded.</td></tr>'}</tbody></table>
+
+{page_section}
 
 <h2>Journeys</h2>
 <table><thead><tr><th>Journey</th><th>Requests</th><th>HTTP failures</th><th>Iterations</th><th>Dropped</th><th>Failed checks</th></tr></thead>

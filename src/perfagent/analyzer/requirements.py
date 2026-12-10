@@ -27,7 +27,18 @@ def threshold_ref(rule) -> str:
     get = rule.get if isinstance(rule, dict) else lambda key: getattr(rule, key)
     step, journey = get("step") or "", get("journey") or ""
     tag = (rule.get("tag") if isinstance(rule, dict) else getattr(rule, "tag", "")) or ""
-    scope, name = ("step", step) if step else ("journey", journey) if journey else ("tag", tag) if tag else ("test", "")
+    page = (rule.get("page") if isinstance(rule, dict) else getattr(rule, "page", "")) or ""
+    scope, name = (
+        ("step", step)
+        if step
+        else ("journey", journey)
+        if journey
+        else ("tag", tag)
+        if tag
+        else ("page", page)
+        if page
+        else ("test", "")
+    )
     return f"threshold:{get('metric')}:{scope}:{name}"
 
 
@@ -51,6 +62,8 @@ def approved_requirements(model) -> list[dict]:
         }
         if getattr(rule, "tag", ""):
             fields["tag"] = rule.tag  # only when set, so earlier rules keep their IDs
+        if getattr(rule, "page", ""):
+            fields["page"] = rule.page
         # The ID scheme predates other kinds; keep it so saved runs still match.
         rows.append({**fields, "id": _digest(fields), "kind": "threshold", "ref": threshold_ref(fields)})
     for scenario in model.scenarios:
@@ -100,7 +113,12 @@ def describe(row: dict) -> str:
         return f"{row['step']} · {row['check']}"
     if row["kind"] == "traffic":
         return f"Whole test · at least {row['target']:g} HTTP requests/s"
-    scope = row.get("step") or row.get("journey") or (f"Tag {row['tag']}" if row.get("tag") else "Whole test")
+    scope = (
+        row.get("step")
+        or row.get("journey")
+        or (f"Tag {row['tag']}" if row.get("tag") else "")
+        or (f"Page {row['page']}" if row.get("page") else "Whole test")
+    )
     return f"{scope} · {row['metric'].replace('_ms', '').replace('_', ' ')} {row['op']} {_display(row['metric'], row['target'])}"
 
 
@@ -123,14 +141,17 @@ def _threshold_result(rule, checks, status):
             check
             for check in checks
             if all(check.get(key) == rule[key] for key in ("metric", "op", "target"))
-            and all((check.get(key) or "") == (rule.get(key) or "") for key in ("step", "journey", "tag"))
+            and all((check.get(key) or "") == (rule.get(key) or "") for key in ("step", "journey", "tag", "page"))
         ),
         {},
     )
     actual = match.get("actual")
     outcome = match.get("passed") if status == "finished" and actual is not None else None
     return {
-        "scope": rule["step"] or rule["journey"] or (f"Tag {rule['tag']}" if rule.get("tag") else "Whole test"),
+        "scope": rule["step"]
+        or rule["journey"]
+        or (f"Tag {rule['tag']}" if rule.get("tag") else "")
+        or (f"Page {rule['page']}" if rule.get("page") else "Whole test"),
         "limit": f"{rule['op']} {_display(rule['metric'], rule['target'])}",
         "measured": _display(rule["metric"], actual),
         "result": MET if outcome is True else BREACHED if outcome is False else MISSING,

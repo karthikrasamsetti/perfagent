@@ -115,6 +115,21 @@ def preflight(model: LoadModel, sample_row: dict | None = None, timeout: float =
                     }
                 )
 
+        for page in model.browser.pages if model.browser else []:
+            # A page timed in the browser must answer with HTML, without a redirect.
+            try:
+                resp = client.get(base + page.path, headers={"Accept": "text/html"})
+                html = resp.headers.get("content-type", "").lower().startswith("text/html")
+                ok = 200 <= resp.status_code < 300 and html
+                error = "" if ok else f"Page {page.name} did not return HTML."
+                status = resp.status_code
+            except Exception as e:  # noqa: BLE001
+                ok, status, error = False, None, f"Page {page.name} could not be opened ({type(e).__name__})."
+            results.append(
+                {"method": "GET", "path": page.path, "page": page.name, "status": status, "ok": ok, "error": error}
+            )
+            ok_count += int(ok)
+
     total = len(results)
     return {
         "total": total,

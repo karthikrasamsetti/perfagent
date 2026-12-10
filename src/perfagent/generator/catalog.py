@@ -34,6 +34,7 @@ _COMMON_GAPS = (
     "generation stops with an error instead.",
     "PerfAgent cannot run, verify, smoke-test or export this script to Git; run it in the tool itself.",
     "Release decisions and baselines only use k6 results.",
+    "Page speed checks (browser pages and their pass rules) are only in the k6 script.",
 )
 
 TOOLS: dict[str, ToolInfo] = {

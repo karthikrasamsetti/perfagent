@@ -15,7 +15,7 @@ Flow:
 from __future__ import annotations
 
 from perfagent.contracts.artifacts import PlanArtifact
-from perfagent.contracts.load_model import LoadModel, LoadProfile, Stage, Threshold
+from perfagent.contracts.load_model import PAGE_METRICS, LoadModel, LoadProfile, Stage, Threshold
 from perfagent.planner.evidence import apply_evidence, frequent_journey
 from perfagent.planner.profile import build_profile
 from perfagent.planner.prompts import SYSTEM_PROMPT, build_user_prompt
@@ -67,18 +67,20 @@ _LATENCY_METRICS = {"p50_ms", "p90_ms", "p95_ms", "p99_ms", "avg_ms", "median_ms
 def _sanitize_thresholds(model: LoadModel) -> LoadModel:
     """Fix or drop nonsensical thresholds so the pass/fail criteria are meaningful."""
     fixed: list[Threshold] = []
-    seen_metrics: set[tuple[str, str, str, str]] = set()
+    seen_metrics: set[tuple[str, str, str, str, str]] = set()
     step_tags = {tag for scenario in model.scenarios for step in scenario.steps for tag in step.tags}
     step_names = {step.name for scenario in model.scenarios for step in scenario.steps}
     journey_names = {scenario.name for scenario in model.scenarios}
+    page_names = {page.name for page in model.browser.pages} if model.browser else set()
     for th in model.thresholds:
-        key = (th.metric, th.step, th.journey, th.tag)
+        key = (th.metric, th.step, th.journey, th.tag, th.page)
         if key in seen_metrics:
             continue  # drop duplicate metric for the same scope
         if (
             (th.step and th.step not in step_names)
             or (th.journey and th.journey not in journey_names)
             or (th.tag and th.tag not in step_tags)
+            or (th.page and th.page not in page_names)
         ):
             continue  # a rule for a request or journey that is not in the plan
         seen_metrics.add(key)
@@ -98,6 +100,10 @@ def _sanitize_thresholds(model: LoadModel) -> LoadModel:
         elif th.metric == "checks_rate":
             # share of checks that must pass, 0..1, as a lower bound
             if th.op in (">", ">="):
+                fixed.append(th)
+        elif th.metric in PAGE_METRICS:
+            # page speed rules are upper limits on a positive number
+            if th.op in ("<", "<=") and th.value > 0:
                 fixed.append(th)
         else:
             # unknown metric — drop it (the verdict would be INCONCLUSIVE otherwise)
