@@ -4799,20 +4799,25 @@ async function doPreflight(){
       el.innerHTML='<div class="verify-inspector"><strong>'+esc(j.message)+'</strong>'+(verifiedAt?'<p>'+esc(verifiedAt)+'</p>':'')+j.journeys.map(journey=>{
         const fixNote=fix=>fix?'<div class="verify-fix"><b>Fix it: '+esc(fix.title)+'</b><span>'+esc(fix.detail)+'</span>'+
           (fix.where?'<span class="verify-fix-where">Where: '+esc(fix.where)+'</span>':'')+'</div>':'';
+        // Each check sits under the step it belongs to (check names start with the step name).
+        const used=new Set();
+        const checkList=items=>items.length?'<ul class="verify-checks">'+items.map(check=>'<li class="verify-result-check '+(check.ok?'ok':'fail')+'">'+esc(check.name)+' · '+(check.ok?'Passed':'Failed')+'</li>').join('')+'</ul>':'';
         const requests=journey.requests.map((request,index)=>{
+          const own=request.name?journey.checks.filter((check,ci)=>!used.has(ci)&&String(check.name).startsWith(request.name+' ')&&used.add(ci)):[];
           const what=request.step?request.step.method+' '+request.step.path:(request.method||'Request');
-          const status=request.status?'HTTP '+request.status:(request.error?'No reply · '+request.error:'No HTTP response');
+          const status=request.kind==='websocket'?(request.ok?'Connected':'Session failed'):request.kind==='grpc'?(request.ok?'Call passed':'Call failed')
+            :request.status?'HTTP '+request.status:(request.error?'No reply · '+request.error:'No HTTP response');
           const took=request.duration_ms!=null?Math.round(request.duration_ms)+' ms':'';
           return '<li class="verify-request '+(request.ok?'ok':'fail')+'"><span class="verify-request-n">'+(index+1)+'</span>'+
             '<span class="verify-request-main"><b>'+esc(request.name||what)+'</b><code>'+esc(what)+'</code></span>'+
-            '<span class="verify-request-status">'+esc(status)+(took?' · '+esc(took):'')+'</span>'+fixNote(request.fix)+'</li>';
+            '<span class="verify-request-status">'+esc(status)+(took?' · '+esc(took):'')+'</span>'+checkList(own)+fixNote(request.fix)+'</li>';
         });
-        const checks=journey.checks.map(check=>'<li class="verify-check '+(check.ok?'ok':'fail')+'">'+esc(check.name)+' · '+(check.ok?'Passed':'Failed')+'</li>');
+        const checks=journey.checks.filter((check,ci)=>!used.has(ci));
         return '<details'+(journey.ok?'':' open')+'><summary>'+esc(journeyDisplayName(journey.name))+' · '+
           (journey.ok?'Passed':'Needs review')+'</summary>'+
           (journey.completed?'':'<p>Journey did not complete.</p>')+fixNote(journey.fix)+
           '<ol class="verify-requests">'+requests.join('')+'</ol>'+
-          (checks.length?'<ul class="verify-checks">'+checks.join('')+'</ul>':'')+
+          checkList(checks)+
           '<p class="hint">Reply bodies are not kept. Values from the data file and sign-in stay masked.</p></details>';
       }).join('')+'</div>';
       return;

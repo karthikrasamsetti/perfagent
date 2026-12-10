@@ -138,9 +138,19 @@ def suggest_fixes(journeys: list[dict], model: LoadModel | None = None) -> list[
         earlier_failed = False
         for request in journey.get("requests", []):
             step = steps.get(request.get("name") or "")
+            kind = request.get("kind")
             if step is not None:
-                request["step"] = {"method": step.method.value, "path": step.path}
+                method = {"websocket": "WS", "grpc": "gRPC"}.get(step.kind, step.method.value)
+                request["step"] = {"method": method, "path": step.path}
             if request.get("ok"):
+                continue
+            if kind in ("websocket", "grpc"):
+                # Its checks are listed with it; say which one failed rather than guess at HTTP causes.
+                request["fix"] = _fix(
+                    "The WebSocket session failed" if kind == "websocket" else "The gRPC call failed",
+                    "Look at the failed check under this step. Compare the path and the reply check with what "
+                    "the server really sends.",
+                )
                 continue
             if request.get("status") == 0 or request.get("error_code"):
                 request["fix"] = _connection(str(request.get("error_code") or ""), str(request.get("error") or ""))

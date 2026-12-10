@@ -277,3 +277,99 @@ def test_verify_skips_browser_page_scenarios():
     from perfagent.runner.validator import _VERIFICATION_WRAPPER
 
     assert "!(scenario.options && scenario.options.browser)" in _VERIFICATION_WRAPPER
+
+
+def test_empty_k6_metric_is_not_a_pass():
+    """k6 prints zeros for a metric with no values and passes its threshold; PerfAgent reports it unjudged."""
+    empty = {
+        "browser_web_vital_lcp{pa_page:home_page}": {
+            "type": "trend",
+            "values": {"avg": 0, "min": 0, "max": 0, "p(75)": 0, "count": 0},
+            "thresholds": {"p(75)<2500": {"ok": True}},
+        },
+        "page_visit_failed{pa_page:home_page}": {
+            "type": "rate",
+            "values": {"rate": 0, "passes": 0, "fails": 17},
+            "thresholds": {"rate<0.05": {"ok": True}},
+        },
+    }
+    verdict = evaluate_k6_summary(empty, {"home_page": "Home page"})
+    lcp = next(c for c in verdict["checks"] if c["metric"] == "lcp_p75_ms")
+    visits = next(c for c in verdict["checks"] if c["metric"] == "page_error_rate")
+    assert lcp["passed"] is None and lcp["actual"] is None and "No values" in lcp["reason"]
+    assert visits["passed"] is True
+    assert verdict["overall_passed"] is None
+    # An older script without a count: all-zero browser timings mean nothing was measured.
+    old = {
+        "browser_web_vital_fcp{pa_page:home_page}": {
+            "values": {"avg": 0, "min": 0, "max": 0, "p(75)": 0},
+            "thresholds": {"p(75)<1800": {"ok": True}},
+        }
+    }
+    assert evaluate_k6_summary(old)["checks"][0]["passed"] is None
+
+
+def test_page_script_waits_for_first_paint():
+    script = render(_model(), "k6")[1]
+    assert "await perfagentAwaitPaint(page);" in script
+    assert "'count']" in script
+
+
+@pytest.mark.k6
+@pytest.mark.skipif(shutil.which("k6") is None, reason="k6 not installed")
+def test_k6_browser_records_paint_timings(tmp_path):
+    """A real Chrome visit to a tiny page records First paint and Largest paint (the page used to close first)."""
+    browser = browser_binary.find_browser()
+    if not browser:
+        pytest.skip("no Chrome or Chromium installed")
+    uvicorn = pytest.importorskip("uvicorn")
+    import threading
+    import time
+
+    from fastapi import FastAPI
+    from fastapi.responses import HTMLResponse
+
+    app = FastAPI()
+
+    @app.get("/shop", response_class=HTMLResponse)
+    def shop() -> str:
+        return "<!doctype html><html><head><title>Shop</title></head><body><h1>Shop</h1><p>Two items.</p></body></html>"
+
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        for _ in range(100):
+            if server.started:
+                break
+            time.sleep(0.05)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        model = LoadModel.model_validate(
+            {
+                "target_base_url": f"http://127.0.0.1:{port}",
+                "scenarios": [{"name": "Shop", "steps": [{"name": "Shop", "path": "/shop"}]}],
+                "load_profile": {"stages": [{"duration_seconds": 6, "target_users": 1}]},
+                "browser": {"pages": [{"name": "Home page", "path": "/shop"}]},
+                "thresholds": PAGE_RULES,
+            }
+        )
+        script = tmp_path / "pages.js"
+        script.write_text(render(model, "k6")[1])
+        summary = tmp_path / "summary.json"
+        result = subprocess.run(
+            [shutil.which("k6"), "run", "--quiet", "--summary-export", str(summary), str(script)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            cwd=tmp_path,
+            env=k6_process_environment(tmp_path, browser_path=browser),
+        )
+        assert summary.exists(), result.stderr[-2000:]
+        metrics = json.loads(summary.read_text())["metrics"]
+        lcp = metrics["browser_web_vital_lcp{pa_page:home_page}"]
+        fcp = metrics["browser_web_vital_fcp{pa_page:home_page}"]
+        assert lcp.get("count", 0) > 0 and lcp["p(75)"] > 0, lcp
+        assert fcp.get("count", 0) > 0, fcp
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)

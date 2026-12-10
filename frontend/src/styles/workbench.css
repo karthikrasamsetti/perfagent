@@ -92,8 +92,12 @@ dialog.execution-dialog { padding: clamp(1rem,3vw,1.8rem); border-radius: 16px; 
   background: var(--red-l); color: var(--pa-ink); }
 .verify-inspector details > .verify-fix { margin: 8px 0 0; }
 .verify-inspector .verify-fix-where { color: var(--pa-muted); font-size: 12.5px; }
-.verify-inspector .verify-checks { margin: 8px 0 0; padding-left: 18px; }
-.verify-inspector .verify-check.fail { color: var(--red); }
+.verify-inspector .verify-checks { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.verify-inspector .verify-request .verify-checks { grid-column: 2 / -1; margin: 2px 0 0; }
+.verify-inspector .verify-result-check { display: flex; gap: 6px; align-items: baseline; font-size: 13px; color: var(--pa-muted); }
+.verify-inspector .verify-result-check::before { content: "✓"; color: var(--pa-pass-text); font-weight: 700; }
+.verify-inspector .verify-result-check.fail { color: var(--red); }
+.verify-inspector .verify-result-check.fail::before { content: "✕"; color: var(--red); }
 
 /* Review: pass rules suggested from earlier runs */
 .rules-history { margin: 10px 0 4px; }

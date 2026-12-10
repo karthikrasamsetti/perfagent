@@ -819,6 +819,9 @@ def browser_page_js(model: LoadModel, page, meta: dict) -> str:
         )
     lines += [
         "    failed = !res || res.status() >= 400;",
+        "    // A small page can finish loading before its first paint; wait for the paint so the",
+        "    // browser reports First paint and Largest paint before the page closes.",
+        "    await perfagentAwaitPaint(page);",
         "  } catch (err) {",
         "    failed = true;",
         "  } finally {",
@@ -836,6 +839,17 @@ BROWSER_DECLS = """import { browser } from 'k6/browser';
 const pageVisitFailed = new Rate('page_visit_failed');
 const PAGE_ORIGIN = (BASE_URL.match(/^https?:\\/\\/[^/]+/i) || [BASE_URL])[0].toLowerCase();
 // Pages load only from the site under test: other sites (CDNs, analytics) are blocked.
+async function perfagentAwaitPaint(page) {
+  try {
+    await page.waitForFunction(
+      () => performance.getEntriesByType('paint').some((e) => e.name === 'first-contentful-paint'),
+      { polling: 'raf', timeout: 5000 },
+    );
+  } catch (err) {
+    // A page that never paints content is still a visit; its paint timings stay empty.
+  }
+  await page.waitForTimeout(250);
+}
 async function perfagentSameOriginOnly(page) {
   if (typeof page.route !== 'function') return;
   await page.route(/.*/, async (route) => {

@@ -183,16 +183,23 @@ def _verification_results(metrics_path: Path) -> list[dict]:
     if not metrics_path.exists():
         return []
     durations: dict[tuple, list[float]] = {}
+    # WebSocket connect time and gRPC call time, by (group, step name), in the order they happened.
+    session_times: dict[tuple, list[float]] = {}
     with metrics_path.open(encoding="utf-8") as metrics:
         lines = [json.loads(line) for line in metrics]
     for sample in lines:
-        if sample.get("type") == "Point" and sample.get("metric") == "http_req_duration":
-            data = sample["data"]
+        if sample.get("type") != "Point":
+            continue
+        data = sample["data"]
+        if sample.get("metric") == "http_req_duration":
             key = (data.get("time"), json.dumps(data.get("tags", {}), sort_keys=True))
             durations.setdefault(key, []).append(data.get("value"))
+        elif sample.get("metric") in ("ws_connecting", "grpc_req_duration"):
+            tags = data.get("tags", {})
+            session_times.setdefault((tags.get("group"), tags.get("name")), []).append(data.get("value"))
     for sample in lines:
         metric = sample.get("metric")
-        if sample.get("type") != "Point" or metric not in {"http_reqs", "checks"}:
+        if sample.get("type") != "Point" or metric not in {"http_reqs", "checks", "ws_session_failed", "grpc_failed"}:
             continue
         data = sample["data"]
         tags = data.get("tags", {})
@@ -209,7 +216,21 @@ def _verification_results(metrics_path: Path) -> list[dict]:
                 "completed": False,
             },
         )
-        if metric == "http_reqs":
+        if metric in ("ws_session_failed", "grpc_failed"):
+            # One WebSocket session or gRPC call: a numbered row like a request, without a body.
+            times = session_times.get((tags.get("group"), tags.get("name"))) or []
+            took = times.pop(0) if times else None
+            journey["requests"].append(
+                {
+                    "kind": "websocket" if metric == "ws_session_failed" else "grpc",
+                    "method": "WS" if metric == "ws_session_failed" else "gRPC",
+                    "status": 0,
+                    "ok": not data.get("value"),
+                    "name": _shown_name(str(tags.get("name") or "")),
+                    "duration_ms": round(took, 2) if isinstance(took, int | float) else None,
+                }
+            )
+        elif metric == "http_reqs":
             status = int(tags.get("status", "0"))
             key = (data.get("time"), json.dumps(tags, sort_keys=True))
             took = (durations.get(key) or [None]).pop(0) if durations.get(key) else None

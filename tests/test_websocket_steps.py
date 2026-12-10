@@ -265,3 +265,34 @@ def test_k6_inspect_ws_script(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert "ws_connecting{name:Live prices}" in json.loads(result.stdout)["thresholds"]
+
+
+def test_verify_lists_websocket_session_as_its_own_row(tmp_path):
+    from perfagent.runner.validator import _verification_results
+    from perfagent.verify_help import suggest_fixes
+
+    group = "::verify__trade"
+    points = [
+        ("http_req_duration", 18.0, {"group": group, "name": "List", "status": "200", "method": "GET"}),
+        ("http_reqs", 1, {"group": group, "name": "List", "status": "200", "method": "GET"}),
+        ("ws_connecting", 2.5, {"group": group, "name": "Live prices"}),
+        ("checks", 1, {"group": group, "check": "Live prices connected"}),
+        ("checks", 0, {"group": group, "check": "Live prices reply type = subscribed"}),
+        ("ws_session_failed", 1, {"group": group, "name": "Live prices", "pa_ws": "1"}),
+        ("checks", 1, {"group": group, "check": "Journey completed"}),
+    ]
+    path = tmp_path / "metrics.json"
+    path.write_text(
+        "\n".join(
+            json.dumps({"type": "Point", "metric": m, "data": {"time": "t", "value": v, "tags": tags}})
+            for m, v, tags in points
+        )
+    )
+    journeys = suggest_fixes(_verification_results(path), _model())
+    rows = journeys[0]["requests"]
+    assert [row["name"] for row in rows] == ["List", "Live prices"]
+    session = rows[1]
+    assert session["kind"] == "websocket" and session["ok"] is False and session["duration_ms"] == 2.5
+    assert session["step"] == {"method": "WS", "path": "/ws/prices"}
+    assert session["fix"]["title"] == "The WebSocket session failed"
+    assert journeys[0]["ok"] is False
