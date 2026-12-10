@@ -281,7 +281,8 @@ def export_zip(script_id: str, body: ExportBody) -> Response:
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for rel in res.files:
-                zf.write(root / rel, rel)
+                if (root / rel).is_file():
+                    zf.write(root / rel, rel)
     audit.record(
         "git.exported_zip",
         entity="script",

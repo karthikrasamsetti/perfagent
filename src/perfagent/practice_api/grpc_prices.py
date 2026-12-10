@@ -2,7 +2,8 @@
 
 perfagent.practice.v1.Prices/GetPrice takes {"symbol": "AAA"} and answers {"symbol": "AAA", "price": 101.5}.
 The symbol MISSING answers NOT_FOUND, so a test can practise an expected error status.
-Server reflection is on, which is how k6 finds the method without a .proto file.
+Server reflection is on, which is how k6 finds the method without a .proto file. With
+reflection=False a test needs PRICES_PROTO (also served by the shop at /practice/prices.proto).
 
 Needs the optional grpc packages: uv sync --group grpc
 """
@@ -14,6 +15,26 @@ import random
 PACKAGE = "perfagent.practice.v1"
 SERVICE = f"{PACKAGE}.Prices"
 METHOD = f"/{SERVICE}/GetPrice"
+
+# The same service as _descriptors() builds, written as a .proto file for tests without reflection.
+PRICES_PROTO = """syntax = "proto3";
+
+package perfagent.practice.v1;
+
+// Practice prices: the symbol MISSING answers NOT_FOUND.
+service Prices {
+  rpc GetPrice (PriceRequest) returns (PriceReply);
+}
+
+message PriceRequest {
+  string symbol = 1;
+}
+
+message PriceReply {
+  string symbol = 1;
+  double price = 2;
+}
+"""
 
 
 def _descriptors():
@@ -59,7 +80,7 @@ def _reflection_handlers(pool) -> tuple:
     )
 
 
-def build_server(port: int, host: str = "127.0.0.1"):
+def build_server(port: int, host: str = "127.0.0.1", *, reflection: bool = True):
     """A started-ready grpc.Server on host:port (port 0 picks a free one). Returns (server, port)."""
     from concurrent import futures
 
@@ -86,11 +107,12 @@ def build_server(port: int, host: str = "127.0.0.1"):
     )
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=8))
     server.add_generic_rpc_handlers((handler,))
-    server.add_generic_rpc_handlers(_reflection_handlers(pool))
+    if reflection:
+        server.add_generic_rpc_handlers(_reflection_handlers(pool))
     bound = server.add_insecure_port(f"{host}:{port}")
     if not bound:
         raise OSError(f"Could not listen on {host}:{port}.")
     return server, bound
 
 
-__all__ = ["METHOD", "SERVICE", "build_server"]
+__all__ = ["METHOD", "PRICES_PROTO", "SERVICE", "build_server"]

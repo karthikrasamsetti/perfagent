@@ -18,6 +18,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 
 from perfagent.contracts.response_shape import response_shape
+from perfagent.contracts.script_files import MAX_PROTO_FILES, check_proto
 
 
 def _omit_defaults(data, model, defaults: dict) -> dict:
@@ -342,8 +343,9 @@ _GRPC_META_KEY = re.compile(r"[a-z0-9][a-z0-9_.-]*")
 
 
 class GrpcStep(BaseModel):
-    """A unary gRPC call. The method is the step's path (/package.Service/Method); the server
-    must have reflection turned on. The call goes to the target's host, on `port` if set."""
+    """A unary gRPC call. The method is the step's path (/package.Service/Method). k6 finds the
+    method through server reflection, or from `proto` (the service's .proto file) when it is set.
+    The call goes to the target's host, on `port` if set."""
 
     message: dict = Field(default_factory=dict, description="Request message as JSON; may use ${name}.")
     metadata: dict[str, str] = Field(default_factory=dict, description="gRPC metadata (lowercase keys).")
@@ -351,13 +353,25 @@ class GrpcStep(BaseModel):
     timeout_seconds: int = Field(default=10, ge=1, le=60)
     expect_status: Literal[GRPC_STATUSES] = "OK"  # type: ignore[valid-type]
     expect: WsExpect | None = Field(default=None, description="A reply field that must have a value.")
+    proto: str = Field(
+        default="",
+        description="The service's .proto file (one file, up to 256 KB), for services without server reflection.",
+    )
 
     @model_serializer(mode="wrap")
     def serialize_grpc(self, serialize):
         return _omit_defaults(
             serialize(self),
             self,
-            {"message": {}, "metadata": {}, "port": None, "timeout_seconds": 10, "expect_status": "OK", "expect": None},
+            {
+                "message": {},
+                "metadata": {},
+                "port": None,
+                "timeout_seconds": 10,
+                "expect_status": "OK",
+                "expect": None,
+                "proto": "",
+            },
         )
 
     @model_validator(mode="after")
@@ -548,6 +562,8 @@ class Step(BaseModel):
         _check_reply_captures(self, "gRPC")
         if not _GRPC_METHOD.fullmatch(self.path):
             raise ValueError(f"gRPC step {self.name!r}: write the method as package.Service/Method.")
+        if self.grpc.proto:
+            check_proto(self.grpc.proto, self.path, self.name)
         if _TAG_UNSAFE.search(self.name) or self.name != self.name.strip():
             raise ValueError(
                 f"gRPC step {self.name!r}: the name cannot contain commas or curly braces, or start or end with a space."
@@ -1110,6 +1126,9 @@ class LoadModel(BaseModel):
 
     @model_validator(mode="after")
     def validate_grpc_steps(self):
+        protos = {step.grpc.proto for sc in self.scenarios for step in sc.steps if step.grpc and step.grpc.proto}
+        if len(protos) > MAX_PROTO_FILES:
+            raise ValueError(f"A test can use at most {MAX_PROTO_FILES} different .proto files.")
         return self._validate_protocol_steps("grpc", GRPC_METRICS, "gRPC", "call time or failed calls")
 
     def _validate_protocol_steps(self, kind: str, metrics: tuple[str, ...], label: str, use: str):

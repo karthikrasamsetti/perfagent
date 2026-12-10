@@ -21,6 +21,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from perfagent.contracts.script_files import write_side_files
 from perfagent.data.filenames import safe_runner_data_filename
 from perfagent.runner.k6_binary import K6Unavailable, ensure_k6, k6_ready_or_provisionable
 from perfagent.runner.process_environment import k6_process_environment
@@ -63,6 +64,7 @@ def validate_script(content: str, data_filename: str = "", data_content: str = "
     try:
         script_path = Path(tmpdir) / "loadtest.js"
         script_path.write_text(content, encoding="utf-8")
+        write_side_files(tmpdir, content)
         if data_filename and data_content:
             (Path(tmpdir) / safe_runner_data_filename(data_filename)).write_text(data_content, encoding="utf-8")
 
@@ -295,6 +297,7 @@ def preflight_script(
         with tempfile.TemporaryDirectory(prefix="perfagent_preflight_") as tmpdir:
             directory = Path(tmpdir)
             (directory / "loadtest.js").write_text(content, encoding="utf-8")
+            write_side_files(directory, content)
             if data_filename and data_content:
                 (directory / safe_runner_data_filename(data_filename)).write_text(data_content, encoding="utf-8")
             entry = directory / "perfagent-preflight.js"

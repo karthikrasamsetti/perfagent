@@ -34,6 +34,7 @@ from pathlib import Path
 
 from perfagent.config import get_settings
 from perfagent.contracts.load_model import LoadModel
+from perfagent.contracts.script_files import write_side_files
 from perfagent.data.filenames import safe_runner_data_filename
 from perfagent.generator import render
 from perfagent.guardrails.redaction import redact_text, restore
@@ -359,8 +360,11 @@ def _run_worker(run: RunState, content: str, max_seconds: int) -> None:
     script_path = Path(tmpdir) / "loadtest.js"
     try:
         script_path.write_text(content, encoding="utf-8")
+        side = write_side_files(tmpdir, content)
         if run.data_filename and run.data_content:
             filename = safe_runner_data_filename(run.data_filename)
+            if filename in side:
+                raise ValueError("The data file name conflicts with a .proto file of the test.")
             (Path(tmpdir) / filename).write_text(run.data_content, encoding="utf-8")
     except (ValueError, OSError) as exc:
         run.message = f"Could not prepare test inputs: {exc}"

@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 from uuid import uuid4
 
+from perfagent.contracts.script_files import write_side_files
 from perfagent.data.filenames import safe_runner_data_filename
 
 _IMAGE = re.compile(r"[a-z0-9][a-z0-9./:_-]*@sha256:[a-f0-9]{64}")
@@ -33,9 +34,10 @@ def validate_isolated(image: str, content: str, filename: str, data: str) -> dic
             inputs.mkdir(mode=0o755)
             (inputs / "loadtest.js").write_text(content, encoding="utf-8")
             (inputs / "loadtest.js").chmod(0o444)
+            side = write_side_files(inputs, content, read_only=True)
             if filename and data:
                 path = inputs / safe_runner_data_filename(filename)
-                if path.name == "loadtest.js":
+                if path.name == "loadtest.js" or path.name in side:
                     raise ValueError("Dataset conflicts with script name")
                 path.write_text(data, encoding="utf-8")
                 path.chmod(0o444)

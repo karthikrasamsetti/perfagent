@@ -1,5 +1,6 @@
 import { editPlan } from '../../workspace/planStore'
-import { parseObject, type GrpcSettings, type Plan, type PlanStep } from '../../workspace/reviewModel'
+import { useState } from 'react'
+import { MAX_PROTO_BYTES, grpcService, parseObject, protoSummary, type GrpcSettings, type Plan, type PlanStep } from '../../workspace/reviewModel'
 import { DraftInput } from './DraftInput'
 
 type Rule = { metric: string, op: string, value: number, step?: string }
@@ -47,7 +48,8 @@ export function StepGrpc({ plan, step, si, sti }: { plan: Plan, step: PlanStep, 
 
   return <div className="review-step-part review-grpc">
     <h5 id="reviewStepSends">gRPC call</h5>
-    <p className="hint">One call to the method above, on the target's host. The service must have server reflection on; that is how the test finds the method without a .proto file. Each call counts once in the error rate.</p>
+    <p className="hint">One call to the method above, on the target's host. Each call counts once in the error rate.</p>
+    <ProtoFile plan={plan} step={step} si={si} sti={sti} />
     {jsonBox('Request message (JSON)', 'message', false, 'Write a JSON object, for example {"symbol": "AAA"}.')}
     {jsonBox('Metadata (JSON, lowercase names)', 'metadata', true, 'Write a JSON object of text values, for example {"x-team": "qa"}.')}
     <div className="review-ws-expect" role="group" aria-label="gRPC connection and reply">
@@ -109,5 +111,57 @@ export function StepGrpc({ plan, step, si, sti }: { plan: Plan, step: PlanStep, 
       if (tags.length) target.tags = tags
       else delete target.tags
     })} /></label>
+  </div>
+}
+
+/** How k6 finds the method: server reflection, or the service's .proto file carried with the test. */
+function ProtoFile({ plan, step, si, sti }: { plan: Plan, step: PlanStep, si: number, sti: number }) {
+  const [error, setError] = useState('')
+  const proto = step.grpc?.proto || ''
+  const service = grpcService(step.path)
+  const summary = protoSummary(proto)
+  const others = plan.scenarios.flatMap((journey, a) => journey.steps.map((other, b) => ({ other, a, b })))
+    .filter(({ other, a, b }) => other.kind === 'grpc' && !(a === si && b === sti) && service && grpcService(other.path) === service
+      && (other.grpc?.proto || '') !== proto)
+  const setProto = (text: string, where: { a: number, b: number }[] = [{ a: si, b: sti }]) => editPlan(current => {
+    for (const { a, b } of where) {
+      const target = current.scenarios[a].steps[b]
+      target.grpc = target.grpc || {}
+      if (text) target.grpc.proto = text
+      else delete target.grpc.proto
+    }
+  })
+  const read = async (file: File | undefined) => {
+    setError('')
+    if (!file) return
+    if (file.size > MAX_PROTO_BYTES) { setError(`${file.name} is larger than 256 KB. Add only the file that declares this service.`); return }
+    const text = await file.text()
+    if (!/\b(service|message)\b/.test(text)) { setError(`${file.name} does not look like a .proto file: it has no service or message.`); return }
+    setProto(text)
+  }
+  const picker = (label: string) => <label className="btn ghost sm">
+    {label}
+    <input type="file" className="sr-only" accept=".proto,text/plain" aria-label={label + ' for ' + (step.name || 'this step')}
+      onChange={event => { void read(event.target.files?.[0]); event.target.value = '' }} />
+  </label>
+
+  return <div className="review-grpc-proto" role="group" aria-label="How the test finds the method">
+    {proto ? <>
+      <p><strong>Uses the service's .proto file</strong>{summary.package && <> · package <code>{summary.package}</code></>}
+        {summary.services.length > 0 && <> · {summary.services.length === 1 ? 'service' : 'services'} <code>{summary.services.join(', ')}</code></>}
+        {' · '}{Math.max(1, Math.round(new Blob([proto]).size / 1024))} KB. Server reflection is not needed.</p>
+      <div className="review-inline">
+        {picker('Replace .proto file')}
+        <button type="button" className="btn ghost sm" onClick={() => setProto('')}>Use server reflection instead</button>
+        {others.length > 0 && <button type="button" className="btn ghost sm" onClick={() => setProto(proto, others)}>
+          Use this file for {others.length} other {others.length === 1 ? 'step' : 'steps'} calling {service}</button>}
+      </div>
+      <details><summary>Show the file</summary><pre className="review-json" tabIndex={0} aria-label=".proto file">{proto}</pre></details>
+    </> : <>
+      <p><strong>Uses server reflection:</strong> the service describes its methods, so no file is needed. If reflection is off,
+        add the service's .proto file (one file; it may import Google's standard types).</p>
+      <div className="review-inline">{picker('Add .proto file')}</div>
+    </>}
+    {error && <p className="review-row-error" role="alert">{error}</p>}
   </div>
 }

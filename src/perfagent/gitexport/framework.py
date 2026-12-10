@@ -47,6 +47,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from perfagent.contracts.load_model import LoadModel
+from perfagent.contracts.script_files import side_files
 from perfagent.generator import render
 from perfagent.runner.k6_binary import _ARCHIVES, K6_VERSION
 
@@ -286,6 +287,16 @@ def build_framework(
     tests = _all_tests(fw_dir)
     prior_test = tests.get(test, {})
     script_changed = _write(repo_root, tdir + "loadtest.js", script, result)
+    # .proto files carried in the script sit beside it, so CI runs it as PerfAgent does.
+    carried = side_files(script)
+    for name, text in carried.items():
+        script_changed = _write(repo_root, tdir + name, text, result) or script_changed
+    test_dir = repo_root / tdir
+    for stale in sorted(test_dir.glob("perfagent-*.proto")) if test_dir.is_dir() else []:
+        if stale.name not in carried:
+            stale.unlink()
+            result.files.append(tdir + stale.name)
+            script_changed = True
     plan_changed = _write(repo_root, tdir + "plan.json", sanitized.model_dump_json(indent=2) + "\n", result)
     data_changed = False
 
@@ -447,6 +458,8 @@ def _check_folder_is_ours(repo_root: Path, fw: str) -> None:
 
 def scan_for_leaks(repo_root: Path, files: list[str], forbidden: list[str]) -> None:
     for rel in files:
+        if not (repo_root / rel).is_file():
+            continue  # removed by this export (a stale .proto file)
         text = (repo_root / rel).read_text(encoding="utf-8", errors="ignore")
         for value in forbidden:
             if value and value in text:
