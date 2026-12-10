@@ -196,7 +196,7 @@ def test_ci_publisher_credentials_are_scoped_and_revocable(setup):
     result = upload(publisher["token"])
     assert result.status_code == 200, result.text
     run_id = result.json()["run_id"]
-    assert upload(publisher["token"]).json() == {"run_id": run_id, "reused": True}
+    assert upload(publisher["token"]).json()["reused"] is True
     assert client.get(path).json()["publishers"][0]["last_run_id"] == run_id
     report = client.get(f"/api/runs/{run_id}/saved-report").json()
     assert report["execution"]["environment"] == "qa"

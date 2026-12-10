@@ -71,6 +71,65 @@ def _indent(text: str, spaces: int) -> str:
     return "\n".join(pad + line if line else line for line in text.splitlines())
 
 
+# Sends the k6 summary to a PerfAgent result publisher and exits with its release decision.
+# Plain Python 3 standard library, so it runs on any runner without installing anything.
+RELEASE_GATE_SCRIPT = """\
+python3 - <<'PYCODE'
+import json, os, sys, urllib.error, urllib.request, uuid
+from pathlib import Path
+
+strict = os.environ.get("PERFAGENT_GATE_STRICT", "").strip().lower() == "true"
+test = os.environ["TEST"]
+summary = Path("results") / f"{test}-summary.json"
+token = os.environ.get("PERFAGENT_RESULTS_TOKEN", "")
+if not token:
+    print("PerfAgent release gate: set the secret PERFAGENT_RESULTS_TOKEN to the publisher token.")
+    sys.exit(1)
+if not summary.is_file():
+    print("PerfAgent release gate: Needs evidence. k6 wrote no summary for this test.")
+    sys.exit(1 if strict else 0)
+fields = {"release": os.environ.get("CI_RELEASE", "")[:100], "pipeline_url": os.environ.get("CI_RUN_URL", "")}
+manifest = summary.with_name(f"{test}-workload.json")
+if manifest.is_file():
+    fields["workload"] = manifest.read_text()
+boundary = uuid.uuid4().hex
+body = b"".join(
+    f'--{boundary}\\r\\nContent-Disposition: form-data; name="{name}"\\r\\n\\r\\n{value}\\r\\n'.encode()
+    for name, value in fields.items()
+)
+body += (
+    f'--{boundary}\\r\\nContent-Disposition: form-data; name="file"; filename="{summary.name}"\\r\\n'
+    "Content-Type: application/json\\r\\n\\r\\n"
+).encode() + summary.read_bytes() + f"\\r\\n--{boundary}--\\r\\n".encode()
+request = urllib.request.Request(
+    os.environ["PERFAGENT_RESULTS_URL"],
+    data=body,
+    method="POST",
+    headers={"Authorization": "Bearer " + token, "Content-Type": "multipart/form-data; boundary=" + boundary},
+)
+try:
+    with urllib.request.urlopen(request, timeout=120) as response:
+        decision = json.load(response).get("release") or {}
+except urllib.error.HTTPError as error:
+    print(f"PerfAgent refused the results ({error.code}): {error.read()[:300].decode(errors='replace')}")
+    sys.exit(1)
+except (OSError, ValueError) as error:
+    print(f"PerfAgent release gate: could not reach PerfAgent ({error}).")
+    sys.exit(1 if strict else 0)
+label = {"ready": "Ready", "blocked": "Blocked"}.get(decision.get("status"), "Needs evidence")
+lines = [f"PerfAgent release decision: {label}. {decision.get('reason', '')}"]
+for rule in decision.get("rules") or []:
+    result = {True: "met", False: "BREACHED", None: "unavailable"}[rule.get("passed")]
+    lines.append(f"- {rule.get('name')}: {rule.get('actual')} {rule.get('op')} {rule.get('limit')} {rule.get('unit')} ({result})")
+print("\\n".join(lines))
+if os.environ.get("GITHUB_STEP_SUMMARY"):
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as step_summary:
+        step_summary.write("\\n".join(lines) + "\\n")
+sys.exit(1 if label == "Blocked" or (strict and label != "Ready") else 0)
+PYCODE
+"""
+
+
 def github(ctx: dict) -> str:
     secrets = (
         "".join(f"      {s}: ${{{{ secrets.{s} }}}}\n" for s in ctx["secrets"])
@@ -183,8 +242,26 @@ jobs:
         with:
           name: perf-results-@@FW@@
           path: @@FW@@/results/
+
+      # Optional release gate. Create a result publisher in PerfAgent (Integrations) for this test
+      # and environment, then set the Actions variable PERFAGENT_RESULTS_URL to its .../results URL
+      # and the secret PERFAGENT_RESULTS_TOKEN to its token. The job fails when the release is
+      # Blocked; set the variable PERFAGENT_GATE_STRICT to true to fail on Needs evidence too.
+      - name: PerfAgent release gate
+        if: ${{ always() && vars.PERFAGENT_RESULTS_URL != '' && env.TEST != 'all' && env.PERF_TIER == 'load' }}
+        env:
+          PERFAGENT_RESULTS_URL: ${{ vars.PERFAGENT_RESULTS_URL }}
+          PERFAGENT_RESULTS_TOKEN: ${{ secrets.PERFAGENT_RESULTS_TOKEN }}
+          PERFAGENT_GATE_STRICT: ${{ vars.PERFAGENT_GATE_STRICT }}
+          CI_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+@@GATE@@
 """
-    out = body.replace("@@SECRETS@@", secrets).replace("@@INSTALL@@", _indent(install, 10))
+    out = (
+        body.replace("@@SECRETS@@", secrets)
+        .replace("@@INSTALL@@", _indent(install, 10))
+        .replace("@@GATE@@", _indent(RELEASE_GATE_SCRIPT, 10))
+    )
     return _sub(out, fw=ctx["fw"], k6_version=ctx["k6_version"], k6_dir=ctx["k6_tar"].removesuffix(".tar.gz"))
 
 

@@ -629,8 +629,15 @@ async def publish_ci_result(
     file: UploadFile = File(...),
     release: str = Form(max_length=100),
     pipeline_url: str = Form(default="", max_length=2048),
+    workload: str = Form(default="", max_length=4096),
     authorization: str = Header(default="", max_length=128),
 ):
+    """Save a pipeline's k6 summary and answer with the release decision, so the pipeline can gate on it.
+
+    ``workload`` is the ``<test>-workload.json`` the generated workflow writes. It names the
+    workload that ran, so the run can be compared with an approved baseline. It is trusted as
+    far as the results themselves are: both come from the holder of this publisher's token.
+    """
     scheme, _, token = authorization.partition(" ")
     if scheme.lower() != "bearer" or not token:
         raise HTTPException(401, "A publisher token is required.")
@@ -640,7 +647,7 @@ async def publish_ci_result(
         if row is None or not secrets.compare_digest(row.token_hash, digest):
             raise HTTPException(401, "Invalid publisher token.")
         project_id, configuration = row.project_id, json.loads(row.configuration_json)
-    result = await import_ci_result(
+    result = await _import_ci_result(
         project_id,
         file,
         configuration["plan_id"],
@@ -648,13 +655,48 @@ async def publish_ci_result(
         configuration["environment"],
         release,
         pipeline_url,
+        workload=_published_workload(workload),
     )
     with get_session() as session:
         row = session.get(CiPublisherRow, publisher_id)
         if row is not None:
             row.last_run_id = result["run_id"]
             session.commit()
-    return result
+    return {**result, "release": _release_gate(result["run_id"], configuration["environment"], release)}
+
+
+def _published_workload(text: str) -> dict | None:
+    """The workload identity a pipeline sent, when it has the shape the generated workflow writes."""
+    try:
+        workload = json.loads(text) if text.strip() else None
+    except ValueError:
+        return None
+    if (
+        isinstance(workload, dict)
+        and workload.get("tier", "load") == "load"
+        and re.fullmatch(r"[0-9a-f]{64}", str(workload.get("version", "")))
+        and re.fullmatch(r"[0-9a-f]{40}", str(workload.get("commit", "")))
+    ):
+        return workload
+    return None
+
+
+def _release_gate(run_id: str, environment: str, release: str) -> dict:
+    """The release decision for a saved run, with the exit code a pipeline should use."""
+    from perfagent.api.release_policies import release_readiness
+    from perfagent.ci.release_gate import gate_report
+
+    with get_session() as session:
+        row = session.get(RunResultRow, run_id)
+        report = json.loads(row.report_json)
+        decision = release_readiness(session, row, report)
+    exit_code = gate_report({**report, "release_readiness": decision}, environment=environment, release=release.strip())
+    return {
+        "status": decision["status"],
+        "reason": decision["reason"],
+        "rules": decision.get("rules") or [],
+        "exit_code": exit_code,
+    }
 
 
 class TelemetryBody(BaseModel):

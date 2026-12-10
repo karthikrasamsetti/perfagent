@@ -704,9 +704,9 @@ p95 (ms)
 ### 62. CI release gate · Works (tested by computer)
 - **What it is:** A small command that reads a saved report and ends with "OK" or "fail", so a build pipeline can stop a bad release.
 - **Why we have it:** So a slow release is stopped automatically and doesn't depend on someone remembering to check.
-- **How to find it:** No screen. Command: `python -m perfagent.ci.release_gate report.json`.
-- **Where it lives in the code:** `src/perfagent/ci/release_gate.py`.
-- **What's missing:** None of our own GitHub workflows calls it yet.
+- **How to find it:** In the GitHub workflow PerfAgent saves to Git: the last step, **PerfAgent release gate**, turned on with the variable `PERFAGENT_RESULTS_URL` and the secret `PERFAGENT_RESULTS_TOKEN` (see the Integrations guide). From any other pipeline: send results to a result publisher and read `release.exit_code` from the answer, or run `python -m perfagent.ci.release_gate report.json`.
+- **Where it lives in the code:** `RELEASE_GATE_SCRIPT` in `src/perfagent/gitexport/templates.py`; `_release_gate` in `src/perfagent/api/projects.py`; `src/perfagent/ci/release_gate.py`.
+- **What's missing:** The step is built into the GitHub template only; Azure, Jenkins and GitLab need their own few lines.
 
 ```mermaid
 flowchart LR
@@ -1170,7 +1170,7 @@ While checking each feature against the code, these tracker rows turned out to b
 | 102 | PDF executive summary | Not built | One-page summary exists (save as PDF) → **Partly** |
 | 77 | First-visit tour | "text updated 9 Dec 2026" | Describe stop still had the old text; fixed on 10 Dec 2026 |
 | 68 | Integrations | Partly | Correct; note that the "Azure Boards and Jira" card is only a placeholder |
-| 62 | CI release gate | Works (automated) | Correct; no workflow in `.github/` calls it yet |
+| 62 | CI release gate | Works (automated) | Now a step in the generated GitHub workflow (10 Dec 2026) |
 
 ---
 
