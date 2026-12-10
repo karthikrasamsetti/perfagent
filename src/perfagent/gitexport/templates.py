@@ -71,6 +71,40 @@ def _indent(text: str, spaces: int) -> str:
     return "\n".join(pad + line if line else line for line in text.splitlines())
 
 
+# Writes results/<test>-workload.json: a hash of every input that shapes the load, so PerfAgent
+# can tell whether two runs used the same workload.
+WORKLOAD_SCRIPT = """\
+python3 - <<'PYCODE'
+import hashlib, json, os, re, subprocess
+from pathlib import Path
+
+test, environment = os.environ["TEST"], os.environ["PERF_ENV"]
+if not all(re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", value)
+           for value in (test, environment)):
+    raise SystemExit(0)
+summary = Path("results") / f"{test}-summary.json"
+if not summary.is_file():
+    raise SystemExit(0)
+root = Path("tests") / test
+inputs = [p for p in root.rglob("*") if p.is_file()
+          and p.name not in {"test.json", "plan.json"}]
+inputs += [Path("environments") / f"{environment}.env", Path("scripts/run-tests.sh"), Path("scripts/collect_k6.py")]
+inputs += [p for p in Path("lib").rglob("*") if p.is_file()]
+inputs += [p for p in (Path("config") / f"{environment}.json",) if p.is_file()]
+digest = hashlib.sha256()
+for path in sorted(inputs):
+    digest.update(str(path).encode() + bytes(1))
+    digest.update(hashlib.sha256(path.read_bytes()).digest())
+digest.update(subprocess.check_output(["k6", "version"]))
+summary.with_name(f"{test}-workload.json").write_text(json.dumps({
+    "version": digest.hexdigest(), "test": test, "environment": environment,
+    "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+    "tier": os.environ.get("PERF_TIER", "load"),
+}))
+PYCODE
+"""
+
+
 # Sends the k6 summary to a PerfAgent result publisher and exits with its release decision.
 # Plain Python 3 standard library, so it runs on any runner without installing anything.
 RELEASE_GATE_SCRIPT = """\
@@ -116,6 +150,9 @@ except urllib.error.HTTPError as error:
 except (OSError, ValueError) as error:
     print(f"PerfAgent release gate: could not reach PerfAgent ({error}).")
     sys.exit(1 if strict else 0)
+if os.environ.get("PERF_TIER", "load") != "load":
+    print("PerfAgent saved the result. Smoke runs are not release candidates, so the gate does not apply.")
+    sys.exit(0)
 label = {"ready": "Ready", "blocked": "Blocked"}.get(decision.get("status"), "Needs evidence")
 lines = [f"PerfAgent release decision: {label}. {decision.get('reason', '')}"]
 for rule in decision.get("rules") or []:
@@ -207,34 +244,7 @@ jobs:
       - name: Record workload identity
         if: always()
         run: |
-          python3 - <<'PYCODE'
-          import hashlib, json, os, re, subprocess
-          from pathlib import Path
-
-          test, environment = os.environ["TEST"], os.environ["PERF_ENV"]
-          if not all(re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", value)
-                     for value in (test, environment)):
-              raise SystemExit(0)
-          summary = Path("results") / f"{test}-summary.json"
-          if not summary.is_file():
-              raise SystemExit(0)
-          root = Path("tests") / test
-          inputs = [p for p in root.rglob("*") if p.is_file()
-                    and p.name not in {"test.json", "plan.json"}]
-          inputs += [Path("environments") / f"{environment}.env", Path("scripts/run-tests.sh"), Path("scripts/collect_k6.py")]
-          inputs += [p for p in Path("lib").rglob("*") if p.is_file()]
-          inputs += [p for p in (Path("config") / f"{environment}.json",) if p.is_file()]
-          digest = hashlib.sha256()
-          for path in sorted(inputs):
-              digest.update(str(path).encode() + bytes(1))
-              digest.update(hashlib.sha256(path.read_bytes()).digest())
-          digest.update(subprocess.check_output(["k6", "version"]))
-          summary.with_name(f"{test}-workload.json").write_text(json.dumps({
-              "version": digest.hexdigest(), "test": test, "environment": environment,
-              "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-              "tier": os.environ.get("PERF_TIER", "load"),
-          }))
-          PYCODE
+@@WORKLOAD@@
 
       - name: Upload k6 results
         if: always()
@@ -261,6 +271,7 @@ jobs:
         body.replace("@@SECRETS@@", secrets)
         .replace("@@INSTALL@@", _indent(install, 10))
         .replace("@@GATE@@", _indent(RELEASE_GATE_SCRIPT, 10))
+        .replace("@@WORKLOAD@@\n", _indent(WORKLOAD_SCRIPT, 10) + "\n")
     )
     return _sub(out, fw=ctx["fw"], k6_version=ctx["k6_version"], k6_dir=ctx["k6_tar"].removesuffix(".tar.gz"))
 
@@ -448,21 +459,32 @@ steps:
 @@SECRETS@@
 
   - bash: |
-      set -eu
-      case "$PUBLISH_URL" in https://*) ;; *) echo "Result publishing is not configured."; exit 0 ;; esac
-      test -s "results/$TEST-summary.json"
-      RUN_URL=$(python3 -c 'import os,urllib.parse as u; print(os.environ["SYSTEM_COLLECTIONURI"].rstrip("/")+"/"+u.quote(os.environ["SYSTEM_TEAMPROJECT"],safe="")+"/_build/results?buildId="+os.environ["BUILD_BUILDID"])')
-      curl --fail --silent --show-error --max-time 30 -o /dev/null \\
-        -H "Authorization: Bearer $PUBLISH_TOKEN" \\
-        -F "file=@results/$TEST-summary.json" -F "release=$BUILD_SOURCEVERSION" \\
-        -F "pipeline_url=$RUN_URL" "$PUBLISH_URL"
-    displayName: Publish result to PerfAgent
+@@WORKLOAD@@
+    displayName: Record workload identity
     condition: succeededOrFailed()
     workingDirectory: @@FW@@
     env:
       TEST: ${{ parameters.test }}
-      PUBLISH_URL: $(PERFAGENT_PUBLISH_URL)
-      PUBLISH_TOKEN: $(PERFAGENT_PUBLISH_TOKEN)
+      PERF_ENV: ${{ parameters.environment }}
+      PERF_TIER: ${{ parameters.tier }}
+
+  # Sends the result to PerfAgent and applies the release gate: the step fails when the release
+  # is Blocked (set the variable PERFAGENT_GATE_STRICT to true to fail on Needs evidence too).
+  # Needs the variable PERFAGENT_PUBLISH_URL and the secret variable PERFAGENT_PUBLISH_TOKEN.
+  - bash: |
+      case "$PERFAGENT_RESULTS_URL" in https://*) ;; *) echo "Result publishing is not configured."; exit 0 ;; esac
+      export CI_RUN_URL=$(python3 -c 'import os,urllib.parse as u; print(os.environ["SYSTEM_COLLECTIONURI"].rstrip("/")+"/"+u.quote(os.environ["SYSTEM_TEAMPROJECT"],safe="")+"/_build/results?buildId="+os.environ["BUILD_BUILDID"])')
+@@GATE@@
+    displayName: Publish result to PerfAgent and apply the release gate
+    condition: succeededOrFailed()
+    workingDirectory: @@FW@@
+    env:
+      TEST: ${{ parameters.test }}
+      PERF_TIER: ${{ parameters.tier }}
+      CI_RELEASE: $(Build.SourceVersion)
+      PERFAGENT_RESULTS_URL: $(PERFAGENT_PUBLISH_URL)
+      PERFAGENT_RESULTS_TOKEN: $(PERFAGENT_PUBLISH_TOKEN)
+      PERFAGENT_GATE_STRICT: $(PERFAGENT_GATE_STRICT)
 
   - task: PublishPipelineArtifact@1
     displayName: Publish k6 results
@@ -471,7 +493,12 @@ steps:
       targetPath: @@FW@@/results
       artifact: perf-results-@@FW@@
 """
-    out = body.replace("@@INSTALL@@", _indent(install, 6)).replace("@@SECRETS@@\n", secrets)
+    out = (
+        body.replace("@@INSTALL@@", _indent(install, 6))
+        .replace("@@SECRETS@@\n", secrets)
+        .replace("@@WORKLOAD@@", _indent(WORKLOAD_SCRIPT.rstrip("\n"), 6))
+        .replace("@@GATE@@", _indent(RELEASE_GATE_SCRIPT.rstrip("\n"), 6))
+    )
     return _sub(out, fw=ctx["fw"], k6_version=ctx["k6_version"], k6_dir=ctx["k6_tar"].removesuffix(".tar.gz"))
 
 

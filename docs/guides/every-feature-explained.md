@@ -706,7 +706,7 @@ p95 (ms)
 - **Why we have it:** So a slow release is stopped automatically and doesn't depend on someone remembering to check.
 - **How to find it:** In the GitHub workflow PerfAgent saves to Git: the last step, **PerfAgent release gate**, turned on with the variable `PERFAGENT_RESULTS_URL` and the secret `PERFAGENT_RESULTS_TOKEN` (see the Integrations guide). From any other pipeline: send results to a result publisher and read `release.exit_code` from the answer, or run `python -m perfagent.ci.release_gate report.json`.
 - **Where it lives in the code:** `RELEASE_GATE_SCRIPT` in `src/perfagent/gitexport/templates.py`; `_release_gate` in `src/perfagent/api/projects.py`; `src/perfagent/ci/release_gate.py`.
-- **What's missing:** The step is built into the GitHub template only; Azure, Jenkins and GitLab need their own few lines.
+- **What's missing:** The step is built into the GitHub and Azure templates. Jenkins and GitLab need their own few lines (GitLab's k6 image has no Python).
 
 ```mermaid
 flowchart LR

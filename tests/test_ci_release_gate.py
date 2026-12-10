@@ -209,3 +209,40 @@ def test_the_gate_script_needs_its_token_and_a_summary(tmp_path, stub):
         ["sh", "-c", step["run"]], cwd=work, env=env, capture_output=True, text=True, timeout=60
     )
     assert no_summary.returncode == 0 and "Needs evidence" in no_summary.stdout and Stub.seen == []
+
+
+def test_azure_records_the_workload_and_gates_on_the_published_result(tmp_path):
+    from perfagent.gitexport.templates import RELEASE_GATE_SCRIPT, WORKLOAD_SCRIPT
+
+    _build(tmp_path)
+    pipeline = yaml.safe_load((tmp_path / "fw/ci/azure-pipelines.yml").read_text())
+    steps = {step["displayName"]: step for step in pipeline["steps"] if "bash" in step}
+    names = list(steps)
+    workload = steps["Record workload identity"]
+    gate = steps["Publish result to PerfAgent and apply the release gate"]
+    assert (
+        names.index("Run performance tests") < names.index(workload["displayName"]) < names.index(gate["displayName"])
+    )
+    assert workload["condition"] == gate["condition"] == "succeededOrFailed()"
+    assert WORKLOAD_SCRIPT.strip() in workload["bash"] and RELEASE_GATE_SCRIPT.strip() in gate["bash"]
+    assert gate["env"]["PERFAGENT_RESULTS_URL"] == "$(PERFAGENT_PUBLISH_URL)"
+    assert gate["env"]["PERFAGENT_RESULTS_TOKEN"] == "$(PERFAGENT_PUBLISH_TOKEN)"
+    assert gate["env"]["PERF_TIER"] == "${{ parameters.tier }}"
+    assert gate["bash"].startswith('case "$PERFAGENT_RESULTS_URL" in https://*)')
+
+
+def test_a_smoke_run_is_published_but_never_gated(tmp_path, stub):
+    step, _ = gate_step(tmp_path / "repo")
+    work = tmp_path / "work"
+    (work / "results").mkdir(parents=True)
+    (work / "results" / "checkout-summary.json").write_text(json.dumps(summary(200)))
+    Stub.answer = {"status": "blocked", "reason": "Smoke.", "rules": []}
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "TEST": "checkout",
+        "PERF_TIER": "smoke",
+        "PERFAGENT_RESULTS_URL": stub,
+        "PERFAGENT_RESULTS_TOKEN": "t",
+    }
+    done = subprocess.run(["sh", "-c", step["run"]], cwd=work, env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0 and "Smoke runs are not release candidates" in done.stdout and len(Stub.seen) == 1
