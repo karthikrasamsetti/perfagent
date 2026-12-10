@@ -146,10 +146,24 @@ def suggest_fixes(journeys: list[dict], model: LoadModel | None = None) -> list[
                 continue
             if kind in ("websocket", "grpc"):
                 # Its checks are listed with it; say which one failed rather than guess at HTTP causes.
+                error = str(request.get("error") or "")
+                if kind == "grpc" and ("list services" in error or "reflection" in error.lower()):
+                    detail = (
+                        "The service did not answer server reflection, so the method could not be found. Turn "
+                        "reflection on in the service (both grpc.reflection.v1 and v1alpha are safest)."
+                    )
+                elif kind == "grpc" and ("connection refused" in error or "Unavailable" in error or "dial" in error):
+                    detail = "Nothing answered on the gRPC port. Check the port in the step and that the service runs."
+                elif kind == "grpc" and ("not found" in error.lower() and "method" in error.lower()):
+                    detail = "The service has no such method. Check the package, service and method names."
+                else:
+                    detail = (
+                        "Look at the failed check under this step. Compare the path and the reply check with what "
+                        "the server really sends."
+                    )
                 request["fix"] = _fix(
                     "The WebSocket session failed" if kind == "websocket" else "The gRPC call failed",
-                    "Look at the failed check under this step. Compare the path and the reply check with what "
-                    "the server really sends.",
+                    detail + (f" k6 said: {error}" if error else ""),
                 )
                 continue
             if request.get("status") == 0 or request.get("error_code"):

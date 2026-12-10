@@ -14,6 +14,7 @@ real run), so the customer doesn't install it.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -260,6 +261,25 @@ def _verification_results(metrics_path: Path) -> list[dict]:
     return list(journeys.values())
 
 
+# The script's own failure line for a WebSocket session or gRPC call (it never contains a reply body):
+#   [FAIL][VU 1] gRPC Get price status none GoError: can't list services: ...
+_SESSION_FAIL = re.compile(r"\[FAIL\]\[VU \d+\] (gRPC|WebSocket) (.+?) status (\S+) ?(.*?)(?:\" source=|$)")
+
+
+def _attach_session_errors(journeys: list[dict], stderr: str) -> None:
+    """Give each failed WebSocket or gRPC row the error k6 reported, so Verify can say why it failed."""
+    errors: dict[str, str] = {}
+    for line in stderr.splitlines():
+        match = _SESSION_FAIL.search(line)
+        if match:
+            detail = match.group(4).replace('\\"', '"').strip()
+            errors.setdefault(match.group(2), detail[:300])
+    for journey in journeys:
+        for row in journey.get("requests", []):
+            if row.get("kind") in ("websocket", "grpc") and not row.get("ok") and errors.get(row.get("name", "")):
+                row["error"] = errors[row["name"]]
+
+
 def preflight_script(
     content: str,
     data_filename: str = "",
@@ -301,10 +321,13 @@ def preflight_script(
                 cwd=tmpdir,
                 env=k6_process_environment(tmpdir, oauth_client_secret=oauth_client_secret, short_sessions=True),
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                errors="replace",
                 timeout=timeout,
             )
             journeys = _verification_results(metrics)
+            _attach_session_errors(journeys, proc.stderr or "")
     except subprocess.TimeoutExpired:
         return {**result, "message": f"Verification timed out after {int(timeout)} seconds."}
     except (K6Unavailable, OSError, ValueError):

@@ -36,12 +36,33 @@ def _descriptors():
     return pool, request_cls, reply_cls
 
 
+REFLECTION_V1 = "grpc.reflection.v1.ServerReflection"
+
+
+def _reflection_handlers(pool) -> tuple:
+    """Server reflection under both names: v1 (what current k6 asks for) and v1alpha (older clients).
+
+    grpcio-reflection only registers v1alpha; the two use the same messages, so one servicer answers both."""
+    import grpc
+    from grpc_reflection.v1alpha import reflection, reflection_pb2
+
+    servicer = reflection.ReflectionServicer((SERVICE, reflection.SERVICE_NAME, REFLECTION_V1), pool=pool)
+    method = grpc.stream_stream_rpc_method_handler(
+        servicer.ServerReflectionInfo,
+        request_deserializer=reflection_pb2.ServerReflectionRequest.FromString,
+        response_serializer=reflection_pb2.ServerReflectionResponse.SerializeToString,
+    )
+    return tuple(
+        grpc.method_handlers_generic_handler(name, {"ServerReflectionInfo": method})
+        for name in (reflection.SERVICE_NAME, REFLECTION_V1)
+    )
+
+
 def build_server(port: int, host: str = "127.0.0.1"):
     """A started-ready grpc.Server on host:port (port 0 picks a free one). Returns (server, port)."""
     from concurrent import futures
 
     import grpc
-    from grpc_reflection.v1alpha import reflection
 
     pool, request_cls, reply_cls = _descriptors()
     rng = random.Random()
@@ -64,7 +85,7 @@ def build_server(port: int, host: str = "127.0.0.1"):
     )
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=8))
     server.add_generic_rpc_handlers((handler,))
-    reflection.enable_server_reflection((SERVICE, reflection.SERVICE_NAME), server, pool=pool)
+    server.add_generic_rpc_handlers(_reflection_handlers(pool))
     bound = server.add_insecure_port(f"{host}:{port}")
     if not bound:
         raise OSError(f"Could not listen on {host}:{port}.")
