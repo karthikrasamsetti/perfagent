@@ -48,6 +48,10 @@ def rule_label(rule: dict) -> str:
         text = f"{'error rate' if metric == 'error_rate' else 'checks passed'} {op} {value * 100:g}%"
     elif metric == "page_error_rate":
         text = f"page errors {op} {value * 100:g}%"
+    elif metric == "ws_session_error_rate":
+        text = f"failed WebSocket sessions {op} {value * 100:g}%"
+    elif metric.startswith("ws_"):
+        text = f"WebSocket {metric.removeprefix('ws_').removesuffix('_ms').replace('_', ' ')} {op} {value:g} ms"
     elif metric == "cls_p75":
         text = f"CLS p75 {op} {value:g}"
     elif metric.endswith(("_p75_ms", "_p95_ms")) and metric.split("_")[0] in ("lcp", "fcp", "ttfb"):

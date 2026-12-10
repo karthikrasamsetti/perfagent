@@ -163,6 +163,8 @@ def review_plan(model: LoadModel) -> list[Finding]:
                 fields += list(_strings(step.body, "body"))
             if step.graphql_query:
                 fields.append(("GraphQL query", step.graphql_query))
+            if step.ws:
+                fields += [(f"WebSocket message {index + 1}", m.text) for index, m in enumerate(step.ws.messages)]
             check_headers(si, sti, available)
             for field, text in fields:
                 for token in _tokens(text):
@@ -200,7 +202,7 @@ def review_plan(model: LoadModel) -> list[Finding]:
                             f"assertions[{index}].value",
                         )
                     )
-            if not step.assertions:
+            if not step.assertions and step.kind != "websocket":
                 severity = "warning" if step.method.value in _WRITE_METHODS else "info"
                 findings.append(
                     Finding(

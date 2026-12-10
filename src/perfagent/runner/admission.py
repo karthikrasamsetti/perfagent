@@ -85,6 +85,8 @@ def admission_checks(
                 "detail": "Use local k6 or a CI runner to supply the client secret.",
             }
         )
+    if any(step.kind == "websocket" for scenario in model.scenarios for step in scenario.steps):
+        checks.append({"name": "WebSocket steps", "ok": False, "detail": "Use local k6 for WebSocket steps."})
     if model.browser:
         checks.append({"name": "Page speed", "ok": False, "detail": "Use local k6 for page speed checks."})
     return checks

@@ -427,6 +427,20 @@ def render_report_html(
         if page_rows
         else ""
     )
+    ws_rows = "".join(
+        f"<tr><td>{cell(w.get('step'))}</td><td>{cell(w.get('sessions'))}</td><td>{rate(w.get('error_rate'))}</td>"
+        f"<td>{latency(w.get('connect_p95_ms'))}</td><td>{latency(w.get('connect_p99_ms'))}</td>"
+        f"<td>{latency(w.get('reply_p95_ms'))}</td><td>{cell(w.get('msgs_sent'))}</td><td>{cell(w.get('msgs_received'))}</td></tr>"
+        for w in snapshot.get("per_websocket") or []
+    )
+    ws_section = (
+        '<h2 id="websocket">WebSocket sessions</h2>'
+        "<p>Each session counts once in the error rate, beside the HTTP requests.</p>"
+        "<table><thead><tr><th>Step</th><th>Sessions</th><th>Failed</th><th>Connect p95</th><th>Connect p99</th>"
+        f"<th>Reply p95</th><th>Messages sent</th><th>Messages received</th></tr></thead><tbody>{ws_rows}</tbody></table>"
+        if ws_rows
+        else ""
+    )
     journey_rows = rows(
         snapshot.get("per_journey", []),
         ("name", "requests", "failed", "iterations", "dropped_iterations", "checks_failed"),
@@ -604,6 +618,7 @@ def render_report_html(
 <tbody>{ep_rows or '<tr><td colspan="7">No per-endpoint data was recorded.</td></tr>'}</tbody></table>
 
 {page_section}
+{ws_section}
 
 <h2>Journeys</h2>
 <table><thead><tr><th>Journey</th><th>Requests</th><th>HTTP failures</th><th>Iterations</th><th>Dropped</th><th>Failed checks</th></tr></thead>

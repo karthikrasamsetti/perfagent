@@ -41,6 +41,33 @@ def _file_bytes(part) -> bytes:
     return base64.b64decode(part.content) if part.encoding == "base64" else part.content.encode()
 
 
+def _websocket_handshake(base: str, step, headers: dict, sample_row: dict | None, timeout: float) -> dict:
+    """Open and close one WebSocket connection, sending nothing."""
+    url = "ws" + base.removeprefix("http") + _fill_placeholders(step.path, sample_row)
+    result = {"method": "WS", "path": step.path, "step": step.name, "status": None, "ok": False, "error": ""}
+    try:
+        from websockets.exceptions import InvalidStatus
+        from websockets.sync.client import connect
+    except ImportError:
+        result["error"] = "WebSocket check unavailable on this computer; the run will try it."
+        return result
+    step_headers = {**headers, **(_fill_body(step.headers, sample_row) or {})}
+    try:
+        with connect(url, open_timeout=timeout, additional_headers=step_headers or None, max_size=2**16):
+            result.update(status=101, ok=True)
+    except InvalidStatus as exc:
+        status = exc.response.status_code
+        result["status"] = status
+        result["error"] = (
+            "Redirect returned; use the final WebSocket path."
+            if 300 <= status < 400
+            else f"The server answered {status} instead of opening a WebSocket."
+        )
+    except Exception as exc:  # noqa: BLE001
+        result["error"] = f"WebSocket connection failed ({type(exc).__name__})."
+    return result
+
+
 def preflight(model: LoadModel, sample_row: dict | None = None, timeout: float = 5.0) -> dict:
     """Send one request per unique endpoint. Returns a summary with per-endpoint status."""
     base = model.target_base_url.rstrip("/")
@@ -51,7 +78,7 @@ def preflight(model: LoadModel, sample_row: dict | None = None, timeout: float =
     endpoints = []
     for sc in model.scenarios:
         for st in sc.steps:
-            key = (st.method.value, st.path)
+            key = (st.kind, st.method.value, st.path)
             if key in seen:
                 continue
             seen.add(key)
@@ -61,6 +88,11 @@ def preflight(model: LoadModel, sample_row: dict | None = None, timeout: float =
     ok_count = 0
     with httpx.Client(timeout=timeout, follow_redirects=False) as client:
         for st in endpoints:
+            if st.kind == "websocket":
+                result = _websocket_handshake(base, st, headers, sample_row, timeout)
+                results.append(result)
+                ok_count += int(bool(result["ok"]))
+                continue
             method = st.method.value
             path = _fill_placeholders(st.path, sample_row)
             url = base + path

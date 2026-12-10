@@ -1484,6 +1484,17 @@ async function main(){
        &&rule.includes('Largest paint p75 · Home page');
    } finally { renderReportDetails(report); }
  })()`);
+ await check('Report shows WebSocket sessions per step and names the step in its rules', `(()=>{
+   const report=${JSON.stringify(report)};
+   try {
+     renderReportDetails({...report,verdict:{checks:[{metric:'ws_connect_p95_ms',op:'<',target:300,actual:42,passed:true,step:'Live prices'}]},
+       snapshot:{per_websocket:[{step:'Live prices',sessions:8,failed:1,error_rate:0.125,connect_p95_ms:42,connect_p99_ms:60,reply_p95_ms:15,msgs_sent:8,msgs_received:40}]}});
+     const table=document.querySelector('.report-websocket');
+     const rule=document.getElementById('reportHighlights').textContent;
+     return !!table&&table.textContent.includes('Live prices')&&table.textContent.includes('12.5%')&&table.textContent.includes('42 ms')
+       &&rule.includes('WebSocket connect p95 · Live prices');
+   } finally { renderReportDetails(report); }
+ })()`);
  await check('Report ranks endpoints by the selected metric', `(()=>{
    const report=${JSON.stringify(report)};
    try {

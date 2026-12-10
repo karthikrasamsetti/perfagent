@@ -99,7 +99,7 @@ export function ReviewJourneys() {
                 <span className="status-dot" data-status={status} aria-hidden="true" />
                 <span className="review-outline-number" aria-hidden="true">{stepIndex + 1}</span>
                 <span className="review-outline-text">
-                  <span className="review-outline-request"><span className="review-method">{step.method || 'GET'}</span> <code>{step.path || '/'}</code></span>
+                  <span className="review-outline-request"><span className="review-method">{step.kind === 'websocket' ? 'WS' : step.method || 'GET'}</span> <code>{step.path || '/'}</code></span>
                   {step.name && <span className="review-outline-name">{step.name}</span>}
                   <span className="review-outline-meta">{meta.join(' · ')}</span>
                 </span>

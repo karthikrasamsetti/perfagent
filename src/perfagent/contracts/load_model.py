@@ -268,6 +268,56 @@ class FilePart(BaseModel):
         return self
 
 
+class WsMessage(BaseModel):
+    """One text message a WebSocket step sends; may contain ${name} placeholders."""
+
+    text: str = Field(..., min_length=1, max_length=16_384)
+
+
+class WsExpect(BaseModel):
+    """The reply a WebSocket step waits for: text it contains, or a JSON field's value."""
+
+    kind: Literal["contains", "json_field"] = "contains"
+    path: str = Field(default="", max_length=200, description="JSON field path, e.g. type or data.symbol.")
+    value: str = Field(..., min_length=1, max_length=500)
+
+    @model_serializer(mode="wrap")
+    def serialize_expect(self, serialize):
+        return _omit_defaults(serialize(self), self, {"kind": "contains", "path": ""})
+
+    @model_validator(mode="after")
+    def field_path(self) -> WsExpect:
+        if self.kind == "json_field" and not re.fullmatch(r"[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*|\.\d+)*", self.path):
+            raise ValueError("A JSON field to wait for is a field name such as type or data.symbol.")
+        if self.kind == "contains" and self.path:
+            raise ValueError("A 'reply contains' check has no JSON field.")
+        return self
+
+    @property
+    def label(self) -> str:
+        return f"reply {self.path} = {self.value}" if self.kind == "json_field" else f"reply contains {self.value}"
+
+
+class WebSocketStep(BaseModel):
+    """A WebSocket session: connect to the step's path, send messages, wait for a reply, hold, close."""
+
+    messages: list[WsMessage] = Field(default_factory=list, max_length=10)
+    send_interval_ms: int = Field(default=0, ge=0, le=10_000, description="Pause between messages.")
+    expect: WsExpect | None = None
+    reply_timeout_seconds: int = Field(default=5, ge=1, le=30)
+    hold_seconds: int = Field(
+        default=5, ge=0, le=300, description="How long the connection stays open after the reply (or the last send)."
+    )
+
+    @model_serializer(mode="wrap")
+    def serialize_ws(self, serialize):
+        return _omit_defaults(
+            serialize(self),
+            self,
+            {"messages": [], "send_interval_ms": 0, "expect": None, "reply_timeout_seconds": 5, "hold_seconds": 5},
+        )
+
+
 class Step(BaseModel):
     """A single request within a scenario (one call in a user journey).
 
@@ -345,6 +395,8 @@ class Step(BaseModel):
         max_length=5,
         description="Group names for pass rules that cover several requests, e.g. ['writes'].",
     )
+    kind: Literal["http", "websocket"] = Field(default="http", description="'websocket' for a WebSocket session.")
+    ws: WebSocketStep | None = Field(default=None, description="The WebSocket session, for kind 'websocket'.")
 
     @field_validator("tags")
     @classmethod
@@ -378,6 +430,8 @@ class Step(BaseModel):
                 "wait_until": None,
                 "repeat": 1,
                 "tags": [],
+                "kind": "http",
+                "ws": None,
             },
         )
 
@@ -391,8 +445,42 @@ class Step(BaseModel):
 
     @property
     def planned_requests(self) -> int:
-        """Requests this step sends per iteration (at least one for a wait-until step)."""
-        return self.repeat
+        """HTTP requests this step sends per iteration (at least one for a wait-until step)."""
+        return 0 if self.kind == "websocket" else self.repeat
+
+    @model_validator(mode="after")
+    def check_websocket(self) -> Step:
+        if (self.kind == "websocket") != (self.ws is not None):
+            raise ValueError(f"Step {self.name!r}: a WebSocket step needs its session settings, and only it has them.")
+        if self.kind != "websocket":
+            return self
+        if (
+            self.method != HttpMethod.GET
+            or self.body
+            or self.raw_body
+            or self.files
+            or self.graphql_query
+            or self.assertions
+            or self.extract
+            or self.wait_until
+            or self.run_once
+            or self.once_per_user
+            or self.repeat != 1
+            or self.query_params
+            or self.body_format != "json"
+        ):
+            raise ValueError(
+                f"WebSocket step {self.name!r} only has a path, headers, messages and a reply to wait for. "
+                "Remove its body, checks, captures, repeats and run-once settings."
+            )
+        if self.path.startswith("//") or _PAGE_PATH_BAD.search(self.path):
+            raise ValueError(f"WebSocket step {self.name!r} needs a path on the site, such as /ws/prices.")
+        if _TAG_UNSAFE.search(self.name) or self.name != self.name.strip():
+            raise ValueError(
+                f"WebSocket step {self.name!r}: the name cannot contain commas or curly braces, "
+                "or start or end with a space."
+            )
+        return self
 
     @model_validator(mode="after")
     def check_body_format(self) -> Step:
@@ -592,6 +680,9 @@ class LoadProfile(BaseModel):
         return sum(s.duration_seconds for s in self.stages)
 
 
+WS_METRICS = ("ws_connect_p95_ms", "ws_connect_p99_ms", "ws_reply_p95_ms", "ws_session_error_rate")
+"""Pass-rule metrics for WebSocket sessions; the whole test or one WebSocket step."""
+
 PAGE_METRICS = ("lcp_p75_ms", "lcp_p95_ms", "fcp_p75_ms", "ttfb_p75_ms", "cls_p75", "page_error_rate")
 """Pass-rule metrics measured in a real browser; each needs a page scope."""
 
@@ -701,7 +792,9 @@ class Threshold(BaseModel):
             raise ValueError(
                 "Page speed rules (LCP, FCP, TTFB, CLS, page errors) need a page, and a page rule can use only those."
             )
-        if self.metric == "page_error_rate" and not 0 <= self.value <= 1:
+        if self.metric in WS_METRICS and (self.journey or self.tag):
+            raise ValueError("A WebSocket rule covers the whole test or one WebSocket step.")
+        if self.metric in ("page_error_rate", "ws_session_error_rate") and not 0 <= self.value <= 1:
             raise ValueError("A page error-rate limit must be between 0 and 1 (for example 0.05).")
         if self.tag:
             if not _STEP_TAG.fullmatch(self.tag):
@@ -891,6 +984,32 @@ class LoadModel(BaseModel):
         for rule in self.thresholds:
             if rule.tag and rule.tag not in tags:
                 raise ValueError(f"No request has the tag {rule.tag!r} that a pass rule uses. Tag a request first.")
+        return self
+
+    @model_validator(mode="after")
+    def validate_websocket_steps(self):
+        ws_steps = [step for scenario in self.scenarios for step in scenario.steps if step.kind == "websocket"]
+        if not ws_steps:
+            for rule in self.thresholds:
+                if rule.metric in WS_METRICS:
+                    raise ValueError("WebSocket rules need a WebSocket step in the plan.")
+            return self
+        names = [step.name for step in ws_steps]
+        all_names = [step.name for scenario in self.scenarios for step in scenario.steps]
+        for name in names:
+            if all_names.count(name) > 1:
+                raise ValueError(f"The WebSocket step name {name!r} is used twice. Give each its own name.")
+        if self.load_profile.target_request_rate or any(sc.target_request_rate for sc in self.scenarios):
+            raise ValueError(
+                "A test with WebSocket steps cannot set an HTTP request-rate target yet. Use users instead."
+            )
+        for rule in self.thresholds:
+            if rule.metric in WS_METRICS and rule.step and rule.step not in names:
+                raise ValueError(f"The WebSocket rule's step {rule.step!r} is not a WebSocket step.")
+            if rule.metric not in WS_METRICS and rule.step in names:
+                raise ValueError(
+                    f"{rule.step!r} is a WebSocket step; use connect time, reply time or failed sessions for it."
+                )
         return self
 
     @model_validator(mode="after")

@@ -40,6 +40,10 @@ _PAGE_METRICS = {
 }
 
 
+# k6/ws metrics (plus PerfAgent's reply time and failed sessions), kept per WebSocket step.
+_WS_TRENDS = {"ws_connecting": "connect", "ws_reply_time": "reply", "ws_session_duration": "session"}
+
+
 class Aggregator:
     def __init__(self) -> None:
         self._durations: list[float] = []  # http_req_duration values (ms)
@@ -65,6 +69,9 @@ class Aggregator:
         self._by_tag: dict[str, dict] = {}
         # per browser page (k6 scenario tag "pa_page") for page speed
         self._by_page: dict[str, dict] = {}
+        # per WebSocket step (k6 tag "name") and sessions overall, for the error rate
+        self._by_ws: dict[str, dict] = {}
+        self._ws_sessions = 0
         # per-check pass/fail (by check name) — for the UI "Checks" panel
         self._checks: dict[str, dict] = {}
         self._endpoint_check_failures: Counter = Counter()
@@ -93,6 +100,8 @@ class Aggregator:
             self._add_page_point(str(page), metric, value)
             return
         self._timeline.add_point(obj)
+        if metric in _WS_TRENDS or metric in ("ws_session_failed", "ws_msgs_sent", "ws_msgs_received"):
+            self._add_ws_point(name, metric, value)
 
         journey = tags.get("scenario")
         if journey:
@@ -201,6 +210,43 @@ class Aggregator:
         elif metric in _PAGE_METRICS:
             entry[_PAGE_METRICS[metric]].append(float(value))
 
+    def _add_ws_point(self, name: str, metric: str, value) -> None:
+        entry = self._by_ws.setdefault(
+            name, {"sessions": 0, "failed": 0, "sent": 0, "received": 0, **{key: [] for key in _WS_TRENDS.values()}}
+        )
+        if metric == "ws_session_failed":
+            entry["sessions"] += 1
+            entry["failed"] += int(bool(value))
+            self._ws_sessions += 1
+        elif metric == "ws_msgs_sent":
+            entry["sent"] += int(value)
+        elif metric == "ws_msgs_received":
+            entry["received"] += int(value)
+        else:
+            entry[_WS_TRENDS[metric]].append(float(value))
+
+    def _ws_rows(self) -> list[dict]:
+        rows = []
+        for name, entry in sorted(self._by_ws.items()):
+            if not entry["sessions"]:
+                continue  # k6/ws metrics without a PerfAgent WebSocket step
+            rows.append(
+                {
+                    "step": name,
+                    "sessions": entry["sessions"],
+                    "failed": entry["failed"],
+                    "error_rate": round(entry["failed"] / entry["sessions"], 4),
+                    "connect_p50_ms": self._pctl(entry["connect"], 50) if entry["connect"] else None,
+                    "connect_p95_ms": self._pctl(entry["connect"], 95) if entry["connect"] else None,
+                    "connect_p99_ms": self._pctl(entry["connect"], 99) if entry["connect"] else None,
+                    "reply_p95_ms": self._pctl(entry["reply"], 95) if entry["reply"] else None,
+                    "session_p95_ms": self._pctl(entry["session"], 95) if entry["session"] else None,
+                    "msgs_sent": entry["sent"],
+                    "msgs_received": entry["received"],
+                }
+            )
+        return rows
+
     def _page_rows(self) -> list[dict]:
         rows = []
         for page, entry in sorted(self._by_page.items()):
@@ -261,7 +307,9 @@ class Aggregator:
         rates = []
         if self._req_count:
             rates.append(self._http_failed / self._req_count)  # transport failures
-            rates.append(self._errors / self._req_count)  # custom errors (incl. !ok)
+        if self._req_count or self._ws_sessions:
+            # custom errors (incl. !ok); WebSocket sessions add one sample each
+            rates.append(self._errors / (self._req_count + self._ws_sessions))
         if self._checks_total:
             rates.append((self._checks_total - self._checks_passed) / self._checks_total)  # overall check failure
         error_rate = max(rates) if rates else 0.0
@@ -366,6 +414,7 @@ class Aggregator:
             "per_endpoint": per_endpoint,
             **({"per_tag": per_tag} if per_tag else {}),
             **({"per_page": self._page_rows()} if self._by_page else {}),
+            **({"per_websocket": ws_rows} if (ws_rows := self._ws_rows()) else {}),
             "latency_histogram": latency_histogram(values) if n else None,
             "timeline": self._timeline.series(),
         }

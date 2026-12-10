@@ -394,7 +394,10 @@ def _run_worker(run: RunState, content: str, max_seconds: int) -> None:
             bufsize=1,
             cwd=tmpdir,
             env=k6_process_environment(
-                tmpdir, oauth_client_secret=run._oauth_client_secret, browser_path=run._browser_path
+                tmpdir,
+                oauth_client_secret=run._oauth_client_secret,
+                browser_path=run._browser_path,
+                short_sessions=run.metadata.get("mode") == "smoke",
             ),
             # Own process group, so stopping the run also stops the browsers k6 started.
             start_new_session=bool(run._browser_path) and os.name != "nt",
