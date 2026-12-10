@@ -247,6 +247,20 @@ def evaluate(model: LoadModel, snapshot: dict) -> dict:
     }
 
 
+def _no_samples(base: str, values: dict) -> bool:
+    """True when k6 recorded no value for this metric (it still prints zeros)."""
+    if "count" in values and "avg" in values:
+        return not values.get("count")
+    if "passes" in values and "fails" in values:
+        return not (values.get("passes") or 0) and not (values.get("fails") or 0)
+    # Older page scripts did not ask for a count; a real browser timing is never exactly 0 everywhere.
+    return (
+        base in _PAGE_BASES
+        and base != "browser_web_vital_cls"
+        and not any(values.get(key) for key in ("avg", "min", "max", "p(75)", "p(95)"))
+    )
+
+
 def evaluate_k6_summary(metrics: dict, page_names: dict[str, str] | None = None) -> dict:
     """Read the exact threshold expressions and outcomes from k6's summary export.
 
@@ -302,6 +316,10 @@ def evaluate_k6_summary(metrics: dict, page_names: dict[str, str] | None = None)
             actual = values.get(aggregation)
             if actual is None and aggregation == "rate" and "passes" in values:
                 actual = values.get("value")
+            if aggregation != "count" and _no_samples(base, values):
+                # k6 reports an empty metric as 0 and passes its threshold; nothing was measured.
+                actual, passed = None, None
+                reason = "No values were recorded, so this rule could not be judged."
             checks.append(
                 {
                     "metric": label,
