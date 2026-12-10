@@ -231,6 +231,17 @@ Re-export your framework to include the standard-library Python collector. The G
 
 For live metrics, create a result publisher scoped to this provider, test, target and environment. Use the publisher URL with its final `/results` replaced by `/telemetry`. For GitHub set the Actions variable `PERFAGENT_TELEMETRY_URL` and secret `PERFAGENT_TELEMETRY_TOKEN`. Azure uses the pipeline variable `PERFAGENT_TELEMETRY_URL` and its publisher token. Keep the URL HTTPS and reachable from the runner. The Run page shows the latest measurement and its age. Without delivery, the page shows CI status only.
 
+## Stop a release in the pipeline (release gate)
+
+The GitHub workflow PerfAgent writes has a last step, **PerfAgent release gate**. It is off until you set it up, and it runs only for a single test (not `all`) on the load tier.
+
+1. In PerfAgent, approve a baseline and set release budgets for the test and environment (Report → *Set release budgets and approve this run as the baseline*).
+2. In **Integrations**, create a result publisher for the same test, target and environment. Copy its URL (ending in `/results`) and its token.
+3. In the GitHub repository (Settings → Secrets and variables → Actions), set the variable `PERFAGENT_RESULTS_URL` to the publisher URL and the secret `PERFAGENT_RESULTS_TOKEN` to the token. Optionally set the variable `PERFAGENT_GATE_STRICT` to `true`.
+4. Save the test to Git again so the workflow has the step, then run the workflow with a release label.
+
+The step sends the k6 summary and the workload identity to PerfAgent, prints the release decision and each budget in the log and the job summary, and fails the job when the release is **Blocked**. **Needs evidence** (for example, no baseline yet, or a different workload) passes unless `PERFAGENT_GATE_STRICT` is `true`. A wrong token fails the job; PerfAgent being unreachable fails it only in strict mode. The run also appears in PerfAgent like any published result. The publisher answers any pipeline with its decision (`release.status`, `release.reason`, `release.rules`, `release.exit_code`: 0 Ready, 1 Blocked, 2 Needs evidence), so Azure, Jenkins and GitLab jobs can gate the same way with their own script; only the GitHub template has the step built in.
+
 ## Recurring GitHub regression tests
 
 In the GitHub launch dialog, open **Scheduled regression tests** after Verify matches the committed script. Choose the interval in hours and save. The first execution is due after one interval. Scheduling uses the local backend clock; keep the backend running. After downtime, one due occurrence can run. The scheduler pins the commit and mapping, pauses on a failed check, and avoids replaying ambiguous dispatches. Review and save again after changing the committed workload. Approve release budgets for the environment to get a deduplicated **release.budget_breached** notification in Activity for a blocked scheduled report.
