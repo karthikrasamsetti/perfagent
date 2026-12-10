@@ -214,6 +214,8 @@ def _diff_thresholds(d: _Diff, before: LoadModel, after: LoadModel) -> None:
             if rule.journey
             else f" (tag {rule.tag})"
             if rule.tag
+            else f" (page {rule.page})"
+            if rule.page
             else ""
         )
 
@@ -451,12 +453,39 @@ def _diff_journeys(d: _Diff, before: LoadModel, after: LoadModel) -> None:
         _diff_steps(d, new.name, base, old.steps, new.steps)
 
 
+def _diff_browser(d: _Diff, before: LoadModel, after: LoadModel) -> None:
+    old = {page.name: page for page in before.browser.pages} if before.browser else {}
+    new = {page.name: page for page in after.browser.pages} if after.browser else {}
+    for name in old.keys() - new.keys():
+        d.add(f"browser.pages.{name}", "removed", old[name].model_dump(), None, f"Removed page {name!r}")
+    for name in new.keys() - old.keys():
+        d.add(f"browser.pages.{name}", "added", None, new[name].model_dump(), f"Added page {name!r}")
+    for name in old.keys() & new.keys():
+        if old[name] != new[name]:
+            d.add(
+                f"browser.pages.{name}",
+                "changed",
+                old[name].model_dump(),
+                new[name].model_dump(),
+                f"Changed page {name!r}",
+            )
+    if before.browser and after.browser and before.browser.vus_per_page != after.browser.vus_per_page:
+        d.add(
+            "browser.vus_per_page",
+            "changed",
+            before.browser.vus_per_page,
+            after.browser.vus_per_page,
+            f"Browser users per page {before.browser.vus_per_page} → {after.browser.vus_per_page}",
+        )
+
+
 def diff_models(before: LoadModel, after: LoadModel) -> list[PlanChange]:
     """Every difference between two plans, in a stable, readable order."""
     d = _Diff()
     _diff_top(d, before, after)
     _diff_profile(d, before, after)
     _diff_thresholds(d, before, after)
+    _diff_browser(d, before, after)
     _diff_headers(d, before, after)
     _diff_data(d, before, after)
     _diff_journeys(d, before, after)

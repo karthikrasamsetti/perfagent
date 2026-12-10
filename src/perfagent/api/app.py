@@ -113,6 +113,7 @@ from perfagent.contracts.load_model import (
     LoadProfileType,
     RateStage,
     SuccessCriterion,
+    page_names,
 )
 from perfagent.data import load_data
 from perfagent.data.filenames import safe_filename, safe_runner_data_filename
@@ -166,6 +167,7 @@ from perfagent.providers import build_provider
 from perfagent.request_data import preview_requests
 from perfagent.runner import get_run, k6_available, start_run, stop_run
 from perfagent.runner.admission import admission_checks
+from perfagent.runner.browser_binary import BROWSER_MISSING, find_browser
 from perfagent.runner.isolated_validation import validate_isolated
 from perfagent.runner.k6_runner import RunCapacityExceeded
 from perfagent.runner.validator import preflight_script, validate_script
@@ -2239,6 +2241,16 @@ def execution_readiness(script_id: str) -> dict:
                 "detail": "Frozen plan and data" if saved else "Legacy script: inputs freeze on its next run",
             },
         ]
+        if model.browser and not blocked:
+            browser_path = find_browser()
+            checks.append(
+                {
+                    "key": "browser",
+                    "name": "Browser for page speed",
+                    "ok": bool(browser_path),
+                    "detail": browser_path or BROWSER_MISSING,
+                }
+            )
         if blocked:
             settings = access.get_settings()
             checks.extend(
@@ -2368,6 +2380,9 @@ def run_script(script_id: str, body: RunOptions | None = None) -> dict:
 
             for scenario in model.scenarios:
                 scenario.target_request_rate = None
+            # A smoke run checks the requests only; page speed needs a full run.
+            model.browser = None
+            model.thresholds = [rule for rule in model.thresholds if not rule.page]
             smoke_users = len(model.scenarios)
             # Let the journey a user is in finish after the 10 seconds, so a smoke test always
             # reaches the last step (6 steps with 1-3 s think time take longer than 10 s).
@@ -2461,6 +2476,11 @@ def run_script(script_id: str, body: RunOptions | None = None) -> dict:
         except RunCapacityExceeded as exc:
             discard_launch(run_id)
             raise HTTPException(429, str(exc)) from exc
+        except ValueError as exc:
+            discard_launch(run_id)
+            if str(exc) == BROWSER_MISSING:
+                raise HTTPException(400, BROWSER_MISSING) from exc
+            raise
         except Exception:
             discard_launch(run_id)
             raise
@@ -2664,8 +2684,11 @@ def _finish_report(run_id: str) -> dict:
     else:
         model = None
 
+    names = page_names(model)
+    for row in (run.snapshot or {}).get("per_page") or []:
+        row["name"] = names.get(row.get("page"), row.get("page"))
     if run.summary_metrics is not None:
-        verdict = evaluate_k6_summary(run.summary_metrics)
+        verdict = evaluate_k6_summary(run.summary_metrics, names)
     elif (
         run.run_start_ts is None
         and model

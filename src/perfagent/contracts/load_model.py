@@ -41,6 +41,18 @@ def tag_key(tag: str) -> str:
     return "pa_tag_" + re.sub(r"[^a-z0-9]+", "_", tag.lower()).strip("_")
 
 
+def page_key(name: str) -> str:
+    """The k6 tag value a browser page is sent as: 'Product page' -> 'product_page'."""
+    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+
+
+def page_names(model: LoadModel | None) -> dict[str, str]:
+    """Each browser page's k6 tag value -> its name in the plan."""
+    if model is None or model.browser is None:
+        return {}
+    return {page_key(page.name): page.name for page in model.browser.pages}
+
+
 class HttpMethod(str, Enum):
     GET = "GET"
     POST = "POST"
@@ -580,6 +592,72 @@ class LoadProfile(BaseModel):
         return sum(s.duration_seconds for s in self.stages)
 
 
+PAGE_METRICS = ("lcp_p75_ms", "lcp_p95_ms", "fcp_p75_ms", "ttfb_p75_ms", "cls_p75", "page_error_rate")
+"""Pass-rule metrics measured in a real browser; each needs a page scope."""
+
+_PAGE_PATH_BAD = re.compile(r"[\\\s\x00-\x1f\x7f]")
+_SELECTOR_BAD = re.compile(r"[\r\n\"'`\\\\]")
+
+
+class BrowserPage(BaseModel):
+    """A page on the target that a browser opens and times (largest paint, first paint,
+    first byte, layout shift). The path is joined to the target address at run time."""
+
+    name: str = Field(..., description="Short page name, also used in reports and pass rules.")
+    path: str = Field(..., max_length=500, description="Path on the target, for example /shop.")
+    wait_for: str = Field(default="", max_length=200, description="Optional CSS selector to wait for.")
+
+    @model_serializer(mode="wrap")
+    def serialize_page(self, serialize):
+        return _omit_defaults(serialize(self), self, {"wait_for": ""})
+
+    @field_validator("name")
+    @classmethod
+    def page_name(cls, v: str) -> str:
+        v = v.strip()
+        if not _STEP_TAG.fullmatch(v):
+            raise ValueError("A page name starts with a letter and uses letters, digits, spaces, - or _ (40 at most).")
+        return v
+
+    @field_validator("path")
+    @classmethod
+    def page_path(cls, v: str) -> str:
+        v = v.strip()
+        if not v.startswith("/") or v.startswith("//") or _PAGE_PATH_BAD.search(v):
+            raise ValueError("A page path starts with / and has no spaces or backslashes, for example /shop.")
+        return v
+
+    @field_validator("wait_for")
+    @classmethod
+    def page_selector(cls, v: str) -> str:
+        v = v.strip()
+        if _SELECTOR_BAD.search(v):
+            raise ValueError("The element to wait for must be a CSS selector without quotes or line breaks.")
+        return v
+
+
+class BrowserPlan(BaseModel):
+    """Pages timed in a real browser while the API load runs (k6 browser, local runs only)."""
+
+    pages: list[BrowserPage] = Field(..., min_length=1, max_length=5)
+    vus_per_page: int = Field(default=1, ge=1, le=2)
+    think_seconds: float = Field(default=3, ge=0, le=60)
+    timeout_seconds: int = Field(default=30, ge=5, le=120)
+
+    @model_serializer(mode="wrap")
+    def serialize_browser(self, serialize):
+        return _omit_defaults(serialize(self), self, {"vus_per_page": 1, "think_seconds": 3, "timeout_seconds": 30})
+
+    @model_validator(mode="after")
+    def unique_page_names(self) -> BrowserPlan:
+        seen: set[str] = set()
+        for page in self.pages:
+            if tag_key(page.name) in seen:
+                raise ValueError(f"Two pages are named {page.name!r} or too alike. Rename one.")
+            seen.add(tag_key(page.name))
+        return self
+
+
 class Threshold(BaseModel):
     """A pass rule. Without `step` or `journey` it applies to the whole test.
 
@@ -588,6 +666,8 @@ class Threshold(BaseModel):
     step:    limit the rule to one request (by step name)
     journey: limit the rule to one journey (latency rules use the journey's own
              duration, excluding think time)
+    tag:     limit the rule to every request with this tag
+    page:    a browser page; page metrics (PAGE_METRICS) need it and allow nothing else
     abort_on_fail: stop the test early once this rule is clearly broken
     """
 
@@ -597,11 +677,14 @@ class Threshold(BaseModel):
     step: str = Field(default="", max_length=200, description="Apply the rule to one request only (its step name).")
     journey: str = Field(default="", max_length=200, description="Apply the rule to one journey only (its name).")
     tag: str = Field(default="", max_length=40, description="Apply the rule to every request with this tag.")
+    page: str = Field(default="", max_length=40, description="Apply the rule to one browser page (page metrics).")
     abort_on_fail: bool = Field(default=False, description="Stop the test early when this rule fails.")
 
     @model_serializer(mode="wrap")
     def serialize_threshold(self, serialize):
-        return _omit_defaults(serialize(self), self, {"step": "", "journey": "", "tag": "", "abort_on_fail": False})
+        return _omit_defaults(
+            serialize(self), self, {"step": "", "journey": "", "tag": "", "page": "", "abort_on_fail": False}
+        )
 
     @field_validator("op")
     @classmethod
@@ -612,8 +695,14 @@ class Threshold(BaseModel):
 
     @model_validator(mode="after")
     def check_scope(self) -> Threshold:
-        if sum(bool(scope) for scope in (self.step, self.journey, self.tag)) > 1:
-            raise ValueError("A pass rule can target one request, one journey or one tag, not more.")
+        if sum(bool(scope) for scope in (self.step, self.journey, self.tag, self.page)) > 1:
+            raise ValueError("A pass rule can target one request, one journey, one tag or one page, not more.")
+        if (self.metric in PAGE_METRICS) != bool(self.page):
+            raise ValueError(
+                "Page speed rules (LCP, FCP, TTFB, CLS, page errors) need a page, and a page rule can use only those."
+            )
+        if self.metric == "page_error_rate" and not 0 <= self.value <= 1:
+            raise ValueError("A page error-rate limit must be between 0 and 1 (for example 0.05).")
         if self.tag:
             if not _STEP_TAG.fullmatch(self.tag):
                 raise ValueError("A pass rule's tag must be a request tag name.")
@@ -760,6 +849,9 @@ class LoadModel(BaseModel):
         le=600,
         description="How long one request may take before it is counted as failed. Defaults to 60 seconds.",
     )
+    browser: BrowserPlan | None = Field(
+        default=None, description="Optional pages timed in a real browser while the load runs."
+    )
 
     @model_serializer(mode="wrap")
     def serialize_model(self, serialize):
@@ -773,8 +865,14 @@ class LoadModel(BaseModel):
                 "auth": None,
                 "guided_post_bindings": None,
                 "guided_post_revision": None,
+                "browser": None,
             },
         )
+
+    @property
+    def browser_vus(self) -> int:
+        """Browser users on top of the API load: pages x users per page."""
+        return len(self.browser.pages) * self.browser.vus_per_page if self.browser else 0
 
     @property
     def iteration_time_unit_seconds(self) -> int:
@@ -793,6 +891,14 @@ class LoadModel(BaseModel):
         for rule in self.thresholds:
             if rule.tag and rule.tag not in tags:
                 raise ValueError(f"No request has the tag {rule.tag!r} that a pass rule uses. Tag a request first.")
+        return self
+
+    @model_validator(mode="after")
+    def validate_page_rules(self):
+        pages = {page.name for page in self.browser.pages} if self.browser else set()
+        for rule in self.thresholds:
+            if rule.page and rule.page not in pages:
+                raise ValueError(f"No browser page is named {rule.page!r} that a pass rule uses. Add the page first.")
         return self
 
     @model_validator(mode="after")

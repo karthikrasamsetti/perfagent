@@ -1530,7 +1530,9 @@ function renderPlanForm(){
   document.getElementById("pfArrivalVus").value=planModel.load_profile.pre_allocated_vus||10;
   renderEnvironmentPresets();
   const th=document.getElementById('thresholds'); th.innerHTML='';
-  (planModel.thresholds||[]).forEach((t,ti)=>th.appendChild(thresholdRow(t,ti)));
+  // Page speed rules are edited with their page, in the Page speed section.
+  (planModel.thresholds||[]).forEach((t,ti)=>{if(!t.page)th.appendChild(thresholdRow(t,ti));});
+  renderPages();
   if(!(planModel.thresholds||[]).length){
     th.innerHTML='<div class="note warn">No rules yet — without at least one, the result cannot be judged pass or fail.</div>';
   }
@@ -1908,6 +1910,81 @@ export function addStep(si){
 export function delStep(si,sti){
   if(planModel.scenarios[si].steps.length<=1){ showError('A journey needs at least one step. Remove the journey instead.'); return false; }
   planModel.scenarios[si].steps.splice(sti,1); renderPlanForm(); return true;
+}
+/* ----- page speed: pages timed in a real browser while the load runs ----- */
+const PAGE_LIMITS=[['lcp_p75_ms','Largest paint p75 under','ms',2500],['page_error_rate','Failed visits under','%',0.05]];
+function pageRule(name,metric){return (planModel.thresholds||[]).find(t=>t.page===name&&t.metric===metric);}
+function renderPages(){
+  const host=document.getElementById('pagesPanel');if(!host||!planModel)return;
+  const overview=document.getElementById('reviewPagesOverview');
+  const plan=planModel.browser;const pages=plan?.pages||[];
+  if(overview)overview.textContent=pages.length
+    ?pages.length+(pages.length===1?' page':' pages')+' opened in Chrome by '+pages.length*(plan.vus_per_page||1)+' browser '+(pages.length*(plan.vus_per_page||1)===1?'user':'users')+' while the load runs. Local runs only.'
+    :'No pages. Add a page to time how fast it loads in a real browser while the load runs.';
+  host.replaceChildren();
+  const field=(label,value,attrs,onInput)=>{
+    const wrap=document.createElement('label');wrap.className='page-field';
+    const text=document.createElement('span');text.textContent=label;
+    const input=document.createElement('input');Object.assign(input,attrs);input.value=value??'';
+    input.addEventListener('change',()=>onInput(input));wrap.append(text,input);return wrap;
+  };
+  pages.forEach((page,pi)=>{
+    const row=document.createElement('fieldset');row.className='page-row';
+    const legend=document.createElement('legend');legend.textContent=page.name||'Page '+(pi+1);row.append(legend);
+    const grid=document.createElement('div');grid.className='page-grid';
+    grid.append(
+      field('Name',page.name,{maxLength:40,placeholder:'Home page'},input=>{
+        const old=page.name;page.name=input.value.trim();
+        for(const t of planModel.thresholds||[])if(t.page===old)t.page=page.name;
+        renderPlanForm();
+      }),
+      field('Path on the site',page.path,{maxLength:500,placeholder:'/shop'},input=>{page.path=input.value.trim();renderSummary();}),
+      field('Wait for element (optional)',page.wait_for,{maxLength:200,placeholder:'h1 or #main'},input=>{
+        if(input.value.trim())page.wait_for=input.value.trim();else delete page.wait_for;renderSummary();
+      }),
+    );
+    for(const [metric,label,unit] of PAGE_LIMITS){
+      const rule=pageRule(page.name,metric);const pct=unit==='%';
+      grid.append(field(label+' ('+unit+')',rule?+(rule.value*(pct?100:1)).toFixed(4):'',{type:'number',min:'0',step:'any',placeholder:'No limit'},input=>{
+        const n=parseFloat(input.value);
+        planModel.thresholds=(planModel.thresholds||[]).filter(t=>!(t.page===page.name&&t.metric===metric));
+        if(!isNaN(n)&&n>0)planModel.thresholds.push({metric,op:'<',value:pct?n/100:n,page:page.name});
+        renderSummary();
+      }));
+    }
+    const remove=document.createElement('button');remove.type='button';remove.className='btn ghost sm';
+    remove.textContent='Remove page';
+    remove.addEventListener('click',()=>{
+      plan.pages.splice(pi,1);
+      planModel.thresholds=(planModel.thresholds||[]).filter(t=>t.page!==page.name);
+      if(!plan.pages.length)delete planModel.browser;
+      renderPlanForm();
+    });
+    row.append(grid,remove);host.append(row);
+  });
+  const actions=document.createElement('div');actions.className='btnrow';
+  const add=document.createElement('button');add.type='button';add.className='btn ghost sm';add.textContent='+ Add page';
+  add.disabled=pages.length>=5;add.title=pages.length>=5?'Up to five pages':'';
+  add.addEventListener('click',()=>{
+    const taken=new Set(pages.map(p=>p.name.toLowerCase()));
+    let n=pages.length+1;while(taken.has(('Page '+n).toLowerCase()))n++;
+    const name=pages.length?'Page '+n:'Home page';
+    planModel.browser=planModel.browser||{pages:[]};
+    planModel.browser.pages.push({name,path:'/'});
+    planModel.thresholds=planModel.thresholds||[];
+    for(const [metric,,,fallback] of PAGE_LIMITS)planModel.thresholds.push({metric,op:'<',value:fallback,page:name});
+    renderPlanForm();
+  });
+  actions.append(add);
+  if(pages.length){
+    const users=document.createElement('label');users.className='page-users';
+    const select=document.createElement('select');select.setAttribute('aria-label','Browser users per page');
+    select.add(new Option('1 browser user per page','1'));select.add(new Option('2 browser users per page','2'));
+    select.value=String(plan.vus_per_page||1);
+    select.addEventListener('change',()=>{plan.vus_per_page=Number(select.value);renderPlanForm();});
+    users.append(select);actions.append(users);
+  }
+  host.append(actions);
 }
 function addThreshold(){ planModel.thresholds=planModel.thresholds||[];
   planModel.thresholds.push({metric:"p95_ms",op:"<=",value:500}); renderPlanForm(); }
@@ -2671,7 +2748,8 @@ function renderRunChartSection(prefix, snapshot, options={}){
   renderRunCharts(document.getElementById(prefix+'RunCharts'),show?snapshot:null,options);
 }
 const METRIC_LABELS={p50_ms:'p50',p90_ms:'p90',p95_ms:'p95',p99_ms:'p99',avg_ms:'Average latency',median_ms:'Median latency',
-  max_ms:'Maximum latency',error_rate:'Error rate'};
+  max_ms:'Maximum latency',error_rate:'Error rate',lcp_p75_ms:'Largest paint p75',lcp_p95_ms:'Largest paint p95',
+  fcp_p75_ms:'First paint p75',ttfb_p75_ms:'First byte p75',cls_p75:'Layout shift p75',page_error_rate:'Failed page visits'};
 let inFlightRunPoll=null;
 async function pollRun(existing){
   const runId=currentRunId, timer=pollTimer;
@@ -5692,13 +5770,18 @@ function renderReportDetails(j){
   const endpoints=[...(snap.per_endpoint||[])].sort((a,b)=>(b.p95_ms||0)-(a.p95_ms||0));
   const formatThreshold=(metric,value)=>{
     if(value==null) return 'Unavailable';
-    if(metric==='error_rate'||metric==='checks_rate') return Number((value*100).toPrecision(15))+'%';
+    if(metric==='error_rate'||metric==='checks_rate'||metric==='page_error_rate') return Number((value*100).toPrecision(15))+'%';
     if(metric.endsWith('_ms')) return Number(value.toPrecision(8))+' ms';
     return value;
   };
+  const pageRows=(snap.per_page||[]).map(page=>'<tr>'+
+    [page.name||page.page,page.visits,formatThreshold('lcp_p75_ms',page.lcp_p75_ms),formatThreshold('fcp_p75_ms',page.fcp_p75_ms),
+      formatThreshold('ttfb_p75_ms',page.ttfb_p75_ms),page.cls_p75==null?'Unavailable':Number(page.cls_p75).toFixed(3),page.failed]
+      .map(value=>'<td>'+esc(value)+'</td>').join('')+'</tr>').join('');
+  const pageTable=pageRows?'<h3 id="reportPageSpeed">Page speed</h3><p class="hint">Pages opened in Chrome while the load ran; 75th percentile of the visits.</p><div class="table-scroll"><table class="report-page-speed"><thead><tr><th scope="col">Page</th><th scope="col">Visits</th><th scope="col">Largest paint</th><th scope="col">First paint</th><th scope="col">First byte</th><th scope="col">Layout shift</th><th scope="col">Failed visits</th></tr></thead><tbody>'+pageRows+'</tbody></table></div>':'';
   const thresholdList=j.evidence?.thresholds||[...(j.verdict?.checks||[])].sort((a,b)=>
     (a.passed===false?0:a.passed==null?1:2)-(b.passed===false?0:b.passed==null?1:2));
-  const rules=thresholdList.map(c=>'<tr><td>'+esc(METRIC_LABELS[c.metric]||c.metric)+'</td><td>'+esc(c.target==null?'':c.op+' '+formatThreshold(c.metric,c.target))+'</td><td>'+esc(formatThreshold(c.metric,c.actual))+'</td><td>'+(c.passed===true?'Pass':c.passed===false?'Fail':'Inconclusive')+'</td></tr>').join('');
+  const rules=thresholdList.map(c=>'<tr><td>'+esc((METRIC_LABELS[c.metric]||c.metric)+(c.page?' · '+c.page:''))+'</td><td>'+esc(c.target==null?'':c.op+' '+formatThreshold(c.metric,c.target))+'</td><td>'+esc(formatThreshold(c.metric,c.actual))+'</td><td>'+(c.passed===true?'Pass':c.passed===false?'Fail':'Inconclusive')+'</td></tr>').join('');
   const measurements=[
     [lat.samples,'latency samples'], [snap.iterations,'completed iterations'], [x.script_edited?null:x.planned_iterations,'planned iterations'],
     [snap.iterations_per_second,'achieved iterations/s'], [snap.dropped_iterations,'dropped iterations'],
@@ -5744,7 +5827,7 @@ function renderReportDetails(j){
     <div class="table-scroll"><table>
       <thead><tr><th scope="col">Endpoint</th><th scope="col">Requests</th><th scope="col">HTTP failures</th><th scope="col">Failed response checks</th><th scope="col">HTTP status counts</th><th scope="col">p95</th></tr></thead>
       <tbody>${endpointRows}</tbody>
-    </table></div>`:''}${journeyTable}${timing}`;
+    </table></div>`:''}${pageTable}${journeyTable}${timing}`;
   const selector=document.getElementById('reportEndpointMetric');
   if(selector){
     const ranking=document.getElementById('reportEndpointRanking');

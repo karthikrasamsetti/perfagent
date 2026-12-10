@@ -25,6 +25,7 @@ def rule_key(rule: dict) -> tuple:
         str(rule.get("step") or ""),
         str(rule.get("journey") or ""),
         str(rule.get("tag") or ""),
+        str(rule.get("page") or ""),
     )
 
 
@@ -34,6 +35,7 @@ def _scope_key(rule: dict) -> tuple:
         str(rule.get("step") or ""),
         str(rule.get("journey") or ""),
         str(rule.get("tag") or ""),
+        str(rule.get("page") or ""),
     )
 
 
@@ -44,9 +46,20 @@ def rule_label(rule: dict) -> str:
     value = float(rule.get("value", 0) or 0)
     if metric in ("error_rate", "checks_rate"):
         text = f"{'error rate' if metric == 'error_rate' else 'checks passed'} {op} {value * 100:g}%"
+    elif metric == "page_error_rate":
+        text = f"page errors {op} {value * 100:g}%"
+    elif metric == "cls_p75":
+        text = f"CLS p75 {op} {value:g}"
+    elif metric.endswith(("_p75_ms", "_p95_ms")) and metric.split("_")[0] in ("lcp", "fcp", "ttfb"):
+        text = f"{metric.split('_')[0].upper()} {metric.split('_')[1]} {op} {value:g} ms"
     else:
         text = f"{metric.removesuffix('_ms')} {op} {value:g} ms"
-    scope = rule.get("step") or rule.get("journey") or (f"requests tagged {rule['tag']}" if rule.get("tag") else "")
+    scope = (
+        rule.get("step")
+        or rule.get("journey")
+        or (f"requests tagged {rule['tag']}" if rule.get("tag") else "")
+        or (f"page {rule['page']}" if rule.get("page") else "")
+    )
     return text + (f" for {scope}" if scope else "")
 
 

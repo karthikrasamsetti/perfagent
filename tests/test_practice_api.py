@@ -221,3 +221,12 @@ def test_client_credentials_tokens_expire(api, monkeypatch):
     assert "expired" in api.get("/me", headers=auth).json()["detail"]
     monkeypatch.undo()
     assert api.get("/practice/stats").json()["created"]["client_tokens"] == 2
+
+
+def test_shop_pages_serve_html_for_page_speed(api):
+    listing = api.get("/shop")
+    assert listing.status_code == 200 and listing.headers["content-type"].startswith("text/html")
+    assert "<h1>Products</h1>" in listing.text and "href='/shop/1'" in listing.text
+    product = api.get("/shop/1")
+    assert product.status_code == 200 and "<h1>Practice item 1</h1>" in product.text
+    assert api.get("/shop/999999").status_code == 404

@@ -241,6 +241,7 @@ def _overview(query, role: Role, session) -> dict:
                 and not rule.get("step")
                 and not rule.get("journey")
                 and not rule.get("tag")
+                and not rule.get("page")
             ),
             None,
         )

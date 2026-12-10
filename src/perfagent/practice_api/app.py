@@ -29,7 +29,7 @@ from urllib.parse import unquote
 from xml.sax.saxutils import escape as xml_escape
 
 from fastapi import FastAPI, Form, Header, HTTPException, Query, Request, Response, UploadFile
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
@@ -549,6 +549,47 @@ async def reset() -> dict:
     STATE.__init__(settings=settings)
     _seed(STATE)
     return {"reset": True}
+
+
+# ---------------------------------------------------------------- shop pages (page speed practice)
+_PAGE_STYLE = (
+    "body{font:16px/1.5 system-ui,sans-serif;margin:0;color:#1d2433;background:#f6f7fb}"
+    "header{background:#1f2a44;color:#fff;padding:16px 24px}main{padding:24px;max-width:960px;margin:auto}"
+    "ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;padding:0;list-style:none}"
+    "li{background:#fff;border:1px solid #dde1ea;border-radius:8px;padding:12px}a{color:#1f5fbf}"
+)
+
+
+def _page(title: str, body: str) -> HTMLResponse:
+    return HTMLResponse(
+        f"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>{xml_escape(title)}</title>"
+        f"<meta name='viewport' content='width=device-width,initial-scale=1'><style>{_PAGE_STYLE}</style></head>"
+        f"<body><header>Practice shop</header><main>{body}</main></body></html>"
+    )
+
+
+@app.get("/shop", response_class=HTMLResponse, include_in_schema=False)
+async def shop_page() -> HTMLResponse:
+    """A product list page, for page speed checks in a browser."""
+    items = "".join(
+        f"<li><a href='/shop/{p['id']}'>{xml_escape(p['name'])}</a><br>{xml_escape(p['category'])}</li>"
+        for p in list(STATE.products.values())[:24]
+    )
+    return _page("Practice shop", f"<h1>Products</h1><ul>{items}</ul>")
+
+
+@app.get("/shop/{product_id}", response_class=HTMLResponse, include_in_schema=False)
+async def product_page(product_id: int) -> HTMLResponse:
+    """One product's page, for page speed checks in a browser."""
+    found = STATE.products.get(product_id)
+    if not found:
+        raise HTTPException(404, "No product with this ID.")
+    stock = "In stock" if found["stock"] > 0 else "Out of stock"
+    return _page(
+        found["name"],
+        f"<h1>{xml_escape(found['name'])}</h1><p>{xml_escape(found['category'])} · {stock}</p>"
+        "<p><a href='/shop'>All products</a></p>",
+    )
 
 
 @app.get("/health", tags=["Practice helpers"])

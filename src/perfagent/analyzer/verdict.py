@@ -16,7 +16,7 @@ import re
 from decimal import Decimal
 
 from perfagent.analyzer.k6_summary import metric_values, threshold_result
-from perfagent.contracts.load_model import LoadModel
+from perfagent.contracts.load_model import PAGE_METRICS, LoadModel, page_key
 
 # The metrics the verdict knows how to read from a snapshot.
 _KNOWN_METRICS = {
@@ -29,6 +29,14 @@ _KNOWN_METRICS = {
     "max_ms",
     "error_rate",
     "checks_rate",
+    *PAGE_METRICS,
+}
+# k6 browser metric -> page rule name prefix (the aggregation adds _p75 or _p95).
+_PAGE_BASES = {
+    "browser_web_vital_lcp": "lcp",
+    "browser_web_vital_fcp": "fcp",
+    "browser_web_vital_ttfb": "ttfb",
+    "browser_web_vital_cls": "cls",
 }
 _LATENCY_LABELS = {
     "med": "p50_ms",
@@ -86,8 +94,20 @@ def _tag_value(snapshot: dict, tag: str, metric: str) -> float | None:
     return entry.get({"median_ms": "p50_ms"}.get(metric, metric))
 
 
+def _page_value(snapshot: dict, page: str, metric: str) -> float | None:
+    """A page speed value from the run's per-page breakdown (browser users)."""
+    entry = next((item for item in snapshot.get("per_page") or [] if item.get("page") == page_key(page)), None)
+    if not entry:
+        return None
+    if metric == "page_error_rate":
+        return min(1.0, (entry.get("failed") or 0) / entry["visits"]) if entry.get("visits") else None
+    return entry.get(metric)
+
+
 def _scope(th) -> dict:
     scope = {}
+    if getattr(th, "page", ""):
+        scope["page"] = th.page
     if getattr(th, "tag", ""):
         scope["tag"] = th.tag
     if getattr(th, "step", ""):
@@ -132,6 +152,8 @@ def evaluate(model: LoadModel, snapshot: dict) -> dict:
             actual = None  # journey timings are only in k6's own summary
         elif getattr(th, "tag", ""):
             actual = _tag_value(snapshot, th.tag, th.metric)
+        elif getattr(th, "page", ""):
+            actual = _page_value(snapshot, th.page, th.metric)
         else:
             actual = _metric_value(snapshot, th.metric)
 
@@ -198,12 +220,17 @@ def evaluate(model: LoadModel, snapshot: dict) -> dict:
     }
 
 
-def evaluate_k6_summary(metrics: dict) -> dict:
-    """Read the exact threshold expressions and outcomes from k6's summary export."""
+def evaluate_k6_summary(metrics: dict, page_names: dict[str, str] | None = None) -> dict:
+    """Read the exact threshold expressions and outcomes from k6's summary export.
+
+    page_names maps a page's k6 tag value to its name in the plan, so page rules carry
+    the name the tester gave the page."""
     checks = []
     for metric, summary in metrics.items():
         values = metric_values(summary)
         base, scope = _split_submetric(metric)
+        if scope and "page" in scope:
+            scope = {"page": (page_names or {}).get(scope["page"], scope["page"])}
         for expression, outcome in (summary.get("thresholds") or {}).items():
             passed = threshold_result(outcome)
             reason = "k6 did not provide the threshold outcome" if passed is None else ""
@@ -232,6 +259,11 @@ def evaluate_k6_summary(metrics: dict) -> dict:
                 label = "error_rate"
             elif base == "checks" and aggregation == "rate":
                 label = "checks_rate"
+            elif scope and "page" in scope and base in _PAGE_BASES and aggregation in ("p(75)", "p(95)"):
+                suffix = "_p75" if aggregation == "p(75)" else "_p95"
+                label = _PAGE_BASES[base] + suffix + ("" if base == "browser_web_vital_cls" else "_ms")
+            elif scope and "page" in scope and base == "page_visit_failed" and aggregation == "rate":
+                label = "page_error_rate"
             elif aggregation == "count" and base in {"http_reqs", "dropped_iterations", "steady_http_requests"}:
                 label = {
                     "steady_http_requests": "Steady-state requests",
@@ -259,7 +291,13 @@ def evaluate_k6_summary(metrics: dict) -> dict:
     return {"checks": checks, "has_unevaluable": unevaluable, "overall_passed": overall}
 
 
-_SCOPE_TAGS = {"name": "step", "perfagent_endpoint": "step", "journey": "journey", "scenario": "journey"}
+_SCOPE_TAGS = {
+    "name": "step",
+    "perfagent_endpoint": "step",
+    "journey": "journey",
+    "scenario": "journey",
+    "pa_page": "page",
+}
 
 
 def _split_submetric(metric: str) -> tuple[str, dict | None]:
@@ -277,17 +315,33 @@ def _split_submetric(metric: str) -> tuple[str, dict | None]:
         return base, None  # HTTP timings in a scenario measure requests, not journey durations.
     if base == "journey_duration" and tag != "journey":
         return base, None
+    if (tag == "pa_page") != (base in _PAGE_BASES or base == "page_visit_failed"):
+        return base, None
     return base, {_SCOPE_TAGS[tag]: value}
+
+
+_PAGE_LABELS = {
+    "lcp_p75_ms": "LCP p75",
+    "lcp_p95_ms": "LCP p95",
+    "fcp_p75_ms": "FCP p75",
+    "ttfb_p75_ms": "TTFB p75",
+    "cls_p75": "CLS p75",
+    "page_error_rate": "Page error rate",
+}
 
 
 def threshold_label(check: dict) -> str:
     """Plain-language name of a pass rule, including the request or journey it covers."""
     metric = check.get("metric", "")
-    label = (
+    label = _PAGE_LABELS.get(metric) or (
         "Error rate"
         if metric == "error_rate"
         else ("Check pass rate" if metric == "checks_rate" else metric.removesuffix("_ms"))
     )
+    if check.get("page"):
+        return f"{label} for page {check['page']!r}"
+    if check.get("tag"):
+        return f"{label} for requests tagged {check['tag']!r}"
     if check.get("step"):
         return f"{label} for request {check['step']!r}"
     if check.get("journey"):
@@ -298,7 +352,7 @@ def threshold_label(check: dict) -> str:
 def format_threshold_value(metric: str, value: float | None) -> str:
     if value is None:
         return "Unavailable"
-    if metric in ("error_rate", "checks_rate"):
+    if metric in ("error_rate", "checks_rate", "page_error_rate"):
         return f"{(Decimal(str(value)) * 100).normalize():f}%"
     number = f"{value:.8g}"
     return f"{number} ms" if metric.endswith("_ms") else number

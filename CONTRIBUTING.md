@@ -49,6 +49,7 @@ The full process is in [docs/development/branching.md](docs/development/branchin
 | Frontend lint and types | `npm --prefix frontend run lint` and `npx --prefix frontend tsc --noEmit -p frontend` |
 | Frontend tests | `npm --prefix frontend test` |
 | Browser checks | `npm --prefix frontend run build`, then `node tests/ui_smoke.cjs` (set `PERFAGENT_EDGE_PATH` to Chrome) |
+| Page speed runs | Need Chrome or Chromium; found automatically, or set `PERFAGENT_BROWSER_PATH` in `.env` |
 
 After a frontend change, commit the rebuilt app in `src/perfagent/web/spa`.
 

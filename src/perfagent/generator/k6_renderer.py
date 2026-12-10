@@ -18,7 +18,7 @@ import re
 
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
-from perfagent.contracts.load_model import LoadModel, tag_key
+from perfagent.contracts.load_model import LoadModel, page_key, tag_key
 from perfagent.generator.generators import FAKER_HELPERS, UUID_IMPORT, needs_faker, needs_uuid_import
 from perfagent.generator.k6_corr import (
     RESPONSE_SHAPE_HELPER,
@@ -62,6 +62,23 @@ _METRIC_MAP = {
     "error_rate": ("errors", "rate"),
     "checks_rate": ("checks", "rate"),
 }
+
+# Page speed rules: k6 browser metric and aggregation for each page metric.
+PAGE_METRIC_MAP = {
+    "lcp_p75_ms": ("browser_web_vital_lcp", "p(75)"),
+    "lcp_p95_ms": ("browser_web_vital_lcp", "p(95)"),
+    "fcp_p75_ms": ("browser_web_vital_fcp", "p(75)"),
+    "ttfb_p75_ms": ("browser_web_vital_ttfb", "p(75)"),
+    "cls_p75": ("browser_web_vital_cls", "p(75)"),
+    "page_error_rate": ("page_visit_failed", "rate"),
+}
+PAGE_SUMMARY_METRICS = (
+    "browser_web_vital_lcp",
+    "browser_web_vital_fcp",
+    "browser_web_vital_ttfb",
+    "browser_web_vital_cls",
+    "page_visit_failed",
+)
 
 # Default per-request timeout. Matches k6's own default, but stated explicitly so it
 # is visible in the script and can be changed per test or per run.
@@ -122,6 +139,11 @@ def _allocate(total: int, fractions: list[float]) -> list[int]:
 
 def _threshold_metric(model: LoadModel, th) -> tuple[str, str] | None:
     """The k6 metric key (with tag filter) and aggregation for one pass rule."""
+    if getattr(th, "page", ""):
+        if th.metric not in PAGE_METRIC_MAP:
+            return None
+        metric, agg = PAGE_METRIC_MAP[th.metric]
+        return f"{metric}{{pa_page:{page_key(th.page)}}}", agg
     if th.metric not in _METRIC_MAP:
         return None
     metric, agg = _METRIC_MAP[th.metric]
@@ -221,6 +243,9 @@ def _thresholds(model: LoadModel) -> list[dict]:
     # An empty rule list still makes k6 report each journey's timing in its summary.
     for sc in model.scenarios:
         rules.setdefault(f"journey_duration{{journey:{sc.name}}}", [])
+    for page in model.browser.pages if model.browser else []:
+        for metric in PAGE_SUMMARY_METRICS:
+            rules.setdefault(f"{metric}{{pa_page:{page_key(page.name)}}}", [])
     out = []
     for metric, expressions in rules.items():
         if all(isinstance(item, str) for item in expressions):
@@ -629,6 +654,73 @@ function perfagentAuthToken() {{
 }}"""
 
 
+def browser_pages(model: LoadModel, taken: set[str]) -> list[dict]:
+    """One k6 browser scenario per page; the pa_page scenario tag labels its metrics."""
+    out = []
+    for index, page in enumerate(model.browser.pages if model.browser else []):
+        key = f"pa_page_{index}"
+        while key in taken:
+            key += "_"
+        out.append(
+            {
+                "key": key,
+                "func_name": f"paPage{index}",
+                "tag": page_key(page.name),
+                "vus": model.browser.vus_per_page,
+            }
+        )
+    return out
+
+
+def browser_page_js(model: LoadModel, page, meta: dict) -> str:
+    """Open one page in the browser, time it, and count a failed visit."""
+    plan = model.browser
+    timeout = plan.timeout_seconds * 1000
+    lines = [
+        f"// Page speed: {' '.join(page.name.splitlines())}",
+        f"export async function {meta['func_name']}() {{",
+        "  const page = await browser.newPage();",
+        "  let failed = true;",
+        "  try {",
+        "    await perfagentSameOriginOnly(page);",
+        f"    const res = await page.goto(BASE_URL + {json.dumps(page.path)}, "
+        f"{{ waitUntil: 'load', timeout: {timeout} }});",
+    ]
+    if page.wait_for:
+        lines.append(
+            f"    await page.locator({json.dumps(page.wait_for)}).waitFor({{ state: 'visible', timeout: {timeout} }});"
+        )
+    lines += [
+        "    failed = !res || res.status() >= 400;",
+        "  } catch (err) {",
+        "    failed = true;",
+        "  } finally {",
+        "    pageVisitFailed.add(failed ? 1 : 0);",
+        "    await page.close();",
+        "  }",
+    ]
+    if plan.think_seconds:
+        lines.append(f"  sleep({str(plan.think_seconds).removesuffix('.0')});")
+    lines.append("}")
+    return "\n".join(lines)
+
+
+BROWSER_DECLS = """import { browser } from 'k6/browser';
+const pageVisitFailed = new Rate('page_visit_failed');
+const PAGE_ORIGIN = (BASE_URL.match(/^https?:\\/\\/[^/]+/i) || [BASE_URL])[0].toLowerCase();
+// Pages load only from the site under test: other sites (CDNs, analytics) are blocked.
+async function perfagentSameOriginOnly(page) {
+  if (typeof page.route !== 'function') return;
+  await page.route(/.*/, async (route) => {
+    const url = route.request().url();
+    const lower = url.toLowerCase();
+    const same = lower === PAGE_ORIGIN || lower.indexOf(PAGE_ORIGIN + '/') === 0 || lower.indexOf(PAGE_ORIGIN + '?') === 0;
+    if (same || lower.indexOf('data:') === 0 || lower.indexOf('blob:') === 0) await route.continue();
+    else await route.abort();
+  });
+}"""
+
+
 def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     data_on = uses_data(model)
     corr_on = uses_correlation(model)
@@ -768,6 +860,11 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     ):
         decl_parts.append(RESPONSE_SHAPE_HELPER)
     header_decls = ("\n".join(decl_parts) + "\n") if decl_parts else ""
+    pages = browser_pages(model, {meta["key"] for meta in scenarios_meta})
+    if pages:
+        scenario_funcs += [
+            browser_page_js(model, page, meta) for page, meta in zip(model.browser.pages, pages, strict=True)
+        ]
 
     template = _env.get_template("k6.js.j2")
     return template.render(
@@ -793,4 +890,6 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         insecure_tls=getattr(model, "insecure_tls", False),
         keep_cookies=per_user,
         basic_auth=bool(auth and auth.send_credentials == "basic"),
+        browser_pages=pages,
+        browser_decls=BROWSER_DECLS if pages else "",
     )
