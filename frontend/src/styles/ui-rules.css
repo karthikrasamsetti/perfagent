@@ -1,0 +1,97 @@
+/* UI rules (docs/development/ui-rules.md), loaded last. Direction: exact, calm under load,
+   plain-spoken; a test bench at night. Colour lives in the measurement trace and the live
+   numbers; the chrome stays quiet. Based on unslop by Damir Sokolovsky (@heydamir), CC BY 4.0. */
+
+:root {
+  /* 4-point spacing scale */
+  --pa-space-1: 4px; --pa-space-2: 8px; --pa-space-3: 12px; --pa-space-4: 16px; --pa-space-5: 20px;
+  --pa-space-6: 24px; --pa-space-8: 32px; --pa-space-10: 40px; --pa-space-12: 48px;
+
+  /* Radius by size; nested radius = outer - padding, never below 4 */
+  --pa-radius-tag: 6px; --pa-radius-control: 8px; --pa-radius-card: 12px; --pa-radius-panel: 16px;
+
+  /* Three text levels: primary, secondary, tertiary (meta only) */
+  --pa-text-1: #172330; --pa-text-2: #4b5565; --pa-text-3: #6b7487;
+  --pa-ink: var(--pa-text-1); --pa-muted: var(--pa-text-2);
+  --pa-hairline: rgb(23 35 48 / .09);
+
+  /* Three-layer depth: soft ambient + tight contact + subtle edge highlight. Neutral, never violet. */
+  --pa-edge: inset 0 1px 0 rgb(255 255 255 / .7);
+  --pa-elev-1: 0 1px 2px rgb(17 25 43 / .06), 0 0 0 1px rgb(17 25 43 / .04), inset 0 1px 0 rgb(255 255 255 / .6);
+  --pa-elev-2: 0 8px 24px rgb(17 25 43 / .06), 0 1px 2px rgb(17 25 43 / .08), inset 0 1px 0 rgb(255 255 255 / .7);
+  --pa-elev-3: 0 16px 40px rgb(17 25 43 / .12), 0 2px 6px rgb(17 25 43 / .08), inset 0 1px 0 rgb(255 255 255 / .7);
+  --pa-shadow-float: var(--pa-elev-3);
+  --pa-glow: var(--pa-elev-1);
+
+  /* 60:30:10 — paper and white surfaces (60), navy frame and neutrals (30), violet accent (10) */
+  --pa-accent: var(--pa-trace);
+
+  /* Motion: one curve, short durations */
+  --pa-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Dark surfaces: lighter = closer. Used by the design-system dark preview and any dark panel. */
+[data-pa-theme="dark"], .pa-ds[data-pa-theme="dark"] {
+  --pa-surface-0: #0b0d14; --pa-surface-1: #11141c; --pa-surface-2: #1a1e28; --pa-surface-3: #232836;
+  --pa-text-1: #eef0f5; --pa-text-2: #a3a9b8; --pa-text-3: #7a8296;
+  --pa-hairline: rgb(238 240 245 / .08);
+  --pa-elev-1: inset 0 1px 0 rgb(255 255 255 / .06);
+  --pa-elev-2: inset 0 1px 0 rgb(255 255 255 / .08);
+  --pa-elev-3: 0 16px 40px rgb(0 0 0 / .35), inset 0 1px 0 rgb(255 255 255 / .08);
+}
+
+/* ---------- Typography ---------- */
+.app h1, .app h2 { letter-spacing: -0.01em; line-height: 1.15; }
+.app h3, .app h4 { letter-spacing: 0; line-height: 1.3; }
+.app p, .app li, .app td { line-height: 1.5; }
+.app .hint, .app .muted, .app small { color: var(--pa-text-2); }
+.app .tile .v, .app .numbers b, .app td.num, .app .metric-value { font-variant-numeric: tabular-nums; }
+
+/* ---------- Colour: quiet chrome, one accent ---------- */
+/* Sidebar active item: a surface step with a hairline highlight, not a violet glow */
+.app .sb-item.active { background: rgb(255 255 255 / .08); box-shadow: inset 0 1px 0 rgb(255 255 255 / .06), inset 3px 0 0 var(--pa-trace); }
+/* Progress and share bars: one solid accent */
+.app .live-run-card .run-progress > span, .run-progress > span, .transactions-bar,
+.guided-mix-bar span, .guided-meter span { background: var(--pa-trace); box-shadow: none; }
+/* Avatars and marks: flat, one colour */
+.app .account-chip::before, .app .workspace-account .account-chip[data-initial]::before { background: var(--pa-trace); }
+/* Panels that were tinted with violet washes: a plain surface with a hairline */
+.explore-panel, .describe-start .ds-box, .app .verify-launch, .ds-drop {
+  background: var(--pa-surface, #fff); }
+.ds-drop { background: var(--pa-surface-2); }
+.app .intent-card:has(input:checked) { background: var(--pa-trace-tint); }
+/* Report header: the verdict colour as a flat tint, not a fade */
+.report-result .report-header:has(#verdictHero.pass) { background: var(--pa-pass-tint); }
+.report-result .report-header:has(#verdictHero.fail) { background: var(--pa-breach-tint); }
+.report-result .report-trace { background: var(--pa-surface, #fff); }
+/* Skeleton loaders shimmer is motion without meaning: a still placeholder */
+.ui-skeleton { background: #eceff4; animation: none; }
+
+/* ---------- Depth ---------- */
+.app .card, .card { box-shadow: var(--pa-elev-1); }
+.app .card:hover { box-shadow: var(--pa-elev-1); }
+dialog, .app dialog { box-shadow: var(--pa-elev-3); }
+
+/* ---------- Details ---------- */
+.app .btn, .app button.btn, .app select, .app input:not([type="checkbox"]):not([type="radio"]), .app textarea { border-radius: var(--pa-radius-control); }
+.app .card { border-radius: var(--pa-radius-card); }
+/* Nested radius: a 12px card with 4px inner padding holds 8px items (12 - 4) */
+.app .card .note, .app .card pre, .app .card .verify-check { border-radius: var(--pa-radius-control); }
+:focus-visible { outline: 2px solid var(--pa-trace); outline-offset: 2px; }
+/* Headings and regions that receive focus after navigation (tabindex="-1") are not controls:
+   no ring, so moving between pages does not draw a box around the whole area. */
+[tabindex="-1"]:focus-visible { outline: none; }
+
+/* ---------- Motion: one curve, colour and transform only ---------- */
+.app .btn, .app .sb-item, .ds-chip, .ds-option, .app .card { transition: background-color .15s var(--pa-ease), border-color .15s var(--pa-ease), color .15s var(--pa-ease), box-shadow .15s var(--pa-ease); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+/* ---------- Remaining colour washes: flat surfaces, tints only where they mean something ---------- */
+.app .project-card-mark { background: var(--pa-frame, #11192b); box-shadow: none; }
+.projects-intro, .project-workspace-intro, .guided-review-heading, .test-focus { background: var(--pa-surface, #fff); }
+.report-result .next-experiment { background: var(--pa-trace-tint); }
+.report-header:has(#verdictHero.fail) { background: var(--pa-breach-tint); }
+.app .dashboard-heading { background: var(--pa-frame, #11192b); }
+/* The planned-load shape keeps its gradient (owner preference): deep accent at the peak, fading to the base */
+.review-load-plot { border-bottom: 1px solid var(--pa-load-axis); background: repeating-linear-gradient(to top, transparent 0 24px, var(--pa-load-grid) 24px 25px); }
+.review-load-plot > div { background: linear-gradient(var(--pa-load-top), var(--pa-load-base)); }

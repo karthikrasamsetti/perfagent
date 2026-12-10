@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Icon } from '../components/Icon'
 import { handlers } from '../workspace/controller'
+import { AiQuality } from '../components/AiQuality'
 
 const streams = [
   {
@@ -19,8 +20,11 @@ const streams = [
   },
 ] as const
 
+type Tab = (typeof streams)[number]['id'] | 'quality'
+const TABS: { id: Tab, label: string }[] = [...streams.map(stream => ({ id: stream.id, label: stream.label })), { id: 'quality', label: 'AI quality' }]
+
 export function ActivityPage() {
-  const [selected, setSelected] = useState<(typeof streams)[number]['id']>('audit')
+  const [selected, setSelected] = useState<Tab>('audit')
 
   return (
     <section className="view" id="view-activity">
@@ -33,17 +37,18 @@ export function ActivityPage() {
           onKeyDown={event => {
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
             event.preventDefault()
-            const next = event.key === 'Home' ? 'audit'
-              : event.key === 'End' ? 'traces'
-              : selected === 'audit' ? 'traces' : 'audit'
+            const index = TABS.findIndex(tab => tab.id === selected)
+            const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+            const next = event.key === 'Home' ? TABS[0].id : event.key === 'End' ? TABS[TABS.length - 1].id
+              : TABS[(index + step + TABS.length) % TABS.length].id
             setSelected(next)
             event.currentTarget.querySelector<HTMLButtonElement>(`#activity-tab-${next}`)?.focus()
           }}>
-          {streams.map(stream => (
-            <button key={stream.id} type="button" role="tab" id={`activity-tab-${stream.id}`}
-              aria-selected={selected === stream.id} aria-controls={`activity-panel-${stream.id}`}
-              tabIndex={selected === stream.id ? 0 : -1} onClick={() => setSelected(stream.id)}>
-              {stream.label}
+          {TABS.map(tab => (
+            <button key={tab.id} type="button" role="tab" id={`activity-tab-${tab.id}`}
+              aria-selected={selected === tab.id} aria-controls={`activity-panel-${tab.id}`}
+              tabIndex={selected === tab.id ? 0 : -1} onClick={() => setSelected(tab.id)}>
+              {tab.label}
             </button>
           ))}
         </div>
@@ -65,6 +70,11 @@ export function ActivityPage() {
             </div>
           </section>
         ))}
+
+        <section className="card activity-stream" id="activity-panel-quality" role="tabpanel"
+          aria-labelledby="activity-tab-quality" hidden={selected !== 'quality'}>
+          {selected === 'quality' && <AiQuality />}
+        </section>
       </div>
     </section>
   )

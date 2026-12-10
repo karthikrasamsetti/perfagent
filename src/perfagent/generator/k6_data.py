@@ -20,7 +20,9 @@ def referenced_fields(model) -> set[str]:
         for st in sc.steps:
             found.update(_PLACEHOLDER.findall(st.path))
             found.update(_PLACEHOLDER.findall(json.dumps([st.headers, st.query_params])))
-            if st.body:
+            if st.body_format == "raw":
+                found.update(_PLACEHOLDER.findall(st.raw_body))
+            elif st.body:
                 found.update(_PLACEHOLDER.findall(json.dumps(st.body)))
     return found
 
@@ -44,17 +46,57 @@ def body_to_k6_expr(body: dict | None) -> str:
     raw = json.dumps(body)
     # Replace ""${field}"" (a quoted placeholder) with row.field (unquoted JS ref).
     raw = re.sub(r'"\$\{([A-Za-z_][A-Za-z0-9_]*)\}"', r"row.\1", raw)
+
     # Replace any remaining inline ${field} inside a longer string with a template.
     # e.g. "user-${id}" -> `user-${row.id}`
     def _inline(m: re.Match) -> str:
         inner = _PLACEHOLDER.sub(lambda mm: "${row." + mm.group(1) + "}", m.group(1))
         return "`" + inner + "`"
+
     raw = re.sub(r'"([^"]*\$\{[A-Za-z_][A-Za-z0-9_]*\}[^"]*)"', _inline, raw)
     return raw
 
 
 def uses_data(model) -> bool:
     return getattr(model, "data_file", None) is not None and bool(referenced_fields(model))
+
+
+# A small CSV/TSV reader written into the script, so a test never downloads a parser
+# while it runs (the machine running k6 may have no internet access). It follows the
+# usual rules: the first line names the columns; quoted fields may hold the delimiter,
+# line breaks and "" for a quote; CRLF line ends and a leading byte-order mark are
+# accepted; blank lines are skipped; missing trailing fields read as ''.
+CSV_PARSER = """function perfagentParseDelimited(text, delimiter) {
+  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  const rows = [];
+  let row = [], field = '', quoted = false, started = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; } else { quoted = false; }
+      } else { field += c; }
+    } else if (c === '"' && field === '') {
+      quoted = true; started = true;
+    } else if (c === delimiter) {
+      row.push(field); field = ''; started = true;
+    } else if (c === '\\n' || c === '\\r') {
+      if (c === '\\r' && text[i + 1] === '\\n') i++;
+      if (started || field !== '' || row.length) { row.push(field); rows.push(row); }
+      row = []; field = ''; started = false;
+    } else {
+      field += c; started = true;
+    }
+  }
+  if (started || field !== '' || row.length) { row.push(field); rows.push(row); }
+  const header = rows.shift() || [];
+  return rows.map(function (values) {
+    const out = {};
+    header.forEach(function (name, j) { out[name] = values[j] === undefined ? '' : values[j]; });
+    return out;
+  });
+}
+"""
 
 
 def k6_data_loader(model) -> str:
@@ -67,11 +109,10 @@ def k6_data_loader(model) -> str:
     if fmt in ("csv", "tsv"):
         delim = "\\t" if fmt == "tsv" else ","
         return (
-            "import { SharedArray } from 'k6/data';\n"
-            "import papaparse from 'https://jslib.k6.io/papaparse/5.1.1/index.js';\n\n"
-            f"const DATA = new SharedArray('data', function () {{\n"
-            f"  return papaparse.parse(open({file_path}), "
-            f"{{ header: true, delimiter: '{delim}', skipEmptyLines: true }}).data;\n"
+            "import { SharedArray } from 'k6/data';\n\n"
+            + CSV_PARSER
+            + f"\nconst DATA = new SharedArray('data', function () {{\n"
+            f"  return perfagentParseDelimited(open({file_path}), '{delim}');\n"
             "});\n"
         )
     if fmt == "txt":
@@ -101,8 +142,7 @@ def k6_data_loader(model) -> str:
     )
 
 
-def k6_row_pick(row_mode: str = "random", scenario_index: int = 0,
-                scenario_count: int = 1) -> str:
+def k6_row_pick(row_mode: str = "random", scenario_index: int = 0, scenario_count: int = 1) -> str:
     """JS that picks the data row for one iteration of a journey.
 
       random      any row — rows can repeat (the long-standing default).

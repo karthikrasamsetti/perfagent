@@ -31,6 +31,7 @@ def _largest_remainder(peak: int, fractions: list[float]) -> list[int]:
 def _gen_to_jmeter(value: str) -> str:
     """Map our ${...} tokens to JMeter functions where possible."""
     import re
+
     def repl(m):
         tok = m.group(1)
         if tok == "uuid":
@@ -40,31 +41,36 @@ def _gen_to_jmeter(value: str) -> str:
         if tok == "randomEmail":
             return "user_${__RandomString(8,abcdefghijklmnopqrstuvwxyz0123456789)}@loadtest.test"
         if tok.startswith("randomInt("):
-            inner = tok[len("randomInt("):-1]
+            inner = tok[len("randomInt(") : -1]
             lo, hi = [p.strip() for p in inner.split(",")]
             return f"${{__Random({lo},{hi})}}"
         if tok.startswith("randomString("):
-            n = tok[len("randomString("):-1].strip()
+            n = tok[len("randomString(") : -1].strip()
             return f"${{__RandomString({n},abcdefghijklmnopqrstuvwxyz0123456789)}}"
         # fall back to a JMeter variable of the same name
         return "${" + tok.split("(")[0] + "}"
+
     return re.sub(r"\$\{([^}]+)\}", repl, value)
 
 
 def _http_sampler(step, base_host: str, base_path: str, scheme: str) -> str:
     import json as _j
+
     method = step.method.value
     path = _gen_to_jmeter(step.path)
     body = ""
     post_bodyraw = "false"
-    if step.body:
+    if step.body_format == "raw" and step.raw_body:
+        post_bodyraw = "true"
+        body = escape(_gen_to_jmeter(step.raw_body))
+    elif step.body:
         post_bodyraw = "true"
         body = escape(_gen_to_jmeter(_j.dumps(step.body)))
     assertions = _response_assertions(step)
     return f'''        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="{escape(step.name)}" enabled="true">
           <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
             <collectionProp name="Arguments.arguments">
-              {'<elementProp name="" elementType="HTTPArgument"><boolProp name="HTTPArgument.always_encode">false</boolProp><stringProp name="Argument.value">' + body + '</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp>' if body else ''}
+              {'<elementProp name="" elementType="HTTPArgument"><boolProp name="HTTPArgument.always_encode">false</boolProp><stringProp name="Argument.value">' + body + '</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp>' if body else ""}
             </collectionProp>
           </elementProp>
           <stringProp name="HTTPSampler.domain">{escape(base_host)}</stringProp>
@@ -82,25 +88,26 @@ def _response_assertions(step) -> str:
     # status assertion from any status assertion, else default 2xx-ish
     for a in getattr(step, "assertions", []) or []:
         if a.kind == "status":
-            parts.append(f'''          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="status {escape(a.value)}" enabled="true">
+            parts.append(f"""          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="status {escape(a.value)}" enabled="true">
             <collectionProp name="Asserion.test_strings"><stringProp name="0">{escape(a.value)}</stringProp></collectionProp>
             <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
             <intProp name="Assertion.test_type">8</intProp>
           </ResponseAssertion>
-          <hashTree/>''')
+          <hashTree/>""")
         elif a.kind in ("json_path", "body_contains"):
             needle = a.value if a.kind == "body_contains" else a.value
-            parts.append(f'''          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="contains {escape(needle)}" enabled="true">
+            parts.append(f"""          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="contains {escape(needle)}" enabled="true">
             <collectionProp name="Asserion.test_strings"><stringProp name="0">{escape(needle)}</stringProp></collectionProp>
             <stringProp name="Assertion.test_field">Assertion.response_data</stringProp>
             <intProp name="Assertion.test_type">16</intProp>
           </ResponseAssertion>
-          <hashTree/>''')
+          <hashTree/>""")
     return ("\n".join(parts) + "\n") if parts else ""
 
 
 def render_jmeter(model: LoadModel, filename: str = "loadtest.jmx") -> str:
     from urllib.parse import urlsplit
+
     sp = urlsplit(model.target_base_url)
     scheme = sp.scheme or "http"
     host = sp.hostname or "localhost"

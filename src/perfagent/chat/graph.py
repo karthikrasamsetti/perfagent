@@ -48,19 +48,20 @@ class ChatState(TypedDict, total=False):
     """Everything a conversation remembers. Plain JSON types only (checkpointed)."""
 
     messages: Annotated[list[dict], operator.add]  # {role, content, kind, ts}
-    intent: dict               # the structured draft (ChatIntent as JSON)
-    missing: list[str]         # essentials code says are still missing
-    questions: list[str]       # what to ask next (code's prompts + the model's)
-    ready: bool                # enough to build a plan
-    wants_plan: bool           # the user asked to go ahead this turn
-    plan: dict | None          # the last plan built from this conversation
-    plan_current: bool         # False once the draft changed after that plan
-    redactions: dict           # cumulative guardrail counts for this conversation
-    usage: dict                # token usage of the last AI call
-    tokens_total: int          # tokens used by this conversation so far
-    turns: int                 # user turns so far
-    pending_collection: str    # a pasted collection, for the next turn only
-    last_error: str            # set when the last AI step failed
+    intent: dict  # the structured draft (ChatIntent as JSON)
+    missing: list[str]  # essentials code says are still missing
+    questions: list[str]  # what to ask next (code's prompts + the model's)
+    ready: bool  # enough to build a plan
+    wants_plan: bool  # the user asked to go ahead this turn
+    plan: dict | None  # the last plan built from this conversation
+    plan_current: bool  # False once the draft changed after that plan
+    purpose: str | None  # what the test must prove, picked in the UI (a TestIntent), or None
+    redactions: dict  # cumulative guardrail counts for this conversation
+    usage: dict  # token usage of the last AI call
+    tokens_total: int  # tokens used by this conversation so far
+    turns: int  # user turns so far
+    pending_collection: str  # a pasted collection, for the next turn only
+    last_error: str  # set when the last AI step failed
 
 
 def message(role: str, content: str, kind: str = "text") -> dict:
@@ -136,21 +137,25 @@ def build_chat_graph(
         tracing.set_step("chat")
         try:
             provider = provider_factory()
-            turn = _structured_with_retry(provider, build_turn_prompt(
-                intent=previous,
-                missing=was.missing,
-                history=[m for m in history if m.get("kind") != "error"],
-                message=latest,
-                collection_text=state.get("pending_collection") or "",
-            ))
+            turn = _structured_with_retry(
+                provider,
+                build_turn_prompt(
+                    intent=previous,
+                    missing=was.missing,
+                    history=[m for m in history if m.get("kind") != "error"],
+                    message=latest,
+                    collection_text=state.get("pending_collection") or "",
+                ),
+            )
         except Exception as e:  # noqa: BLE001
             return {
-                "messages": [message(
-                    "assistant",
-                    "I couldn't reach the AI just now, so nothing changed. "
-                    "Send your message again in a moment.",
-                    kind="error",
-                )],
+                "messages": [
+                    message(
+                        "assistant",
+                        "I couldn't reach the AI just now, so nothing changed. Send your message again in a moment.",
+                        kind="error",
+                    )
+                ],
                 "last_error": f"{type(e).__name__}: {e}"[:500],
                 "wants_plan": False,
                 "pending_collection": "",
@@ -158,17 +163,19 @@ def build_chat_graph(
 
         merged = merge_intent(previous, turn.intent)
         now = assess(merged)
-        questions = now.prompts + [q for q in merged.needs_clarification
-                                   if q not in now.prompts]
+        questions = now.prompts + [q for q in merged.needs_clarification if q not in now.prompts]
         reply = (turn.reply or "").strip() or _fallback_reply(now.ready, now.prompts)
 
         usage = usage_summary(provider)
         tokens = int(usage.get("total_tokens", 0) or 0)
         audit.record(
-            "chat.turn", entity="chat", entity_id=_thread_id(config)[:32],
+            "chat.turn",
+            entity="chat",
+            entity_id=_thread_id(config)[:32],
             target=merged.target_base_url,
             summary=f"Conversation turn {state.get('turns', 0)}",
-            tokens=tokens, cost_usd=float(usage.get("cost_usd", 0.0) or 0.0),
+            tokens=tokens,
+            cost_usd=float(usage.get("cost_usd", 0.0) or 0.0),
         )
 
         changed = _core(merged) != _core(previous)
@@ -200,12 +207,15 @@ def build_chat_graph(
 
         if kind == "build":
             if state.get("ready"):
-                return Command(goto="build_plan")
+                return Command(goto="build_plan", update={"purpose": (cmd or {}).get("test_intent") or None})
             # Fail closed: never build from an incomplete draft, whoever asked.
             prompts = assess(_intent_of(state)).prompts
-            return Command(goto="await_user", update={
-                "messages": [message("assistant", _fallback_reply(False, prompts))],
-            })
+            return Command(
+                goto="await_user",
+                update={
+                    "messages": [message("assistant", _fallback_reply(False, prompts))],
+                },
+            )
 
         # a new user message
         counts = dict(state.get("redactions") or {})
@@ -214,36 +224,42 @@ def build_chat_graph(
         entries = [message("user", str((cmd or {}).get("text", "")))]
         collection = str((cmd or {}).get("collection_text", "") or "")
         if collection:
-            entries.append(message(
-                "user", f"Attached an API collection ({len(collection):,} characters).",
-                kind="attachment"))
-        return Command(goto="understand", update={
-            "messages": entries,
-            "pending_collection": collection,
-            "turns": int(state.get("turns", 0)) + 1,
-            "redactions": counts,
-        })
+            entries.append(
+                message("user", f"Attached an API collection ({len(collection):,} characters).", kind="attachment")
+            )
+        return Command(
+            goto="understand",
+            update={
+                "messages": entries,
+                "pending_collection": collection,
+                "turns": int(state.get("turns", 0)) + 1,
+                "redactions": counts,
+            },
+        )
 
     def build_plan(state: ChatState, config: RunnableConfig) -> dict:
         """Hand the draft to the planner and save the plan for review."""
         intent = _intent_of(state)
-        first_user = next((m["content"] for m in state.get("messages") or []
-                           if m.get("role") == "user"), "")
+        first_user = next((m["content"] for m in state.get("messages") or [] if m.get("role") == "user"), "")
         try:
             provider = provider_factory()
             plan = build_plan_from_intent(
-                intent, provider,
-                session_id=_thread_id(config), fallback_goal=first_user,
+                intent,
+                provider,
+                session_id=_thread_id(config),
+                fallback_goal=first_user,
+                test_intent=state.get("purpose"),
             )
         except Exception as e:  # noqa: BLE001
             _log.warning("chat.build_failed", error=f"{type(e).__name__}: {e}")
             return {
-                "messages": [message(
-                    "assistant",
-                    "I couldn't draft the plan just now. Your draft is safe — "
-                    "try Build plan again in a moment.",
-                    kind="error",
-                )],
+                "messages": [
+                    message(
+                        "assistant",
+                        "I couldn't draft the plan just now. Your draft is safe — try Build plan again in a moment.",
+                        kind="error",
+                    )
+                ],
                 "last_error": f"{type(e).__name__}: {e}"[:500],
                 "wants_plan": False,
             }
@@ -251,12 +267,14 @@ def build_chat_graph(
         scenarios = len(plan["load_model"].get("scenarios") or [])
         tokens = int((plan.get("usage") or {}).get("total_tokens", 0) or 0)
         return {
-            "messages": [message(
-                "assistant",
-                f"Plan drafted with {scenarios} scenario{'s' if scenarios != 1 else ''}. "
-                "Review and approve it on the next step — nothing runs until you do.",
-                kind="plan",
-            )],
+            "messages": [
+                message(
+                    "assistant",
+                    f"Plan drafted with {scenarios} scenario{'s' if scenarios != 1 else ''}. "
+                    "Review and approve it on the next step — nothing runs until you do.",
+                    kind="plan",
+                )
+            ],
             "plan": plan,
             "plan_current": True,
             "wants_plan": False,
@@ -272,8 +290,9 @@ def build_chat_graph(
     g.add_node("await_user", await_user, destinations=("understand", "build_plan", "await_user"))
     g.add_node("build_plan", build_plan)
     g.add_edge(START, "understand")
-    g.add_conditional_edges("understand", route_after_understand,
-                            {"build_plan": "build_plan", "await_user": "await_user"})
+    g.add_conditional_edges(
+        "understand", route_after_understand, {"build_plan": "build_plan", "await_user": "await_user"}
+    )
     g.add_edge("build_plan", "await_user")
     return g.compile(checkpointer=checkpointer)
 

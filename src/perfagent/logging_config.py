@@ -66,14 +66,26 @@ def configure(level: str = "INFO", log_dir: str = "logs") -> None:
     )
 
     # console = readable, file = JSON
-    console.setFormatter(structlog.stdlib.ProcessorFormatter(
-        processor=structlog.dev.ConsoleRenderer(colors=False),
-        foreign_pre_chain=shared,
-    ))
-    file_handler.setFormatter(structlog.stdlib.ProcessorFormatter(
-        processor=structlog.processors.JSONRenderer(),
-        foreign_pre_chain=shared,
-    ))
+    console.setFormatter(
+        structlog.stdlib.ProcessorFormatter(
+            processor=structlog.dev.ConsoleRenderer(colors=False),
+            foreign_pre_chain=shared,
+        )
+    )
+    file_handler.setFormatter(
+        structlog.stdlib.ProcessorFormatter(
+            processor=structlog.processors.JSONRenderer(),
+            foreign_pre_chain=shared,
+        )
+    )
+
+    # The web server's own loggers (uvicorn) have their own handlers, so their lines had no
+    # time. Send them through the handlers above: same timestamp and format as everything else.
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        server_logger = logging.getLogger(name)
+        for h in list(server_logger.handlers):
+            server_logger.removeHandler(h)
+        server_logger.propagate = True
 
     _configured = True
 

@@ -47,6 +47,12 @@ frontend/dist/
 .mypy_cache/
 .coverage
 htmlcov/
-.claude/
+.claude/*
+!.claude/agents/
 *.sqlite
 *.sqlite3
+
+# Local practice-shop exports
+practice-shop.json
+# The sample project ships its practice-shop accounts (fake, public practice data).
+!src/perfagent/sample_project/practice-users.csv

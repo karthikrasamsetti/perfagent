@@ -25,25 +25,31 @@ def client(monkeypatch):
         yield client
 
 
-@pytest.mark.parametrize("headers", [
-    {"Origin": "https://outside.example"},
-    {"Origin": "null"},
-    {"Sec-Fetch-Site": "cross-site"},
-    {"Sec-Fetch-Site": "same-site"},
-    [("Origin", "http://testserver"), ("Origin", "https://outside.example")],
-])
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Origin": "https://outside.example"},
+        {"Origin": "null"},
+        {"Sec-Fetch-Site": "cross-site"},
+        {"Sec-Fetch-Site": "same-site"},
+        [("Origin", "http://testserver"), ("Origin", "https://outside.example")],
+    ],
+)
 def test_browser_write_rejects_untrusted_request(client, headers):
     response = client.post("/api/action", headers=headers)
     assert response.status_code == 403
     assert "origin" in response.json()["detail"]
 
 
-@pytest.mark.parametrize("headers", [
-    {},
-    {"Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"},
-    {"Origin": "https://trusted.example"},
-    {"Sec-Fetch-Site": "same-origin"},
-])
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"},
+        {"Origin": "https://trusted.example"},
+        {"Sec-Fetch-Site": "same-origin"},
+    ],
+)
 def test_browser_write_preserves_same_origin_proxy_and_cli_requests(client, headers):
     response = client.post("/api/action", headers=headers)
     assert response.status_code == 200
@@ -56,10 +62,11 @@ def test_origin_guard_does_not_enable_cors(client):
     assert "Access-Control-Allow-Origin" not in response.headers
 
 
-
 def test_browser_security_headers_are_present_on_reads_and_rejected_writes(client):
-    for response in (client.get("/api/action"),
-                     client.post("/api/action", headers={"Origin": "https://untrusted.example"})):
+    for response in (
+        client.get("/api/action"),
+        client.post("/api/action", headers={"Origin": "https://untrusted.example"}),
+    ):
         assert response.headers["X-Content-Type-Options"] == "nosniff"
         assert response.headers["X-Frame-Options"] == "DENY"
         assert response.headers["Referrer-Policy"] == "same-origin"

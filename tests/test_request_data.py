@@ -43,29 +43,46 @@ BODY = {
 def _model(row_mode="random", data=True, scenarios=1, body=None, extract=False):
     steps = [Step(name="order", method="POST", path="/orders/${branch}", body=body or BODY)]
     if extract:
-        steps.insert(0, Step(name="login", method="POST", path="/login", body={"u": "demo"},
-                             extract=[Extract(var="token", source="json", path="token")]))
+        steps.insert(
+            0,
+            Step(
+                name="login",
+                method="POST",
+                path="/login",
+                body={"u": "demo"},
+                extract=[Extract(var="token", source="json", path="token")],
+            ),
+        )
     return LoadModel(
         target_base_url="http://127.0.0.1:8000",
-        scenarios=[Scenario(name=f"journey {i}", steps=steps,
-                            think_time=ThinkTime(min_seconds=0, max_seconds=0.05))
-                   for i in range(scenarios)],
+        scenarios=[
+            Scenario(name=f"journey {i}", steps=steps, think_time=ThinkTime(min_seconds=0, max_seconds=0.05))
+            for i in range(scenarios)
+        ],
         load_profile=build_profile(LoadProfileType.RAMP, 4, 4),
-        data_file=DataFile(filename="users.json", fields=COLUMNS, row_count=len(ROWS),
-                           source_format="json", row_mode=row_mode) if data else None,
+        data_file=DataFile(
+            filename="users.json", fields=COLUMNS, row_count=len(ROWS), source_format="json", row_mode=row_mode
+        )
+        if data
+        else None,
     )
 
 
 # ------------------------------------------------------- generator samples ----
 
+
 def test_every_generator_the_script_knows_has_a_sample_value():
     """A generator added to the k6 renderer must be previewable too."""
     tokens = list(generators._SIMPLE) + [
-        "randomInt(1,100)", "randomString(8)", "randomFrom(a,b,c)", "dateOffset(3,'days')"]
+        "randomInt(1,100)",
+        "randomString(8)",
+        "randomFrom(a,b,c)",
+        "dateOffset(3,'days')",
+    ]
     for token in tokens:
         assert generators.is_generator(token), token
         assert rd.sample_generator(token) is not None, token
-    assert rd.sample_generator("username") is None            # a column, not a generator
+    assert rd.sample_generator("username") is None  # a column, not a generator
 
 
 def test_generator_samples_have_the_right_shape():
@@ -77,11 +94,11 @@ def test_generator_samples_have_the_right_shape():
     assert rd.sample_generator("randomFrom(a,b,c)", rng) in ("a", "b", "c")
     assert rd.sample_generator("randomFrom(1,2,3)", rng) in (1, 2, 3)
     assert rd.sample_generator("dateOffset(3,'days')", rng).endswith("Z")
-    assert rd.sample_generator("sequential", index=0) != rd.sample_generator(
-        "sequential", index=1)
+    assert rd.sample_generator("sequential", index=0) != rd.sample_generator("sequential", index=1)
 
 
 # ------------------------------------------------------------- classifying ----
+
 
 def test_each_field_gets_its_source():
     fields = {f["path"]: f for f in rd.describe_fields(BODY, COLUMNS)}
@@ -89,13 +106,16 @@ def test_each_field_gets_its_source():
     assert fields["orderId"]["source"] == "generated" and fields["orderId"]["token"] == "uuid"
     assert fields["qty"]["token"] == "randomInt(1,5)"
     assert fields["serviceCode"]["source"] == "fixed" and fields["weight"]["source"] == "fixed"
-    assert fields["ref"]["source"] == "mixed"                  # text + a token
-    assert fields["auth"]["source"] == "captured"              # not generated, not a column
+    assert fields["ref"]["source"] == "mixed"  # text + a token
+    assert fields["auth"]["source"] == "captured"  # not generated, not a column
     assert fields["address.city"]["source"] == "generated"
     assert fields["address.lines[0]"]["source"] == "fixed"
     assert fields["address.lines[1]"]["source"] == "generated"
     assert [f["path"] for f in rd.describe_fields(BODY, COLUMNS)][:3] == [
-        "username", "branch", "orderId"]                       # body order is kept
+        "username",
+        "branch",
+        "orderId",
+    ]  # body order is kept
 
 
 def test_a_column_name_only_counts_when_the_file_has_it():
@@ -106,17 +126,18 @@ def test_a_column_name_only_counts_when_the_file_has_it():
 
 # ---------------------------------------------------------------- filling ----
 
+
 def test_resolve_fills_file_and_generated_values_and_keeps_types():
     out = rd.resolve(BODY, ROWS[2], random.Random(1), index=4)
     assert out["username"] == "user2" and out["branch"] == "B2"
     assert len(out["orderId"]) == 36
-    assert isinstance(out["qty"], int) and 1 <= out["qty"] <= 5     # a number stays a number
+    assert isinstance(out["qty"], int) and 1 <= out["qty"] <= 5  # a number stays a number
     assert out["serviceCode"] == "GRND" and out["weight"] == 3120
     assert out["ref"] == "ord-1000004"
-    assert out["auth"] == "${token}"                       # only known during the run
+    assert out["auth"] == "${token}"  # only known during the run
     assert out["address"]["lines"][0] == "12 Main St" and len(out["address"]["lines"][1]) == 6
     assert rd.unresolved_tokens(out) == ["token"]
-    assert BODY["username"] == "${username}"               # the plan itself is untouched
+    assert BODY["username"] == "${username}"  # the plan itself is untouched
 
 
 def test_resolve_without_a_row_leaves_columns_alone():
@@ -126,6 +147,7 @@ def test_resolve_without_a_row_leaves_columns_alone():
 
 def test_preflight_sends_real_values_not_placeholder_text():
     from perfagent.preflight import _fill_body, _fill_placeholders
+
     body = _fill_body({"email": "${randomEmail}", "u": "${username}"}, {"username": "amy"})
     assert body["u"] == "amy" and "${" not in body["email"]
     filled = _fill_placeholders("/orders/${branch}/${uuid}", {"branch": "B1"})
@@ -135,10 +157,11 @@ def test_preflight_sends_real_values_not_placeholder_text():
 
 # ------------------------------------------------------------------- rows ----
 
+
 def test_rows_are_handed_out_by_mode():
     assert rd.pick_rows(ROWS, 3, "sequential") == ROWS[:3]
     assert rd.pick_rows(ROWS[:2], 5, "sequential") == [ROWS[0], ROWS[1], ROWS[0], ROWS[1], ROWS[0]]
-    assert rd.pick_rows(ROWS[:2], 5, "unique") == ROWS[:2]        # stops when rows run out
+    assert rd.pick_rows(ROWS[:2], 5, "unique") == ROWS[:2]  # stops when rows run out
     assert all(r in ROWS for r in rd.pick_rows(ROWS, 4, "random", random.Random(3)))
     assert rd.pick_rows([], 2) == [None, None]
 
@@ -146,22 +169,23 @@ def test_rows_are_handed_out_by_mode():
 def test_row_mode_is_validated():
     with pytest.raises(ValueError):
         DataFile(filename="x.csv", fields=["a"], row_mode="sometimes")
-    assert DataFile(filename="x.csv", fields=["a"]).row_mode == "random"   # old plans still load
+    assert DataFile(filename="x.csv", fields=["a"]).row_mode == "random"  # old plans still load
 
 
 # ---------------------------------------------------------------- preview ----
+
 
 def test_preview_shows_the_requests_that_will_be_sent():
     p = rd.preview_requests(_model("sequential", extract=True), ROWS, samples=3, seed=1)
     assert p["row_mode"] == "sequential" and p["rows_available"] == 6
     login, order = p["steps"]
-    assert login["dynamic"] is False and len(login["requests"]) == 1   # fixed: shown once
+    assert login["dynamic"] is False and len(login["requests"]) == 1  # fixed: shown once
     assert order["dynamic"] is True and len(order["requests"]) == 3
     first = order["requests"][0]
     assert first["url"] == "http://127.0.0.1:8000/orders/B0" and first["row_number"] == 1
     assert first["body"]["username"] == "user0"
     ids = [r["body"]["orderId"] for r in order["requests"]]
-    assert len(set(ids)) == 3                                   # generated values differ
+    assert len(set(ids)) == 3  # generated values differ
     assert [r["body"]["username"] for r in order["requests"]] == ["user0", "user1", "user2"]
     assert order["run_time_values"] == ["token"] and order["undefined"] == []
 
@@ -177,9 +201,11 @@ def test_preview_flags_a_name_with_no_source():
 
 # ---------------------------------------------------------- generated k6 ----
 
+
 def _script(row_mode, scenarios=1):
-    return generate_script(PlanArtifact(load_model=_model(row_mode, scenarios=scenarios,
-                                                          extract=True)), tool="k6").content
+    return generate_script(
+        PlanArtifact(load_model=_model(row_mode, scenarios=scenarios, extract=True)), tool="k6"
+    ).content
 
 
 def test_random_rows_script_is_unchanged():
@@ -212,6 +238,7 @@ def test_no_exec_import_when_the_file_is_not_used():
 def test_real_k6_uses_each_row_once_and_stops_when_rows_run_out(tmp_path):
     """End to end with the real engine: what the target receives, per row mode."""
     from perfagent.runner.k6_binary import find_k6
+
     if find_k6() is None:
         pytest.skip("k6 is not on this machine yet")
 
@@ -232,7 +259,7 @@ def test_real_k6_uses_each_row_once_and_stops_when_rows_run_out(tmp_path):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     rows = [{"username": f"user{i}", "branch": "B"} for i in range(30)]
-    body = {"username": "${username}", "id": "${randomString(16)}"}    # no remote imports
+    body = {"username": "${username}", "id": "${randomString(16)}"}  # no remote imports
     try:
         results = {}
         for mode in ("sequential", "unique"):
@@ -243,28 +270,35 @@ def test_real_k6_uses_each_row_once_and_stops_when_rows_run_out(tmp_path):
             work = tmp_path / mode
             work.mkdir()
             (work / "loadtest.js").write_text(
-                generate_script(PlanArtifact(load_model=m), tool="k6").content, encoding="utf-8")
+                generate_script(PlanArtifact(load_model=m), tool="k6").content, encoding="utf-8"
+            )
             (work / "users.json").write_text(json.dumps(rows), encoding="utf-8")
-            proc = subprocess.run([find_k6(), "run", "--quiet", "loadtest.js"], cwd=work,
-                                  capture_output=True, text=True, timeout=120)
+            proc = subprocess.run(
+                [find_k6(), "run", "--quiet", "loadtest.js"], cwd=work, capture_output=True, text=True, timeout=120
+            )
             users = [b["username"] for b in seen["orders"]]
-            results[mode] = (proc.returncode, collections.Counter(users),
-                             [b["id"] for b in seen["orders"]], proc.stderr)
+            results[mode] = (
+                proc.returncode,
+                collections.Counter(users),
+                [b["id"] for b in seen["orders"]],
+                proc.stderr,
+            )
     finally:
         srv.shutdown()
         srv.server_close()
 
     code, counts, ids, _ = results["sequential"]
-    assert code == 0 and len(counts) == 30 and max(counts.values()) > 1   # rows repeat
-    assert len(set(ids)) == len(ids)                                      # generated: unique
+    assert code == 0 and len(counts) == 30 and max(counts.values()) > 1  # rows repeat
+    assert len(set(ids)) == len(ids)  # generated: unique
 
     code, counts, ids, stderr = results["unique"]
-    assert code == 108 and "Data file exhausted" in stderr                # stopped itself
-    assert max(counts.values()) == 1                                      # never reused
+    assert code == 108 and "Data file exhausted" in stderr  # stopped itself
+    assert max(counts.values()) == 1  # never reused
     assert len(set(ids)) == len(ids)
 
 
 # --------------------------------------------------------------------- API ----
+
 
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
@@ -305,21 +339,27 @@ def test_api_load_profile_is_deterministic(client):
     body = {"type": "stress", "max_users": 40, "duration_seconds": 60}
     a = client.post("/api/load-profile", json=body).json()
     assert a == client.post("/api/load-profile", json=body).json()
-    assert a["max_users"] == 40 and a["peak_users"] == 52          # stress goes past the target
+    assert a["max_users"] == 40 and a["peak_users"] == 52  # stress goes past the target
     assert a["load_profile"]["type"] == "stress"
-    ramp = client.post("/api/load-profile",
-                       json={"type": "ramp", "max_users": 10, "duration_seconds": 20}).json()
+    ramp = client.post("/api/load-profile", json={"type": "ramp", "max_users": 10, "duration_seconds": 20}).json()
     assert ramp["peak_users"] == 10 and ramp["total_seconds"] == 20
-    assert client.post("/api/load-profile",
-                       json={"type": "ramp", "max_users": 0, "duration_seconds": 20}
-                       ).status_code == 422
+    assert (
+        client.post("/api/load-profile", json={"type": "ramp", "max_users": 0, "duration_seconds": 20}).status_code
+        == 422
+    )
 
 
 def test_api_request_preview_uses_the_uploaded_file(client):
     up = _upload(client)
-    r = client.post("/api/request-preview", json={
-        "load_model": _plan_json(extract=True), "data_file_id": up["data_file_id"],
-        "data_row_mode": "sequential", "samples": 2})
+    r = client.post(
+        "/api/request-preview",
+        json={
+            "load_model": _plan_json(extract=True),
+            "data_file_id": up["data_file_id"],
+            "data_row_mode": "sequential",
+            "samples": 2,
+        },
+    )
     assert r.status_code == 200, r.text
     p = r.json()
     assert p["row_mode"] == "sequential" and p["rows_available"] == 4
@@ -332,11 +372,21 @@ def test_api_request_preview_uses_the_uploaded_file(client):
 def test_api_request_preview_without_a_file_flags_missing_sources(client):
     p = client.post("/api/request-preview", json={"load_model": _plan_json()}).json()
     assert "username" in p["steps"][0]["undefined"]
-    assert client.post("/api/request-preview", json={
-        "load_model": _plan_json(), "data_file_id": "nope"}).status_code == 404
-    assert client.post("/api/request-preview", json={
-        "load_model": _plan_json(), "data_file_id": _upload(client)["data_file_id"],
-        "data_row_mode": "sometimes"}).status_code == 400
+    assert (
+        client.post("/api/request-preview", json={"load_model": _plan_json(), "data_file_id": "nope"}).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            "/api/request-preview",
+            json={
+                "load_model": _plan_json(),
+                "data_file_id": _upload(client)["data_file_id"],
+                "data_row_mode": "sometimes",
+            },
+        ).status_code
+        == 400
+    )
 
 
 def test_api_generate_applies_and_remembers_the_row_mode(client):
@@ -344,29 +394,34 @@ def test_api_generate_applies_and_remembers_the_row_mode(client):
 
     up = _upload(client)
     with get_session() as s:
-        plan = PlanRow(target_base_url="http://127.0.0.1:8000",
-                       load_model_json=json.dumps(_plan_json(extract=True)))
+        plan = PlanRow(target_base_url="http://127.0.0.1:8000", load_model_json=json.dumps(_plan_json(extract=True)))
         s.add(plan)
         s.commit()
         pid = plan.id
 
-    g = client.post(f"/api/plan/{pid}/generate", json={
-        "tool": "k6", "load_model": _plan_json(extract=True), "data_file_id": up["data_file_id"],
-        "data_row_mode": "unique"})
+    g = client.post(
+        f"/api/plan/{pid}/generate",
+        json={
+            "tool": "k6",
+            "load_model": _plan_json(extract=True),
+            "data_file_id": up["data_file_id"],
+            "data_row_mode": "unique",
+        },
+    )
     assert g.status_code == 200, g.text
     assert "exec.test.abort(" in g.json()["content"]
     saved = client.get(f"/api/plans/{pid}").json()["load_model"]["data_file"]
     assert saved["row_mode"] == "unique" and saved["filename"] == "users.csv"
 
     # regenerating without saying a mode keeps the one the plan has
-    again = client.post(f"/api/plan/{pid}/generate", json={
-        "tool": "k6", "data_file_id": up["data_file_id"]})
+    again = client.post(f"/api/plan/{pid}/generate", json={"tool": "k6", "data_file_id": up["data_file_id"]})
     assert "exec.test.abort(" in again.json()["content"]
     # and it can be changed on its own
     rnd = client.post(f"/api/plan/{pid}/generate", json={"tool": "k6", "data_row_mode": "random"})
     assert "Math.random() * DATA.length" in rnd.json()["content"]
-    assert client.post(f"/api/plan/{pid}/generate", json={
-        "tool": "k6", "data_row_mode": "sometimes"}).status_code == 400
+    assert (
+        client.post(f"/api/plan/{pid}/generate", json={"tool": "k6", "data_row_mode": "sometimes"}).status_code == 400
+    )
 
 
 def test_run_that_the_script_stops_itself_is_reported_clearly(tmp_path, monkeypatch):
@@ -381,19 +436,22 @@ def test_run_that_the_script_stops_itself_is_reported_clearly(tmp_path, monkeypa
         "import sys\n"
         "sys.stderr.write('level=error msg=\"test aborted: Data file exhausted: every one "
         "of its 5 rows has been used once.\"\\n')\n"
-        "sys.exit(108)\n", encoding="utf-8")
+        "sys.exit(108)\n",
+        encoding="utf-8",
+    )
     monkeypatch.setattr(k6_runner, "ensure_k6", lambda: sys.executable)
     monkeypatch.setattr(k6_runner, "find_k6", lambda: sys.executable)
     real_popen = subprocess.Popen
 
     def popen(cmd, **kw):
         return real_popen([sys.executable, str(fake)], **kw)
+
     monkeypatch.setattr(k6_runner.subprocess, "Popen", popen)
 
     rid = _uuid.uuid4().hex
-    run = k6_runner.start_run(run_id=rid, script_id="s", tool="k6",
-                              target="http://x", content="// script")
+    run = k6_runner.start_run(run_id=rid, script_id="s", tool="k6", target="http://x", content="// script")
     import time
+
     end = time.time() + 15
     while time.time() < end and run.ended_at is None:
         time.sleep(0.05)
@@ -402,13 +460,16 @@ def test_run_that_the_script_stops_itself_is_reported_clearly(tmp_path, monkeypa
     k6_runner._RUNS.pop(rid, None)
 
 
-@pytest.mark.parametrize(("filename", "content", "status"), [
-    ("../users.csv", b"name\nAlice\n", 400),
-    ("perfagent-summary.json", b'[{"name":"Alice"}]', 400),
-    ("backup.zip", b"name\nAlice\n", 415),
-    ("users.csv", b"name\x00\nAlice\n", 400),
-    ("users.csv", b"x" * (5 * 1024 * 1024 + 1), 413),
-])
+@pytest.mark.parametrize(
+    ("filename", "content", "status"),
+    [
+        ("../users.csv", b"name\nAlice\n", 400),
+        ("perfagent-summary.json", b'[{"name":"Alice"}]', 400),
+        ("backup.zip", b"name\nAlice\n", 415),
+        ("users.csv", b"name\x00\nAlice\n", 400),
+        ("users.csv", b"x" * (5 * 1024 * 1024 + 1), 413),
+    ],
+)
 def test_upload_rejects_unsafe_data_files(client, filename, content, status):
     response = client.post("/api/data", files={"file": (filename, content)})
     assert response.status_code == status, response.text

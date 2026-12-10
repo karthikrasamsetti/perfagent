@@ -1,4 +1,5 @@
-"""Import endpoints from OpenAPI/Swagger, Postman collections, and HAR captures.
+"""Import endpoints from OpenAPI/Swagger, Postman collections, HAR captures, cURL
+commands (importers/curl.py) and JMeter test plans (importers/jmeter.py).
 
 All three parsers normalize to the same shape — a list of ImportedEndpoint — so the
 UI and planner treat them identically. This removes the "type every endpoint by
@@ -16,19 +17,23 @@ Deterministic, no LLM. The target base URL is also inferred where possible.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from perfagent.contracts.response_shape import response_shape
 from perfagent.importers.evidence import (
     MAX_HEADER_VALUE,
     HarCorrelator,
-    keep_correlations,
     har_response_json,
     json_fields,
+    json_response_schema,
+    keep_correlations,
     openapi_response_evidence,
     postman_captures,
     postman_saved_responses,
     resolve_ref,
+    resolve_shape_ref,
 )
 
 
@@ -43,6 +48,40 @@ class ImportedEndpoint:
     response_fields: list[str] = field(default_factory=list)
     call_count: int | None = None
     correlations: list[dict] = field(default_factory=list)
+    # Request details from cURL and JMeter imports (empty for the other formats).
+    headers: dict[str, str] = field(default_factory=dict)
+    secret_headers: dict[str, str] = field(default_factory=dict)  # sent, but shown masked
+    query_params: dict[str, str] = field(default_factory=dict)
+    body_format: str | None = None  # json | form | multipart | raw
+    raw_body: str = ""
+    content_type: str = ""
+    files: list[dict] = field(default_factory=list)
+    extract: list[dict] = field(default_factory=list)
+    assertions: list[dict] = field(default_factory=list)
+    # API description details used by Describe to pick and wire a journey (OpenAPI only).
+    tags: list[str] = field(default_factory=list)
+    header_params: list[dict] = field(default_factory=list)  # {name, required, example}
+    request_types: list[str] = field(default_factory=list)  # request body media types
+    response_json: bool | None = None  # False when the success reply is a file, not JSON
+    needs_auth: bool = False
+
+    def request_details(self) -> dict:
+        """The optional request fields, only when an importer set them."""
+        details = {
+            "headers": self.headers,
+            "secret_headers": self.secret_headers,
+            "query_params": self.query_params,
+            "body_format": self.body_format,
+            "raw_body": self.raw_body,
+            "content_type": self.content_type,
+            "files": self.files,
+            "extract": self.extract,
+            "assertions": self.assertions,
+        }
+        out = {key: value for key, value in details.items() if value}
+        if self.secret_headers:
+            out["secret_headers_shown"] = {key: mask_secret(value) for key, value in self.secret_headers.items()}
+        return out
 
 
 @dataclass
@@ -51,9 +90,18 @@ class ImportResult:
     base_url: str = ""
     endpoints: list[ImportedEndpoint] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    # JMeter: the thread group's users, ramp-up and duration, and CSV files it reads.
+    suggested_load: dict | None = None
+    data_files: list[dict] = field(default_factory=list)
 
     def to_dict(self) -> dict:
+        extra = {}
+        if self.suggested_load:
+            extra["suggested_load"] = self.suggested_load
+        if self.data_files:
+            extra["data_files"] = self.data_files
         return {
+            **extra,
             "source": self.source,
             "base_url": self.base_url,
             "warnings": self.warnings,
@@ -68,6 +116,7 @@ class ImportResult:
                     "response_fields": e.response_fields,
                     "call_count": e.call_count,
                     "correlations": e.correlations,
+                    **e.request_details(),
                 }
                 for e in self.endpoints
             ],
@@ -78,16 +127,30 @@ class ImportError_(ValueError):
     """Raised when a file can't be parsed as the detected/declared format."""
 
 
+def mask_secret(value: str) -> str:
+    """How a sign-in value is shown: the scheme word kept, the secret hidden."""
+    scheme, _, rest = value.partition(" ")
+    if rest and scheme.lower() in {"bearer", "basic", "token", "digest", "apikey"}:
+        return scheme + " •••"
+    return "•••"
+
+
 _METHODS = {"get", "post", "put", "patch", "delete", "head", "options"}
 
 
 # ---------- format detection ----------
+
 
 def detect_format(filename: str, content: str) -> str:
     name = (filename or "").lower()
     if name.endswith(".har"):
         return "har"
     stripped = content.lstrip()
+    if name.endswith(".jmx") or (stripped.startswith("<") and "<jmeterTestPlan" in content[:2000]):
+        return "jmeter"
+    # cURL commands, possibly after comment lines and a "$ " prompt.
+    if re.match(r"(?:\s*#[^\n]*\n)*\s*(?:\$\s*)?curl(?:\.exe)?\s", stripped):
+        return "curl"
     try:
         obj = json.loads(stripped) if stripped.startswith(("{", "[")) else None
     except json.JSONDecodeError:
@@ -108,15 +171,89 @@ def detect_format(filename: str, content: str) -> str:
 
 # ---------- OpenAPI / Swagger ----------
 
+_FORMAT_SAMPLES = {
+    "email": "user@example.com",
+    "date-time": "2026-01-15T10:00:00Z",
+    "date": "2026-01-15",
+    "time": "10:00:00",
+    "uuid": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+    "uri": "https://example.com",
+    "url": "https://example.com",
+    "hostname": "example.com",
+    "ipv4": "192.0.2.1",
+    "phone": "+15550100",
+}
+_DIGITS = re.compile(r"^\^?(?:\[0-9\]|\\d)\{(\d+)(?:,\d*)?\}\$?$")
+
+
+def _string_sample(schema: dict) -> str:
+    """A string the schema accepts: its format, a digits-only pattern, or a long enough word."""
+    if schema.get("format") in _FORMAT_SAMPLES:
+        return _FORMAT_SAMPLES[schema["format"]]
+    digits = _DIGITS.match(schema.get("pattern") or "")
+    if digits:
+        return ("1234567890" * 4)[: int(digits.group(1))]
+    value = "string"
+    low, high = schema.get("minLength"), schema.get("maxLength")
+    if isinstance(low, int) and low > len(value):
+        value = (value * (low // len(value) + 1))[:low]
+    if isinstance(high, int) and 0 < high < len(value):
+        value = value[:high]
+    return value
+
+
+def _number_sample(schema: dict) -> int | float:
+    """The schema's minimum (or just above an exclusive one), else 0."""
+    if isinstance(schema.get("minimum"), (int, float)):
+        return schema["minimum"]
+    exclusive = schema.get("exclusiveMinimum")
+    if isinstance(exclusive, (int, float)) and not isinstance(exclusive, bool):
+        return exclusive + 1
+    return 0
+
+
 def _sample_from_schema(schema: dict, depth: int = 0, spec: dict | None = None) -> object:
-    """Produce a tiny example value from a JSON schema (best effort, local $refs followed)."""
+    """Produce an example value the schema accepts (best effort, local $refs followed).
+
+    Uses what the spec offers, in order: example, examples, default, const, enum, then
+    choices (anyOf/oneOf: the first non-null one), allOf (merged), and finally the type
+    with its format, pattern, length and minimum. Without any hints, strings stay
+    "string" and numbers 0, as before.
+    """
     if spec is not None:
         schema = resolve_ref(spec, schema)
-    if not isinstance(schema, dict) or depth > 4:
+    if not isinstance(schema, dict) or depth > 6:
         return None
     if "example" in schema:
         return schema["example"]
+    if isinstance(schema.get("examples"), list) and schema["examples"]:
+        return schema["examples"][0]
+    if "default" in schema and schema["default"] is not None:
+        return schema["default"]
+    if "const" in schema:
+        return schema["const"]
+    if isinstance(schema.get("enum"), list) and schema["enum"]:
+        return next((v for v in schema["enum"] if v is not None), schema["enum"][0])
+    for key in ("anyOf", "oneOf"):
+        choices = [resolve_ref(spec, c) if spec is not None else c for c in schema.get(key) or []]
+        usable = [c for c in choices if isinstance(c, dict) and c.get("type") != "null"]
+        if usable:
+            return _sample_from_schema(usable[0], depth + 1, spec)
+        if choices:
+            return None
+    if schema.get("allOf"):
+        merged: dict = {"type": "object", "properties": {}}
+        for part in schema["allOf"]:
+            part = resolve_ref(spec, part) if spec is not None else part
+            if isinstance(part, dict):
+                merged["properties"].update(part.get("properties") or {})
+                for key in ("example", "examples", "enum", "format", "type"):
+                    if key in part and key != "type":
+                        merged[key] = part[key]
+        return _sample_from_schema(merged, depth + 1, spec)
     t = schema.get("type")
+    if isinstance(t, list):
+        t = next((x for x in t if x != "null"), None)
     if t == "object" or "properties" in schema:
         out = {}
         for k, v in (schema.get("properties") or {}).items():
@@ -124,13 +261,14 @@ def _sample_from_schema(schema: dict, depth: int = 0, spec: dict | None = None) 
         return out
     if t == "array":
         item = _sample_from_schema(schema.get("items", {}), depth + 1, spec)
-        return [item] if item is not None else []
+        count = max(1, schema.get("minItems") or 1)
+        return [item] * count if item is not None else []
     if t == "integer" or t == "number":
-        return 0
+        return _number_sample(schema)
     if t == "boolean":
         return True
     if t == "string":
-        return schema.get("default", "string")
+        return _string_sample(schema)
     return None
 
 
@@ -146,9 +284,7 @@ def _load_spec(content: str) -> dict:
     try:
         import yaml
     except ImportError as e:
-        raise ImportError_(
-            "this looks like YAML — install pyyaml (uv add pyyaml) or convert the spec to JSON"
-        ) from e
+        raise ImportError_("this looks like YAML — install pyyaml (uv add pyyaml) or convert the spec to JSON") from e
     try:
         data = yaml.safe_load(content)
     except yaml.YAMLError as e:
@@ -156,6 +292,20 @@ def _load_spec(content: str) -> dict:
     if not isinstance(data, dict):
         raise ImportError_("OpenAPI spec must be a mapping")
     return data
+
+
+def _success_is_json(spec: dict, op: dict) -> bool | None:
+    """None when the description does not say; False when every success reply is a non-JSON file."""
+    produces = op.get("produces", spec.get("produces"))
+    if isinstance(produces, list) and produces:
+        return any("json" in str(kind) for kind in produces)
+    kinds: list[str] = []
+    for code, reply in (op.get("responses") or {}).items():
+        if str(code).startswith("2") and isinstance(reply, dict):
+            kinds += list((reply.get("content") or {}).keys())
+    if not kinds:
+        return None
+    return any("json" in kind for kind in kinds)
 
 
 def parse_openapi(content: str) -> ImportResult:
@@ -199,18 +349,66 @@ def parse_openapi(content: str) -> ImportResult:
                         if isinstance(sample, dict):
                             body = sample
             statuses, fields = openapi_response_evidence(spec, op)
-            res.endpoints.append(ImportedEndpoint(
-                method=method.upper(), path=path,
-                example_body=body,
-                description=str(op.get("summary") or op.get("operationId") or "")[:120],
-                expected_statuses=statuses, response_fields=fields,
-            ))
+            assertions = []
+            successful = [code for code in statuses if 200 <= code < 300]
+            responses = op.get("responses") or {}
+            schemas = [json_response_schema(spec, responses.get(str(code), responses.get(code))) for code in successful]
+            produces = op.get("produces", spec.get("produces"))
+            if isinstance(produces, list) and "application/json" not in produces:
+                schemas = []
+            exact_success = len(successful) == 1 and not any(str(code).upper() == "2XX" for code in responses)
+            if exact_success and schemas and schemas[0] is not None:
+                try:
+                    shape = response_shape(schemas[0], lambda node: resolve_shape_ref(spec, node))
+                    encoded = json.dumps(shape, ensure_ascii=True)
+                    if len(encoded) > 24_000:
+                        raise ValueError("The response schema is too large.")
+                    assertions = [
+                        {"kind": "status", "value": str(successful[0])},
+                        {"kind": "json_shape", "value": encoded},
+                    ]
+                except ValueError as error:
+                    res.warnings.append(f"{method.upper()} {path}: {error} No response shape check added.")
+            elif any(schema is not None for schema in schemas):
+                res.warnings.append(f"{method.upper()} {path}: Multiple success statuses. Review the response checks.")
+            params = [
+                p for p in [*(item.get("parameters") or []), *(op.get("parameters") or [])] if isinstance(p, dict)
+            ]
+            header_params = [
+                {
+                    "name": str(p.get("name", "")),
+                    "required": bool(p.get("required")),
+                    "example": p.get("example", (p.get("schema") or {}).get("example")),
+                }
+                for p in params
+                if p.get("in") == "header" and p.get("name")
+            ]
+            request_types = list((rb.get("content") or {}).keys()) if isinstance(rb, dict) else []
+            request_types += ["multipart/form-data" for p in params if p.get("in") == "formData"][:1]
+            res.endpoints.append(
+                ImportedEndpoint(
+                    method=method.upper(),
+                    path=path,
+                    example_body=body,
+                    description=str(op.get("summary") or op.get("operationId") or "")[:120],
+                    expected_statuses=statuses,
+                    response_fields=fields,
+                    assertions=assertions,
+                    tags=[str(tag) for tag in op.get("tags") or [] if isinstance(tag, str)][:5],
+                    header_params=header_params,
+                    request_types=request_types,
+                    response_json=_success_is_json(spec, op),
+                    needs_auth=bool(op.get("security", spec.get("security")))
+                    or any(h["name"].lower() == "authorization" for h in header_params),
+                )
+            )
     if not res.endpoints:
         raise ImportError_("no operations found in the OpenAPI spec")
     return res
 
 
 # ---------- Postman collection ----------
+
 
 def _postman_url_path(url) -> str:
     """Postman url may be a string or an object with 'path' list / 'raw'."""
@@ -244,7 +442,7 @@ def parse_postman(content: str) -> ImportResult:
         for it in items or []:
             if not isinstance(it, dict):
                 continue
-            if "item" in it:          # folder
+            if "item" in it:  # folder
                 walk(it["item"])
                 continue
             req = it.get("request")
@@ -265,11 +463,16 @@ def parse_postman(content: str) -> ImportResult:
                 except json.JSONDecodeError:
                     pass
             statuses, fields = postman_saved_responses(it)
-            res.endpoints.append(ImportedEndpoint(
-                method=method, path=path, example_body=body,
-                description=str(it.get("name", ""))[:120],
-                expected_statuses=statuses, response_fields=fields,
-            ))
+            res.endpoints.append(
+                ImportedEndpoint(
+                    method=method,
+                    path=path,
+                    example_body=body,
+                    description=str(it.get("name", ""))[:120],
+                    expected_statuses=statuses,
+                    response_fields=fields,
+                )
+            )
             captures.append(postman_captures(it))
             headers.append([h for h in req.get("header") or [] if isinstance(h, dict) and not h.get("disabled")])
 
@@ -282,7 +485,8 @@ def parse_postman(content: str) -> ImportResult:
     if dropped:
         res.warnings.append(
             f"{dropped} saved variable use(s) were left as they are because a request can carry at most "
-            "20 captured values. Check those requests in Review.")
+            "20 captured values. Check those requests in Review."
+        )
     return res
 
 
@@ -303,8 +507,7 @@ def _replace_in_body(value, old: str, new):
     return value
 
 
-def _postman_evidence(endpoints: list[ImportedEndpoint], captures: list[list[dict]],
-                      headers: list[list[dict]]) -> int:
+def _postman_evidence(endpoints: list[ImportedEndpoint], captures: list[list[dict]], headers: list[list[dict]]) -> int:
     """Call counts, and variables a test script saves that later requests use.
 
     A ``{{var}}`` that a captured variable fills becomes ``${var}`` in the path and body,
@@ -325,8 +528,13 @@ def _postman_evidence(endpoints: list[ImportedEndpoint], captures: list[list[dic
         body_text = json.dumps(endpoint.example_body) if endpoint.example_body is not None else ""
         for var, (producer, capture) in saved.items():
             pattern = re.compile(_POSTMAN_VAR % re.escape(var))
-            link = {"var": var, "from_method": producer.method, "from_path": producer.path,
-                    "source": capture["source"], "source_path": capture["source_path"]}
+            link = {
+                "var": var,
+                "from_method": producer.method,
+                "from_path": producer.path,
+                "source": capture["source"],
+                "source_path": capture["source_path"],
+            }
             if pattern.search(endpoint.path):
                 endpoint.correlations.append({**link, "used_in": "path", "field": ""})
             if pattern.search(body_text):
@@ -337,8 +545,9 @@ def _postman_evidence(endpoints: list[ImportedEndpoint], captures: list[list[dic
                     key = str(header.get("key", ""))
                     header_value = pattern.sub("${" + var + "}", value)
                     if key and len(key) <= 200 and len(header_value) <= MAX_HEADER_VALUE:
-                        endpoint.correlations.append({**link, "used_in": "header", "field": key,
-                                                      "header_value": header_value})
+                        endpoint.correlations.append(
+                            {**link, "used_in": "header", "field": key, "header_value": header_value}
+                        )
         endpoint.correlations, extra = keep_correlations(endpoint.correlations)
         dropped += len(extra)
         for link in endpoint.correlations:
@@ -365,7 +574,75 @@ def _postman_body_sub(value, pattern, placeholder: str):
 
 # ---------- HAR ----------
 
-_STATIC = (".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".woff", ".woff2", ".ico", ".map")
+_STATIC = (
+    ".js", ".mjs", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".avif", ".bmp",
+    ".woff", ".woff2", ".ttf", ".otf", ".eot", ".ico", ".map", ".mp4", ".webm", ".mp3",
+)  # fmt: skip
+_STATIC_TYPES = ("image/", "font/", "video/", "audio/", "text/css", "text/javascript", "application/javascript")
+# Browser headers a load test should not replay: k6 keeps the cookies the site sets during
+# the test, and the rest describe the browser, not the API call.
+_HAR_BROWSER_HEADERS = {
+    "cookie", "user-agent", "accept-language", "referer", "origin", "dnt", "pragma", "cache-control",
+    "if-none-match", "if-modified-since", "purpose", "x-client-data",
+}  # fmt: skip
+
+
+def _har_static(path: str, entry: dict) -> bool:
+    if any(path.lower().endswith(ext) for ext in _STATIC):
+        return True
+    mime = str(((entry.get("response") or {}).get("content") or {}).get("mimeType") or "").lower()
+    return mime.startswith(_STATIC_TYPES)
+
+
+def _har_host(entries: list) -> str:
+    """The site the recording is about: the host with the most non-static requests."""
+    counts: dict[str, int] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        parts = urlsplit(str((entry.get("request") or {}).get("url", "")))
+        if parts.scheme in ("http", "https") and parts.netloc and not _har_static(parts.path or "/", entry):
+            counts[parts.netloc] = counts.get(parts.netloc, 0) + 1
+    return max(counts, key=lambda host: counts[host]) if counts else ""
+
+
+def _har_details(endpoint: ImportedEndpoint, req: dict, sp, links: list[dict], body_text: str, mime: str) -> None:
+    """Query, headers and a non-JSON body of the first recorded call of an endpoint."""
+    from urllib.parse import parse_qsl
+
+    from perfagent.importers.request_parts import classify_body, split_headers
+
+    query = req.get("queryString")
+    if isinstance(query, list) and query:
+        endpoint.query_params = {
+            str(item.get("name")): str(item.get("value", ""))
+            for item in query
+            if isinstance(item, dict) and item.get("name")
+        }
+    elif sp.query:
+        endpoint.query_params = dict(parse_qsl(sp.query, keep_blank_values=True))
+    templated = {
+        str(link["field"]).lower(): link["header_value"]
+        for link in links
+        if link.get("used_in") == "header" and link.get("header_value")
+    }
+    pairs = []
+    for header in req.get("headers") or []:
+        if not isinstance(header, dict) or not isinstance(header.get("value"), str):
+            continue
+        name = str(header.get("name", ""))
+        if name.lower() in _HAR_BROWSER_HEADERS:
+            continue
+        pairs.append((name, templated.get(name.lower(), header["value"])))
+    endpoint.headers, endpoint.secret_headers, content_type = split_headers(pairs)
+    if endpoint.example_body is None and body_text:
+        body = classify_body(body_text, mime or content_type)
+        endpoint.body_format = body.get("body_format")
+        endpoint.example_body = body.get("example_body")
+        endpoint.raw_body = body.get("raw_body", "")
+        endpoint.content_type = body.get("content_type", "")
+        if endpoint.body_format == "json":
+            endpoint.body_format = None  # JSON is the plan's default
 
 
 def parse_har(content: str) -> ImportResult:
@@ -386,6 +663,8 @@ def parse_har(content: str) -> ImportResult:
 
     correlator = HarCorrelator()
     by_key: dict[tuple[str, str], ImportedEndpoint] = {}
+    host = _har_host(entries)
+    elsewhere: dict[str, int] = {}
     for en in entries:
         if not isinstance(en, dict):
             continue
@@ -395,15 +674,32 @@ def parse_har(content: str) -> ImportResult:
         sp = urlsplit(url)
         path = sp.path or "/"
         # only keep API-ish calls (skip static assets)
-        if any(path.endswith(ext) for ext in _STATIC):
+        if _har_static(path, en):
             continue
+        if host and sp.netloc and sp.netloc != host:
+            elsewhere[sp.netloc] = elsewhere.get(sp.netloc, 0) + 1
+            continue  # analytics, CDNs and other sites are not the system under test
         if not res.base_url and sp.scheme and sp.netloc:
             res.base_url = f"{sp.scheme}://{sp.netloc}"
         body = None
         pd = req.get("postData", {})
-        if isinstance(pd, dict) and pd.get("text"):
+        body_text, mime = "", ""
+        if isinstance(pd, dict):
+            mime = str(pd.get("mimeType") or "")
+            body_text = pd["text"] if isinstance(pd.get("text"), str) else ""
+            if not body_text and isinstance(pd.get("params"), list):
+                if "multipart" in mime.lower():
+                    pass  # file uploads are not in a HAR; add the body in Review
+                else:
+                    from urllib.parse import urlencode
+
+                    body_text = urlencode(
+                        [(str(p.get("name", "")), str(p.get("value", ""))) for p in pd["params"] if isinstance(p, dict)]
+                    )
+                    mime = mime or "application/x-www-form-urlencoded"
+        if body_text:
             try:
-                parsed = json.loads(pd["text"])
+                parsed = json.loads(body_text)
                 if isinstance(parsed, dict):
                     body = parsed
             except json.JSONDecodeError:
@@ -414,6 +710,7 @@ def parse_har(content: str) -> ImportResult:
         payload = har_response_json(en)
         if endpoint is None:
             endpoint = by_key[key] = ImportedEndpoint(method=method, path=path, example_body=body, call_count=0)
+            _har_details(endpoint, req, sp, links, body_text if body is None else "", mime)
             res.endpoints.append(endpoint)
         endpoint.call_count = (endpoint.call_count or 0) + 1
         status = (en.get("response") or {}).get("status")
@@ -423,15 +720,25 @@ def parse_har(content: str) -> ImportResult:
             endpoint.response_fields = json_fields(payload)
         for link in links:
             if link["from_method"] == method and link["from_path"] == path:
-                continue                      # a request cannot capture its own input
-            if not any(existing["var"] == link["var"] and existing["used_in"] == link["used_in"]
-                       and existing["field"] == link["field"] for existing in endpoint.correlations):
+                continue  # a request cannot capture its own input
+            if not any(
+                existing["var"] == link["var"]
+                and existing["used_in"] == link["used_in"]
+                and existing["field"] == link["field"]
+                for existing in endpoint.correlations
+            ):
                 endpoint.correlations.append(link)
             elif link["used_in"] == "body" and endpoint.example_body is not body:
                 pass  # this call's body is not the example; nothing to restore later
         correlator.record_response(method, path, en, payload)
     if not res.endpoints:
         raise ImportError_("no API requests found in the HAR (only static assets?)")
+    if elsewhere:
+        sites = sorted(elsewhere, key=lambda name: -elsewhere[name])
+        res.warnings.append(
+            f"Left out {sum(elsewhere.values())} request(s) to other sites ({', '.join(sites[:4])}"
+            f"{', …' if len(sites) > 4 else ''}): only {host} is tested."
+        )
     dropped = 0
     for endpoint in res.endpoints:
         endpoint.correlations, extra = keep_correlations(endpoint.correlations)
@@ -443,8 +750,9 @@ def parse_har(content: str) -> ImportResult:
             dropped += 1
             placeholder = "${" + link["var"] + "}"
             if link["used_in"] == "path":
-                endpoint.path = "/".join(str(link["_value"]) if seg == placeholder else seg
-                                         for seg in endpoint.path.split("/"))
+                endpoint.path = "/".join(
+                    str(link["_value"]) if seg == placeholder else seg for seg in endpoint.path.split("/")
+                )
             elif link["used_in"] == "body" and endpoint.example_body is not None:
                 endpoint.example_body = _replace_in_body(endpoint.example_body, placeholder, link["_value"])
         for link in endpoint.correlations:
@@ -452,16 +760,19 @@ def parse_har(content: str) -> ImportResult:
     if dropped:
         res.warnings.append(
             f"{dropped} reused value(s) were kept as recorded because a request can carry at most "
-            "20 captured values. Check those requests in Review.")
+            "20 captured values. Check those requests in Review."
+        )
     linked = sum(len(e.correlations) for e in res.endpoints)
     if linked:
         res.warnings.append(
             f"Found {linked} value(s) that a response returned and a later request sent; they are "
-            "now placeholders that the plan captures from the earlier response. Check them in Review.")
+            "now placeholders that the plan captures from the earlier response. Check them in Review."
+        )
     return res
 
 
 # ---------- dispatch ----------
+
 
 def import_endpoints(filename: str, content: str, fmt: str | None = None) -> ImportResult:
     """Parse endpoints from content. Format auto-detected unless given."""
@@ -476,6 +787,15 @@ def import_endpoints(filename: str, content: str, fmt: str | None = None) -> Imp
         return parse_postman(content)
     if fmt == "har":
         return parse_har(content)
+    if fmt == "curl":
+        from perfagent.importers.curl import parse_curl
+
+        return parse_curl(content)
+    if fmt == "jmeter":
+        from perfagent.importers.jmeter import parse_jmeter
+
+        return parse_jmeter(content)
     raise ImportError_(
-        "could not detect format — expected OpenAPI JSON, a Postman collection, or a .har file"
+        "could not detect format — expected OpenAPI JSON, a Postman collection, a .har file, "
+        "a JMeter .jmx test plan or curl commands"
     )

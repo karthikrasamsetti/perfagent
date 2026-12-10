@@ -34,10 +34,7 @@ class _WorkerHTTPHandler(BaseHTTPRequestHandler):
         if (
             self.headers.get("Transfer-Encoding") is not None
             or len(lengths) > 1
-            or (
-                lengths
-                and (not lengths[0].isascii() or not lengths[0].isdecimal() or len(lengths[0]) > 8)
-            )
+            or (lengths and (not lengths[0].isascii() or not lengths[0].isdecimal() or len(lengths[0]) > 8))
         ):
             self.send_error(400, "Unsupported request framing")
             return
@@ -46,11 +43,7 @@ class _WorkerHTTPHandler(BaseHTTPRequestHandler):
             self.send_error(413)
             return
         nominated = _connection_tokens(self.headers.get_all("Connection") or [])
-        forwarded = {
-            name: value
-            for name, value in self.headers.items()
-            if name.lower() not in HOP_HEADERS | nominated
-        }
+        forwarded = {name: value for name, value in self.headers.items() if name.lower() not in HOP_HEADERS | nominated}
         try:
             body = self.rfile.read(length)
             if len(body) != length:
@@ -67,16 +60,10 @@ class _WorkerHTTPHandler(BaseHTTPRequestHandler):
         except BridgeError:
             self.send_error(502, "The worker broker did not complete the request")
             return
-        nominated = _connection_tokens(
-            [value for name, value in result.headers if name.lower() == "connection"]
-        )
+        nominated = _connection_tokens([value for name, value in result.headers if name.lower() == "connection"])
         self.send_response_only(result.status)
         for name, value in result.headers:
-            if (
-                name.lower() not in HOP_HEADERS | nominated
-                and "\r" not in value
-                and "\n" not in value
-            ):
+            if name.lower() not in HOP_HEADERS | nominated and "\r" not in value and "\n" not in value:
                 self.send_header(name, value)
         if result.status not in (204, 304):
             self.send_header("Content-Length", str(len(result.body)))

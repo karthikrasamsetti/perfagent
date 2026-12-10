@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import pytest
-
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
 
 from perfagent.contracts.load_model import (
     LoadModel,
@@ -23,24 +23,29 @@ from perfagent.preflight import preflight
 def _model(headers=None, port=8799):
     return LoadModel(
         target_base_url=f"http://127.0.0.1:{port}",
-        scenarios=[Scenario(name="s", steps=[
-            Step(name="list", method="GET", path="/products"),
-            Step(name="login", method="POST", path="/login", body={"u": "demo"}),
-        ])],
-        load_profile=LoadProfile(type=LoadProfileType.RAMP,
-                                 stages=[Stage(duration_seconds=5, target_users=3)]),
+        scenarios=[
+            Scenario(
+                name="s",
+                steps=[
+                    Step(name="list", method="GET", path="/products"),
+                    Step(name="login", method="POST", path="/login", body={"u": "demo"}),
+                ],
+            )
+        ],
+        load_profile=LoadProfile(type=LoadProfileType.RAMP, stages=[Stage(duration_seconds=5, target_users=3)]),
         headers=headers or {},
     )
 
 
 # ---- headers in rendered script ----
 
+
 def test_headers_rendered():
     s = render_k6(_model({"Authorization": "Bearer xyz"}))
     assert "const HEADERS =" in s
     assert "Bearer xyz" in s
-    assert "headers: HEADERS" in s          # GET
-    assert "Object.assign" in s             # POST merges content-type
+    assert "headers: HEADERS" in s  # GET
+    assert "Object.assign" in s  # POST merges content-type
 
 
 def test_no_headers_backward_compatible():
@@ -50,10 +55,14 @@ def test_no_headers_backward_compatible():
 
 # ---- preflight ----
 
+
 class _Handler(BaseHTTPRequestHandler):
     def _send(self, code):
-        self.send_response(code); self.send_header("Content-Length", "2"); self.end_headers()
+        self.send_response(code)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
         self.wfile.write(b"{}")
+
     def do_GET(self):
         if self.path == "/redirect":
             self.send_response(302)
@@ -61,11 +70,15 @@ class _Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         self._send(200 if self.path == "/products" else 404)
+
     def do_POST(self):
         ln = int(self.headers.get("Content-Length", 0))
-        if ln: self.rfile.read(ln)
+        if ln:
+            self.rfile.read(ln)
         self._send(200 if self.path == "/login" else 404)
-    def log_message(self, *a): pass
+
+    def log_message(self, *a):
+        pass
 
 
 def _serve():
@@ -138,11 +151,19 @@ def test_k6_verification_runs_every_journey_and_reports_failed_checks():
     try:
         model = _model(port=server.server_port)
         model.scenarios = [
-            Scenario(name="Sign in", steps=[
-                Step(name="Login", method="POST", path="/login", body={"u": "demo"},
-                     extract=[Extract(var="session_id", path="session.id")],
-                     assertions=[Assertion(kind="json_path", op="exists", path="session.id")]),
-            ]),
+            Scenario(
+                name="Sign in",
+                steps=[
+                    Step(
+                        name="Login",
+                        method="POST",
+                        path="/login",
+                        body={"u": "demo"},
+                        extract=[Extract(var="session_id", path="session.id")],
+                        assertions=[Assertion(kind="json_path", op="exists", path="session.id")],
+                    ),
+                ],
+            ),
             Scenario(name="Browse", steps=[Step(name="Browse products", path="/products")]),
         ]
         model.load_profile.start_users = 1
@@ -153,10 +174,24 @@ def test_k6_verification_runs_every_journey_and_reports_failed_checks():
         assert result["all_ok"] is False
         sign_in, browse = result["journeys"]
         assert sign_in["name"] == "sign_in"
-        assert sign_in["requests"] == [{"method": "POST", "status": 200, "ok": True}]
+        [login] = sign_in["requests"]
+        assert {key: login[key] for key in ("method", "status", "ok", "name")} == {
+            "method": "POST",
+            "status": 200,
+            "ok": True,
+            "name": "Login",
+        }
+        assert login["duration_ms"] >= 0 and "error_code" not in login
         checks = {check["name"]: check["ok"] for check in sign_in["checks"]}
         assert checks["session.id exists"] is False
         assert checks["Login captured session_id"] is False
+
+        from perfagent.verify_help import suggest_fixes
+
+        suggest_fixes(result["journeys"], model)
+        assert login["step"] == {"method": "POST", "path": "/login"}
+        assert sign_in["fix"]["title"] == "The replies came back, but a check did not match"
+        assert "session.id exists" in sign_in["fix"]["detail"]
         assert browse["name"] == "browse" and browse["ok"] is True
     finally:
         _stop(server)
@@ -190,7 +225,7 @@ def test_k6_schedules_15_http_requests_per_second_when_capacity_is_available():
         try:
             deadline = time.monotonic() + 12
             while run.status not in {"finished", "stopped", "error"} and time.monotonic() < deadline:
-                time.sleep(.05)
+                time.sleep(0.05)
             assert run.status == "finished", run.message
             # The two-second arrival window can include one request at its boundary.
             assert 30 <= run.snapshot["requests"] <= 31

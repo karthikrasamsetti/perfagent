@@ -34,16 +34,26 @@ K6_VERSION = "v1.3.0"
 
 # SHA-256 of the official release archives (from k6-v1.3.0-checksums.txt).
 _ARCHIVES: dict[tuple[str, str], tuple[str, str]] = {
-    ("linux", "amd64"):   ("k6-v1.3.0-linux-amd64.tar.gz",
-                           "84d26fc1f7bc03e02f2e016b3b1b20c032e05dfe461fca82de4e3a6ebe72ddbd"),
-    ("linux", "arm64"):   ("k6-v1.3.0-linux-arm64.tar.gz",
-                           "df35a88b5ef534b39f4ab74b22a0d60362138af219228253f042650a36af7920"),
-    ("macos", "amd64"):   ("k6-v1.3.0-macos-amd64.zip",
-                           "43d1ba79139856a3be056bf19b748ae68096fd67575df5afdc27514ec7adb8dc"),
-    ("macos", "arm64"):   ("k6-v1.3.0-macos-arm64.zip",
-                           "eb06b22418e26f7394023e53aaaddf0bec739f669acf718cc9b0e2d7f12bd7be"),
-    ("windows", "amd64"): ("k6-v1.3.0-windows-amd64.zip",
-                           "06a15d69869efb9261e6c132af64078731ad7d048095eaca05198daacb17686d"),
+    ("linux", "amd64"): (
+        "k6-v1.3.0-linux-amd64.tar.gz",
+        "84d26fc1f7bc03e02f2e016b3b1b20c032e05dfe461fca82de4e3a6ebe72ddbd",
+    ),
+    ("linux", "arm64"): (
+        "k6-v1.3.0-linux-arm64.tar.gz",
+        "df35a88b5ef534b39f4ab74b22a0d60362138af219228253f042650a36af7920",
+    ),
+    ("macos", "amd64"): (
+        "k6-v1.3.0-macos-amd64.zip",
+        "43d1ba79139856a3be056bf19b748ae68096fd67575df5afdc27514ec7adb8dc",
+    ),
+    ("macos", "arm64"): (
+        "k6-v1.3.0-macos-arm64.zip",
+        "eb06b22418e26f7394023e53aaaddf0bec739f669acf718cc9b0e2d7f12bd7be",
+    ),
+    ("windows", "amd64"): (
+        "k6-v1.3.0-windows-amd64.zip",
+        "06a15d69869efb9261e6c132af64078731ad7d048095eaca05198daacb17686d",
+    ),
 }
 
 _RELEASE_URL = f"https://github.com/grafana/k6/releases/download/{K6_VERSION}/"
@@ -125,9 +135,7 @@ def ensure_k6(timeout: float = 120.0) -> str:
     if found:
         return found
     if not can_provision():
-        raise K6Unavailable(
-            f"no prebuilt k6 for this platform {_platform()}; set PERFAGENT_K6_PATH to a k6 binary"
-        )
+        raise K6Unavailable(f"no prebuilt k6 for this platform {_platform()}; set PERFAGENT_K6_PATH to a k6 binary")
 
     with _lock:  # two runs starting at once shouldn't download twice
         found = find_k6()

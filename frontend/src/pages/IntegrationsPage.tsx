@@ -7,6 +7,7 @@ import { Icon } from '../components/Icon'
 import { githubRepository } from '../workspace/controller'
 import { subscribeConnections } from '../components/ExecutionLocation'
 import { PipelineDemo } from '../components/PipelineDemo'
+import { pushAccessPath, pushAccessSentence, type PushAccess } from '../components/ProjectPushAccess'
 
 const providers = { azure: 'Azure DevOps', github: 'GitHub Actions', gitlab: 'GitLab CI', jenkins: 'Jenkins', custom: 'Custom CI' } as const
 type Publisher = { id: string; name: string; provider: keyof typeof providers; plan_id: string; target: string; environment: string; last_run_id: string | null }
@@ -24,6 +25,12 @@ const runPaths: { value: RunPath; title: string; description: string; capability
   { value: 'monitoring', title: 'Grafana and Prometheus', description: 'Link a monitoring dashboard to the project.', capability: 'Monitoring' },
   { value: 'boards', title: 'Azure Boards and Jira', description: 'See the status of issue-tracker integrations.', capability: 'Planned' },
   { value: 'local', title: 'Local k6', description: 'Run on the machine hosting PerfAgent.', capability: 'Ready to use' },
+]
+
+/* The catalog as a grouped list: where k6 runs first, then how results arrive. */
+const INTEGRATION_GROUPS: [string, string][] = [
+  ['Ready to use', 'On this machine'], ['Launch and import', 'Run in your CI'], ['Result publishing', 'Send results here'],
+  ['Source control', 'Source control'], ['Monitoring', 'Monitoring'], ['Planned', 'Coming later'],
 ]
 
 export function IntegrationsPage() {
@@ -50,12 +57,8 @@ export function IntegrationsPage() {
   return (
     <section className="view" id="view-integrations">
       <div className="viewwrap integration-workspace">
-        <header className="workspace-page-heading">
-          <h2>Integrations</h2>
-          <p>Choose where k6 runs and how its results reach PerfAgent.</p>
-        </header>
-        <div className="card">
-          <label htmlFor="integrationsProject">Project</label>
+        <div className={project ? 'integration-project-bar' : 'card'}>
+          <label htmlFor="integrationsProject">{project ? 'Connections for' : 'Project'}</label>
           <select id="integrationsProject" value={projectId || ''} onChange={event =>
             void navigate(event.target.value ? '/projects/' + encodeURIComponent(event.target.value) + '/integrations' : '/integrations')}>
             <option value="">Select a project</option>
@@ -80,11 +83,24 @@ export function IntegrationsPage() {
   )
 }
 
+function PushAccessLine({ projectId }: { projectId: string }) {
+  const [access, setAccess] = useState<PushAccess | null>(null)
+  useEffect(() => {
+    if (document.documentElement.dataset.demo === 'true') return
+    const controller = new AbortController()
+    requestJson<PushAccess>(pushAccessPath(projectId), { signal: controller.signal }).then(setAccess).catch(() => undefined)
+    return () => controller.abort()
+  }, [projectId])
+  if (!access) return null
+  return <p className="integration-push-access" data-access={access.via ? 'saved' : 'token'}>{pushAccessSentence(access)}</p>
+}
+
 function RepositoryConnection({ project }: { project: Project }) {
   return (
     <section className="card integration-repository" aria-labelledby="integrationRepository">
             <h3 id="integrationRepository">Git repository</h3>
             <p className="hint">{project.repo_url ? `${project.repo_url} · ${project.branch || 'main'}` : 'Set a clone URL for Azure Repos, GitHub, GitLab, or another Git host.'}</p>
+            {project.repo_url && <PushAccessLine projectId={project.project_id} />}
             <div className="btnrow">
               <Link className="btn ghost sm" to={`/projects/${encodeURIComponent(project.project_id)}/settings`}>Repository settings</Link>
               <Link className="btn ghost sm" to={`/projects/${encodeURIComponent(project.project_id)}/import/git`}>Browse or import from Git</Link>
@@ -105,18 +121,21 @@ function ExecutionSetup({ project, setup }: { project: Project; setup: string | 
   return <div className="connection-studio">
     <fieldset className="integration-catalog">
       <legend>Choose a connection</legend>
-      {runPaths.map(option => (
+      {INTEGRATION_GROUPS.map(([capability, heading]) => <div className="integration-group" key={capability}>
+      <h3>{heading}</h3>
+      {runPaths.filter(option => option.capability === capability).map(option => (
         <label key={option.title} className="integration-choice">
           <input type="radio" name="integrationRunPath" value={option.value}
             checked={path === option.value && (option.value !== 'results' || (selectedProvider || 'azure') === option.provider)}
             onChange={() => { setPath(option.value); setSelectedProvider(option.value === 'vm' ? 'custom' : option.provider) }} />
           <span className="integration-choice-content">
             <span className="connection-icon"><Icon name={option.value === 'repository' ? 'git' : option.value === 'monitoring' ? 'dashboard' : option.value === 'results' ? 'download' : option.value === 'boards' ? 'projects' : 'pulse'} /></span>
-            <span className="integration-capability">{option.value === 'github' && connectedRepo ? '● Connected' : option.capability}</span>
+            {option.value === 'github' && connectedRepo && <span className="integration-capability">● Connected</span>}
             <strong>{option.title}</strong><span className="hint">{option.description}</span>
           </span>
         </label>
       ))}
+      </div>)}
     </fieldset>
     <div className="connection-inspector">
     {path === 'repository' && (
@@ -137,10 +156,7 @@ function ExecutionSetup({ project, setup }: { project: Project; setup: string | 
       <Link className="btn ghost sm" to={projectPath + '/tests'}>Open test library</Link>
     </section>}
     <div hidden={path !== 'github'}>
-      <details className="card integration-provider-card" open>
-        <summary><strong>GitHub Actions</strong><span className="hint">Connect a repository and launch a workflow.</span></summary>
-        <GitHubConnection project={project} />
-      </details>
+      <GitHubConnection project={project} />
     </div>
     <div hidden={path !== 'results' && path !== 'vm'}>
       {path === 'vm' && <section className="card">

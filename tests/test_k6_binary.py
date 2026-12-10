@@ -40,12 +40,14 @@ def clean_env(tmp_path, monkeypatch):
 
 def _serve(monkeypatch, blob: bytes, sha: str | None = None):
     calls = []
-    monkeypatch.setitem(kb._ARCHIVES, ("linux", "amd64"),
-                        ("k6-v1.3.0-linux-amd64.tar.gz", sha or hashlib.sha256(blob).hexdigest()))
+    monkeypatch.setitem(
+        kb._ARCHIVES, ("linux", "amd64"), ("k6-v1.3.0-linux-amd64.tar.gz", sha or hashlib.sha256(blob).hexdigest())
+    )
 
     def fake_download(url, timeout):
         calls.append(url)
         return blob
+
     monkeypatch.setattr(kb, "_download", fake_download)
     return calls
 
@@ -74,6 +76,7 @@ def test_download_failure_has_helpful_message(clean_env, monkeypatch):
 
     def boom(url, timeout):
         raise OSError("no route to host")
+
     monkeypatch.setattr(kb, "_download", boom)
     with pytest.raises(kb.K6Unavailable, match="PERFAGENT_K6_PATH"):
         kb.ensure_k6()
@@ -98,8 +101,10 @@ def test_override_env_wins(clean_env, monkeypatch):
     assert kb.find_k6() == str(exe)
     assert kb.ensure_k6() == str(exe)
 
-@pytest.mark.skipif(platform.system() == "Windows",
-                    reason="PATH executable lookup is Unix-specific (passes on Linux CI)")
+
+@pytest.mark.skipif(
+    platform.system() == "Windows", reason="PATH executable lookup is Unix-specific (passes on Linux CI)"
+)
 def test_existing_k6_on_path_is_used(clean_env, monkeypatch):
     bindir = clean_env / "bin"
     bindir.mkdir()
@@ -126,8 +131,9 @@ def test_zip_archive_for_windows(clean_env, monkeypatch):
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("k6-v1.3.0-windows-amd64/k6.exe", b"MZ")
     blob = buf.getvalue()
-    monkeypatch.setitem(kb._ARCHIVES, ("windows", "amd64"),
-                        ("k6-v1.3.0-windows-amd64.zip", hashlib.sha256(blob).hexdigest()))
+    monkeypatch.setitem(
+        kb._ARCHIVES, ("windows", "amd64"), ("k6-v1.3.0-windows-amd64.zip", hashlib.sha256(blob).hexdigest())
+    )
     monkeypatch.setattr(kb, "_download", lambda url, timeout: blob)
     path = kb.ensure_k6()
     assert path.endswith("k6.exe") and Path(path).read_bytes() == b"MZ"
@@ -135,6 +141,7 @@ def test_zip_archive_for_windows(clean_env, monkeypatch):
 
 def test_runner_reports_available_when_provisionable(clean_env):
     from perfagent.runner import k6_available
+
     assert k6_available() is True
 
 
@@ -143,7 +150,8 @@ def test_override_pointing_nowhere_is_an_error(clean_env, monkeypatch):
     with pytest.raises(kb.K6Unavailable, match="no file exists"):
         kb.ensure_k6()
     from perfagent.runner import k6_available
-    assert k6_available() is False          # the status endpoint must not crash
+
+    assert k6_available() is False  # the status endpoint must not crash
 
 
 def test_settings_from_dotenv_file(clean_env, monkeypatch):

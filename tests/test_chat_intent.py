@@ -14,12 +14,13 @@ def test_intent_captures_generators_in_bodies():
     intent = ChatIntent(
         target_base_url="https://staging.shop.com",
         goal="Load test signup",
-        max_users=100, duration_seconds=120,
+        max_users=100,
+        duration_seconds=120,
         endpoints=[
-            ChatEndpoint(method="POST", path="/signup",
-                         example_body={"email": "${randomEmail}", "name": "demo"}),
-            ChatEndpoint(method="POST", path="/checkout",
-                         example_body={"order_id": "${uuid}", "qty": "${randomInt(1,5)}"}),
+            ChatEndpoint(method="POST", path="/signup", example_body={"email": "${randomEmail}", "name": "demo"}),
+            ChatEndpoint(
+                method="POST", path="/checkout", example_body={"order_id": "${uuid}", "qty": "${randomInt(1,5)}"}
+            ),
         ],
     )
     assert intent.endpoints[0].example_body["email"] == "${randomEmail}"
@@ -28,8 +29,7 @@ def test_intent_captures_generators_in_bodies():
 
 
 def test_intent_clarification_when_missing():
-    intent = ChatIntent(goal="test my api",
-                        needs_clarification=["What's the target URL?"])
+    intent = ChatIntent(goal="test my api", needs_clarification=["What's the target URL?"])
     assert not intent.target_base_url
     assert intent.needs_clarification
 
@@ -48,4 +48,4 @@ def test_build_chat_user_prompt_includes_message_and_collection():
 def test_build_chat_user_prompt_truncates_long_collection():
     big = "x" * 20000
     p = build_chat_user_prompt("test", collection_text=big)
-    assert len(p) < 12000   # collection is bounded to ~8000 chars
+    assert len(p) < 12000  # collection is bounded to ~8000 chars

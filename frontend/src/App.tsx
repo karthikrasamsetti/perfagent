@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { GuidedTourOverlay } from './components/GuidedTour'
 import { WorkspaceLayout } from './components/WorkspaceLayout'
@@ -13,7 +13,7 @@ export function App() {
   const requested = useRef(''), skip = useRef(''), running = useRef(false)
   const active = useRef(true), startup = useRef<Promise<void> | null>(null)
   const navigateRef = useRef(navigate)
-  navigateRef.current = navigate
+  useLayoutEffect(() => { navigateRef.current = navigate })
 
   useEffect(() => {
     active.current = true
@@ -21,7 +21,11 @@ export function App() {
       const path = (event as CustomEvent<string>).detail
       if (path === window.location.pathname + window.location.search) return
       skip.current = path
-      navigateRef.current(path)
+      // Once a new test has a plan, its "new test" page is replaced in history, so Back
+      // returns to where the tester was before, not to an empty new-test page.
+      const fromNewTest = /\/tests\/new(?:[?/]|$)/.test(window.location.pathname)
+      const toSavedTest = /\/tests\/(?!new(?:[?/]|$))[^/?]+/.test(path)
+      navigateRef.current(path, fromNewTest && toSavedTest ? { replace: true } : undefined)
     }
     window.addEventListener('perfagent:navigate', onNavigate)
     return () => { active.current = false; startup.current = null; window.removeEventListener('perfagent:navigate', onNavigate); dispose() }
@@ -76,7 +80,8 @@ export function App() {
         <a className="btn ghost" href="/legacy">Open the previous workspace</a></div></main>}
     <div hidden={Boolean(error)} inert={loading} className={touring ? 'guided-tour-workspace' : undefined}
       onClickCapture={event => {
-        if (!touring) return
+        // Help stays usable during a tour; it returns focus to the tour card.
+        if (!touring || (event.target as Element).closest?.('#guided-tour-help')) return
         event.preventDefault()
         event.stopPropagation()
       }}>

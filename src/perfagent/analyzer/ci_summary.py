@@ -34,12 +34,20 @@ def parse_ci_summary(raw: bytes) -> tuple[dict, dict, dict]:
     if not 0 < requests <= 2_147_483_647 or int(requests) != requests or error_rate > 1:
         raise ValueError("Expected a positive HTTP request count and an error rate from 0 to 1.")
     snapshot = {
-        "requests": int(requests), "rps": number("http_reqs", "rate", required=True),
+        "requests": int(requests),
+        "rps": number("http_reqs", "rate", required=True),
         "error_rate": error_rate,
-        "latency": {label: number("http_req_duration", key, required=key == "p(95)") for label, key in (
-            ("avg_ms", "avg"), ("p50_ms", "med"), ("p90_ms", "p(90)"), ("p95_ms", "p(95)"),
-            ("p99_ms", "p(99)"), ("max_ms", "max"),
-        )},
+        "latency": {
+            label: number("http_req_duration", key, required=key == "p(95)")
+            for label, key in (
+                ("avg_ms", "avg"),
+                ("p50_ms", "med"),
+                ("p90_ms", "p(90)"),
+                ("p95_ms", "p(95)"),
+                ("p99_ms", "p(99)"),
+                ("max_ms", "max"),
+            )
+        },
     }
     # k6 Rate "passes" counts truthy samples. For http_req_failed that is a
     # failed request. Only request-wide counters can support a request count.
@@ -47,9 +55,13 @@ def parse_ci_summary(raw: bytes) -> tuple[dict, dict, dict]:
     for metric in ("http_req_failed", "errors"):
         positives = number(metric, "passes")
         negatives = number(metric, "fails")
-        if (positives is not None and negatives is not None
-                and int(positives) == positives and int(negatives) == negatives
-                and positives + negatives == requests):
+        if (
+            positives is not None
+            and negatives is not None
+            and int(positives) == positives
+            and int(negatives) == negatives
+            and positives + negatives == requests
+        ):
             failed_counts.append(int(positives))
     if failed_counts:
         snapshot["failed"] = max(failed_counts)
@@ -64,23 +76,51 @@ def parse_ci_summary(raw: bytes) -> tuple[dict, dict, dict]:
             snapshot["error_rate"] = max(snapshot["error_rate"], 1 - check_rate)
     for field, metric, aggregation in (
         ("steady_requests", "steady_http_requests", "count"),
-        ("iterations", "iterations", "count"), ("dropped_iterations", "dropped_iterations", "count"),
+        ("iterations", "iterations", "count"),
+        ("dropped_iterations", "dropped_iterations", "count"),
         ("observed_peak_vus", "vus", "max"),
     ):
         if (value := number(metric, aggregation)) is not None:
             snapshot[field] = value
     verdict = evaluate_k6_summary(metrics)
     seconds = number("steady_window_seconds", "value")
-    steady = next((rule for rule in verdict["checks"] if rule["metric"] == "Steady-state requests"
-                   and not rule.get("journey") and rule["op"] == ">=" and rule["target"] > 0), None)
+    steady = next(
+        (
+            rule
+            for rule in verdict["checks"]
+            if rule["metric"] == "Steady-state requests"
+            and not rule.get("journey")
+            and rule["op"] == ">="
+            and rule["target"] > 0
+        ),
+        None,
+    )
     if steady and seconds and "steady_requests" in snapshot:
         snapshot["steady_window_seconds"] = seconds
-        snapshot["steady_target_rps"] = steady["target"] / seconds
-        snapshot["journey_rate_targets"] = {
-            rule["journey"]: rule["target"] / seconds for rule in verdict["checks"]
-            if rule["metric"] == "Steady-state requests" and rule.get("journey")
-            and rule["op"] == ">=" and rule["target"] > 0
+        journey_rules = [
+            rule
+            for rule in verdict["checks"]
+            if rule["metric"] == "Steady-state requests"
+            and rule.get("journey")
+            and rule["op"] == ">="
+            and rule["target"] > 0
+        ]
+        # Newer scripts record the planned rate in a gauge, because the pass mark allows a
+        # few requests of multi-step journeys to fall outside the hold. Older ones did not.
+        planned = {
+            rule["journey"]: number(f"steady_target_rps{{scenario:{rule['journey']}}}", "value")
+            for rule in journey_rules
         }
+        snapshot["journey_rate_targets"] = {
+            rule["journey"]: planned[rule["journey"]] or rule["target"] / seconds for rule in journey_rules
+        }
+        target = (
+            sum(snapshot["journey_rate_targets"].values()) if journey_rules else number("steady_target_rps", "value")
+        ) or steady["target"] / seconds
+        snapshot["steady_target_rps"] = target
+        allowance = round(target * seconds - steady["target"])
+        if allowance > 0:
+            snapshot["steady_request_tolerance"] = allowance
         buckets = {}
         for index in range(30):
             count = number(f"steady_http_requests{{hold_bucket:{index}}}", "count")
@@ -97,16 +137,29 @@ def ci_report_narrative(snapshot, verdict, provider=None, *, decision=None, stat
     """Explain only aggregate evidence available in an external summary."""
     from perfagent.analyzer.narrator import narrate
 
-    checks = [check for check in verdict["checks"]
-              if check["metric"] in {"error_rate", "p50_ms", "p90_ms", "p95_ms", "p99_ms",
-                                     "avg_ms", "max_ms", "checks_rate", "HTTP requests", "Dropped iterations"}
-              and check["op"] in {"<", ">", "<=", ">=", "==", "!="}
-              and all(value is None or type(value) in (int, float)
-                      for value in (check["actual"], check["target"]))]
-    latency = {key: round(value, 2) if value is not None else None
-               for key, value in snapshot["latency"].items()}
+    checks = [
+        check
+        for check in verdict["checks"]
+        if check["metric"]
+        in {
+            "error_rate",
+            "p50_ms",
+            "p90_ms",
+            "p95_ms",
+            "p99_ms",
+            "avg_ms",
+            "max_ms",
+            "checks_rate",
+            "HTTP requests",
+            "Dropped iterations",
+        }
+        and check["op"] in {"<", ">", "<=", ">=", "==", "!="}
+        and all(value is None or type(value) in (int, float) for value in (check["actual"], check["target"]))
+    ]
+    latency = {key: round(value, 2) if value is not None else None for key, value in snapshot["latency"].items()}
     measured = {key: snapshot[key] for key in ("requests", "error_rate", "rps")}
     from perfagent.analyzer.report_evidence import traffic_delivery
+
     delivery = traffic_delivery({}, snapshot, [], status) or {}
     if provider is None:
         passed = sum(check["passed"] is True for check in verdict["checks"])
@@ -127,10 +180,14 @@ def ci_report_narrative(snapshot, verdict, provider=None, *, decision=None, stat
     measured["per_endpoint"] = snapshot.get("per_endpoint", [])
     measured["evidence_scope"] = (
         "Endpoint timings are sampled client measurements. Server-side causes require service evidence."
-        if measured["per_endpoint"] else "Only aggregate evidence is available; no endpoint attribution."
+        if measured["per_endpoint"]
+        else "Only aggregate evidence is available; no endpoint attribution."
     )
     measured["latency"] = latency
     return narrate(
-        "the configured CI target", measured, {**verdict, "checks": checks}, provider,
+        "the configured CI target",
+        measured,
+        {**verdict, "checks": checks},
+        provider,
         fallback_on_error=False,
     ).model_dump()

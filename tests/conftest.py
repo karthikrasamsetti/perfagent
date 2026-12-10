@@ -46,7 +46,8 @@ if _PG_URL:
             admin.dispose()
             _schemas.append(schema)
         return _real_create_engine(
-            _pg, poolclass=NullPool,
+            _pg,
+            poolclass=NullPool,
             connect_args={"options": f"-c timezone=utc -c search_path={schema}"},
         )
 
@@ -55,14 +56,102 @@ if _PG_URL:
 
     def pytest_sessionfinish(session, exitstatus):
         admin = _real_create_engine(_pg, poolclass=NullPool)
-        with admin.begin() as conn:
-            for schema in _schemas:
-                conn.execute(sqlalchemy.text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
-        admin.dispose()
+        try:
+            with admin.connect() as conn:
+                for schema in _schemas:
+                    # Release each schema's locks before cleaning up the next one.
+                    with conn.begin():
+                        conn.execute(sqlalchemy.text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+        finally:
+            admin.dispose()
 
 
 def pytest_report_header(config):
     if _PG_URL:
         from perfagent.db.connection import safe_url
+
         return f"perfagent database under test: {safe_url(_PG_URL)} (one schema per test)"
     return "perfagent database under test: SQLite (one temp file per test)"
+
+
+import pytest as _pytest  # noqa: E402  (kept beside the fixtures it serves)
+
+
+@_pytest.fixture(autouse=True)
+def _never_touch_the_configured_database(request, tmp_path_factory, monkeypatch):
+    """Safety net: a test that does not set up its own database gets a throw-away one.
+
+    Tests must never read or write the database configured in .env. Fixtures that patch
+    get_engine themselves (most API tests) run after this one and take precedence.
+    """
+    if request.node.get_closest_marker("real_engine"):
+        yield  # the test exercises get_engine itself and points it somewhere safe
+        return
+    import threading
+
+    from perfagent.db import models as dbmodels
+
+    original = dbmodels.get_engine
+    holder: dict = {}
+    lock = threading.Lock()
+
+    def isolated_engine(db_url=None):
+        if db_url:
+            return original(db_url)
+        with lock:
+            return _create()
+
+    def _create():
+        if "engine" not in holder:
+            from perfagent.db.connection import build_engine
+            from perfagent.db.migrate import prepare_database
+
+            path = tmp_path_factory.mktemp("isolated-db") / "test.db"
+            holder["engine"] = build_engine(f"sqlite:///{path}")
+            prepare_database(holder["engine"])
+        return holder["engine"]
+
+    monkeypatch.setattr(dbmodels, "_engine", None)
+    monkeypatch.setattr(dbmodels, "get_engine", isolated_engine)
+    yield
+    if "engine" in holder:
+        holder["engine"].dispose()
+
+
+# Hosted (managed) workspace behind a simulated sign-in gateway, shared by the
+# organization tests: hosted(method, path, who, org=None, **kwargs).
+GATEWAY_SECRET = "gateway-" * 5
+
+
+@_pytest.fixture
+def hosted(monkeypatch):
+    from fastapi.testclient import TestClient
+    from pydantic import SecretStr
+
+    from perfagent import config
+    from perfagent.api import access
+    from perfagent.config import Settings
+
+    settings = Settings(
+        _env_file=None,
+        perfagent_access_mode="managed",
+        perfagent_gateway_secret=SecretStr(GATEWAY_SECRET),
+        perfagent_workspace_members={"founder"},
+    )
+    monkeypatch.setattr(access, "get_settings", lambda: settings)
+    monkeypatch.setattr(config, "get_settings", lambda: settings)
+    from perfagent.api.app import app
+
+    with TestClient(app) as client:
+
+        def call(method, path, who, org=None, **kwargs):
+            headers = {
+                "X-PerfAgent-Gateway-Secret": GATEWAY_SECRET,
+                "X-PerfAgent-Subject": who,
+                "X-PerfAgent-Assurance": "mfa",
+            }
+            if org:
+                headers["X-PerfAgent-Org"] = org
+            return client.request(method, path, headers=headers, **kwargs)
+
+        yield call

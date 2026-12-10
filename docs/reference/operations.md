@@ -64,6 +64,55 @@ Use a separate, empty database for this. Each test gets its own schema, removed 
 
 ---
 
+## Organizations and data separation
+
+Every customer record (projects, tests, scripts, runs, reports, audit entries, AI traces, saved settings and conversations) belongs to exactly one organization through an `org_id` column. The data layer enforces this, not individual endpoints ([`src/perfagent/tenancy.py`](../../src/perfagent/tenancy.py) and `TenantMixin` in `db/models.py`):
+
+- Every ORM select, update and delete is filtered to the current organization.
+- New records are stamped with the current organization; saving a record that belongs to another organization raises an error.
+- Each HTTP request runs as one organization. In local mode that is the built-in `local` organization, so a single-user workspace needs no setup.
+- In managed (hosted) mode, code that runs without an organization cannot read or write customer data at all; it fails instead of returning everything.
+- `tenancy.unscoped()` lifts the filter for platform tasks that must see every organization. Use it only for that.
+
+Upgrading creates the `organizations` table and assigns all existing data to `local`.
+
+### Members and roles in hosted workspaces
+
+In managed mode the sign-in gateway says who the person is; PerfAgent decides which organization and role each request acts in ([`api/organizations.py`](../../src/perfagent/api/organizations.py)):
+
+| Role | Can |
+| --- | --- |
+| Viewer | Read projects, tests and reports |
+| Member | Also create, change and run tests |
+| Admin | Also invite people, change roles and remove members |
+| Owner | Also grant or remove the owner role. Every organization keeps at least one owner |
+
+- A request acts in the organization named by the `X-PerfAgent-Org` header, or the person's first organization. Asking for an organization you are not a member of returns 404.
+- People listed in `PERFAGENT_WORKSPACE_MEMBERS` become owners of the local organization the first time they sign in, so existing deployments keep working.
+- Someone who belongs to no organization yet can only call `/api/me`, accept an invitation or create an organization.
+- Invitations are one-time tokens that expire after seven days; only a SHA-256 hash is stored.
+- `PERFAGENT_PROJECT_GRANTS` still applies to the people it names; everyone else gets project access from their role (viewer reads, member and above edit).
+
+### Export and deletion
+
+Owners can download everything their organization owns as JSON (`GET /api/organization/export`, or **Members and invitations → Download all data**). Token hashes are dropped and any JSON key that looks like a token, secret, password or credential is replaced with `[removed]`. Owners can also delete a hosted organization (`DELETE /api/organization`) by typing its address name. Deletion is scheduled seven days ahead; any owner can cancel it until then (`POST /api/organization/deletion/cancel`). A background task then removes every project, test, run, report, setting, member and invitation in it, and nothing in other organizations. The built-in local organization cannot be deleted.
+
+### Usage and limits
+
+`GET /api/organization/usage` reports this month's runs, requests sent, AI tokens and cost, plus projects, tests and members. Owners can set optional limits (`PUT /api/organization/limits`): runs per month, virtual users in one run, requests per second in one run, and run length. A run that would exceed a limit is refused before it starts, with a message naming the limit and the planned value. All of this is under **account chip → Organization settings**.
+
+### Sites you may test
+
+In hosted mode, load only goes to sites the organization has proven it controls. An admin or owner adds a site's HTTPS address under **Organization settings → Sites you may test** (`POST /api/organization/targets`) and receives a one-time line such as `perfagent-verification=…`. They publish it at `https://<site>/.well-known/perfagent-verification.txt`, then choose **Verify** (`POST /api/organization/targets/{id}/verify`). PerfAgent fetches that one file over HTTPS, without following redirects, reading at most 4 KB, and only when every address the site resolves to is public. Private, loopback, link-local and other internal addresses are refused, so verification cannot be used to probe internal networks. Members and viewers see the list but not the token. Removing a site (`DELETE /api/organization/targets/{id}`) stops further hosted load to it.
+
+Verify's readiness checklist reads `GET /api/scripts/{id}/readiness` (load engine, target, test data, journeys, last Verify test and smoke run). Hosted readiness accepts a target when it is a verified site of the current organization or listed for the project in `PERFAGENT_MANAGED_TARGET_ORIGINS`. It also shows an **Organization limits** check against the owner's limits. Hosted execution itself still waits for the isolated Linux runner; until then these checks show what would be admitted.
+
+### Defence in depth
+
+- **PostgreSQL row-level security** (migration `0017_row_level_security`): every customer table has a policy that only returns or accepts rows whose `org_id` matches the organization the transaction declares. The app declares it at the start of each transaction, so even raw SQL cannot cross organizations. Run PerfAgent as an **ordinary database role**: superusers and roles with `BYPASSRLS` skip every policy. SQLite has no row-level security; the ORM filter protects it.
+- **Every route is tested against another organization**: `tests/test_cross_organization_routes.py` seeds one organization with marked records and calls all documented routes as another with those IDs. No response may contain the marker and no record may change. A companion test switches the filter off to prove the check catches leaks. New routes are covered automatically.
+- CI runs the whole suite on PostgreSQL with row-level security as an ordinary role.
+
 ## API reference
 
 Interactive docs are at **`/docs`** (and the raw OpenAPI file at `/openapi.json`). Every
@@ -72,6 +121,7 @@ endpoint is documented — what it does, what it returns — and sorted into gro
 | Group | What is in it |
 |---|---|
 | Conversation | The multi-turn planning chat |
+| Projects | Projects, the sample project (`GET /api/sample-project`, `POST /api/projects/{project_id}/describe/sample`) and Git push access |
 | Planning | Draft a plan, import endpoints, saved plans, load shape, suggested checks |
 | Request data | Data file upload, field sources, request preview |
 | Scripts | Generate, upload, download, validate, pre-flight |
@@ -90,7 +140,7 @@ Each endpoint also carries an **access level**, published in the OpenAPI file as
 | `read` | Only reads stored data. |
 | `write` | Creates or changes stored data. |
 | `run` | Sends real requests or load to the system under test. |
-| `integrate` | Talks to Git or Jenkins with credentials supplied in the call. |
+| `integrate` | Talks to Git or Jenkins with credentials supplied in the call or saved for the project. |
 
 The agent does not enforce these itself — sign-in and permissions belong to the hub that
 hosts it — but a gateway or a role system can read them to decide who may call what.

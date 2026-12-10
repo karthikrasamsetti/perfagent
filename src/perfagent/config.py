@@ -15,9 +15,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     admin_api_token: SecretStr = Field(default=SecretStr(""))
-    model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore"
-    )
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     perfagent_github_app_id: int = 0
     perfagent_github_app_slug: str = ""
@@ -72,6 +70,8 @@ class Settings(BaseSettings):
     # k6 is found or downloaded automatically (see runner/k6_binary.py). Set this to
     # use a specific k6 binary instead, e.g. on machines without internet access.
     perfagent_k6_path: str = Field(default="")
+    # Chrome or Chromium for page speed checks (k6 browser). Empty = look in the usual places.
+    perfagent_browser_path: str = Field(default="")
     # Base folder for PerfAgent's own files, including the downloaded k6.
     # Empty = ~/.perfagent
     perfagent_home: str = Field(default="")
@@ -102,6 +102,12 @@ class Settings(BaseSettings):
     # nothing is stored. Comma-separated Jenkins hosts users may call, e.g.
     # "jenkins.mycorp.com". Empty = any host. Recommended when hosted.
     jenkins_allowed_hosts: str = Field(default="")
+
+    # ---- Screens ------------------------------------------------------------------
+    # By default the backend also serves the built screens (one server for hosting).
+    # Set PERFAGENT_FRONTEND_URL (e.g. http://localhost:5173) to keep the backend API-only:
+    # opening a screen on the backend then redirects to that address instead.
+    perfagent_frontend_url: str = Field(default="")
 
     # ---- Database -----------------------------------------------------------------
     # Where plans, scripts, runs, audit and the rest are stored.

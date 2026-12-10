@@ -24,23 +24,32 @@ from perfagent.api.docs import doc
 from perfagent.contracts.load_model import LoadModel
 from perfagent.db import PlanRow, ScriptRow, get_session
 from perfagent.importers.k6_script import (
-    MAX_SCRIPT_CHARS, K6ParseError, explain_script, extract_plan_report, fidelity_summary,
+    MAX_SCRIPT_CHARS,
+    K6ParseError,
+    explain_script,
+    extract_plan_report,
+    fidelity_summary,
 )
 from perfagent.logging_config import get_logger
 from perfagent.plan_summary import summarize_redactions, usage_summary
 from perfagent.planner.diff import change_counts, diff_dicts
-from perfagent.planner.refine import RefineRejected, check_instruction, refine_plan
+from perfagent.planner.refine import RefineRejected, check_instruction, load_change, refine_plan
 from perfagent.planner.review import blocking, review_plan
 from perfagent.planner.validation_help import (
-    VALIDATION_SYSTEM_PROMPT, AiValidationHelp, build_validation_prompt, explain_error,
+    VALIDATION_SYSTEM_PROMPT,
+    AiValidationHelp,
+    build_validation_prompt,
+    explain_error,
 )
 from perfagent.providers import build_provider
 
 router = APIRouter()
 _log = get_logger("perfagent.assist")
 
-NO_AI = ("AI is not set up for this workspace, so PerfAgent can't change the plan for you. "
-         "Edit the plan in Review, or add an AI provider key and try again.")
+NO_AI = (
+    "AI is not set up for this workspace, so PerfAgent can't change the plan for you. "
+    "Edit the plan in Review, or add an AI provider key and try again."
+)
 
 
 def _optional_provider():
@@ -60,6 +69,7 @@ def _findings(model: LoadModel) -> tuple[list[dict], int]:
 
 # ------------------------------------------------------------------------------- plan diff (B2)
 
+
 class PlanDiffBody(BaseModel):
     before: LoadModel
     after: LoadModel
@@ -73,6 +83,7 @@ def plan_diff(body: PlanDiffBody) -> dict:
 
 
 # ------------------------------------------------------------------------------- refine (B3)
+
 
 class RefineBody(BaseModel):
     instruction: str = Field(..., max_length=2000)
@@ -92,15 +103,46 @@ def refine(plan_id: str, body: RefineBody) -> dict:
             raise HTTPException(404, "Plan not found.")
         base = body.load_model or LoadModel.model_validate_json(row.load_model_json)
         if _is_upload_placeholder(row, base):
-            raise HTTPException(400, "This test is an uploaded script without a plan. Turn the script into a "
-                                     "plan first, then ask the AI to change it.")
+            raise HTTPException(
+                400,
+                "This test is an uploaded script without a plan. Turn the script into a "
+                "plan first, then ask the AI to change it.",
+            )
     instruction = body.instruction.strip()
     if not instruction:
         raise HTTPException(400, "Describe the change you want, for example “add a check that the order id exists”.")
     try:
         check_instruction(instruction, base)
+        quick = load_change(base, instruction)
     except RefineRejected as exc:
         raise HTTPException(400, str(exc)) from exc
+    if quick is not None:
+        # A plain load change is made by code: no AI call, nothing to guess.
+        proposed, explanation = quick
+        changes = diff_dicts(base, proposed)
+        findings, errors = _findings(proposed)
+        audit.record(
+            "plan.refine_proposed",
+            entity="plan",
+            entity_id=plan_id,
+            target=base.target_base_url,
+            summary=f"Load change proposed ({len(changes)} change(s)), no AI used",
+        )
+        return {
+            "plan_id": plan_id,
+            "instruction": instruction,
+            "proposed": proposed.model_dump(mode="json"),
+            "changes": changes,
+            "counts": change_counts(changes),
+            "unchanged": not changes,
+            "findings": findings,
+            "errors": errors,
+            "explanation": explanation,
+            "notes": [],
+            "provider": "",
+            "guardrail": summarize_redactions({}),
+            "usage": {},
+        }
     provider = _optional_provider()
     if provider is None:
         raise HTTPException(503, NO_AI)
@@ -120,9 +162,15 @@ def refine(plan_id: str, body: RefineBody) -> dict:
     changes = diff_dicts(base, proposed)
     findings, errors = _findings(proposed)
     usage = usage_summary(provider)
-    audit.record("plan.refine_proposed", entity="plan", entity_id=plan_id, target=base.target_base_url,
-                 summary=f"AI proposed {len(changes)} change(s)",
-                 tokens=usage.get("total_tokens", 0), cost_usd=usage.get("cost_usd", 0.0))
+    audit.record(
+        "plan.refine_proposed",
+        entity="plan",
+        entity_id=plan_id,
+        target=base.target_base_url,
+        summary=f"AI proposed {len(changes)} change(s)",
+        tokens=usage.get("total_tokens", 0),
+        cost_usd=usage.get("cost_usd", 0.0),
+    )
     return {
         "plan_id": plan_id,
         "instruction": instruction,
@@ -141,6 +189,7 @@ def refine(plan_id: str, body: RefineBody) -> dict:
 
 
 # ------------------------------------------------------------------------------- scripts (D2)
+
 
 class ExplainScriptBody(BaseModel):
     script: str = Field(..., max_length=MAX_SCRIPT_CHARS)
@@ -182,21 +231,29 @@ def explain(body: ExplainScriptBody) -> dict:
     provider = _optional_provider()
     if provider is None:
         return result
-    facts = json.dumps({key: result[key] for key in ("summary", "target", "requests", "load", "thresholds", "notes")},
-                       indent=1)
+    facts = json.dumps(
+        {key: result[key] for key in ("summary", "target", "requests", "load", "thresholds", "notes")}, indent=1
+    )
     tracing.set_step("explain_script")
     try:
         narrative: ScriptNarrative = provider.structured(
-            response_model=ScriptNarrative, system=SCRIPT_SYSTEM_PROMPT,
-            user="Extracted facts:\n" + facts[:8000] + "\n\nScript:\n" + body.script[:12000])
+            response_model=ScriptNarrative,
+            system=SCRIPT_SYSTEM_PROMPT,
+            user="Extracted facts:\n" + facts[:8000] + "\n\nScript:\n" + body.script[:12000],
+        )
     except Exception as exc:  # noqa: BLE001 - the static explanation still stands
         _log.warning("explain_script.ai_failed", error=f"{type(exc).__name__}: {exc}")
-        result["notes"].append("The AI summary is unavailable right now; the explanation above comes from the script itself.")
+        result["notes"].append(
+            "The AI summary is unavailable right now; the explanation above comes from the script itself."
+        )
         return result
-    result.update(ai_summary=narrative.summary.strip() or None, ai_notes=narrative.risks[:4],
-                  provider=getattr(provider, "name", ""),
-                  guardrail=summarize_redactions(getattr(provider, "last_redaction_counts", {}) or {}),
-                  usage=usage_summary(provider))
+    result.update(
+        ai_summary=narrative.summary.strip() or None,
+        ai_notes=narrative.risks[:4],
+        provider=getattr(provider, "name", ""),
+        guardrail=summarize_redactions(getattr(provider, "last_redaction_counts", {}) or {}),
+        usage=usage_summary(provider),
+    )
     return result
 
 
@@ -212,12 +269,19 @@ def _extract(script: str, *, target: str = "", fallback_target: str = "", test_n
         raise HTTPException(400, "The target must start with http:// or https://.")
     try:
         model, warnings, fidelity = extract_plan_report(
-            script, target_base_url=target, test_name=test_name, fallback_target=fallback_target)
+            script, target_base_url=target, test_name=test_name, fallback_target=fallback_target
+        )
     except K6ParseError as exc:
         raise HTTPException(422, str(exc)) from exc
     findings, errors = _findings(model)
-    return {"load_model": model.model_dump(mode="json"), "findings": findings, "errors": errors,
-            "warnings": warnings, "fidelity": fidelity, "fidelity_summary": fidelity_summary(fidelity)}
+    return {
+        "load_model": model.model_dump(mode="json"),
+        "findings": findings,
+        "errors": errors,
+        "warnings": warnings,
+        "fidelity": fidelity,
+        "fidelity_summary": fidelity_summary(fidelity),
+    }
 
 
 @router.post("/api/scripts/extract-plan", **doc("POST", "/api/scripts/extract-plan"))
@@ -250,13 +314,17 @@ def extract_saved(script_id: str) -> dict:
         "script_id": script_id,
         **result,
         "changes": diff_dicts(stored, LoadModel.model_validate(result["load_model"])),
-        "accept": {"method": "POST", "path": f"/api/plan/{plan_id}/generate",
-                   "note": "Approve the reviewed plan to save it and generate a PerfAgent k6 script for this "
-                           "test. The uploaded script is kept as an earlier version."},
+        "accept": {
+            "method": "POST",
+            "path": f"/api/plan/{plan_id}/generate",
+            "note": "Approve the reviewed plan to save it and generate a PerfAgent k6 script for this "
+            "test. The uploaded script is kept as an earlier version.",
+        },
     }
 
 
 # ------------------------------------------------------------------------------- validation (D2)
+
 
 class ValidationExplainBody(BaseModel):
     errors: list[str | dict] = Field(..., min_length=1, max_length=50)
@@ -276,8 +344,10 @@ def explain_validation(body: ValidationExplainBody) -> dict:
     tracing.set_step("explain_validation")
     try:
         result: AiValidationHelp = provider.structured(
-            response_model=AiValidationHelp, system=VALIDATION_SYSTEM_PROMPT,
-            user=build_validation_prompt(unknown, body.load_model))
+            response_model=AiValidationHelp,
+            system=VALIDATION_SYSTEM_PROMPT,
+            user=build_validation_prompt(unknown, body.load_model),
+        )
     except Exception as exc:  # noqa: BLE001 - rule-based items still stand
         _log.warning("explain_validation.ai_failed", error=f"{type(exc).__name__}: {exc}")
         return {"items": items, "ai_used": False}
@@ -286,9 +356,13 @@ def explain_validation(body: ValidationExplainBody) -> dict:
     for help_ in result.items:
         if help_.index in wanted and help_.explanation.strip():
             item = items[help_.index - 1]
-            item.update(explanation=help_.explanation.strip(),
-                        suggested_fix=help_.suggested_fix.strip() or None, source="ai")
+            item.update(
+                explanation=help_.explanation.strip(), suggested_fix=help_.suggested_fix.strip() or None, source="ai"
+            )
             used = True
-    return {"items": items, "ai_used": used,
-            "guardrail": summarize_redactions(getattr(provider, "last_redaction_counts", {}) or {}),
-            "usage": usage_summary(provider)}
+    return {
+        "items": items,
+        "ai_used": used,
+        "guardrail": summarize_redactions(getattr(provider, "last_redaction_counts", {}) or {}),
+        "usage": usage_summary(provider),
+    }

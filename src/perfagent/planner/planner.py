@@ -15,7 +15,15 @@ Flow:
 from __future__ import annotations
 
 from perfagent.contracts.artifacts import PlanArtifact
-from perfagent.contracts.load_model import LoadModel, LoadProfile, Stage, Threshold
+from perfagent.contracts.load_model import (
+    GRPC_METRICS,
+    PAGE_METRICS,
+    WS_METRICS,
+    LoadModel,
+    LoadProfile,
+    Stage,
+    Threshold,
+)
 from perfagent.planner.evidence import apply_evidence, frequent_journey
 from perfagent.planner.profile import build_profile
 from perfagent.planner.prompts import SYSTEM_PROMPT, build_user_prompt
@@ -44,12 +52,12 @@ def _collapse_duplicate_scenarios(model: LoadModel) -> LoadModel:
     just hit /login. That's not two journeys — it's one. We keep the first, sum the
     weights, and drop the duplicates.
     """
-    seen: dict[tuple, int] = {}   # signature -> index in kept list
+    seen: dict[tuple, int] = {}  # signature -> index in kept list
     kept = []
     for sc in model.scenarios:
         sig = _step_signature(sc)
         if sig in seen:
-            kept[seen[sig]].weight += sc.weight     # fold weight into the kept one
+            kept[seen[sig]].weight += sc.weight  # fold weight into the kept one
         else:
             seen[sig] = len(kept)
             kept.append(sc)
@@ -67,14 +75,21 @@ _LATENCY_METRICS = {"p50_ms", "p90_ms", "p95_ms", "p99_ms", "avg_ms", "median_ms
 def _sanitize_thresholds(model: LoadModel) -> LoadModel:
     """Fix or drop nonsensical thresholds so the pass/fail criteria are meaningful."""
     fixed: list[Threshold] = []
-    seen_metrics: set[tuple[str, str, str]] = set()
+    seen_metrics: set[tuple[str, str, str, str, str]] = set()
+    step_tags = {tag for scenario in model.scenarios for step in scenario.steps for tag in step.tags}
     step_names = {step.name for scenario in model.scenarios for step in scenario.steps}
     journey_names = {scenario.name for scenario in model.scenarios}
+    page_names = {page.name for page in model.browser.pages} if model.browser else set()
     for th in model.thresholds:
-        key = (th.metric, th.step, th.journey)
+        key = (th.metric, th.step, th.journey, th.tag, th.page)
         if key in seen_metrics:
             continue  # drop duplicate metric for the same scope
-        if (th.step and th.step not in step_names) or (th.journey and th.journey not in journey_names):
+        if (
+            (th.step and th.step not in step_names)
+            or (th.journey and th.journey not in journey_names)
+            or (th.tag and th.tag not in step_tags)
+            or (th.page and th.page not in page_names)
+        ):
             continue  # a rule for a request or journey that is not in the plan
         seen_metrics.add(key)
 
@@ -82,7 +97,7 @@ def _sanitize_thresholds(model: LoadModel) -> LoadModel:
             # error_rate is a fraction 0..1. "< 1" (100%) or "< 0" is meaningless.
             if th.op in ("<", "<="):
                 if th.value >= 1.0 or th.value <= 0.0:
-                    th.value = 0.05          # default: under 5% errors
+                    th.value = 0.05  # default: under 5% errors
             # keep sensible ones as-is
             fixed.append(th)
         elif th.metric in _LATENCY_METRICS:
@@ -93,6 +108,13 @@ def _sanitize_thresholds(model: LoadModel) -> LoadModel:
         elif th.metric == "checks_rate":
             # share of checks that must pass, 0..1, as a lower bound
             if th.op in (">", ">="):
+                fixed.append(th)
+        elif th.metric in WS_METRICS or th.metric in GRPC_METRICS:
+            if th.op in ("<", "<=") and th.value > 0:
+                fixed.append(th)
+        elif th.metric in PAGE_METRICS:
+            # page speed rules are upper limits on a positive number
+            if th.op in ("<", "<=") and th.value > 0:
                 fixed.append(th)
         else:
             # unknown metric — drop it (the verdict would be INCONCLUSIVE otherwise)
@@ -119,21 +141,34 @@ def _apply_endpoint_inputs(model: LoadModel, request: PlanRequest) -> None:
             if endpoint.example_body is not None:
                 step.body = endpoint.example_body
             if endpoint.assertions is not None:
-                step.assertions = endpoint.assertions
+                step.assertions = [check.model_copy(deep=True) for check in endpoint.assertions]
+            _apply_body_inputs(step, endpoint)
+
+
+def _apply_body_inputs(step, endpoint) -> None:
+    """Imported body encoding (raw text, file upload, form) and captures, kept exactly."""
+    if endpoint.body_format:
+        step.body_format = endpoint.body_format
+        step.raw_body = endpoint.raw_body if endpoint.body_format == "raw" else ""
+        step.content_type = endpoint.content_type if endpoint.body_format == "raw" else ""
+        step.files = list(endpoint.files) if endpoint.body_format == "multipart" else []
+    if endpoint.extract:
+        known = {item.var for item in step.extract}
+        step.extract = [*step.extract, *(item for item in endpoint.extract if item.var not in known)]
 
 
 def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> LoadModel:
     # 1. Target is exactly what was requested.
     model.target_base_url = request.target_base_url
-    model.environment = getattr(request, 'environment', '') or ''
-    model.insecure_tls = getattr(request, 'insecure_tls', False)
+    model.environment = getattr(request, "environment", "") or ""
+    model.insecure_tls = getattr(request, "insecure_tls", False)
 
     # 1b. Restore the user's real bodies (the LLM only saw redacted ones).
     _apply_endpoint_inputs(model, request)
 
     # 2. Deterministic ramp shape sized to the guard rails.
     model.load_profile = build_profile(
-        profile_type=request.profile_type,   # the user's chosen test type wins
+        profile_type=request.profile_type,  # the user's chosen test type wins
         peak_users=request.max_users,
         total_seconds=request.duration_seconds,
     )
@@ -143,10 +178,16 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
         journey = model.scenarios[0]
         steps = {(step.method, step.path): step for scenario in model.scenarios for step in scenario.steps}
         journey.steps = [
-            steps[(endpoint.method, endpoint.path)].model_copy(update={
-                **({"body": endpoint.example_body} if endpoint.example_body is not None else {}),
-                **({"assertions": endpoint.assertions} if endpoint.assertions is not None else {}),
-            })
+            steps[(endpoint.method, endpoint.path)].model_copy(
+                update={
+                    **({"body": endpoint.example_body} if endpoint.example_body is not None else {}),
+                    **(
+                        {"assertions": [check.model_copy(deep=True) for check in endpoint.assertions]}
+                        if endpoint.assertions is not None
+                        else {}
+                    ),
+                }
+            )
             for endpoint in request.endpoints
         ]
         model.scenarios = [journey]
@@ -159,15 +200,23 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
         )
         if request.ramp_request_rate:
             from perfagent.contracts.load_model import ExecutorOptions, RateStage
+
             ramp = max(1, request.duration_seconds // 5)
             hold = request.duration_seconds - 2 * ramp
             model.load_profile = LoadProfile(
-                stages=model.load_profile.stages, target_request_rate=request.target_request_rate,
+                stages=model.load_profile.stages,
+                target_request_rate=request.target_request_rate,
                 pre_allocated_vus=request.max_users,
-                executor_options=ExecutorOptions(executor="ramping-arrival-rate", start_rate=0, rate_stages=[
-                    RateStage(duration_seconds=ramp, target_rate=request.target_request_rate),
-                    RateStage(duration_seconds=hold, target_rate=request.target_request_rate),
-                    RateStage(duration_seconds=ramp, target_rate=0)]))
+                executor_options=ExecutorOptions(
+                    executor="ramping-arrival-rate",
+                    start_rate=0,
+                    rate_stages=[
+                        RateStage(duration_seconds=ramp, target_rate=request.target_request_rate),
+                        RateStage(duration_seconds=hold, target_rate=request.target_request_rate),
+                        RateStage(duration_seconds=ramp, target_rate=0),
+                    ],
+                ),
+            )
     elif request.executor_options:
         model.load_profile = LoadProfile(
             stages=[Stage(duration_seconds=request.duration_seconds, target_users=request.max_users)],
@@ -186,12 +235,11 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
     if request.thresholds is None:
         _sanitize_thresholds(model)
     else:
-        model.thresholds = request.thresholds
+        model.thresholds = [rule.model_copy(deep=True) for rule in request.thresholds]
 
     # 5. Auto-add the Authorization header when an auth token is captured.
     caps = _captured_vars(model)
-    auth_var = next((v for v in ("token", "access_token", "jwt", "auth_token", "accessToken")
-                     if v in caps), None)
+    auth_var = next((v for v in ("token", "access_token", "jwt", "auth_token", "accessToken") if v in caps), None)
     if auth_var and (request.target_request_rate is None or len(model.scenarios[0].steps) > 1):
         headers = dict(model.headers or {})
         if not any(k.lower() == "authorization" for k in headers):
@@ -202,8 +250,8 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
 
     # 6. Trace the tester's success criteria to checks and pass rules.
     from perfagent.planner.criteria import link_success_criteria
-    link_success_criteria(model, request.success_criteria, request.endpoints,
-                          tighten_rules=request.thresholds is None)
+
+    link_success_criteria(model, request.success_criteria, request.endpoints, tighten_rules=request.thresholds is None)
 
     return model
 
@@ -217,11 +265,13 @@ def draft_plan(request: PlanRequest, provider: LLMProvider) -> PlanArtifact:
     expected = {(ep.method.value, ep.path) for ep in request.endpoints}
     feedback = ""
     for _ in range(2):
-        model = provider.structured(response_model=LoadModel, system=SYSTEM_PROMPT,
-                                    user=user + feedback)
+        model = provider.structured(response_model=LoadModel, system=SYSTEM_PROMPT, user=user + feedback)
         actual = {step for scenario in model.scenarios for step in _step_signature(scenario)}
         if actual == expected:
-            return PlanArtifact(load_model=_apply_deterministic_controls(model, request))
+            model = _apply_deterministic_controls(model, request)
+            for scenario, weight in zip(model.scenarios, model.normalised_weights(), strict=True):
+                scenario.weight = weight
+            return PlanArtifact(load_model=model)
         missing = ", ".join(f"{method} {path}" for method, path in sorted(expected - actual))
         unexpected = ", ".join(f"{method} {path}" for method, path in sorted(actual - expected))
         feedback = f"\nEndpoint coverage mismatch. Missing: {missing or 'none'}. Unexpected: {unexpected or 'none'}."
@@ -250,11 +300,18 @@ def draft_plan_without_ai(request: PlanRequest) -> PlanArtifact:
     for endpoint in request.endpoints:
         name = _step_name(endpoint)
         seen[name] = seen.get(name, 0) + 1
-        steps.append(Step(
-            name=name if seen[name] == 1 else f"{name} ({seen[name]})",
-            method=endpoint.method, path=endpoint.path,
-            body=endpoint.example_body, headers=endpoint.headers, query_params=endpoint.query_params, assertions=endpoint.assertions or [],
-        ))
+        steps.append(
+            Step(
+                name=name if seen[name] == 1 else f"{name} ({seen[name]})",
+                method=endpoint.method,
+                path=endpoint.path,
+                body=endpoint.example_body,
+                headers=endpoint.headers,
+                query_params=endpoint.query_params,
+                assertions=endpoint.assertions or [],
+            )
+        )
+        _apply_body_inputs(steps[-1], endpoint)
     think_time = ThinkTime(min_seconds=1.0, max_seconds=3.0)
     scenarios = [Scenario(name="Main journey", weight=1.0, steps=steps, think_time=think_time)]
     extra = frequent_journey(request, steps, think_time)
@@ -263,8 +320,9 @@ def draft_plan_without_ai(request: PlanRequest) -> PlanArtifact:
     model = LoadModel(
         target_base_url=request.target_base_url,
         scenarios=scenarios,
-        load_profile=build_profile(profile_type=request.profile_type, peak_users=request.max_users,
-                                   total_seconds=request.duration_seconds),
+        load_profile=build_profile(
+            profile_type=request.profile_type, peak_users=request.max_users, total_seconds=request.duration_seconds
+        ),
         thresholds=[],
     )
     return PlanArtifact(load_model=_apply_deterministic_controls(model, request))

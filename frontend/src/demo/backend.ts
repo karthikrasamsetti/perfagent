@@ -12,6 +12,7 @@ const project = {
   project_id: demoProjectId, name: 'Commerce Demo', framework_name: 'commerce',
   description: 'Example workloads and releases for a storefront checkout.',
   target_url: target, environment: 'staging', branch: 'main', ci: [],
+  last_run: { verdict: 'pass', at: '2026-11-24T09:30:00Z' },
 }
 const script = {
   script_id: 'checkout-script', tool: 'k6', filename: 'checkout.js', source: 'generated',
@@ -49,6 +50,37 @@ function escapeHtml(value: string) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 }
 
+/** The evidence a real report carries: the question, requirements and per-stage capacity, so the
+    demo shows the same answer-first report and measurement trace as the product. */
+function demoEvidence(p95: number, stopped: boolean) {
+  const step = (index: number, load: number, ratio: number) => ({
+    index, kind: 'hold', start_load: load, target_load: load, unit: 'req/s', planned_load: load + ' req/s',
+    covered: !stopped || index < 3, rps: !stopped || index < 3 ? load - 0.1 : null,
+    p95_ms: !stopped || index < 3 ? Math.round(p95 * ratio) : null, error_rate: 0, active_vus: index * 2,
+    within_rules: !stopped || index < 3 ? true : null, breaches: [],
+  })
+  const met = (text: string, description: string, measured: string) =>
+    ({ text, result: stopped ? 'Insufficient evidence' : 'Met', evidence: [{ description, measured, result: stopped ? 'Insufficient evidence' : 'Met' }] })
+  return {
+    question: { label: 'Planned peak', question: 'Will we handle a planned peak or seasonal event?' },
+    capacity: {
+      intent: 'peak', note: 'Stage values are sampled from the run timeline.', rules: [{ metric: 'p95_ms', op: '<=', limit: 300, label: 'p95 <= 300 ms' }],
+      answer: stopped ? 'The run stopped before the 15 req/s peak stage, so the peak was not tested.'
+        : `At the target load of 15 req/s (stage 3) p95 was ${p95} ms and stayed within your requirements.`,
+      stages: [step(1, 5, .72), step(2, 10, .85), step(3, 15, 1)],
+    },
+    next_experiment: stopped
+      ? { kind: 'repeat', title: 'Run the same test to completion', why: 'The run did not finish, so the result is partial.', unit: null, loads: [] }
+      : { kind: 'find_headroom', title: 'Find the headroom above 15 req/s', unit: 'req/s', loads: [23, 30],
+          why: 'Every stage up to 15 req/s met your requirements. Stepping to 1.5x and 2x shows how much room is left before they break.' },
+    success_criteria: [
+      met('Checkout p95 under 300 ms', 'Pass rule · p95 <= 300 ms', p95 + ' ms'),
+      met('No checkout errors', 'Pass rule · error rate < 1%', '0.00%'),
+      met('Sustains 15 req/s at peak', 'Traffic · 15 req/s target', '14.9 req/s'),
+    ],
+  }
+}
+
 function makeReport(id: string, planId: string, scriptId: string, model: Model, label: string, p95: number, stopped = false) {
   const profile = model.load_profile
   return {
@@ -64,6 +96,7 @@ function makeReport(id: string, planId: string, scriptId: string, model: Model, 
     narrative: { headline: 'Simulated checkout workload', summary: 'The demo run completed at 15 requests per second.',
       observations: ['The fixture recorded no request failures.'], recommendations: [] },
     logs: ['Demo metrics generated in this browser.'],
+    evidence: demoEvidence(p95, stopped) as ReturnType<typeof demoEvidence> & { stakeholder_summary?: unknown },
   }
 }
 
@@ -249,7 +282,16 @@ export function createDemoBackend(origin = location.origin, now = Date.now) {
           logs: ['Simulating a checkout workload.'],
         })
       }
-      if (report && (action === 'report' || action === 'saved-report')) return json({ ...report, release_readiness: readiness(report) })
+      if (report && (action === 'report' || action === 'saved-report')) {
+        const decision = readiness(report)
+        const blocked = decision.status === 'blocked'
+        const headline = report.status !== 'finished' ? 'Run stopped · partial results'
+          : blocked ? 'Release blocked' : decision.status === 'ready' ? 'Release ready' : 'All 3 requirements met'
+        const reasons = blocked ? [decision.reason, `p95 ${report.snapshot.latency.p95_ms} ms against a ${demoRelease.baselineP95} ms baseline.`] : []
+        const tone = report.status !== 'finished' ? 'na' : blocked ? 'fail' : 'pass'
+        return json({ ...report, release_readiness: decision,
+          evidence: { ...report.evidence, stakeholder_summary: { headline, tone, reasons } } })
+      }
       if (report && action === 'report/download') {
         const decision = readiness(report)
         return new Response('<!doctype html><meta charset="utf-8"><title>PerfAgent demo report</title>' +

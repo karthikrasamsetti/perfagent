@@ -11,13 +11,13 @@
 | Persistence | SQLAlchemy 2, Alembic, SQLite for local use, and PostgreSQL through psycopg. LangGraph uses a SQLite or PostgreSQL checkpoint backend for conversation state. |
 | Planning and reporting | OpenAI or Anthropic through the server-side provider adapter, Instructor for structured responses, and LangGraph for conversation state and routing. |
 | Execution | k6 for the integrated verification and live-run workflow. Python and Jinja2 render scripts. The project also has generators for Locust, JMeter, and Gatling. |
-| Observability and QA | structlog, Prometheus metrics, pytest, Vitest, and a headless Chromium smoke harness with fixture APIs. |
+| Observability and QA | structlog, Prometheus metrics, pytest, Vitest, and a headless Chrome or Edge browser-check harness with fixture APIs. |
 
 ## AI roles
 
 | Role | What it helps with | Implementation |
 |---|---|---|
-| Conversation assistant | Collects missing details and prepares a draft from a conversation. | [LangGraph conversation workflow](../../src/perfagent/chat/graph.py) |
+| Conversation assistant (Beta) | Collects missing details and prepares a draft from a conversation. | [LangGraph conversation workflow](../../src/perfagent/chat/graph.py) |
 | Test planner | Suggests journeys, traffic weights, and checks. Application code restores explicit inputs and applies the selected workload rules. | [Planner](../../src/perfagent/planner/planner.py) |
 | Request data and check suggestions | Suggests value sources for a body or response assertions from a supplied sample, for the user to review. | [Dynamic data suggestions](../../src/perfagent/dynamize.py), [check suggestions](../../src/perfagent/check_suggest.py) |
 | Report narrator | Explains computed results and can fall back to a rule-based summary when a provider is unavailable. | [Report narrator](../../src/perfagent/analyzer/narrator.py) |
@@ -75,7 +75,7 @@ prompt) let you confirm nothing sensitive reaches the AI before testing real end
 
 ### Scoring the planner
 
-A plan-quality evaluation set scores prompt and planner changes: 10 domain-diverse requests in `src/perfagent/evaluation/cases/`, each with expectations (captures resolved, checks on writes, think time, load matches the request, no blocking review findings, weights add up). The scorer is `evaluation/plan_set.py`, and `tests/test_plan_eval_set.py` holds the rules planner to a minimum score.
+A plan-quality evaluation set scores prompt and planner changes using 11 domain-diverse requests in `src/perfagent/evaluation/cases/`. Expectations cover captures, checks on writes, pacing, load, approval findings, and journey weights. The checkout case checks that explicit HTTP response assertions and a zero-error budget survive planning. The scorer is `evaluation/plan_set.py`, and `tests/test_plan_eval_set.py` holds the rules planner to a minimum score.
 
 ```bash
 .venv/bin/python -m perfagent.evaluation.run                  # rules-only drafting, no AI
@@ -85,6 +85,26 @@ A plan-quality evaluation set scores prompt and planner changes: 10 domain-diver
 
 The command prints a score per case, which expectations were not met, a pass count per expectation and an overall score (the mean of the case scores). Run it before and after a prompt or planner change and compare. `--planner ai` goes through the guarded, redacting provider and exits with a clear message when no provider is configured; a case the planner fails on scores 0. To add a case, drop a JSON file with `id`, `domain`, `description`, `request` (a `PlanRequest`) and `expect` into `src/perfagent/evaluation/cases/`; the expectation names are listed at the top of `plan_set.py`.
 
+### Scoring Describe
+
+A second set measures Describe itself: from the tester's notes and an API description, did it choose the right requests, in the right order, with ids passed between steps, and did it leave out what must never be sent? Thirteen cases in `src/perfagent/evaluation/describe_cases/` cover a shop (including notes that say what users do *not* do, and vague notes that should get a question instead of a guess), banking, travel, education, healthcare, a SaaS project tool, food delivery and IoT. The scorer is `evaluation/describe_set.py`; `tests/test_describe_accuracy.py` holds the word match (no AI) to at least 95% and every case to zero forbidden requests.
+
+```bash
+.venv/bin/python -m perfagent.evaluation.run --set describe                # word match, no AI
+.venv/bin/python -m perfagent.evaluation.run --set describe --planner ai   # the AI chooser configured in .env
+```
+
+Checks per case: `found:<request>` (recall), `no_extra` (nothing outside the expected and optional requests), `order`, `never`, `value:<field>` (a body field wired from an earlier reply) and `asks` (vague notes). A case is either `"api": "practice-shop"` or an inline `endpoints` list; the format is at the top of `describe_set.py`. The word match scores 98% (100% of expected requests found); the one miss is IoT, where it also registers a device.
+
+### Scoring report narratives
+
+Every live report already replaces an AI narrative that quotes a figure, an HTTP status or a verdict the run does not have, or states a cause as proven (`analyzer/narrator.py`). A third set measures how often that has to happen: eight fixed runs in `src/perfagent/evaluation/report_cases/` (passes, a p95 failure, HTTP 503 errors, no pass rules, an imported CI summary, a rule k6 could not judge). Each narrative is checked for `grounded`, `verdict` (the headline states the computed outcome), `failed_rule` (a failed run names the rule it missed) and `p95` (the measured p95 is quoted). With `--planner ai` the model's narrative is scored as written, before the fallback.
+
+```bash
+.venv/bin/python -m perfagent.evaluation.run --set report                # the template, no AI
+.venv/bin/python -m perfagent.evaluation.run --set report --planner ai   # the AI provider configured in .env
+```
+
 ## Architecture
 
 The React workspace calls the FastAPI JSON API. `LoadModel` is the shared test specification.
@@ -92,23 +112,12 @@ Approval saves or reuses a script version with frozen execution inputs. The runn
 streams k6 events into the aggregator. The analysis layer computes threshold outcomes
 and baseline changes, then saves the report for the dashboard and standalone HTML export.
 
-```mermaid
-flowchart LR
-    UI["React workspace"] --> API["FastAPI JSON API"]
-    API --> PLAN["Planning and imports"]
-    PLAN --> MODEL["LoadModel"]
-    MODEL --> APPROVE["Review and approve"]
-    APPROVE --> GEN["Script renderer and frozen inputs"]
-    GEN --> VERIFY["Verification"]
-    GEN --> RUN["k6 runner"]
-    RUN --> METRICS["Metrics aggregation and verdict"]
-    METRICS --> REPORT["Saved report and HTML export"]
-    API <--> DB[("SQLite or PostgreSQL")]
-    REPORT --> DB
-    DB --> DASH["Dashboard and history"]
-    PLAN -.-> LLM["Guarded AI provider"]
-    REPORT -.-> LLM
-```
+Diagrams of the system, one test end to end, the data flow, the Verify checklist, Git push access and organization isolation are on one page: [PerfAgent in diagrams](../diagrams/README.md).
+
+### Sample project
+
+`POST /api/sample-project` adds the sample once per organization: it freezes the sample plan's script, writes that workload version into four recorded reports (`sample_project/runs/`), gives every row a new id and marks the runs `execution.sample`. Sample runs are not counted in usage. Re-record the fixtures with `scripts/record_sample_runs.py` (temporary database only).
+
 
 The UI also supports importing existing k6 scripts and recovering saved reports after a server restart.
 Local and managed access have different deployment requirements. In managed mode the landing page, sample demo, sign-in entry, and invitation guidance at `/`, `/demo`, `/sign-in`, and `/sign-up` can be served publicly with their static bundles. The access gateway must allow those read routes and intercept `/workspace` and other protected routes. Configure the gateway to require MFA and assert the stable subject of an invited member. The sign-in entry directs visitors to the workspace so the gateway can start its login flow. Organization account creation, invitation delivery, and sign-out are handled by the gateway or identity provider.
@@ -188,7 +197,14 @@ and API activation.
 | `db/connection.py` · `db/migrate.py` · `db/migrations/` | Database URL handling (SQLite / Postgres), write-time safety, and Alembic migrations applied on start-up. |
 | `db/models.py` | SQLAlchemy models: plans, scripts, data files, run results (+ saved reports & logs), audit, SLA profiles, traces, integration settings, chat sessions. |
 | `api/app.py` + `api/*_routes.py` | FastAPI app: REST API + serves the UI; export / git-import / integration / jenkins / chat routes. |
-| `web/index.html` | The guided wizard UI (conversation + quick + manual modes, report dashboard, git/Jenkins panels, single file). |
+| `frontend/` → `web/spa/` | The React workspace (TypeScript, Vite). `npm --prefix frontend run build` writes the production build to `web/spa/`, which FastAPI serves. |
+| `web/index.html` | Legacy single-file UI, served only at `/legacy` as a fallback. |
+| `tenancy.py` · `api/access.py` · `api/project_access.py` | Current organization per request, local or managed access, project grants and the managed allowlist. |
+| `api/organizations.py` · `api/org_limits.py` | Members, invitations (one waiting invitation per address), usage and limits, organization deletion. |
+| `api/git_push_access.py` | Saved push access per project: encrypted token or this computer's Git sign-in, checked with a dry-run push. |
+| `sample_project/` · `api/sample_routes.py` | The sample project's recorded runs and the routes that add it and check the practice shop. |
+| `practice_api/` | The practice shop (sign-in, products, carts, orders) to test against safely on port 8010. |
+| `describe/` · `explorer.py` · `transactions.py` | Describe from notes, trying requests on your site, and finding the main transactions. |
 | `sample_target/app.py` | A mock website to test against safely. |
 
 **Tests** cover the schema, generators (incl. realistic + Postman syntax), planner & profiles

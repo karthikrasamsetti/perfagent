@@ -1,0 +1,20 @@
+{
+  "id": "shop-browse-only",
+  "domain": "Retail",
+  "api": "practice-shop",
+  "notes": "Visitors only browse the product catalogue during a campaign. Nobody buys anything.",
+  "expect": {
+    "requests": [
+      "GET /products"
+    ],
+    "never": [
+      "POST /practice/reset",
+      "POST /auth/signup",
+      "GET /health",
+      "GET /practice/stats",
+      "POST /orders/{order_id}/receipt",
+      "POST /orders",
+      "POST /carts"
+    ]
+  }
+}

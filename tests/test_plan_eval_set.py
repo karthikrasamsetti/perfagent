@@ -58,11 +58,19 @@ def test_rules_planner_meets_the_minimum_score():
         assert rows[name]["passed"] == rows[name]["total"], (name, rows[name])
 
 
-def test_rules_planner_gaps_are_visible():
-    """The rules planner invents nothing, so missing captures show up as not met."""
+def test_rules_planner_fills_captures_and_marks_its_guesses():
+    """With no response evidence the rules planner still finds where each value comes from,
+    but marks the guesses so Review asks the tester to confirm them."""
     result = run_set(rules_planner, [_case("banking-login-balance")])
-    failed = {c.name for c in result.cases[0].checks if not c.passed}
-    assert {"captures:token", "captures:account_id", "auth_header", "no_blocking_findings"} <= failed
+    assert all(c.passed for c in result.cases[0].checks), [c for c in result.cases[0].checks if not c.passed]
+    model = rules_planner(_case("banking-login-balance").request)
+    guessed = {e.var for st in model.scenarios[0].steps for e in st.extract if e.inferred}
+    assert guessed == {"token", "account_id"}
+
+
+def test_rules_planner_scores_every_case():
+    result = run_set(rules_planner)
+    assert [c.case.id for c in result.cases if c.error or any(not k.passed for k in c.checks)] == []
 
 
 def _good_banking_plan(request) -> LoadModel:
@@ -139,6 +147,17 @@ def test_scorer_catches_invented_requests_and_wrong_load():
     assert {"grounding", "think_time", "profile", "pass_rules"} <= failed
 
 
+def test_explicit_checkout_contract_is_preserved_and_weakening_it_fails_evaluation():
+    case = _case("checkout-explicit-response")
+    plan = rules_planner(case.request)
+    assert all(check.passed for check in score_plan(plan, case))
+    plan.scenarios[0].steps[0].assertions.pop()
+    plan.thresholds[1].value = 0.05
+    grounding = next(check for check in score_plan(plan, case) if check.name == "grounding")
+    assert not grounding.passed
+    assert "requested_assertions" in grounding.detail and "requested_thresholds" in grounding.detail
+
+
 class FakeProvider:
     """Returns a preset LoadModel, as the guarded provider would after validation."""
 
@@ -167,9 +186,13 @@ def test_provider_planner_is_scored_and_failures_do_not_crash():
 
 def test_unknown_expectation_is_rejected():
     with pytest.raises(ValueError, match="unknown expectations"):
-        EvalCase.from_dict({"id": "x", "request": {"target_base_url": "http://a.test",
-                                                  "endpoints": [{"path": "/"}]},
-                            "expect": {"made_up": True}})
+        EvalCase.from_dict(
+            {
+                "id": "x",
+                "request": {"target_base_url": "http://a.test", "endpoints": [{"path": "/"}]},
+                "expect": {"made_up": True},
+            }
+        )
 
 
 def test_cli_prints_a_table_and_writes_json(tmp_path, capsys):
@@ -185,7 +208,8 @@ def test_cli_prints_a_table_and_writes_json(tmp_path, capsys):
 
 
 def test_cli_min_score_and_unknown_case(capsys):
-    assert cli.main(["--case", "banking-login-balance", "--min-score", "0.99"]) == 1
+    assert cli.main(["--case", "banking-login-balance", "--min-score", "0.99"]) == 0  # rules now score it fully
+    assert cli.main(["--case", "banking-login-balance", "--min-score", "1.01"]) == 1
     assert cli.main(["--case", "nope"]) == 2
     assert "Unknown case id" in capsys.readouterr().err
 

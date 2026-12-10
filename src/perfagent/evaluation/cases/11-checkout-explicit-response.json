@@ -1,0 +1,34 @@
+{
+  "id": "checkout-explicit-response",
+  "domain": "E-commerce",
+  "description": "Protect approved checkout response checks and a zero-error budget at an explicit HTTP rate.",
+  "request": {
+    "target_base_url": "https://checkout.example.test",
+    "goal": "Hold 15 HTTP requests per second. Require HTTP 201 and order.id.",
+    "max_users": 20,
+    "duration_seconds": 60,
+    "target_request_rate": 15,
+    "endpoints": [
+      {
+        "method": "POST",
+        "path": "/checkout",
+        "example_body": {"quantity": 1},
+        "assertions": [
+          {"kind": "status", "value": "201"},
+          {"kind": "json_path", "path": "order.id", "op": "exists"}
+        ]
+      }
+    ],
+    "thresholds": [
+      {"metric": "p95_ms", "op": "<=", "value": 500},
+      {"metric": "error_rate", "op": "<=", "value": 0}
+    ]
+  },
+  "expect": {
+    "grounding": true,
+    "no_blocking_findings": true,
+    "profile": true,
+    "checks_on_writes": true,
+    "max_scenarios": 1
+  }
+}

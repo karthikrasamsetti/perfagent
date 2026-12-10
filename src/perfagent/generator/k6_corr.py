@@ -12,9 +12,12 @@ import re
 from perfagent.generator.generators import generator_js, is_generator
 
 _POSTMAN = re.compile(r"\{\{\s*([A-Za-z_$][A-Za-z0-9_$]*(?:\([^}]*\))?)\s*\}\}")
+
+
 def _normalize_postman(text):
     """Convert Postman {{var}} / {{$randomX}} to our ${var} / ${randomX} syntax."""
     return _POSTMAN.sub(lambda m: "${" + m.group(1).lstrip("$") + "}", text)
+
 
 _PLACEHOLDER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*(?:\([^}]*\))?)\}")
 
@@ -26,6 +29,9 @@ def captured_vars(model) -> set[str]:
         for st in sc.steps:
             for ex in getattr(st, "extract", []) or []:
                 out.add(ex.var)
+    auth = getattr(model, "auth", None)
+    if auth is not None:
+        out.add(auth.var)  # the sign-in helper keeps its token in vars.<var>
     return out
 
 
@@ -35,10 +41,10 @@ def uses_correlation(model) -> bool:
 
 def _ref(name: str, cap: set[str], has_data: bool = True) -> str:
     """How a ${name} reference renders:
-       - a generator (uuid, randomInt(...), ...) -> its JS expression
-       - a captured correlation variable        -> vars.name
-       - a data-file column (when a data file exists) -> row.name
-       - otherwise (unknown ${name}, no data file) -> '' (safe; avoids a crash)
+    - a generator (uuid, randomInt(...), ...) -> its JS expression
+    - a captured correlation variable        -> vars.name
+    - a data-file column (when a data file exists) -> row.name
+    - otherwise (unknown ${name}, no data file) -> '' (safe; avoids a crash)
     """
     gen = generator_js(name) if is_generator(name) else None
     if gen is not None:
@@ -58,7 +64,7 @@ def _template_text(text: str, cap: set[str], has_data: bool) -> str:
     parts = []
     end = 0
     for match in _PLACEHOLDER.finditer(text):
-        parts.append(_escape_template_segment(text[end:match.start()]))
+        parts.append(_escape_template_segment(text[end : match.start()]))
         parts.append("${" + _ref(match.group(1), cap, has_data) + "}")
         end = match.end()
     parts.append(_escape_template_segment(text[end:]))
@@ -66,7 +72,7 @@ def _template_text(text: str, cap: set[str], has_data: bool) -> str:
 
 
 def _escape_template_segment(text: str) -> str:
-    return json.dumps(text)[1:-1].replace('\"', '"').replace("`", "\\`").replace("${", "\\${")
+    return json.dumps(text)[1:-1].replace('"', '"').replace("`", "\\`").replace("${", "\\${")
 
 
 def path_expr(path: str, cap: set[str], has_data: bool = True) -> str:
@@ -75,6 +81,7 @@ def path_expr(path: str, cap: set[str], has_data: bool = True) -> str:
 
 def body_expr(body: dict | None, cap: set[str], has_data: bool = True) -> str:
     """Render request values, interpolating strings without treating them as code."""
+
     def render(value) -> str:
         if isinstance(value, dict):
             return "{" + ", ".join(f"{json.dumps(key)}: {render(item)}" for key, item in value.items()) + "}"
@@ -139,12 +146,24 @@ def extract_code(step, indent: str = "      ") -> str:
                 f"catch (e) {{ vars.{ex.var} = ''; }}"
             )
             continue
+        elif getattr(ex, "pick", "value") == "random":
+            # A random item from a JSON list (path empty = the body itself is the list),
+            # or one field of that item.
+            getter = f"res.json({json.dumps(_json_path_to_k6(ex.path))})" if ex.path else "res.json()"
+            field = [part for part in _json_path_to_k6(ex.item_field).split(".") if part]
+            lines.append(
+                f"{indent}try {{ const _list_{ex.var} = {getter}; "
+                f"const _item_{ex.var} = Array.isArray(_list_{ex.var}) && _list_{ex.var}.length "
+                f"? _list_{ex.var}[Math.floor(Math.random() * _list_{ex.var}.length)] : undefined; "
+                f"const _value_{ex.var} = {json.dumps(field)}.reduce((node, key) => "
+                f"node === undefined || node === null ? undefined : node[key], _item_{ex.var}); "
+                f"vars.{ex.var} = _value_{ex.var} === undefined || _value_{ex.var} === null ? '' : _value_{ex.var}; }} "
+                f"catch (e) {{ vars.{ex.var} = ''; }}"
+            )
+            continue
         else:  # json (with array-index support)
             expr = f"res.json({json.dumps(_json_path_to_k6(ex.path))})"
-        lines.append(
-            f"{indent}try {{ vars.{ex.var} = {expr}; }} "
-            f"catch (e) {{ vars.{ex.var} = ''; }}"
-        )
+        lines.append(f"{indent}try {{ vars.{ex.var} = {expr}; }} catch (e) {{ vars.{ex.var} = ''; }}")
     return "\n".join(lines)
 
 
@@ -153,17 +172,49 @@ def headers_dynamic(headers: dict) -> bool:
     return any(isinstance(v, str) and _PLACEHOLDER.search(v) for v in headers.values())
 
 
+RESPONSE_SHAPE_HELPER = """const perfagentResponseShapes = new Map();
+function perfagentCheckResponseShape(response, schema) {
+  try {
+    if (!perfagentResponseShapes.has(schema)) perfagentResponseShapes.set(schema, JSON.parse(schema));
+    return perfagentMatchesShape(response.json(), perfagentResponseShapes.get(schema));
+  } catch (e) {
+    return false;
+  }
+}
+function perfagentMatchesShape(value, shape) {
+  if (value === null) return shape.nullable === true || shape.type === 'null';
+  if (shape.type === 'object') {
+    if (typeof value !== 'object' || Array.isArray(value)) return false;
+    const owns = key => Object.prototype.hasOwnProperty.call(value, key);
+    return (shape.required || []).every(owns) && Object.entries(shape.properties || {}).every(
+      ([key, rule]) => !owns(key) || perfagentMatchesShape(value[key], rule));
+  }
+  if (shape.type === 'array') {
+    return Array.isArray(value) && value.every(item => perfagentMatchesShape(item, shape.items));
+  }
+  if (shape.type === 'integer') return Number.isInteger(value);
+  if (shape.type === 'number') return Number.isFinite(value);
+  return typeof value === shape.type;
+}"""
+
+
 def assertion_checks(step) -> str:
     """Emit k6 check() entries for a step's assertions. Returns the JS object body."""
     import json as _json
+
     parts = []
     for a in getattr(step, "assertions", []) or []:
-        kind = a.kind; op = a.op; val = a.value; path = a.path
+        kind = a.kind
+        op = a.op
+        val = a.value
+        path = a.path
         if kind == "status":
             # numeric status comparison
             cmp = {"eq": "===", "ne": "!==", "gt": ">", "lt": "<"}.get(op, "===")
             label = a.label
-            parts.append(f"{_json.dumps(label)}: (r) => r.status {cmp} {int(val) if str(val).lstrip('-').isdigit() else 0}")
+            parts.append(
+                f"{_json.dumps(label)}: (r) => r.status {cmp} {int(val) if str(val).lstrip('-').isdigit() else 0}"
+            )
         elif kind == "json_path":
             getter = f"r.json({_json.dumps(_json_path_to_k6(path))})"
             label = a.label
@@ -176,14 +227,19 @@ def assertion_checks(step) -> str:
             elif op in ("eq", "ne"):
                 cmp = "===" if op == "eq" else "!=="
                 comparison = f"String(field) {cmp} {_json.dumps(val)}"
-            parts.append(f"{_json.dumps(label)}: (r) => {{ try {{ const field = {getter}; "
-                         f"return field !== undefined && {comparison}; }} catch(e) {{ return false; }} }}")
+            parts.append(
+                f"{_json.dumps(label)}: (r) => {{ try {{ const field = {getter}; "
+                f"return field !== undefined && {comparison}; }} catch(e) {{ return false; }} }}"
+            )
         elif kind == "body_contains":
             label = a.label
             parts.append(f"{_json.dumps(label)}: (r) => r.body && r.body.includes({_json.dumps(val)})")
         elif kind == "not_contains":
             label = a.label
             parts.append(f"{_json.dumps(label)}: (r) => !(r.body && r.body.includes({_json.dumps(val)}))")
+        elif kind == "json_shape":
+            shape = _json.dumps(val)
+            parts.append(f"{_json.dumps(a.label)}: (r) => perfagentCheckResponseShape(r, {shape})")
         elif kind == "response_time":
             label = a.label
             parts.append(f"{_json.dumps(label)}: (r) => r.timings.duration < {_num(val)}")
@@ -192,6 +248,18 @@ def assertion_checks(step) -> str:
 
 def _num(v):
     try:
-        f = float(v); return int(f) if f.is_integer() else f
+        f = float(v)
+        return int(f) if f.is_integer() else f
     except (ValueError, TypeError):
         return 0
+
+
+def wait_condition_js(wait) -> str:
+    """The JS predicate `(r) => ...` for a wait-until condition (same rules as a check)."""
+    from types import SimpleNamespace
+
+    entry = assertion_checks(SimpleNamespace(assertions=[wait]))
+    prefix = json.dumps(wait.label) + ": "
+    if not entry.startswith(prefix):  # pragma: no cover - assertion_checks changed shape
+        raise ValueError("could not build the wait-until condition")
+    return entry[len(prefix) :]

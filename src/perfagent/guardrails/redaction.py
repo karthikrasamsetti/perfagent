@@ -22,9 +22,7 @@ from dataclasses import dataclass, field
 
 _EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b")
-_APIKEY = re.compile(
-    r"\b(?:sk-|pk-|rk-|api[_-]?key[_-]?|bearer\s+)[A-Za-z0-9_\-]{16,}\b", re.IGNORECASE
-)
+_APIKEY = re.compile(r"\b(?:sk-|pk-|rk-|api[_-]?key[_-]?|bearer\s+)[A-Za-z0-9_\-]{16,}\b", re.IGNORECASE)
 _CARD = re.compile(r"\b(?:\d[ -]?){13,19}\b")
 _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 
@@ -35,9 +33,7 @@ _PLACEHOLDER = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
 _URL = re.compile(r"\bhttps?://([A-Za-z0-9.\-:]+)(/[^\s\"'<>]*)?", re.IGNORECASE)
 
 # Internal hostnames / private IPs that may appear OUTSIDE a URL (bare).
-_INTERNAL_HOST = re.compile(
-    r"\b(?:[a-z0-9-]+\.)+(?:internal|local|corp|intra|svc)\b", re.IGNORECASE
-)
+_INTERNAL_HOST = re.compile(r"\b(?:[a-z0-9-]+\.)+(?:internal|local|corp|intra|svc)\b", re.IGNORECASE)
 _PRIVATE_IP = re.compile(
     r"\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}"
     r"|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b"
@@ -79,9 +75,21 @@ _DETECTORS: list[tuple[str, re.Pattern, str]] = [
 
 # Field names whose *values* are always secret regardless of content.
 _SECRET_KEYS = {
-    "password", "passwd", "pwd", "secret", "token", "access_token",
-    "refresh_token", "api_key", "apikey", "authorization", "auth",
-    "client_secret", "private_key", "session", "cookie",
+    "password",
+    "passwd",
+    "pwd",
+    "secret",
+    "token",
+    "access_token",
+    "refresh_token",
+    "api_key",
+    "apikey",
+    "authorization",
+    "auth",
+    "client_secret",
+    "private_key",
+    "session",
+    "cookie",
 }
 
 
@@ -106,8 +114,7 @@ def _luhn_ok(digits: str) -> bool:
     return total % 10 == 0
 
 
-def redact_text(text: str, counts: dict[str, int] | None = None,
-                mapping: dict[str, str] | None = None) -> str:
+def redact_text(text: str, counts: dict[str, int] | None = None, mapping: dict[str, str] | None = None) -> str:
     """Redact a single string. Mutates the shared counts/mapping if provided.
 
     ${field} template placeholders are NOT secrets — they are references filled from
@@ -165,7 +172,7 @@ def redact_text(text: str, counts: dict[str, int] | None = None,
     def _inline_repl(m: re.Match) -> str:
         full = m.group(0)
         value = m.group(3)
-        if "\x00PH" in value:            # value is a shielded placeholder — not a secret
+        if "\x00PH" in value:  # value is a shielded placeholder — not a secret
             return full
         counts["INLINE_SECRET"] = counts.get("INLINE_SECRET", 0) + 1
         prefix = full[: full.rfind(value)]
@@ -184,10 +191,11 @@ def redact_text(text: str, counts: dict[str, int] | None = None,
                 return f"<{name}_REDACTED>"
             if val in id_index:
                 return id_index[val]
-            placeholder = f"<{name}_{len([k for k in mapping if k.startswith('<'+name)])+1}>"
+            placeholder = f"<{name}_{len([k for k in mapping if k.startswith('<' + name)]) + 1}>"
             mapping[placeholder] = val
             id_index[val] = placeholder
             return placeholder
+
         return repl
 
     for name, pattern, mode in _DETECTORS:

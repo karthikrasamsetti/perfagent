@@ -34,8 +34,9 @@ class Sample(EvidenceModel):
 
     @model_validator(mode="after")
     def valid_totals(self):
-        if self.requests is not None and any(value is not None and value > self.requests
-                                             for value in (self.failed, self.throttled)):
+        if self.requests is not None and any(
+            value is not None and value > self.requests for value in (self.failed, self.throttled)
+        ):
             raise ValueError("Unexpected CI sample counts.")
         return self
 
@@ -47,13 +48,19 @@ class Endpoint(EvidenceModel):
     checks_failed: Count | None
     p95_ms: Number
     avg_ms: Number
-    status_codes: dict[Annotated[str, Field(pattern=r"^(0|[1-5][0-9]{2})$")], Count] = Field(default_factory=dict, max_length=501)
-    failure_example_ms: dict[Annotated[str, Field(pattern=r"^(0|[45][0-9]{2})$")], Number] = Field(default_factory=dict, max_length=8)
+    status_codes: dict[Annotated[str, Field(pattern=r"^(0|[1-5][0-9]{2})$")], Count] = Field(
+        default_factory=dict, max_length=501
+    )
+    failure_example_ms: dict[Annotated[str, Field(pattern=r"^(0|[45][0-9]{2})$")], Number] = Field(
+        default_factory=dict, max_length=8
+    )
     retained: Annotated[int, Field(ge=1, le=2048)]
 
     @model_validator(mode="after")
     def valid_counts(self):
-        if sum(self.status_codes.values()) > self.requests or any(not self.status_codes.get(code) for code in self.failure_example_ms):
+        if sum(self.status_codes.values()) > self.requests or any(
+            not self.status_codes.get(code) for code in self.failure_example_ms
+        ):
             raise ValueError("Unexpected CI status evidence.")
         if self.failed > self.requests or self.retained > self.requests:
             raise ValueError("Unexpected CI endpoint counts.")
@@ -104,6 +111,6 @@ class CiEvidence(EvidenceModel):
 
     @model_validator(mode="after")
     def valid_order(self):
-        if any(a.t > b.t for a, b in zip(self.samples, self.samples[1:])):
+        if any(a.t > b.t for a, b in zip(self.samples, self.samples[1:], strict=False)):
             raise ValueError("Unexpected CI timeline order.")
         return self

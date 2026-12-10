@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { ApiError, requestJson } from '../api/client'
+import { publishWorkspaceUpdate } from '../workspace/updates'
 import { ExternalTelemetry } from '../components/ExternalTelemetry'
 import { resolveRoute } from '../routing/routes'
 import {
@@ -33,11 +34,15 @@ function RunDetail({ endpoint }: { endpoint: string }) {
     const controller = new AbortController()
     let timer: number
     let delay = 4000
+    let previous = ''
     async function refresh() {
       try {
         const next = await requestJson<ExternalRun>(endpoint, { signal: controller.signal })
         if (controller.signal.aborted) return
         setRun(next); setError(''); delay = 4000
+        const state = next.status + ':' + (next.report_id || '')
+        if (state !== previous) publishWorkspaceUpdate({ kind: 'runs', projectId: next.project_id })
+        previous = state
         if (isSettled(next)) return
       } catch (cause) {
         if (controller.signal.aborted) return
@@ -70,8 +75,7 @@ function RunDetail({ endpoint }: { endpoint: string }) {
     ['Runs on', [run.provider, config.runner].filter(Boolean).join(' · ')],
     ['Traffic to', [config.target, config.environment].filter(Boolean).join(' · ')],
     ['Script', [config.test, config.ref, config.reviewed_commit?.slice(0, 12)].filter(Boolean).join(' · ')],
-    ['Requested', new Date(run.created_at).toLocaleString() +
-      (Date.now() - new Date(run.created_at).getTime() < 86400000 ? ' · ' + relativeTime(run.created_at) : '')],
+    ['Requested', new Date(run.created_at).toLocaleString() + withinADay(run.created_at)],
   ]
   return <div className="viewwrap run-page">
     {error && <p className="note err" role="alert">{error}</p>}
@@ -102,10 +106,12 @@ function RunDetail({ endpoint }: { endpoint: string }) {
         <div><dt>CI outcome</dt><dd>{run.conclusion ? conclusionLabels[run.conclusion] || run.conclusion : 'Pending'}</dd></div>
         <div><dt>Report</dt><dd>{run.report_id ? 'Ready' : run.status === 'import_failed' ? 'Not received' : stage === 'collecting' ? 'Collecting' : 'Pending'}</dd></div>
       </dl>
+      {/* With no runner telemetry there is only one sentence to say: keep it here, not in its own card. */}
+      {!run.latest_telemetry && <ExternalTelemetry sample={run.latest_telemetry} live={false} />}
     </section>
-    <section className="card" aria-label="Runner measurements">
+    {run.latest_telemetry && <section className="card" aria-label="Runner measurements">
       <ExternalTelemetry sample={run.latest_telemetry} live={!isSettled(run) && run.status !== 'completed'} />
-    </section>
+    </section>}
   </div>
 }
 
@@ -113,4 +119,9 @@ export function ExternalRunPage() {
   const route = resolveRoute(useLocation().pathname)
   return <section className="view" id="view-external-run">{route.kind === 'external-run' &&
     <RunDetail key={route.runId} endpoint={`/api/projects/${route.projectId}/external-runs/${route.runId}`} />}</section>
+}
+
+/** " · 5 minutes ago" for a time within the last day, otherwise nothing. */
+function withinADay(iso: string) {
+  return Date.now() - new Date(iso).getTime() < 86400000 ? ' · ' + relativeTime(iso) : ''
 }

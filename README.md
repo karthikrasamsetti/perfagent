@@ -15,11 +15,25 @@
 
 | Step | What you do | What PerfAgent does |
 | --- | --- | --- |
-| 1 · Describe | Pick a purpose, add requests or an import, write what must be true | Proposes a workload and links each requirement to something measurable |
-| 2 · Review plan | Edit journeys, data, checks and pass rules, then approve | Flags gaps, such as values with no source or requirements it cannot measure |
-| 3 · Verify | Validate the script and send a few requests | Confirms every request works before any real load |
+| 1 · Describe | Paste a URL, cURL or plain notes, or drop an OpenAPI, Postman, HAR or JMeter file, and say what must be true | Finds the requests, tries them on your site with a test account, proposes a workload and links each requirement to something measurable |
+| 2 · Review plan | Read the plan as one sentence, fix what it flags, ask for changes in plain words, then approve | Flags gaps, such as values with no source, requirements it cannot measure, or a test too short to hold its rate |
+| 3 · Verify | Click **Check everything** | One checklist: load engine, target, test data, script syntax and one request per journey, with no load sent. *Ready to load* only when all pass |
 | 4 · Run | Start the approved load | Streams live throughput, latency, errors and logs |
 | 5 · Report | Read the answer, set a baseline, share HTML | Judges every requirement and compares the run with your baseline |
+
+```mermaid
+flowchart LR
+  D[Describe] --> R[Review plan] --> V[Verify] --> Run[Run] --> Rep[Report]
+  AI([Guarded AI drafts and explains]) -.-> D
+  AI -.-> Rep
+  CODE([Code decides pass or fail]) --> Rep
+```
+
+| Review: the plan as one sentence | Verify: one readiness checklist |
+| --- | --- |
+| [![Review summary with Before you approve and Ask PerfAgent to change it](docs/screenshots/review-summary-first.png)](docs/screenshots/review-summary-first.png) | [![Six checks, Check everything, Ready to load](docs/screenshots/verify-checklist.png)](docs/screenshots/verify-checklist.png) |
+
+More screens in the [screenshot gallery](docs/guides/screenshots.md). How the parts fit together: [PerfAgent in diagrams](docs/diagrams/README.md). The short version of everything: [PerfAgent at a glance](docs/overview.md).
 
 ## What you can test
 
@@ -57,11 +71,13 @@ Add your AI provider key to `.env` if you have one. Every other setting has a wo
 **3. Start PerfAgent and the sample target** in two terminals, both from the repository root:
 
 ```bash
-uv run uvicorn perfagent.api.app:app --reload --host 127.0.0.1 --port 8080   # PerfAgent
+uv run uvicorn perfagent.api.app:app --reload --reload-dir src --host 127.0.0.1 --port 8080   # PerfAgent
 uv run python -m perfagent.sample_target.app                                 # safe local target on port 8000
 ```
 
-**4. Open <http://127.0.0.1:8080/workspace>**, create a project, and follow the [hands-on testing guide](docs/getting-started/testing-guide.md) for your first test.
+For a realistic target with sign-in, validated nested orders and IDs that carry between requests, run the [practice shop API](docs/guides/practice-api.md) instead: `uv run python -m perfagent.practice_api` (port 8010).
+
+**4. Open <http://127.0.0.1:8080/workspace>**. To see a finished test first, click **Add the sample project** (on Home or Projects): it adds a checkout test on the practice shop with recorded runs, a report, a trend and a release decision, and sends no traffic. Then create your own project and follow the [hands-on testing guide](docs/getting-started/testing-guide.md).
 
 Prefer pip? See [Local setup](docs/getting-started/local-setup.md#setup).
 
@@ -96,24 +112,25 @@ The [documentation index](docs/README.md) lists every guide. The main ones:
 | Learn by doing | [Hands-on testing guide](docs/getting-started/testing-guide.md) |
 | Plan and read tests | [Workflow](docs/guides/workflow.md) · [UI field guide](docs/guides/ui-field-guide.md) · [Peak-season example](docs/guides/peak-season-example.md) |
 | Connect Git, CI and monitoring | [Git, CI and runners](docs/guides/integrations.md) · [Monitoring](docs/guides/observability.md) |
-| Understand the system | [Architecture](docs/reference/architecture.md) · [Operations and API](docs/reference/operations.md) · [Repository map](docs/reference/repository-map.md) |
-| See where the project stands | [Feature tracker](docs/status/feature-tracker.md) · [Roadmap](docs/status/roadmap.md) · [Team briefing](docs/briefing/PerfAgent-Briefing.html) |
+| Understand the system | [At a glance](docs/overview.md) · [Diagrams](docs/diagrams/README.md) · [Architecture](docs/reference/architecture.md) · [Operations and API](docs/reference/operations.md) · [Repository map](docs/reference/repository-map.md) |
+| See where the project stands | [Feature tracker](docs/status/feature-tracker.md) · [Roadmap](docs/status/roadmap.md) · [Changelog](CHANGELOG.md) |
 
 ## Contributing
 
 Work on `develop` or a short-lived branch off it, such as `feat/<topic>`. Run the checks, then merge into `develop`. `master` only receives tested merges from `develop`.
 
 ```bash
-uv run pytest -q -m "not k6"     # quick backend run, about 45 s
-uv run pytest -q                 # full run with real k6, about 3 min
+uv run pytest -q -m "not k6"     # quick backend run
+uv run pytest -q                 # full run with real k6
 npm --prefix frontend test       # frontend unit tests
+npm --prefix frontend run lint   # frontend lint
 ```
 
-The full process, including frontend builds and browser checks, is in [Branches and releases](docs/development/branching.md).
+The full process, including frontend builds and browser checks, is in [Branches and releases](docs/development/branching.md). See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and the rules we keep, [SECURITY.md](SECURITY.md) for reporting a security problem, and [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ## Built with
 
-Python, FastAPI, Pydantic, SQLAlchemy and Alembic on the backend. React, TypeScript and Vite on the frontend. k6 runs the load. OpenAI or Anthropic models, behind a guardrail that redacts secrets, draft plans and explain results, and LangGraph manages conversations.
+Python, FastAPI, Pydantic, SQLAlchemy and Alembic on the backend. React, TypeScript and Vite on the frontend. k6 runs the load. OpenAI or Anthropic models, behind a guardrail that redacts secrets, draft plans and explain results, and LangGraph manages the Conversation mode (Beta).
 
 > [!WARNING]
 > Only load-test systems you own or have written permission to test. Start with small, short runs on any new target.

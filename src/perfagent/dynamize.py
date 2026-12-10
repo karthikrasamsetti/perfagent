@@ -21,12 +21,13 @@ from pydantic import BaseModel, Field
 class DynamizedBody(BaseModel):
     """The body with generator tokens assigned, plus a short note of what changed."""
 
-    body: dict = Field(..., description="The same JSON body with generator tokens in "
-                                        "fields that should vary per request.")
+    body: dict = Field(
+        ..., description="The same JSON body with generator tokens in fields that should vary per request."
+    )
     changed_fields: list[str] = Field(
         default_factory=list,
-        description="Dotted names of fields that were made dynamic, e.g. "
-                    "'DeliverTo.Email', 'Pieces[0].Reference'.")
+        description="Dotted names of fields that were made dynamic, e.g. 'DeliverTo.Email', 'Pieces[0].Reference'.",
+    )
     notes: str = Field(default="", description="One short line on what was assigned.")
 
 
@@ -75,9 +76,10 @@ line note."""
 def build_dynamize_user_prompt(body_json: str, columns: list[str] | None = None) -> str:
     cols = ""
     if columns:
-        cols = ("\n\nAvailable data-file columns (use ${name} for a field that should "
-                "take a real existing value from one of these):\n  "
-                + ", ".join(columns))
+        cols = (
+            "\n\nAvailable data-file columns (use ${name} for a field that should "
+            "take a real existing value from one of these):\n  " + ", ".join(columns)
+        )
     return (
         "Here is the request body. Add dynamic generator tokens to the fields that "
         "should vary per request, use a data-file column where a field should take a "

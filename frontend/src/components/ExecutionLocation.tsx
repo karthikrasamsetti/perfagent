@@ -5,7 +5,8 @@ import { Link, useNavigate } from 'react-router'
 import { Icon } from './Icon'
 import { createPortal } from 'react-dom'
 import { requestJson } from '../api/client'
-import { azureRunnerAvailable, githubRepository, runnerProject, preferredProjectRunner, setGithubRunnerAvailability, verifyScriptId, verifyExecutionPlanId } from '../workspace/controller'
+import { publishWorkspaceUpdate } from '../workspace/updates'
+import { azureRunnerAvailable, githubRepository, runnerProject, preferredProjectRunner, setGithubRunnerAvailability, verifyScriptId, verifyExecutionPlanId, checkCurrentApproval } from '../workspace/controller'
 
 type Configuration = Record<'repository' | 'workflow' | 'ref' | 'test' | 'environment' | 'target' | 'runner' | 'workload' | 'artifact', string>
 type CommittedWorkload = {
@@ -125,6 +126,7 @@ function RunOptions({ planId }: { planId: string }) {
         if (controller.signal.aborted) return
         setReport(result)
         setStatus('GitHub result imported.')
+        publishWorkspaceUpdate({kind:'runs',projectId:result.project_id})
       })
         .catch(error => {
           if (!controller.signal.aborted) {
@@ -155,9 +157,11 @@ function RunOptions({ planId }: { planId: string }) {
     setBusy(true)
     setStatus('Requesting GitHub Actions run…')
     try {
+      await checkCurrentApproval()
       const result = await requestJson<Job>(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ release: label, expected_commit: review.commit, script_id: review.script_id }),
       })
+      publishWorkspaceUpdate({kind:'runs',projectId:project?.project_id})
       if (result.tracking_id && project) {
         dialog.current?.close()
         void navigate(`/projects/${project.project_id}/external-runs/${result.tracking_id}`)
@@ -192,7 +196,6 @@ function RunOptions({ planId }: { planId: string }) {
             {azureAvailable && <option value="azure">Azure Pipelines</option>}
           </select>
         </div>}
-        {!githubAvailable && !azureAvailable && project && <Link className="btn ghost sm" to={'/projects/'+encodeURIComponent(project.project_id)+'/integrations?setup=github'} onClick={() => dialog.current?.close()}>Connect an external runner</Link>}
         {destination === 'azure' && project ? <AzureRun projectId={project.project_id} planId={planId} /> : destination === 'local' ? (
           <>
             <p className="hint">Uses the workload and release shown on Verify. k6 runs on the machine hosting PerfAgent.</p>
@@ -239,10 +242,11 @@ function RunOptions({ planId }: { planId: string }) {
         )}
         <div className="btnrow">
           {destination === 'local'
-            ? <button type="button" className="btn" onClick={startLocal}>Start locally</button>
+            ? <button type="button" className="btn" autoFocus onClick={startLocal}>Start locally</button>
             : destination !== 'azure' && <button type="button" className="btn" disabled={busy || !!job || !configuration || !review?.ready || editWorkflow} onClick={() => void launch()}>Start on GitHub Actions</button>}
           <button type="button" className="btn ghost" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button>
         </div>
+        {!githubAvailable && !azureAvailable && project && <p className="hint execution-runner-hint">To run on GitHub Actions or Azure Pipelines instead, <Link to={'/projects/'+encodeURIComponent(project.project_id)+'/integrations?setup=github'} onClick={() => dialog.current?.close()}>connect a runner</Link>.</p>}
       </dialog>
       {job && statusSlot && createPortal(<section className="card github-job" aria-labelledby="githubRunStatus">
         <div>

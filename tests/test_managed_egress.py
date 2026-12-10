@@ -22,10 +22,26 @@ def test_egress_pins_peer_checks_tls_and_never_follows_redirects(tmp_path, monke
     if not openssl:
         pytest.skip("OpenSSL is required for the loopback TLS fixture.")
     cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
-    subprocess.run([
-        openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-        "-subj", "/CN=approved.test", "-keyout", str(key), "-out", str(cert),
-    ], check=True, capture_output=True)
+    subprocess.run(
+        [
+            openssl,
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=approved.test",
+            "-keyout",
+            str(key),
+            "-out",
+            str(cert),
+        ],
+        check=True,
+        capture_output=True,
+    )
     observed = []
     blocking = threading.Event()
     release = threading.Event()
@@ -67,16 +83,17 @@ def test_egress_pins_peer_checks_tls_and_never_follows_redirects(tmp_path, monke
                 broker.request("GET", "/checkout", {}, b"")
 
             other_name = ManagedEgress(
-                f"https://wrong.test:{server.server_port}", "127.0.0.1",
-                max_rps=1, max_active=1, max_seconds=10,
+                f"https://wrong.test:{server.server_port}",
+                "127.0.0.1",
+                max_rps=1,
+                max_active=1,
+                max_seconds=10,
             )
             with pytest.raises(ssl.SSLCertVerificationError):
                 other_name.request("GET", "/checkout", {}, b"")
             assert len(observed) == 1
 
-            bridged = ManagedEgress(
-                origin, "127.0.0.1", max_rps=1, max_active=1, max_seconds=10
-            )
+            bridged = ManagedEgress(origin, "127.0.0.1", max_rps=1, max_active=1, max_seconds=10)
             with worker_bridge(bridged, max_clients=2) as socket_path:
                 assert socket_path.stat().st_mode & 0o777 == 0o600
                 with pytest.raises(BridgeError, match="origin-relative"):
@@ -102,23 +119,42 @@ export default function () {
             k6 = find_k6()
             if k6:
                 isolated = ManagedEgress(
-                    origin, "127.0.0.1", max_rps=1, max_active=1, max_seconds=10,
+                    origin,
+                    "127.0.0.1",
+                    max_rps=1,
+                    max_active=1,
+                    max_seconds=10,
                 )
                 with worker_bridge(isolated, max_clients=2) as socket_path:
-                    assert run_worker_job(
-                        Path(k6).absolute(), script, socket_path, max_seconds=8, max_clients=2,
-                    ) == 0
+                    assert (
+                        run_worker_job(
+                            Path(k6).absolute(),
+                            script,
+                            socket_path,
+                            max_seconds=8,
+                            max_clients=2,
+                        )
+                        == 0
+                    )
                 assert observed == [("/checkout", origin.removeprefix("https://"))] * 3
 
             worker_image = os.environ.get("PERFAGENT_TEST_WORKER_IMAGE")
             if worker_image:
                 prior_count = len(observed)
                 docker_broker = ManagedEgress(
-                    origin, "127.0.0.1", max_rps=1, max_active=1, max_seconds=20,
+                    origin,
+                    "127.0.0.1",
+                    max_rps=1,
+                    max_active=1,
+                    max_seconds=20,
                 )
                 with worker_bridge(docker_broker, max_clients=2) as socket_path:
                     with docker_worker(
-                        worker_image, socket_path, script.read_text(), max_seconds=8, max_clients=2,
+                        worker_image,
+                        socket_path,
+                        script.read_text(),
+                        max_seconds=8,
+                        max_clients=2,
                     ) as process:
                         stdout, stderr = process.communicate(timeout=18)
                         assert process.returncode == 0, (stdout[-2500:], stderr[-2500:])
@@ -147,25 +183,24 @@ export default function () {
             thread.join()
 
 
-@pytest.mark.parametrize("path,headers", [
-    ("https://other.test/", {}),
-    ("//other.test/", {}),
-    ("/path", {"Host": "other.test"}),
-    ("/path", {"Connection": "keep-alive"}),
-])
+@pytest.mark.parametrize(
+    "path,headers",
+    [
+        ("https://other.test/", {}),
+        ("//other.test/", {}),
+        ("/path", {"Host": "other.test"}),
+        ("/path", {"Connection": "keep-alive"}),
+    ],
+)
 def test_egress_rejects_alternate_destinations_before_connecting(path, headers):
-    broker = ManagedEgress("https://approved.test", "127.0.0.1",
-                          max_rps=1, max_active=1, max_seconds=1)
+    broker = ManagedEgress("https://approved.test", "127.0.0.1", max_rps=1, max_active=1, max_seconds=1)
     with pytest.raises(EgressDenied):
         broker.request("GET", path, headers, b"")
-
 
 
 def test_worker_message_cannot_set_the_destination():
     from perfagent.runner.worker_bridge import _dispatch
 
-    broker = ManagedEgress("https://approved.test", "127.0.0.1",
-                          max_rps=1, max_active=1, max_seconds=1)
+    broker = ManagedEgress("https://approved.test", "127.0.0.1", max_rps=1, max_active=1, max_seconds=1)
     with pytest.raises(ValueError, match="request fields"):
-        _dispatch(broker, {"method": "GET", "path": "/", "headers": {}, "body": "",
-                           "origin": "https://other.test"})
+        _dispatch(broker, {"method": "GET", "path": "/", "headers": {}, "body": "", "origin": "https://other.test"})

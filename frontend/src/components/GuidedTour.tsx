@@ -1,3 +1,4 @@
+import { Icon } from './Icon'
 import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { demoProjectPath, demoReportPath, demoTestPath } from '../demo/fixtures'
@@ -5,13 +6,13 @@ import { demoProjectPath, demoReportPath, demoTestPath } from '../demo/fixtures'
 const preferenceKey = 'perfagent:guided-tour:v2'
 const stops = [
   { title: 'Home', path: '/workspace', target: '.home-lead .btnrow', detail: 'Start with the example checkout test, open the sample project, or jump to its release report.' },
-  { title: 'Projects', path: '/projects', target: '#view-projects .projects-intro', detail: 'Open a project to find its tests, saved runs, and dashboard.' },
-  { title: 'Describe', path: demoTestPath + '?step=1', target: '#target', detail: 'Enter the target URL here, then add requests and choose how to schedule traffic. You can set a user count or throughput goal.' },
-  { title: 'Review plan', path: demoTestPath + '?step=2', target: '#reviewGuideTitle', detail: 'Check what needs attention, then use the section links to review requests, checks, and data before approving.' },
-  { title: 'Verify', path: demoTestPath + '?step=3', target: '#verifyTrafficHeading', detail: 'Inspect the k6 script and verify the requests and checks. Use Release or commit to label a candidate for comparison.' },
-  { title: 'Run', path: demoTestPath + '?step=4', target: '#panel4 .live-run-header h2', detail: 'This is where live measurements appear after you start a run from Verify. Watch throughput, errors, and latency here.' },
-  { title: 'Report', path: demoReportPath, target: '#releaseReadinessTitle', detail: 'Compare the candidate with its baseline and check the release verdict. Scroll farther down for k6 thresholds, timelines, and endpoint results.' },
-  { title: 'Dashboard', path: demoProjectPath + '/dashboard', target: '.dashboard-heading h2', detail: 'Filter historical runs by test or environment. Inspect trends and open individual reports for evidence.' },
+  { title: 'Projects', path: '/projects', target: '#view-projects .project-library-heading', detail: 'Open a project to find its tests, saved runs, and dashboard.' },
+  { title: 'Describe', path: demoTestPath + '?step=1', target: '#target', detail: 'Pick how to start. Quick start (recommended) finds the requests for you from your site and API description. Manual form lets you paste a URL, cURL or notes, or import a file. You can also import a k6 script or a Git repository. Then choose users or requests per second, and say what must pass.' },
+  { title: 'Review plan', path: demoTestPath + '?step=2', target: '#reviewGuideTitle', detail: 'Read the plan as one sentence, fix anything under Before you approve, and ask PerfAgent to change it in plain words. Open Full plan for every request, check and data source.' },
+  { title: 'Verify', path: demoTestPath + '?step=3', target: '#verifyTrafficHeading', detail: 'One checklist: Check everything confirms the load engine, target, data, script syntax and each journey without sending load. Ready to load appears when all pass. Use Release or commit to label a candidate.' },
+  { title: 'Run', path: demoTestPath + '?step=4', target: '#panel4 .live-primary', detail: 'This is where live measurements appear after you start a run from Verify. Watch throughput, errors, and latency here.' },
+  { title: 'Report', path: demoReportPath, target: '#releaseReadinessTitle', detail: 'The first line says whether the test passed and why. Compare the candidate with its baseline and check the release verdict. Scroll down for the requirements, capacity by stage, run charts and results per request.' },
+  { title: 'Dashboard', path: demoProjectPath + '/dashboard', target: '#view-dashboard .dashboard-audience', detail: 'Filter historical runs by test or environment. Inspect trends and open individual reports for evidence.' },
 ]
 
 export function tourStep(search: string) {
@@ -36,30 +37,35 @@ export function GuidedTour() {
   const heading = useRef<HTMLHeadingElement>(null)
 
   function open() {
+    // During a tour, Help returns to the tour card instead of starting over.
+    const tourCard = document.querySelector<HTMLElement>('.guided-tour-overlay #tour-title')
+    if (tourCard) { tourCard.focus(); return }
     dialog.current?.showModal()
     heading.current?.focus()
   }
 
   useEffect(() => {
     try {
-      if (!localStorage.getItem(preferenceKey)) open()
+      if (document.documentElement.dataset.tour !== 'true' && !localStorage.getItem(preferenceKey)) open()
     } catch { /* Help remains available without storage. */ }
   }, [])
 
   return <>
-    <button id="guided-tour-help" className="btn ghost sm" type="button" ref={trigger} onClick={open}
-      aria-haspopup="dialog">Help<span className="tour-help-label"> · Guided tour</span></button>
-    <dialog ref={dialog} className="guided-tour" aria-labelledby="tour-title" onClose={() => {
+    <button id="guided-tour-help" className="btn ghost sm header-help" type="button" ref={trigger} onClick={open}
+      aria-haspopup="dialog" title="Help: take the guided tour"><Icon name="help" /><span>Help</span><span className="tour-help-label sr-only"> and guided tour</span></button>
+    <dialog ref={dialog} className="guided-tour" aria-labelledby="tour-intro-title" onClose={() => {
       markSeen()
       trigger.current?.focus()
     }}>
       <div className="guided-tour-content">
-        <h2 id="tour-title" ref={heading} tabIndex={-1}>Take a tour of PerfAgent</h2>
+        <h2 id="tour-intro-title" ref={heading} tabIndex={-1}>Take a tour of PerfAgent</h2>
         <p>We’ll open each page and highlight where to look. The tour uses a sample checkout project and sends no test traffic.</p>
         <div className="guided-tour-actions">
           <button type="button" className="btn ghost sm" onClick={() => dialog.current?.close()}>Skip tour</button>
           <button type="button" className="btn sm" onClick={() => {
             markSeen()
+            // Closed first, so Back from the tour does not find the intro still open.
+            dialog.current?.close()
             const start = new URL(tourPath(0, window.location.pathname + window.location.search), window.location.origin)
             window.location.assign('/demo' + start.search)
           }}>Start tour</button>
@@ -131,7 +137,11 @@ export function GuidedTourOverlay({ loading, error }: { loading: boolean; error:
     }
 
     function revealTarget() {
-      target?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+      if (!target || !overlay) return
+      // A tall target is scrolled to the bottom of the screen so the card fits above it.
+      const cardHeight = overlay.querySelector('.guided-tour-content')!.scrollHeight + 2
+      const tall = (window.innerHeight - target.getBoundingClientRect().height) / 2 - 26 < cardHeight
+      target.scrollIntoView({ block: tall ? 'end' : 'center', inline: 'nearest', behavior: 'instant' })
       positionCard()
     }
 

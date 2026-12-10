@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { analyzePlan, captureChip, checkChip, classifyValue, flattenBody, stepStatus, useChip, type Plan } from './reviewModel'
+import { analyzePlan, captureChip, checkChip, classifyValue, flattenBody, repeatChip, stepStatus, valueUseChip, type Plan } from './reviewModel'
 
 const plan: Plan = { scenarios: [{ name: 'Order', steps: [
   { name: 'Create', method: 'POST', path: '/orders', body: { account: '${account_id}', id: '${uuid}' }, extract: [{ var: 'order_id', path: 'order.id' }],
@@ -12,16 +12,49 @@ const plan: Plan = { scenarios: [{ name: 'Order', steps: [
 it('explains where values come from and where saved values are used', () => {
   const { steps, findings } = analyzePlan(plan, { dataColumns: ['account_id'] })
   const [create, read, pay] = steps[0]
-  expect(create.uses.map(useChip)).toEqual(['account_id from the data file', 'Generated unique id'])
+  expect(create.uses.map(valueUseChip)).toEqual(['account_id from the data file', 'Generated unique id'])
   expect(create.captures.map(captureChip)).toEqual(['Saves order_id → used in steps 2 and 3'])
   expect(steps[0][3].captures.map(captureChip)).toEqual(['Saves late · not used yet'])
-  expect(read.uses.map(useChip)).toEqual(['Uses order_id from step 1'])
+  expect(read.uses.map(valueUseChip)).toEqual(['Uses order_id from step 1'])
   expect(create.checks).toEqual(['Expects 201'])
   expect(read.checks).toEqual(['order.status exists'])
   expect(pay.uses.map(use => use.kind)).toEqual(['captured', 'unresolved', 'later'])
   expect(findings).toHaveLength(1)
   expect(findings[0]).toMatchObject({ severity: 'error', scenario: 0, step: 2 })
   expect(findings[0].message).toContain('missing in the body field token has no source')
+})
+
+it('treats the sign-in helper token as a known value', () => {
+  const signedIn: Plan = { auth: { token_url: '/oauth/token', client_id: 'c', client_secret: 's' },
+    scenarios: [{ steps: [{ path: '/me', headers: {}, body: { owner: '${token}' } }] }] }
+  const { steps, findings } = analyzePlan(signedIn)
+  expect(steps[0][0].uses.map(valueUseChip)).toEqual(['Uses token from the sign-in helper'])
+  expect(findings).toEqual([])
+  expect(analyzePlan({ ...signedIn, auth: null }).findings).toHaveLength(1)
+})
+
+it('follows captures through request headers and query parameters', () => {
+  const { steps, findings } = analyzePlan({
+    scenarios: [{ steps: [
+      { headers: { Authorization: 'fixed' }, extract: [{ var: 'token', path: 'access_token' }] },
+      { headers: { Authorization: 'Bearer ${token}' }, query_params: { account: '${account_id}' } },
+    ] }],
+  }, { headers: { Authorization: 'Bearer ${token}' }, dataColumns: ['account_id'] })
+
+  expect(findings).toEqual([])
+  expect(steps[0][0].captures[0].usedIn).toEqual([2])
+  expect(steps[0][1].uses).toMatchObject([
+    { token: 'token', destination: 'header Authorization', fromStep: 1 },
+    { token: 'account_id', destination: 'query parameter account', kind: 'dataset' },
+  ])
+})
+
+it('describes repeated and waiting steps in words', () => {
+  expect(repeatChip({ path: '/a' })).toBe('')
+  expect(repeatChip({ path: '/a', repeat: 3 })).toBe('Sent 3 times in a row')
+  expect(repeatChip({ path: '/a', wait_until: { kind: 'json_path', path: 'status', op: 'eq', value: 'completed', max_attempts: 8 } }))
+    .toBe('Asks again until status = completed (up to 8 times)')
+  expect(repeatChip({ path: '/a', wait_until: { kind: 'status', value: '200' } })).toBe('Asks again until status 200 (up to 10 times)')
 })
 
 it('labels checks in words', () => {
@@ -63,3 +96,21 @@ it('reports coverage and keeps links attached when a request is renamed', async 
     expect(plan.success_criteria[0].links).toEqual(['check:Place order:orderId exists', 'threshold:p95_ms:step:Place order'])
     expect(plan.thresholds[0].step).toBe('Place order')
   })
+
+it('does not block a login step on the shared Authorization header that uses its own token', () => {
+  const { findings } = analyzePlan({ scenarios: [{ name: 'Shop', steps: [
+    { name: 'Log in', method: 'POST', path: '/auth/login', extract: [{ var: 'token', path: 'token' }] },
+    { name: 'Products', method: 'GET', path: '/products' },
+  ] }] }, { headers: { Authorization: 'Bearer ${token}' } })
+  expect(findings).toHaveLength(0)
+  const before = analyzePlan({ scenarios: [{ name: 'Shop', steps: [
+    { name: 'Home', method: 'GET', path: '/home' },
+    { name: 'Log in', method: 'POST', path: '/auth/login', extract: [{ var: 'token', path: 'token' }] },
+  ] }] }, { headers: { Authorization: 'Bearer ${token}' } })
+  expect(before.findings).toHaveLength(1)
+  expect(before.findings[0]).toMatchObject({ severity: 'warning', code: 'header_before_capture', step: 0 })
+  expect(before.findings[0].message).toContain('normal for a login request')
+  const other = analyzePlan({ scenarios: [{ name: 'A', steps: [{ path: '/a' }] }, { name: 'B', steps: [{ path: '/login', extract: [{ var: 'token', path: 't' }] }] }] },
+    { headers: { Authorization: 'Bearer ${token}' } })
+  expect(other.findings.some(f => f.severity === 'error' && f.scenario === 0)).toBe(true)
+})

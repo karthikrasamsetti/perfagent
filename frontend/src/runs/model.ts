@@ -15,6 +15,7 @@ export type ExternalRun = {
 
 export type LocalRun = {
   run_id: string; created_at: string; target?: string; goal?: string; verdict?: string
+  project_id?: string; plan_id?: string; status?: string
   test_name?: string; environment?: string; release_label?: string; mode?: string
   requests?: number; error_rate?: number; p95_ms?: number; has_report?: boolean
 }
@@ -85,11 +86,32 @@ export function runPath(run: Pick<ExternalRun, 'project_id' | 'id'>) {
   return `/projects/${encodeURIComponent(run.project_id)}/external-runs/${encodeURIComponent(run.id)}`
 }
 
+export function runTimestamp(iso: string) {
+  return Date.parse(/^\d{4}-\d{2}-\d{2}T[\d:.]+$/.test(iso) ? iso + 'Z' : iso)
+}
+
 export function relativeTime(iso: string, now = Date.now()) {
-  const seconds = Math.round((now - new Date(iso).getTime()) / 1000)
+  const timestamp = runTimestamp(iso)
+  const seconds = Math.round((now - timestamp) / 1000)
   if (!Number.isFinite(seconds)) return ''
   if (seconds < 60) return 'just now'
   if (seconds < 3600) return Math.floor(seconds / 60) + ' min ago'
   if (seconds < 86400) return Math.floor(seconds / 3600) + ' h ago'
-  return new Date(iso).toLocaleDateString()
+  return new Date(timestamp).toLocaleDateString()
+}
+
+export type ActiveLocalRun = LocalRun & {
+  project_id: string
+  plan_id: string
+  stage: 'queued' | 'running' | 'collecting' | 'attention'
+}
+
+export function localLivePath(run: ActiveLocalRun) {
+  const project = encodeURIComponent(run.project_id)
+  const test = encodeURIComponent(run.plan_id)
+  return `/projects/${project}/tests/${test}?step=4&run=${encodeURIComponent(run.run_id)}`
+}
+
+export function savedRunPath(projectId: string, runId: string) {
+  return `/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runId)}`
 }

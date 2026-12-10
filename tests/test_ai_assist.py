@@ -11,12 +11,26 @@ import pytest
 
 from perfagent.contracts.artifacts import PlanArtifact
 from perfagent.contracts.load_model import (
-    Assertion, DataFile, Extract, LoadModel, LoadProfile, Scenario, Stage, Step, ThinkTime, Threshold,
+    Assertion,
+    DataFile,
+    Extract,
+    LoadModel,
+    LoadProfile,
+    Scenario,
+    Stage,
+    Step,
+    ThinkTime,
+    Threshold,
 )
 from perfagent.generator import generate_script
 from perfagent.guardrails import GuardedProvider
 from perfagent.importers.k6_script import (
-    K6ParseError, duration_seconds, explain_script, extract_plan, read_js, sleep_range,
+    K6ParseError,
+    duration_seconds,
+    explain_script,
+    extract_plan,
+    read_js,
+    sleep_range,
 )
 from perfagent.planner.diff import diff_dicts
 from perfagent.planner.refine import RefineRejected, apply_refine_controls, check_instruction
@@ -29,12 +43,24 @@ RULES = [Threshold(metric="p95_ms", op="<=", value=500), Threshold(metric="error
 def plan(**overrides) -> LoadModel:
     data = dict(
         target_base_url="http://shop.test",
-        scenarios=[Scenario(name="Checkout", steps=[
-            Step(name="Login", method="POST", path="/login", body={"user": "demo"},
-                 extract=[Extract(var="token", source="json", path="token")], assertions=[CHECK]),
-            Step(name="Browse", path="/products", assertions=[CHECK]),
-            Step(name="Create order", method="POST", path="/orders", body={"sku": "1"}),
-        ], think_time=ThinkTime(min_seconds=1, max_seconds=2))],
+        scenarios=[
+            Scenario(
+                name="Checkout",
+                steps=[
+                    Step(
+                        name="Login",
+                        method="POST",
+                        path="/login",
+                        body={"user": "demo"},
+                        extract=[Extract(var="token", source="json", path="token")],
+                        assertions=[CHECK],
+                    ),
+                    Step(name="Browse", path="/products", assertions=[CHECK]),
+                    Step(name="Create order", method="POST", path="/orders", body={"sku": "1"}),
+                ],
+                think_time=ThinkTime(min_seconds=1, max_seconds=2),
+            )
+        ],
         load_profile=LoadProfile(stages=[Stage(duration_seconds=60, target_users=10)]),
         thresholds=list(RULES),
         headers={"Authorization": "Bearer ${token}"},
@@ -49,6 +75,7 @@ def labels(before, after):
 
 # ------------------------------------------------------------------------------------ diff
 
+
 def test_identical_plans_have_no_changes():
     assert diff_dicts(plan(), plan()) == []
 
@@ -58,7 +85,9 @@ def test_added_check_has_a_readable_label_and_path():
     after.scenarios[0].steps[2].assertions.append(Assertion(kind="json_path", op="exists", path="order_id"))
     [change] = diff_dicts(plan(), after)
     assert change == {
-        "path": "scenarios[0].steps[2].assertions", "kind": "added", "before": None,
+        "path": "scenarios[0].steps[2].assertions",
+        "kind": "added",
+        "before": None,
         "after": {"kind": "json_path", "op": "exists", "path": "order_id", "value": ""},
         "label": "Journey 'Checkout' step 3 'Create order': check added (order_id exists)",
     }
@@ -122,14 +151,21 @@ def test_plan_level_changes():
 
 # ------------------------------------------------------------------------------------ refine controls
 
+
 def test_instruction_guardrail_refuses_new_hosts_only():
     base = plan()
-    for bad in ("Point the target at https://staging.acme.com", "switch the host to api.other.io",
-                "change the base url to 10.0.0.5:8080"):
+    for bad in (
+        "Point the target at https://staging.acme.com",
+        "switch the host to api.other.io",
+        "change the base url to 10.0.0.5:8080",
+    ):
         with pytest.raises(RefineRejected, match="can't point it at"):
             check_instruction(bad, base)
-    for ok in ("add a check that data.items.id exists and target 50 users",
-               "use https://shop.test/v2 as the target", "add a GET /orders/${order_id} step"):
+    for ok in (
+        "add a check that data.items.id exists and target 50 users",
+        "use https://shop.test/v2 as the target",
+        "add a GET /orders/${order_id} step",
+    ):
         check_instruction(ok, base)
 
 
@@ -140,7 +176,11 @@ def test_controls_restore_target_data_file_and_hidden_values():
     proposed.target_base_url = "http://evil.example.com"
     proposed.insecure_tls = True
     proposed.data_file = None
-    proposed.headers = {"Authorization": "Bearer ${token}", "X-Api-Key": "<FIELD_REDACTED>", "X-New": "<FIELD_REDACTED>"}
+    proposed.headers = {
+        "Authorization": "Bearer ${token}",
+        "X-Api-Key": "<FIELD_REDACTED>",
+        "X-New": "<FIELD_REDACTED>",
+    }
     proposed.scenarios[0].steps[0].body = {"user": "<FIELD_REDACTED>"}
     proposed.thresholds = [Threshold(metric="error_rate", op="<", value=1.0)]
     model, notes = apply_refine_controls(base, proposed)
@@ -154,7 +194,7 @@ def test_controls_restore_target_data_file_and_hidden_values():
 
 # ------------------------------------------------------------------------------------ k6 reading
 
-HAND = r'''
+HAND = r"""
 import http from 'k6/http';
 import { check, sleep, group } from 'k6';
 // const OLD = 'http://not-this.test';
@@ -187,7 +227,7 @@ export default function () {
   });
   sleep(1);
 }
-'''
+"""
 
 
 def test_js_reader_and_helpers():
@@ -202,8 +242,11 @@ def test_explain_reads_requests_load_and_rules():
     result = explain_script(HAND)
     assert result["target"] == "https://api.acme.io"
     assert [(r["method"], r["url"]) for r in result["requests"]] == [
-        ("POST", "https://api.acme.io/auth/login"), ("GET", "https://api.acme.io/products?page=1"),
-        ("DELETE", "https://api.acme.io/cart/${id}"), ("HEAD", "https://api.acme.io/health")]
+        ("POST", "https://api.acme.io/auth/login"),
+        ("GET", "https://api.acme.io/products?page=1"),
+        ("DELETE", "https://api.acme.io/cart/${id}"),
+        ("HEAD", "https://api.acme.io/health"),
+    ]
     assert result["requests"][0]["name"] == "Login"
     assert result["load"]["peak_users"] == 20 and result["load"]["total_seconds"] == 300
     assert [t["condition"] for t in result["thresholds"]] == ["p(95)<800", "avg<300", "rate<0.01", "rate>0.99"]
@@ -217,13 +260,21 @@ def test_extract_plan_from_a_hand_written_script():
     assert model.target_base_url == "https://api.acme.io" and model.test_name == "Shop"
     [journey] = model.scenarios
     assert [(s.method.value, s.path) for s in journey.steps] == [
-        ("POST", "/auth/login"), ("GET", "/products?page=1"), ("DELETE", "/cart/${id}"), ("HEAD", "/health")]
+        ("POST", "/auth/login"),
+        ("GET", "/products?page=1"),
+        ("DELETE", "/cart/${id}"),
+        ("HEAD", "/health"),
+    ]
     login, products, _, _ = journey.steps
     assert login.body == {"user": "demo", "pass": "x"}
     assert login.extract == [Extract(var="token", source="json", path="access_token")]
     assert products.extract == [Extract(var="id", source="json", path="items[0].id")]
     assert {(a.kind, a.value) for a in products.assertions} == {
-        ("status", "200"), ("body_contains", "items"), ("response_time", "400"), ("not_contains", "error")}
+        ("status", "200"),
+        ("body_contains", "items"),
+        ("response_time", "400"),
+        ("not_contains", "error"),
+    }
     assert model.headers == {}
     assert products.headers == {"Authorization": "Bearer ${token}"}
     assert journey.steps[-1].headers == {}
@@ -241,17 +292,29 @@ def test_generated_scripts_round_trip():
     assert diff_dicts(original, model) == []
 
 
-@pytest.mark.parametrize("options, expected", [
-    ("{ vus: 5, duration: '2m' }", ("constant-vus", 5, 120)),
-    ("{ scenarios: { s: { executor: 'constant-arrival-rate', rate: 20, timeUnit: '1s', duration: '1m', "
-     "preAllocatedVUs: 15 } } }", ("constant-arrival-rate", 15, 60)),
-    ("{ iterations: 50, vus: 5 }", ("shared-iterations", 5, 600)),
-    ("{ scenarios: { a: { executor: 'ramping-arrival-rate', startRate: 1, preAllocatedVUs: 4, "
-     "stages: [{ duration: '30s', target: 10 }] } } }", ("ramping-arrival-rate", 4, 30)),
-])
+@pytest.mark.parametrize(
+    "options, expected",
+    [
+        ("{ vus: 5, duration: '2m' }", ("constant-vus", 5, 120)),
+        (
+            "{ scenarios: { s: { executor: 'constant-arrival-rate', rate: 20, timeUnit: '1s', duration: '1m', "
+            "preAllocatedVUs: 15 } } }",
+            ("constant-arrival-rate", 15, 60),
+        ),
+        ("{ iterations: 50, vus: 5 }", ("shared-iterations", 5, 600)),
+        (
+            "{ scenarios: { a: { executor: 'ramping-arrival-rate', startRate: 1, preAllocatedVUs: 4, "
+            "stages: [{ duration: '30s', target: 10 }] } } }",
+            ("ramping-arrival-rate", 4, 30),
+        ),
+    ],
+)
 def test_extract_plan_reads_executors(options, expected):
-    script = ("import http from 'k6/http';\nexport const options = " + options +
-              ";\nexport default function () { http.get('http://h.test/'); }")
+    script = (
+        "import http from 'k6/http';\nexport const options = "
+        + options
+        + ";\nexport default function () { http.get('http://h.test/'); }"
+    )
     model, _ = extract_plan(script)
     profile = model.load_profile
     assert (profile.executor, profile.peak_users, profile.total_seconds) == expected
@@ -280,22 +343,27 @@ def test_scripts_without_requests_are_refused():
 
 # ------------------------------------------------------------------------------------ validation help
 
+
 def test_known_validation_messages_are_explained():
     path = explain_error("path must start with '/': got 'orders'")
     assert path["suggested_fix"] == "Change it to “/orders”." and path["source"] == "rules"
-    missing = explain_error({"loc": ["body", "load_model", "scenarios", 0, "steps", 1, "path"],
-                             "msg": "Field required", "type": "missing"},
-                            plan().model_dump(mode="json"))
+    missing = explain_error(
+        {"loc": ["body", "load_model", "scenarios", 0, "steps", 1, "path"], "msg": "Field required", "type": "missing"},
+        plan().model_dump(mode="json"),
+    )
     assert missing["location"] == "Journey 1 “Checkout”, step 2 “Browse”, path"
     assert "missing" in missing["explanation"]
-    review = explain_error("Fix this before approving: ${coupon} in body.coupon has no source, so it would "
-                           "be sent empty. Capture it ... (2 more problems in Review.)")
+    review = explain_error(
+        "Fix this before approving: ${coupon} in body.coupon has no source, so it would "
+        "be sent empty. Capture it ... (2 more problems in Review.)"
+    )
     assert "coupon" in review["suggested_fix"] and review["error"].startswith("${coupon}")
     unknown = explain_error("Something odd happened")
     assert unknown["source"] == "unknown" and unknown["suggested_fix"] is None
 
 
 # ------------------------------------------------------------------------------------ API
+
 
 class Fake:
     """A provider double that answers by response model; records what it was asked."""
@@ -324,6 +392,7 @@ def api(tmp_path, monkeypatch):
     url = f"sqlite:///{tmp_path / 'assist.db'}"
     monkeypatch.setattr(dbmodels, "get_engine", lambda *_a, **_k: _make_engine(url))
     from perfagent.api import app as appmod
+
     importlib.reload(appmod)
     monkeypatch.setattr(appmod, "build_provider", lambda *_a, **_k: FakeProvider())
     state = {"provider": None}
@@ -341,14 +410,16 @@ def api(tmp_path, monkeypatch):
 
 def _saved_plan(api) -> str:
     from tests.test_api import _plan_body
+
     return api.post("/api/plan", json=_plan_body()).json()["plan_id"]
 
 
 def test_plan_diff_endpoint(api):
     after = plan()
     after.scenarios[0].steps[1].assertions = []
-    body = api.post("/api/plan-diff", json={"before": plan().model_dump(mode="json"),
-                                            "after": after.model_dump(mode="json")}).json()
+    body = api.post(
+        "/api/plan-diff", json={"before": plan().model_dump(mode="json"), "after": after.model_dump(mode="json")}
+    ).json()
     assert body["counts"] == {"added": 0, "removed": 1, "changed": 0}
     assert body["changes"][0]["label"] == "Journey 'Checkout' step 2 'Browse': check removed (id exists)"
 
@@ -367,7 +438,8 @@ def test_ai_draft_is_kept_and_compared_after_edits(api, monkeypatch):
     assert api.post(f"/api/plan/{plan_id}/generate", json={"tool": "k6", "load_model": edited}).status_code == 200
     saved = api.get(f"/api/plans/{plan_id}").json()
     assert [c["label"] for c in saved["changes_from_ai_draft"]] == [
-        "Journey 'browse' step 1 'list': check added (status eq 200)"]
+        "Journey 'browse' step 1 'list': check added (status eq 200)"
+    ]
     assert saved["ai_draft"] == drafted["ai_draft"]
 
     monkeypatch.setattr(appmod, "build_provider", lambda *_a, **_k: (_ for _ in ()).throw(ValueError("no key")))
@@ -382,6 +454,7 @@ def _refine_answer(change):
     def answer(response_model, user):
         assert response_model is RefinedPlan
         return RefinedPlan(load_model=change(), explanation="Added a check on the order id.")
+
     return answer
 
 
@@ -391,7 +464,7 @@ def test_refine_proposes_without_saving(api):
 
     def change():
         model = LoadModel.model_validate(before)
-        model.target_base_url = "http://<HOST_1>"      # what the AI saw; the guard restores it
+        model.target_base_url = "http://<HOST_1>"  # what the AI saw; the guard restores it
         model.scenarios[1].steps[0].assertions.append(Assertion(kind="json_path", op="exists", path="order_id"))
         return model
 
@@ -401,19 +474,20 @@ def test_refine_proposes_without_saving(api):
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["proposed"]["target_base_url"] == before["target_base_url"]
-    assert [c["label"] for c in body["changes"]] == [
-        "Journey 'checkout' step 1 'pay': check added (order_id exists)"]
+    assert [c["label"] for c in body["changes"]] == ["Journey 'checkout' step 1 'pay': check added (order_id exists)"]
     assert body["explanation"] == "Added a check on the order id." and body["unchanged"] is False
     assert isinstance(body["findings"], list) and body["errors"] == 0
     assert "<HOST_1>" in fake.calls[0][1] and "127.0.0.1" not in fake.calls[0][1]
-    assert api.get(f"/api/plans/{plan_id}").json()["load_model"] == before     # nothing saved
+    assert api.get(f"/api/plans/{plan_id}").json()["load_model"] == before  # nothing saved
 
     # The edited plan in the browser is the base when it is sent along.
     edited = LoadModel.model_validate(before)
     edited.scenarios[1].steps[0].name = "Pay now"
     api.state["provider"] = Fake(_refine_answer(lambda: edited))
-    body = api.post(f"/api/plan/{plan_id}/refine", json={"instruction": "keep it as is",
-                                                          "load_model": edited.model_dump(mode="json")}).json()
+    body = api.post(
+        f"/api/plan/{plan_id}/refine",
+        json={"instruction": "keep it as is", "load_model": edited.model_dump(mode="json")},
+    ).json()
     assert body["changes"] == [] and body["unchanged"] is True
 
 
@@ -432,6 +506,7 @@ def test_refine_refuses_new_hosts_and_needs_ai(api):
 
     def broken(*_):
         raise RuntimeError("network down")
+
     api.state["provider"] = Fake(broken)
     failed = api.post(f"/api/plan/{plan_id}/refine", json={"instruction": "add think time"})
     assert failed.status_code == 502 and "Try again" in failed.json()["detail"]
@@ -457,10 +532,17 @@ def test_explain_script_endpoint(api):
 
     plain = api.post("/api/scripts/explain", json={"script": HAND}).json()
     assert plain["ai_summary"] is None and plain["provider"] == "rules"
-    assert plain["requests"][0] == {"method": "POST", "url": "https://api.acme.io/auth/login",
-                                    "name": "Login", "function": "login"}
-    fake = Fake(lambda model, user: ScriptNarrative(summary="Logs in, lists products, empties the cart.",
-                                                    risks=["A password is hard-coded."]))
+    assert plain["requests"][0] == {
+        "method": "POST",
+        "url": "https://api.acme.io/auth/login",
+        "name": "Login",
+        "function": "login",
+    }
+    fake = Fake(
+        lambda model, user: ScriptNarrative(
+            summary="Logs in, lists products, empties the cart.", risks=["A password is hard-coded."]
+        )
+    )
     api.state["provider"] = GuardedProvider(fake)
     enriched = api.post("/api/scripts/explain", json={"script": HAND}).json()
     assert enriched["ai_summary"] == "Logs in, lists products, empties the cart."
@@ -484,12 +566,15 @@ def test_extract_plan_endpoint(api):
 
 
 def test_uploaded_script_becomes_an_exportable_plan(api):
-    script = ("import http from 'k6/http';\nimport { check } from 'k6';\n"
-              "export const options = { vus: 2, duration: '30s', thresholds: { http_req_failed: ['rate<0.02'] } };\n"
-              "export default function () {\n  const res = http.get(`${__ENV.BASE_URL}/health`);\n"
-              "  check(res, { ok: (r) => r.status === 200 });\n}\n")
-    up = api.post("/api/scripts/upload", json={"content": script, "target_base_url": "http://svc.test",
-                                               "test_name": "Health"}).json()
+    script = (
+        "import http from 'k6/http';\nimport { check } from 'k6';\n"
+        "export const options = { vus: 2, duration: '30s', thresholds: { http_req_failed: ['rate<0.02'] } };\n"
+        "export default function () {\n  const res = http.get(`${__ENV.BASE_URL}/health`);\n"
+        "  check(res, { ok: (r) => r.status === 200 });\n}\n"
+    )
+    up = api.post(
+        "/api/scripts/upload", json={"content": script, "target_base_url": "http://svc.test", "test_name": "Health"}
+    ).json()
     proposal = api.post(f"/api/scripts/{up['script_id']}/extract-plan")
     assert proposal.status_code == 200, proposal.text
     body = proposal.json()
@@ -503,8 +588,9 @@ def test_uploaded_script_becomes_an_exportable_plan(api):
 
     approved = api.post(f"/api/plan/{up['plan_id']}/generate", json={"tool": "k6", "load_model": model})
     assert approved.status_code == 200, approved.text
-    exported = api.post(f"/api/scripts/{approved.json()['script_id']}/export/zip",
-                        json={"framework_name": "fw", "test_name": "health"})
+    exported = api.post(
+        f"/api/scripts/{approved.json()['script_id']}/export/zip", json={"framework_name": "fw", "test_name": "health"}
+    )
     assert exported.status_code == 200, exported.text
     # The original upload still cannot be exported.
     original = api.post(f"/api/scripts/{up['script_id']}/export/zip", json={"framework_name": "fw", "test_name": "t"})
@@ -522,15 +608,23 @@ def test_validation_explain_endpoint(api):
     plain = api.post("/api/validation/explain", json={"errors": errors}).json()
     assert [item["source"] for item in plain["items"]] == ["rules", "unknown"] and plain["ai_used"] is False
 
-    fake = Fake(lambda model, user: AiValidationHelp(items=[AiErrorHelp(index=2, explanation="It is new.",
-                                                                       suggested_fix="Do the new thing.")]))
+    fake = Fake(
+        lambda model, user: AiValidationHelp(
+            items=[AiErrorHelp(index=2, explanation="It is new.", suggested_fix="Do the new thing.")]
+        )
+    )
     api.state["provider"] = fake
-    enriched = api.post("/api/validation/explain", json={"errors": errors,
-                                                          "load_model": plan().model_dump(mode="json")}).json()
+    enriched = api.post(
+        "/api/validation/explain", json={"errors": errors, "load_model": plan().model_dump(mode="json")}
+    ).json()
     assert enriched["ai_used"] is True
-    assert enriched["items"][1] | {} == {"error": "Totally new problem", "location": None,
-                                         "explanation": "It is new.", "suggested_fix": "Do the new thing.",
-                                         "source": "ai"}
+    assert enriched["items"][1] | {} == {
+        "error": "Totally new problem",
+        "location": None,
+        "explanation": "It is new.",
+        "suggested_fix": "Do the new thing.",
+        "source": "ai",
+    }
     assert enriched["items"][0]["source"] == "rules"
     assert "2. Totally new problem" in fake.calls[0][1] and "1. path" not in fake.calls[0][1]
     assert api.post("/api/validation/explain", json={"errors": []}).status_code == 422
@@ -543,3 +637,100 @@ def test_assist_routes_are_registered_for_managed_workspaces():
         assert ("POST", path) in _WORKSPACE_ROUTES
     assert _PROJECT_ROUTES[("POST", "/api/plan/{plan_id}/refine")] == ("plan_id", "editor")
     assert _PROJECT_ROUTES[("POST", "/api/scripts/{script_id}/extract-plan")] == ("script_id", "editor")
+
+
+# ------------------------------------------------------------------ plain load changes (no AI)
+
+
+def _rate_plan(rate=50, seconds=300) -> LoadModel:
+    from perfagent.contracts.load_model import ExecutorOptions, RateStage
+
+    ramp = seconds // 5
+    return plan(
+        load_profile=LoadProfile(
+            stages=[Stage(duration_seconds=seconds, target_users=rate)],
+            target_request_rate=rate,
+            pre_allocated_vus=rate,
+            executor_options=ExecutorOptions(
+                executor="ramping-arrival-rate",
+                rate_stages=[
+                    RateStage(duration_seconds=ramp, target_rate=rate),
+                    RateStage(duration_seconds=seconds - 2 * ramp, target_rate=rate),
+                    RateStage(duration_seconds=ramp, target_rate=0),
+                ],
+            ),
+        ),
+        success_criteria=[{"text": "Sustains 50 req/s", "links": ["traffic"]}],
+    )
+
+
+def test_a_plain_rate_change_is_made_by_code():
+    from perfagent.planner.refine import load_change
+
+    model, explanation = load_change(_rate_plan(), "Run at 5 requests per second for 30 seconds.")
+    profile = model.load_profile
+    assert profile.target_request_rate == 5 and profile.total_seconds == 30
+    assert [(s.duration_seconds, s.target_rate) for s in profile.executor_options.rate_stages] == [
+        (6, 5),
+        (18, 5),
+        (6, 0),
+    ]
+    assert model.success_criteria[0].text == "Sustains 5 req/s"
+    assert explanation.startswith("Changed the load to 5 requests per second for 30 s")
+    assert model.scenarios == _rate_plan().scenarios and model.thresholds == _rate_plan().thresholds
+    assert labels(_rate_plan(), model) == [
+        "Load: length changed from 5 min to 30 s",
+        "Load: requests per second changed from 50 to 5",
+        "Load: shape changed from ramp to 50/s over 60 s, hold 50/s for 3 min, ramp down over 60 s"
+        " to ramp to 5/s over 6 s, hold 5/s for 18 s, ramp down over 6 s",
+    ]
+
+    only_length = load_change(_rate_plan(), "make it 2 minutes")[0].load_profile
+    assert only_length.target_request_rate == 50 and only_length.total_seconds == 120
+    assert load_change(_rate_plan(), "20 rps")[0].load_profile.total_seconds == 300
+
+    with pytest.raises(RefineRejected, match="at least 5 seconds"):
+        load_change(_rate_plan(), "5 requests per second for 2 seconds")
+
+
+def test_a_plain_user_change_keeps_the_ramp_shape():
+    from perfagent.planner.refine import load_change
+
+    base = plan(
+        load_profile=LoadProfile(
+            stages=[
+                Stage(duration_seconds=60, target_users=10),
+                Stage(duration_seconds=240, target_users=10),
+                Stage(duration_seconds=60, target_users=0),
+            ]
+        )
+    )
+    model, explanation = load_change(base, "20 users for 6 minutes")
+    assert [(s.duration_seconds, s.target_users) for s in model.load_profile.stages] == [(60, 20), (240, 20), (60, 0)]
+    assert "up to 20 virtual users for 6 min" in explanation
+
+
+def test_anything_more_than_load_goes_to_the_ai():
+    from perfagent.planner.refine import load_change
+
+    for instruction in (
+        "add think time",
+        "5 requests per second and add a check on the order id",
+        "remove step 3 and run for 30 seconds",
+        "keep it as is",
+    ):
+        assert load_change(_rate_plan(), instruction) is None, instruction
+    # Users on a requests-per-second test is a different kind of test: the AI explains it.
+    assert load_change(_rate_plan(), "50 users") is None
+
+
+def test_refine_route_changes_load_without_the_ai(api):
+    plan_id = _saved_plan(api)
+    before = api.get(f"/api/plans/{plan_id}").json()["load_model"]
+    api.state["provider"] = None  # works with no AI set up
+    body = api.post(f"/api/plan/{plan_id}/refine", json={"instruction": "20 users for 2 minutes"})
+    assert body.status_code == 200, body.text
+    data = body.json()
+    assert data["proposed"]["load_profile"]["stages"][-1]["target_users"] >= 0
+    assert data["provider"] == "" and data["changes"] and data["explanation"].startswith("Changed the load")
+    assert api.get(f"/api/plans/{plan_id}").json()["load_model"] == before  # nothing saved

@@ -3,12 +3,35 @@
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 export type Assertion = { kind: string, op?: string, path?: string, value?: string }
-export type Capture = { var: string, source?: string, path?: string }
+export type BodyFormat = 'json' | 'form' | 'multipart' | 'raw'
+export type FilePart = { field: string, filename: string, content_type: string, content: string, encoding?: 'text' | 'base64' }
+export type Capture = { var: string, source?: string, path?: string, pick?: 'value' | 'random', item_field?: string, inferred?: boolean }
+/** Send a step again until a condition on its response holds (a check-like condition). */
+export type WaitUntil = Assertion & { max_attempts?: number, interval_seconds?: number }
+/** OAuth2 client-credentials sign-in helper for the whole test. */
+export type SignInHelper = {
+  kind?: 'client_credentials', token_url: string, client_id: string, client_secret: string, scope?: string,
+  send_credentials?: 'body' | 'basic', token_field?: string, expires_field?: string,
+  default_lifetime_seconds?: number, refresh_before_seconds?: number, var?: string, add_header?: boolean,
+}
 export type PlanStep = {
   name?: string, method?: string, path?: string, body?: Record<string, Json> | null,
   headers?: Record<string,string>, query_params?: Record<string,string>, think_time?: {min_seconds:number,max_seconds:number},
-  run_once?: boolean, body_format?: "json" | "form",
+  run_once?: boolean, once_per_user?: boolean, body_format?: BodyFormat, raw_body?: string, content_type?: string, files?: FilePart[],
   assertions?: Assertion[], extract?: Capture[], graphql_query?: string,
+  wait_until?: WaitUntil, repeat?: number, tags?: string[],
+  kind?: 'http' | 'websocket' | 'grpc', ws?: WsSettings, grpc?: GrpcSettings,
+}
+/** A unary gRPC call: the method is the step's path (/package.Service/Method), found through server reflection. */
+export type GrpcSettings = {
+  message?: Record<string, unknown>, metadata?: Record<string, string>, port?: number, timeout_seconds?: number,
+  expect_status?: string, expect?: { kind: 'json_field', path: string, value: string },
+}
+/** A WebSocket session step: messages sent after connecting, the reply waited for, how long it stays open. */
+export type WsSettings = {
+  messages?: { text: string }[], send_interval_ms?: number,
+  expect?: { kind: 'contains' | 'json_field', path?: string, value: string },
+  reply_timeout_seconds?: number, hold_seconds?: number,
 }
 export type Journey = {
   name?: string, weight?: number, target_request_rate?: number, steps: PlanStep[],
@@ -17,8 +40,10 @@ export type Journey = {
 export type Plan = {
   test_name?: string, target_base_url?: string, scenarios: Journey[],
   request_timeout_seconds?: number, load_profile?: unknown, thresholds?: unknown[], headers?: Record<string, string>,
-  data_file?: { fields?: string[] } | null,
+  data_file?: { fields?: string[], filename?: string, row_mode?: string } | null,
+  guided_post_bindings?: Record<string, { filename: string, column: string }> | null,
   success_criteria?: SuccessCriterion[],
+  auth?: SignInHelper | null,
 }
 /** A business statement and the stable references of the checks, rules or rate that prove it. */
 export type SuccessCriterion = { text: string, links: string[] }
@@ -131,7 +156,7 @@ export function classifyValue(value: Json | undefined, captured: Set<string>, co
   const match = value.trim().match(/^\$\{([^}]+)\}$/)
   if (!match) return { source: /\$\{[^}]+\}/.test(value) ? 'mixed' : 'fixed', token: '' }
   const token = match[1].trim(), base = token.split('(')[0]
-  if (GEN_NAMES.has(base)) return { source: 'generated', token, base, args: (token.match(/\((.*)\)$/) || [, ''])[1] }
+  if (GEN_NAMES.has(base)) return { source: 'generated', token, base, args: (token.match(/\((.*)\)$/)?.[1] ?? '') }
   if (captured.has(token)) return { source: 'captured', token }
   if (columns.includes(token)) return { source: 'file', token }
   return { source: 'captured', token }
@@ -145,24 +170,29 @@ export function checkChip(check: Assertion) {
   if (check.kind === 'json_path') return (check.path || 'field') + (check.op === 'exists' ? ' exists' : ' ' + (opWords[check.op || 'eq'] || check.op) + ' ' + value)
   if (check.kind === 'body_contains') return 'Body contains “' + value + '”'
   if (check.kind === 'not_contains') return 'Body never contains “' + value + '”'
+  if (check.kind === 'json_shape') return 'Matches imported JSON response shape'
   if (check.kind === 'response_time') return 'Faster than ' + value + ' ms'
   return check.kind
 }
 
 export type ValueUse = {
   token: string, destination: string,
-  kind: 'dataset' | 'generated' | 'captured' | 'later' | 'unresolved',
+  kind: 'dataset' | 'generated' | 'captured' | 'later' | 'unresolved' | 'signin',
   fromStep?: number,
 }
 export type CaptureUse = { name: string, from: string, usedIn: number[] }
 export type StepInsight = { uses: ValueUse[], captures: CaptureUse[], checks: string[] }
 
 function stepInputs(step: PlanStep, headers: [string, string][]): [string, string][] {
+  const merged = { ...Object.fromEntries(headers), ...step.headers }
   return [
     ['request path', step.path || ''],
-    ...headers.map(([name, value]): [string, string] => ['header ' + name, value]),
-    ...flattenBody(step.body || {}).filter(field => typeof field.value === 'string')
-      .map((field): [string, string] => ['body field ' + pathLabel(field.path), field.value as string]),
+    ...Object.entries(merged).map(([name, value]): [string, string] => ['header ' + name, value]),
+    ...Object.entries(step.query_params || {}).map(([name, value]): [string, string] => ['query parameter ' + name, value]),
+    ...(step.body_format === 'raw'
+      ? [['body text', step.raw_body || ''] as [string, string]]
+      : flattenBody(step.body || {}).filter(field => typeof field.value === 'string')
+        .map((field): [string, string] => ['body field ' + pathLabel(field.path), field.value as string])),
   ]
 }
 const tokensIn = (text: string) => [...text.matchAll(/\$\{([^}]+)\}/g)].map(match => match[1].trim())
@@ -174,6 +204,7 @@ export function analyzePlan(plan: Plan, options: { dataColumns?: string[], heade
   const columns = new Set(options.dataColumns || [])
   const headers = Object.entries(options.headers || {}).filter(([, value]) => value)
   const everywhere = capturedNames(plan)
+  const signIn = plan.auth ? plan.auth.var || 'token' : null
   const findings: Finding[] = []
   const target = (plan.load_profile as {target_request_rate?: number} | undefined)?.target_request_rate
   if (target && plan.scenarios.length > 1) {
@@ -183,8 +214,10 @@ export function analyzePlan(plan: Plan, options: { dataColumns?: string[], heade
         message: `Assigned ${assigned} of ${target} HTTP requests/s. Set a rate for every journey in Journey settings.`})
     }
   }
+  const headerReported = new Set<string>()
   const steps = plan.scenarios.map((journey, si) => {
     const savedAt = new Map<string, number>()
+    const capturedAt = (name: string) => journey.steps.findIndex(step => (step.extract || []).some(capture => capture.var === name))
     const insights: StepInsight[] = journey.steps.map((step, sti) => {
       const uses: ValueUse[] = []
       const problems: string[] = []
@@ -192,8 +225,22 @@ export function analyzePlan(plan: Plan, options: { dataColumns?: string[], heade
         for (const token of tokensIn(text)) {
           const generator = token.split('(')[0]
           if (GEN_NAMES.has(generator)) uses.push({ token, destination, kind: 'generated' })
+          else if (token === signIn && !savedAt.has(token)) uses.push({ token, destination, kind: 'signin' })
           else if (savedAt.has(token)) uses.push({ token, destination, kind: 'captured', fromStep: savedAt.get(token)! + 1 })
-          else if (everywhere.has(token)) {
+          else if (everywhere.has(token) && destination.startsWith('header ') && !(destination.slice(7) in (step.headers || {}))
+            && capturedAt(token) >= sti) {
+            // A header on every request that uses a value this journey saves (the login token):
+            // requests before the save send it empty, which is normal for a login request. Same as the server review.
+            uses.push({ token, destination, kind: 'later' })
+            const key = destination + '|' + token
+            // The login step itself sends it empty before saving the token: nothing to look at.
+            if (capturedAt(token) === sti) headerReported.add(key)
+            if (!headerReported.has(key)) {
+              headerReported.add(key)
+              findings.push({ severity: 'warning', code: 'header_before_capture', scenario: si, step: sti, label: step.name || step.path || 'Request',
+                message: `Header ${destination.slice(7)} uses \${${token}}, saved in step ${capturedAt(token) + 1} of “${journey.name}”. Requests before that step send the header empty, which is normal for a login request.` })
+            }
+          } else if (everywhere.has(token)) {
             uses.push({ token, destination, kind: 'later' })
             problems.push(token + ' in the ' + destination + ' is only saved by a later step or another journey, so it would be sent empty here.')
           } else if (columns.has(token)) uses.push({ token, destination, kind: 'dataset' })
@@ -225,16 +272,25 @@ export function analyzePlan(plan: Plan, options: { dataColumns?: string[], heade
 
 const list = (numbers: number[]) => numbers.length === 1 ? 'step ' + numbers[0] :
   'steps ' + numbers.slice(0, -1).join(', ') + ' and ' + numbers[numbers.length - 1]
+/** How a step repeats, in words, or '' for a step sent once. */
+export function repeatChip(step: PlanStep) {
+  const wait = step.wait_until
+  if (wait) return 'Asks again until ' + checkChip(wait).replace(/^Expects /, 'status ') + ' (up to ' + (wait.max_attempts ?? 10) + ' times)'
+  if ((step.repeat ?? 1) > 1) return 'Sent ' + step.repeat + ' times in a row'
+  return ''
+}
+
 export function captureChip(capture: CaptureUse) {
   return 'Saves ' + capture.name + (capture.usedIn.length ? ' → used in ' + list(capture.usedIn) : ' · not used yet')
 }
-export function useChip(use: ValueUse) {
+export function valueUseChip(use: ValueUse) {
   if (use.kind === 'captured') return 'Uses ' + use.token + ' from step ' + use.fromStep
   if (use.kind === 'dataset') return use.token + ' from the data file'
   if (use.kind === 'generated') {
     const base = use.token.split('(')[0]
     return 'Generated ' + (GEN_KINDS.find(kind => kind[0] === base)?.[1].replace(/…$/, '').toLowerCase() || base)
   }
+  if (use.kind === 'signin') return 'Uses ' + use.token + ' from the sign-in helper'
   if (use.kind === 'later') return use.token + ' is not saved before this step'
   return 'No source for ' + use.token
 }
@@ -257,5 +313,36 @@ export function provenance(source: string | null | undefined, previous: unknown,
   if (!source) return ''
   const key = JSON.stringify(previous) === JSON.stringify(current) ? source : 'edited'
   return ({ user: 'From you', suggested: 'Suggested by PerfAgent', profile: 'Load shape uses profile defaults',
-    traffic: 'From an aggregate traffic sample', edited: 'Edited in Review' } as Record<string, string>)[key] || ''
+    traffic: 'From an aggregate traffic sample', explored: 'Worked when PerfAgent tried it', edited: 'Edited in Review' } as Record<string, string>)[key] || ''
+}
+
+/** Turn a request into a WebSocket session, or back. Only a path, headers and tags carry over. */
+/** Reads a JSON object typed into a box; null when it is not an object (or, for metadata, not all strings). */
+export function parseObject(text: string, stringsOnly = false): Record<string, unknown> | null {
+  try {
+    const value = JSON.parse(text.trim() || '{}')
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+    if (stringsOnly && Object.values(value).some(item => typeof item !== 'string')) return null
+    return value
+  } catch { return null }
+}
+
+export function setStepKind(step: PlanStep, kind: 'http' | 'websocket' | 'grpc') {
+  delete step.ws
+  delete step.grpc
+  if (kind === 'http') {
+    delete step.kind
+    return
+  }
+  for (const key of ['body', 'raw_body', 'content_type', 'files', 'graphql_query', 'assertions', 'extract', 'wait_until',
+    'run_once', 'once_per_user', 'repeat', 'query_params', 'body_format'] as const) delete step[key]
+  step.method = 'GET'
+  step.kind = kind
+  if (kind === 'websocket') step.ws = { messages: [] }
+  else {
+    // A gRPC call has metadata instead of headers.
+    delete step.headers
+    if (!/^\/[A-Za-z_][\w.]*\/[A-Za-z_]\w*$/.test(step.path || '')) step.path = '/package.Service/Method'
+    step.grpc = {}
+  }
 }

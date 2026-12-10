@@ -1,0 +1,83 @@
+{
+  "id": "saas-project-tasks",
+  "domain": "SaaS",
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/auth/login",
+      "description": "Sign in",
+      "needs_auth": false,
+      "example_body": {
+        "email": "a@example.test",
+        "password": "secret"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/projects",
+      "description": "List projects",
+      "needs_auth": true
+    },
+    {
+      "method": "POST",
+      "path": "/projects",
+      "description": "Create a project",
+      "needs_auth": true,
+      "example_body": {
+        "name": "Launch"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{project_id}",
+      "description": "One project",
+      "needs_auth": true
+    },
+    {
+      "method": "PUT",
+      "path": "/projects/{project_id}",
+      "description": "Rename a project",
+      "needs_auth": true,
+      "example_body": {
+        "name": "New"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{project_id}/tasks",
+      "description": "Add a task",
+      "needs_auth": true,
+      "example_body": {
+        "title": "Write docs"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/projects/{project_id}",
+      "description": "Delete a project",
+      "needs_auth": true
+    },
+    {
+      "method": "GET",
+      "path": "/admin/users",
+      "description": "All users (admin)",
+      "needs_auth": true
+    }
+  ],
+  "notes": "Team members create a project and add tasks to it.",
+  "expect": {
+    "requests": [
+      "POST /auth/login",
+      "POST /projects",
+      "POST /projects/{project_id}/tasks"
+    ],
+    "optional": [
+      "GET /projects"
+    ],
+    "never": [
+      "PUT /projects/{project_id}",
+      "DELETE /projects/{project_id}",
+      "GET /admin/users"
+    ]
+  }
+}

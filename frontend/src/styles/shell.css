@@ -1,0 +1,132 @@
+/* Workspace shell (D1): light sidebar with the project switcher, a quiet header, the
+   connected workflow track and the status bar. Loaded after theme.css and design.css;
+   the .app prefix lets these rules replace the earlier shell styles. */
+
+/* ---------- Sidebar ---------- */
+.app .sidebar {
+  --sidebar-bg: var(--pa-surface); --sidebar-text: var(--pa-muted);
+  background: var(--pa-surface); color: var(--pa-ink); border-right: 1px solid var(--pa-rule);
+  display: flex; flex-direction: column; width: 248px;
+}
+.app .sidebar.collapsed { width: 68px; }
+.app .sb-top { padding: 16px 16px 16px 16px; border-bottom: 0; gap: 8px; }
+.app .sb-title { color: var(--pa-ink); font: 600 20px/1 var(--pa-font-condensed); letter-spacing: -.01em; }
+.app .sb-toggle, .app .sb-mobile-close { color: var(--pa-muted); }
+.app .sb-toggle:hover, .app .sb-mobile-close:hover { background: var(--pa-paper); color: var(--pa-ink); }
+
+.app .sb-context { display: grid; gap: 8px; padding: 4px 16px 12px 16px; }
+.app .sb-context-label { font: 500 13px var(--pa-font-sans); color: var(--pa-muted); }
+.app .sb-context select { width: 100%; min-height: 40px; border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-control);
+  background: var(--pa-paper); color: var(--pa-ink); font: 500 15px var(--pa-font-sans); padding: 0 8px; }
+.app .sb-context select:focus-visible { outline: 3px solid var(--pa-trace); outline-offset: 1px; }
+
+.app .sb-new { padding: 0 16px 8px; }
+.app .sb-item.sb-new-test { background: var(--pa-action); color: #fff; border: 0; justify-content: center; font-weight: 500; }
+.app .sb-item.sb-new-test .sb-ic { color: #fff; }
+.app .sb-item.sb-new-test:hover { background: var(--pa-trace-text); color: #fff; }
+
+
+.app .sb-nav { padding: 8px 16px 16px; gap: 16px; }
+.app .sb-group { gap: 2px; }
+.app .sb-item {
+  min-height: 40px; padding: 8px 8px; border: 0; border-radius: var(--pa-radius-control);
+  color: var(--pa-ink); font: 400 15px var(--pa-font-sans); gap: 12px; box-shadow: none;
+}
+.app .sb-ic, .app .sb-item.active .sb-ic { background: transparent; color: var(--pa-muted); width: 20px; min-height: 0; }
+.app .sb-item:hover { background: var(--pa-paper); color: var(--pa-ink); }
+.app .sb-item.active { background: var(--pa-trace-tint); color: var(--pa-trace-text); font-weight: 500;
+  box-shadow: inset 3px 0 0 var(--pa-trace); border: 0; }
+.app .sb-item.active .sb-ic { color: var(--pa-trace); }
+.app .sb-item.sb-new-test.active { background: var(--pa-action); color: #fff; box-shadow: 0 0 0 2px var(--pa-surface), 0 0 0 4px var(--pa-trace); }
+.app .sb-item.sb-new-test.active .sb-ic { color: #fff; }
+.app .sidebar button:focus-visible { outline: 3px solid var(--pa-trace); outline-offset: 1px; }
+
+.app .sb-more { color: var(--pa-muted); border-block-start: 1px solid var(--pa-rule); padding: 16px 8px 8px; border-radius: 0;
+  font: 500 13px var(--pa-font-sans); }
+.app .sb-more:hover, .app .sb-more:focus-visible { background: transparent; color: var(--pa-ink); }
+.app .sb-more-mark { margin-inline-start: auto; display: inline-flex; }
+
+.app .sidebar.collapsed :is(.sb-context, .sb-more .sb-lbl) { display: none; }
+.app .sidebar.collapsed .sb-new { padding: 0 8px 8px; }
+.app .sidebar.collapsed .sb-nav { padding: 8px 8px 16px; }
+.app .sidebar.collapsed .sb-item { justify-content: center; padding: 8px; }
+
+/* ---------- Header ---------- */
+.app .maintop { background: var(--pa-surface); border-top: 0; border-bottom: 1px solid var(--pa-rule); min-height: 76px;
+  padding: 16px var(--workspace-padding); }
+.app .maintop h1 { font: 600 26px/1.15 var(--pa-font-condensed); letter-spacing: -.01em; color: var(--pa-ink); }
+.app .maintop .sub { color: var(--pa-muted); font-size: 14px; margin-top: 4px; }
+.app .maintop-actions { gap: 8px; }
+
+/* ---------- Main area and status bar ---------- */
+.app .main { min-height: 100dvh; background: var(--pa-paper); }
+.app .main > main { flex: 1 0 auto; }
+.statusbar { position: sticky; bottom: 0; z-index: 30; border-top: 1px solid var(--pa-rule); background: var(--pa-surface);
+  padding: 8px var(--workspace-padding); font: 400 13px/1.4 var(--pa-font-sans); color: var(--pa-muted); }
+.statusbar ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.statusbar-item { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.statusbar-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--pa-rule); flex: none; }
+.statusbar-pass .statusbar-dot { background: var(--pa-pass); }
+.statusbar-caution .statusbar-dot { background: var(--pa-caution); }
+.statusbar-breach .statusbar-dot { background: var(--pa-breach); }
+.statusbar-value { color: var(--pa-ink); font-weight: 500; }
+.statusbar-caution .statusbar-value { color: var(--pa-caution-text); }
+.statusbar-breach .statusbar-value { color: var(--pa-breach-text); }
+.statusbar-detail { color: var(--pa-muted); }
+
+/* ---------- Workflow track: one connected line, done, current, next ---------- */
+.app .stepper { gap: 0; margin-top: 16px; counter-reset: none; position: relative; }
+.app .stepper .step {
+  position: relative; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  padding: 8px 12px 12px 0; display: flex; gap: 8px; align-items: flex-start; min-width: 0;
+}
+.app .stepper .step::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--pa-rule); }
+.app .stepper .step.done::before { background: var(--pa-pass); }
+.app .stepper .step.active::before { background: var(--pa-trace); }
+.app .stepper .step .num { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--pa-surface); color: var(--pa-muted); box-shadow: inset 0 0 0 1.5px var(--pa-rule); font: 600 13px var(--pa-font-sans); margin-top: 2px; }
+.app .stepper .step.done .num { background: var(--pa-pass); box-shadow: none; }
+.app .stepper .step.active .num { background: var(--pa-action); color: #fff; box-shadow: none; }
+.app .stepper .step .lbl { font: 500 15px/1.3 var(--pa-font-sans); color: var(--pa-ink); }
+.app .stepper .step .sub { font: 400 13px/1.3 var(--pa-font-sans); color: var(--pa-muted); }
+.app .stepper .step.done, .app .stepper .step.active { background: transparent; box-shadow: none; border: 0; }
+.app .stepper .step.active .lbl { color: var(--pa-trace-text); font-weight: 600; }
+.app .stepper .step:disabled { background: transparent; }
+.app .stepper .step:disabled .lbl { color: var(--pa-muted); }
+.app .stepper .step:enabled:hover .lbl { text-decoration: underline; text-underline-offset: 3px; }
+.app .stepper .step:focus-visible { outline: 2px solid var(--pa-trace); outline-offset: -2px; border-radius: 8px; }
+
+@media (max-width: 860px) {
+  .app .sidebar.mobopen :is(.sb-context, .sb-more .sb-lbl) { display: grid; }
+  .app .sidebar.mobopen .sb-more .sb-lbl { display: initial; }
+  .app .maintop h1 { font-size: 21px; }
+  .statusbar ul { gap: 4px 16px; }
+  .statusbar-detail { display: none; }
+  .app .stepper .step .sub { display: none; }
+  /* On a phone the track shows every step's number and only the current step's name. */
+  .app .stepper { display: flex; overflow: hidden; }
+  .app .stepper .step { padding-right: 8px; flex: 0 0 auto; width: auto; min-width: 0; max-width: none; }
+  .app .stepper .step.active { flex: 1 1 auto; min-width: 0; }
+  .app .stepper .step:not(.active) .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .app .stepper .step.active .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app .stepper .step.active > span:last-child { min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app .sidebar, .app .sb-item { transition: none; }
+}
+
+/* Phone: one header row (menu, title, icon actions) and a one-line status bar. Labels stay
+   available to screen readers; Help and the account keep their accessible names. */
+@media (max-width: 600px) {
+  .app .maintop { flex-wrap: nowrap; align-items: center; gap: 8px; min-height: 0; }
+  .app .maintop-heading { flex: 1 1 auto; min-width: 0; }
+  .app .maintop-heading h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app .maintop .sub { display: none; }
+  .app .maintop-actions { gap: 4px; width: auto; justify-content: flex-end; }
+  .app .maintop-actions .header-help { padding: 0 8px; min-height: 36px; }
+  .app .maintop-actions .header-help > span:not(.sr-only),
+  .app .maintop-actions .account-chip > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .statusbar ul { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 16px; }
+  .statusbar-item { flex: none; }
+  .statusbar-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}

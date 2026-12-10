@@ -13,12 +13,15 @@ sequential logic (capture into vars, reuse later) that's clearer in code.
 from __future__ import annotations
 
 import json
+import math
 import re
 
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
-from perfagent.contracts.load_model import LoadModel
+from perfagent.contracts.load_model import LoadModel, page_key, tag_key
+from perfagent.generator.generators import FAKER_HELPERS, UUID_IMPORT, needs_faker, needs_uuid_import
 from perfagent.generator.k6_corr import (
+    RESPONSE_SHAPE_HELPER,
     assertion_checks,
     body_expr,
     captured_vars,
@@ -27,8 +30,8 @@ from perfagent.generator.k6_corr import (
     headers_expr,
     path_expr,
     uses_correlation,
+    wait_condition_js,
 )
-from perfagent.generator.generators import FAKER_HELPERS, UUID_IMPORT, needs_faker, needs_uuid_import
 from perfagent.generator.k6_data import (
     EXEC_IMPORT,
     k6_data_loader,
@@ -59,6 +62,38 @@ _METRIC_MAP = {
     "error_rate": ("errors", "rate"),
     "checks_rate": ("checks", "rate"),
 }
+
+# Page speed rules: k6 browser metric and aggregation for each page metric.
+PAGE_METRIC_MAP = {
+    "lcp_p75_ms": ("browser_web_vital_lcp", "p(75)"),
+    "lcp_p95_ms": ("browser_web_vital_lcp", "p(95)"),
+    "fcp_p75_ms": ("browser_web_vital_fcp", "p(75)"),
+    "ttfb_p75_ms": ("browser_web_vital_ttfb", "p(75)"),
+    "cls_p75": ("browser_web_vital_cls", "p(75)"),
+    "page_error_rate": ("page_visit_failed", "rate"),
+}
+PAGE_SUMMARY_METRICS = (
+    "browser_web_vital_lcp",
+    "browser_web_vital_fcp",
+    "browser_web_vital_ttfb",
+    "browser_web_vital_cls",
+    "page_visit_failed",
+)
+
+# WebSocket rules: k6 metric and aggregation (k6/ws metrics plus PerfAgent's own).
+WS_METRIC_MAP = {
+    "ws_connect_p95_ms": ("ws_connecting", "p(95)"),
+    "ws_connect_p99_ms": ("ws_connecting", "p(99)"),
+    "ws_reply_p95_ms": ("ws_reply_time", "p(95)"),
+    "ws_session_error_rate": ("ws_session_failed", "rate"),
+}
+WS_SUMMARY_METRICS = ("ws_connecting", "ws_reply_time", "ws_session_failed", "ws_session_duration")
+GRPC_METRIC_MAP = {
+    "grpc_p95_ms": ("grpc_req_duration", "p(95)"),
+    "grpc_p99_ms": ("grpc_req_duration", "p(99)"),
+    "grpc_error_rate": ("grpc_failed", "rate"),
+}
+GRPC_SUMMARY_METRICS = ("grpc_req_duration", "grpc_failed")
 
 # Default per-request timeout. Matches k6's own default, but stated explicitly so it
 # is visible in the script and can be changed per test or per run.
@@ -109,26 +144,39 @@ def _allocate(total: int, fractions: list[float]) -> list[int]:
         raise ValueError("Iteration rate and preallocated users must each be at least the number of journeys.")
     remainder = total - len(fractions)
     values = [1 + int(remainder * fraction) for fraction in fractions]
-    order = sorted(range(len(fractions)), key=lambda i:
-                   remainder * fractions[i] - int(remainder * fractions[i]), reverse=True)
-    for i in order[:total - sum(values)]:
+    order = sorted(
+        range(len(fractions)), key=lambda i: remainder * fractions[i] - int(remainder * fractions[i]), reverse=True
+    )
+    for i in order[: total - sum(values)]:
         values[i] += 1
     return values
 
 
 def _threshold_metric(model: LoadModel, th) -> tuple[str, str] | None:
     """The k6 metric key (with tag filter) and aggregation for one pass rule."""
+    if getattr(th, "page", ""):
+        if th.metric not in PAGE_METRIC_MAP:
+            return None
+        metric, agg = PAGE_METRIC_MAP[th.metric]
+        return f"{metric}{{pa_page:{page_key(th.page)}}}", agg
+    if th.metric in WS_METRIC_MAP or th.metric in GRPC_METRIC_MAP:
+        metric, agg = WS_METRIC_MAP.get(th.metric) or GRPC_METRIC_MAP[th.metric]
+        return (f"{metric}{{name:{th.step}}}" if th.step else metric), agg
     if th.metric not in _METRIC_MAP:
         return None
     metric, agg = _METRIC_MAP[th.metric]
     if th.step:
         tag = {"checks": "perfagent_endpoint"}.get(metric, "name")
         return f"{metric}{{{tag}:{th.step}}}", agg
+    if getattr(th, "tag", ""):
+        return f"{metric}{{{tag_key(th.tag)}:1}}", agg
     if th.journey:
         if metric == "http_req_duration":
             return f"journey_duration{{journey:{th.journey}}}", agg
-        key = next((scenario_key(sc, i) for i, sc in enumerate(model.scenarios)
-                    if sc.name == th.journey), _identifier(th.journey, "journey").lower())
+        key = next(
+            (scenario_key(sc, i) for i, sc in enumerate(model.scenarios) if sc.name == th.journey),
+            _identifier(th.journey, "journey").lower(),
+        )
         return f"{metric}{{scenario:{key}}}", agg
     return metric, agg
 
@@ -136,6 +184,41 @@ def _threshold_metric(model: LoadModel, th) -> tuple[str, str] | None:
 def _js_threshold_key(metric: str) -> str:
     # Plain metric names keep their long-standing single-quoted form.
     return f"'{metric}'" if "{" not in metric else json.dumps(metric)
+
+
+def journey_request_tolerance(model: LoadModel, scenario) -> int:
+    """Requests of one journey that may fall just outside the steady-state hold.
+
+    Requests are counted when their response arrives inside the hold window. A journey
+    with several requests and think time straddles both edges of the window: journeys
+    still in flight when it closes send their later requests after it, and those that
+    started during the slower ramp-up send fewer into it. Allow one journey's requests
+    for every virtual user expected to be in flight (journey rate x think time per journey).
+    Single-request journeys and journeys without think time get no allowance.
+    """
+    steps = scenario.iteration_steps
+    requests = scenario.iteration_requests
+    rate = scenario.target_request_rate or model.load_profile.target_request_rate
+    if requests < 2 or not rate:
+        return 0
+    think = 0.0
+    for index, step in enumerate(steps):
+        pause = step.think_time or scenario.think_time
+        # One pause after each step (a repeated step pauses once, after its last request);
+        # arrival-rate journeys skip the pause after their last step.
+        if index < len(steps) - 1:
+            think += (pause.min_seconds + pause.max_seconds) / 2
+    in_flight = math.ceil(rate / requests * think - 1e-9)
+    return in_flight * requests
+
+
+def steady_request_tolerance(model: LoadModel) -> int:
+    return sum(journey_request_tolerance(model, scenario) for scenario in model.scenarios)
+
+
+def steady_request_minimum(expected: int, tolerance: int) -> int:
+    """The steady-state pass mark: the planned count less the allowance, never below half."""
+    return max(expected - tolerance, math.ceil(expected / 2))
 
 
 def _thresholds(model: LoadModel) -> list[dict]:
@@ -149,20 +232,27 @@ def _thresholds(model: LoadModel) -> list[dict]:
         if th.abort_on_fail:
             # Stop early when the rule is clearly broken; wait 10s so a slow first
             # request alone cannot end the test.
-            rules.setdefault(metric, []).append(
-                {"threshold": expression, "abortOnFail": True, "delayAbortEval": "10s"})
+            rules.setdefault(metric, []).append({"threshold": expression, "abortOnFail": True, "delayAbortEval": "10s"})
         else:
             rules.setdefault(metric, []).append(expression)
     if model.load_profile.target_request_rate is not None:
         hold = model.load_profile.request_hold
         expected = model.load_profile.target_request_rate * (hold[1] if hold else model.load_profile.total_seconds)
+        if hold:
+            expected = steady_request_minimum(expected, steady_request_tolerance(model))
         rules["steady_http_requests" if hold else "http_reqs"] = [f"count>={expected}"]
         for index, scenario in enumerate(model.scenarios):
             if scenario.target_request_rate:
                 metric = "steady_http_requests" if hold else "http_reqs"
                 key = scenario_key(scenario, index)
                 seconds = hold[1] if hold else model.load_profile.total_seconds
-                rules[f"{metric}{{scenario:{key}}}"] = [f"count>={scenario.target_request_rate * seconds}"]
+                count = scenario.target_request_rate * seconds
+                if hold:
+                    count = steady_request_minimum(count, journey_request_tolerance(model, scenario))
+                    # The planned journey rate, so a CI report can show the goal itself
+                    # rather than the slightly lower pass mark.
+                    rules.setdefault(f"steady_target_rps{{scenario:{key}}}", [])
+                rules[f"{metric}{{scenario:{key}}}"] = [f"count>={count}"]
         if hold:
             width = (hold[1] + 29) // 30
             for index in range((hold[1] + width - 1) // width):
@@ -171,24 +261,55 @@ def _thresholds(model: LoadModel) -> list[dict]:
     # An empty rule list still makes k6 report each journey's timing in its summary.
     for sc in model.scenarios:
         rules.setdefault(f"journey_duration{{journey:{sc.name}}}", [])
+    for step in websocket_steps(model):
+        for metric in WS_SUMMARY_METRICS:
+            rules.setdefault(f"{metric}{{name:{step.name}}}", [])
+    for step in grpc_steps(model):
+        for metric in GRPC_SUMMARY_METRICS:
+            rules.setdefault(f"{metric}{{name:{step.name}}}", [])
+    for page in model.browser.pages if model.browser else []:
+        for metric in PAGE_SUMMARY_METRICS:
+            rules.setdefault(f"{metric}{{pa_page:{page_key(page.name)}}}", [])
     out = []
     for metric, expressions in rules.items():
         if all(isinstance(item, str) for item in expressions):
             values = repr(expressions)
         else:
-            values = "[" + ", ".join(
-                repr(item) if isinstance(item, str) else
-                f"{{ threshold: {item['threshold']!r}, abortOnFail: true, "
-                f"delayAbortEval: {item['delayAbortEval']!r} }}"
-                for item in expressions) + "]"
+            values = (
+                "["
+                + ", ".join(
+                    repr(item)
+                    if isinstance(item, str)
+                    else f"{{ threshold: {item['threshold']!r}, abortOnFail: true, "
+                    f"delayAbortEval: {item['delayAbortEval']!r} }}"
+                    for item in expressions
+                )
+                + "]"
+            )
         out.append({"expr": f"{_js_threshold_key(metric)}: {values},"})
     return out
 
 
-def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEADERS",
-             indent: str = "    ", measure_hold=False) -> str:
-    """Generate the k6 request block for one step (handles vars, row, extract, headers)."""
+def _step_js(
+    step,
+    cap,
+    dynamic,
+    has_headers,
+    has_data,
+    static_headers_ref="HEADERS",
+    indent: str = "    ",
+    measure_hold=False,
+    auth_var: str | None = None,
+) -> str:
+    """Generate the k6 request block for one step (handles vars, row, extract, headers).
+
+    measure_hold is False or the requests/s target of the step's journey, recorded with
+    each response during the steady-state hold. A wait-until step sends its request
+    again until the condition holds; a repeated step runs the whole block N times.
+    """
     name = step.name
+    wait = step.wait_until
+    assign = "res =" if wait else "const res ="
     method = step.method.value
     ml = method.lower()
     p = path_expr(step.path, cap, has_data)
@@ -210,53 +331,109 @@ def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEAD
     if step.headers:
         local_headers = headers_expr(step.headers, cap, has_data)
         hdr = f"Object.assign({{}}, {hdr}, {local_headers})" if hdr else local_headers
-    tags = f"tags: {{ name: {json.dumps(name)} }}, timeout: REQUEST_TIMEOUT"
+    # Step tags go out as their own k6 tags, so a tag pass rule can filter on them.
+    tag_fields = "".join(f", {tag_key(tag)}: '1'" for tag in step.tags)
+    tags = f"tags: {{ name: {json.dumps(name)}{tag_fields} }}, timeout: REQUEST_TIMEOUT"
     capture = extract_code(step, indent="      ")
 
     lines = ["    {"]
     if method in ("GET", "HEAD", "OPTIONS", "DELETE"):
         params_obj = "{ " + (f"headers: {hdr}, " if hdr else "") + tags + " }"
         if method in ("HEAD", "OPTIONS"):
-            lines.append(f"      const res = http.request({json.dumps(method)}, {url}, null, {params_obj});")
+            lines.append(f"      {assign} http.request({json.dumps(method)}, {url}, null, {params_obj});")
         elif method == "GET":
-            lines.append(f"      const res = http.get({url}, {params_obj});")
+            lines.append(f"      {assign} http.get({url}, {params_obj});")
         else:
-            lines.append(f"      const res = http.del({url}, null, {params_obj});")
+            lines.append(f"      {assign} http.del({url}, null, {params_obj});")
     else:
         gql = getattr(step, "graphql_query", "") or ""
-        form = getattr(step, "body_format", "json") == "form"
-        if gql:
+        body_format = getattr(step, "body_format", "json")
+        form = body_format == "form"
+        content_type = "application/x-www-form-urlencoded" if form else "application/json"
+        if body_format == "multipart" and not gql:
+            # multipart/form-data: text fields plus files; k6 writes the boundary itself,
+            # so no Content-Type is set here.
+            be = body_expr(step.body, cap, has_data)
+            files = (
+                "["
+                + ", ".join(
+                    f"[{json.dumps(part.field)}, http.file(perfagentFileData({json.dumps(part.content)}, "
+                    f"{json.dumps(part.encoding)}), {json.dumps(part.filename)}, {json.dumps(part.content_type)})]"
+                    for part in step.files
+                )
+                + "]"
+            )
+            lines.append(f"      const payload = perfagentMultipart({be}, {files});")
+            content_type = None
+        elif body_format == "raw" and not gql:
+            raw = path_expr(step.raw_body or "", cap, has_data)
+            lines.append(f"      const payload = `{raw}`;")
+            content_type = step.content_type or "text/plain"
+        elif gql:
             # GraphQL: body is {query, variables} — variables come from step.body
             vars_expr = body_expr(step.body, cap, has_data) if step.body else "{}"
             lines.append(
-                f"      const payload = JSON.stringify({{ query: {json.dumps(gql)}, "
-                f"variables: {vars_expr} }});")
+                f"      const payload = JSON.stringify({{ query: {json.dumps(gql)}, variables: {vars_expr} }});"
+            )
         elif form:
             be = body_expr(step.body, cap, has_data)
             lines.append(f"      const payload = perfagentForm({be});")
         else:
             be = body_expr(step.body, cap, has_data)
             lines.append(f"      const payload = JSON.stringify({be});")
-        content_type = "application/x-www-form-urlencoded" if form else "application/json"
-        base_hdr = f"{{ 'Content-Type': '{content_type}' }}"
+        base_hdr = f"{{ 'Content-Type': {json.dumps(content_type)} }}" if content_type else "{}"
+        if content_type in ("application/json", "application/x-www-form-urlencoded"):
+            base_hdr = f"{{ 'Content-Type': '{content_type}' }}"  # long-standing exact form
         merged = base_hdr if not hdr else f"Object.assign({base_hdr}, {hdr})"
+        if content_type is None:
+            # A Content-Type from the test's headers would break the multipart boundary.
+            merged = f"perfagentNoContentType({merged})"
         lines.append(f"      const params = {{ headers: {merged}, {tags} }};")
-        lines.append(f"      const res = http.{ml}({url}, payload, params);")
+        lines.append(f"      {assign} http.{ml}({url}, payload, params);")
 
-    if measure_hold:
-        lines.append("      const responsePhase = recordSteadyResponse();")
+    hold_rate = _rate_literal(measure_hold)
     base_check = f"{json.dumps(name + ' status ok')}: (r) => r.status >= 200 && r.status < 400"
     extra = assertion_checks(step)
+    if wait:
+        # Send the request until the condition holds or the attempts run out.
+        request = ["    " + line for line in lines[1:]]
+        lines = ["    {", "      let res;"]
+        if measure_hold:
+            lines.append("      let responsePhase;")
+        lines += [
+            "      let waitMet = false;",
+            f"      for (let attempt = 1; attempt <= {wait.max_attempts}; attempt++) {{",
+            "        {",
+            *request,
+            "        }",
+        ]
+        if measure_hold:
+            lines.append(f"        responsePhase = recordSteadyResponse({hold_rate});")
+        lines += [
+            f"        try {{ waitMet = Boolean(({wait_condition_js(wait)})(res)); }} catch (e) {{ waitMet = false; }}",
+            f"        if (waitMet || attempt === {wait.max_attempts}) break;",
+            f"        sleep({_rate_literal(wait.interval_seconds)});",
+            "      }",
+        ]
+        base_check += f", {json.dumps(name + ' waited until ' + wait.label)}: () => waitMet"
+    elif measure_hold:
+        lines.append(f"      const responsePhase = recordSteadyResponse({hold_rate});")
+    if auth_var:
+        # Get a token, or a fresh one shortly before the current one expires.
+        lines.insert(1, f"      vars.{auth_var} = perfagentAuthToken();")
     all_checks = base_check + (", " + extra if extra else "")
     phase_tag = ", perfagent_phase: responsePhase" if measure_hold else ""
-    lines.append(f"      const ok = check(res, {{ {all_checks} }}, {{ perfagent_endpoint: {json.dumps(name)}{phase_tag} }});")
-    lines.append(f"      errorRate.add(res.status >= 400 || !ok, {{ name: {json.dumps(name)} }});")
+    lines.append(
+        f"      const ok = check(res, {{ {all_checks} }}, {{ perfagent_endpoint: {json.dumps(name)}{phase_tag} }});"
+    )
+    lines.append(f"      errorRate.add(res.status >= 400 || !ok, {{ name: {json.dumps(name)}{tag_fields} }});")
     # Response bodies may contain credentials or user data.
     sname = json.dumps(step.name)
     lines.append(
         "      if (res.status >= 400 || !ok) {\n"
         f"        console.error(`[FAIL][VU ${{__VU}}] ${{{sname}}} — {method} status ${{res.status}} · ${{res.timings.duration}} ms · error code ${{res.error_code || 0}}`);\n"
-        "      }")
+        "      }"
+    )
     if capture:
         lines.append(capture)
         for extract in step.extract:
@@ -267,6 +444,13 @@ def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEAD
                 f"{{ {label}: (v) => v !== undefined && v !== null && v !== '' }});"
             )
     lines.append("    }")
+    if step.repeat > 1:
+        # A simple loop: the whole request, its checks and captures, N times in a row.
+        lines = (
+            [f"    for (let repeat = 0; repeat < {step.repeat}; repeat++) {{"]
+            + ["  " + line for line in lines]
+            + ["    }"]
+        )
     block = "\n".join(lines)
     if indent != "    ":
         extra_indent = indent[4:]
@@ -274,8 +458,221 @@ def _step_js(step, cap, dynamic, has_headers, has_data, static_headers_ref="HEAD
     return block
 
 
-def _scenario_js(sc, si, cap, data_on, needs_vars, has_headers, dynamic,
-                 row_mode="random", scenario_count=1, arrival=False, measure_hold=False) -> str:
+def _rate_literal(value) -> str:
+    return str(value).removesuffix(".0")
+
+
+def websocket_steps(model: LoadModel) -> list:
+    return [step for sc in model.scenarios for step in sc.steps if step.kind == "websocket"]
+
+
+WS_DECLS = """import k6ws from 'k6/ws';
+const wsReplyTime = new Trend('ws_reply_time', true);
+const wsSessionFailed = new Rate('ws_session_failed');
+const WS_BASE_URL = BASE_URL.replace(/^http(s?):\\/\\//i, 'ws$1://');
+// Verify and smoke runs shorten how long WebSocket connections stay open.
+const WS_HOLD_MAX = __ENV.PERFAGENT_WS_HOLD_MAX_MS ? Number(__ENV.PERFAGENT_WS_HOLD_MAX_MS) : Infinity;
+function perfagentWsMatch(data, kind, path, value) {
+  const text = String(data);
+  if (kind === 'contains') return text.indexOf(value) >= 0;
+  try {
+    let found = JSON.parse(text);
+    for (const part of path.split('.')) {
+      if (found === null || found === undefined) return false;
+      found = found[part];
+    }
+    return found !== null && found !== undefined && String(found) === value;
+  } catch (err) {
+    return false;
+  }
+}"""
+
+
+def websocket_step_js(step, cap, dynamic, has_headers, has_data, indent: str = "    ") -> str:
+    """One WebSocket session (k6/ws blocks until it closes): connect, send, wait for the reply, hold, close.
+
+    Message bodies are never logged. The hold counts as think time, not journey time."""
+    ws = step.ws
+    name = json.dumps(step.name)
+    if has_headers and dynamic:
+        hdr = "DYN_HEADERS(vars, typeof row !== 'undefined' ? row : {})"
+    elif has_headers:
+        hdr = "HEADERS"
+    else:
+        hdr = None
+    if step.headers:
+        local = headers_expr(step.headers, cap, has_data)
+        hdr = f"Object.assign({{}}, {hdr}, {local})" if hdr else local
+    tag_fields = "".join(f", {tag_key(tag)}: '1'" for tag in step.tags)
+    params = "{ " + (f"headers: {hdr}, " if hdr else "") + "tags: wsTags }"
+    last_send = max(0, len(ws.messages) - 1) * ws.send_interval_ms
+    i = indent
+    lines = [
+        f"{i}{{",
+        f"{i}  let wsMatched = {'false' if ws.expect else 'true'};",
+        f"{i}  let wsError = '';",
+        f"{i}  const wsTags = {{ name: {name}, pa_ws: '1'{tag_fields} }};",
+        f"{i}  const wsHold = Math.min({ws.hold_seconds * 1000}, WS_HOLD_MAX);",
+        f"{i}  const wsRes = k6ws.connect(`${{WS_BASE_URL}}{path_expr(step.path, cap, has_data)}`, {params}, "
+        "function (socket) {",
+        f"{i}    let sentAt = Date.now();",
+        f"{i}    socket.on('open', function () {{",
+        f"{i}      sentAt = Date.now();",
+    ]
+    for index, message in enumerate(ws.messages):
+        text = f"`{path_expr(message.text, cap, has_data)}`"
+        if index and ws.send_interval_ms:
+            lines.append(
+                f"{i}      socket.setTimeout(function () {{ socket.send({text}); }}, {index * ws.send_interval_ms});"
+            )
+        else:
+            lines.append(f"{i}      socket.send({text});")
+    if not ws.expect:
+        lines.append(f"{i}      socket.setTimeout(function () {{ socket.close(); }}, {last_send} + wsHold);")
+    lines.append(f"{i}    }});")
+    if ws.expect:
+        e = ws.expect
+        lines += [
+            f"{i}    socket.on('message', function (data) {{",
+            f"{i}      if (!wsMatched && perfagentWsMatch(data, {json.dumps(e.kind)}, {json.dumps(e.path)}, "
+            f"{json.dumps(e.value)})) {{",
+            f"{i}        wsMatched = true;",
+            f"{i}        wsReplyTime.add(Date.now() - sentAt, wsTags);",
+            f"{i}        socket.setTimeout(function () {{ socket.close(); }}, wsHold);",
+            f"{i}      }}",
+            f"{i}    }});",
+            f"{i}    socket.setTimeout(function () {{ if (!wsMatched) socket.close(); }}, "
+            f"{last_send + ws.reply_timeout_seconds * 1000});",
+        ]
+    lines += [
+        f"{i}    socket.on('error', function (e) {{ wsError = String(e && e.error ? e.error() : e); }});",
+        f"{i}  }});",
+        f"{i}  const wsChecks = {{ {json.dumps(step.name + ' connected')}: (r) => !!r && r.status === 101 }};",
+    ]
+    if ws.expect:
+        lines.append(f"{i}  wsChecks[{json.dumps(step.name + ' ' + ws.expect.label)}] = () => wsMatched;")
+    lines += [
+        f"{i}  const wsOk = check(wsRes, wsChecks, {{ perfagent_endpoint: {name} }});",
+        f"{i}  wsSessionFailed.add(!wsOk, wsTags);",
+        f"{i}  errorRate.add(!wsOk, wsTags);",
+        f"{i}  if (!wsOk) console.error(`[FAIL][VU ${{__VU}}] WebSocket {_js_template_safe(step.name)} "
+        "status ${wsRes ? wsRes.status : 'none'} ${wsError}`);",
+        f"{i}  thinkMs += {last_send} + wsHold;",
+        f"{i}}}",
+    ]
+    return "\n".join(lines)
+
+
+def grpc_steps(model: LoadModel) -> list:
+    return [step for sc in model.scenarios for step in sc.steps if step.kind == "grpc"]
+
+
+GRPC_DECLS = """import grpc from 'k6/net/grpc';
+const grpcFailed = new Rate('grpc_failed');
+// gRPC calls go to the target's host; TLS when the target is https.
+const GRPC_TLS = /^https:/i.test(BASE_URL);
+function perfagentGrpcAddress(port) {
+  const m = BASE_URL.match(/^[a-z]+:\\/\\/(\\[[^\\]]+\\]|[^\\/:?#]+)(?::(\\d+))?/i);
+  const host = m ? m[1] : 'localhost';
+  return `${host}:${port || (m && m[2]) || (GRPC_TLS ? 443 : 80)}`;
+}
+function perfagentGrpcMatch(message, path, value) {
+  let found = message;
+  for (const part of path.split('.')) {
+    if (found === null || found === undefined) return false;
+    found = found[part];
+  }
+  return found !== null && found !== undefined && String(found) === value;
+}"""
+
+
+def grpc_status_js(status: str) -> str:
+    """OK -> grpc.StatusOK, NOT_FOUND -> grpc.StatusNotFound."""
+    if status == "OK":
+        return "grpc.StatusOK"
+    return "grpc.Status" + "".join(part.capitalize() for part in status.split("_"))
+
+
+def grpc_client_decls(model: LoadModel) -> str:
+    """One client per gRPC step, made in the init context (so one per user); each connects on first use."""
+    return "\n".join(
+        f"const grpcClient{index} = new grpc.Client();\nlet grpcReady{index} = false;"
+        for index, _ in enumerate(grpc_steps(model))
+    )
+
+
+def grpc_step_js(step, index: int, cap, has_data, indent: str = "    ") -> str:
+    """One unary gRPC call through server reflection. Reply bodies are never logged."""
+    call = step.grpc
+    name = json.dumps(step.name)
+    tag_fields = "".join(f", {tag_key(tag)}: '1'" for tag in step.tags)
+    client, ready = f"grpcClient{index}", f"grpcReady{index}"
+    timeout = json.dumps(f"{call.timeout_seconds}s")
+    params = f"tags: grpcTags, timeout: {timeout}"
+    if call.metadata:
+        params = f"metadata: {headers_expr(call.metadata, cap, has_data)}, " + params
+    i = indent
+    lines = [
+        f"{i}{{",
+        f"{i}  const grpcTags = {{ name: {name}, pa_grpc: '1'{tag_fields} }};",
+        f"{i}  let grpcRes = null;",
+        f"{i}  let grpcError = '';",
+        f"{i}  if (!{ready}) {{",
+        f"{i}    try {{",
+        f"{i}      {client}.connect(perfagentGrpcAddress({call.port or 0}), "
+        f"{{ plaintext: !GRPC_TLS, reflect: true, timeout: {timeout} }});",
+        f"{i}      {ready} = true;",
+        f"{i}    }} catch (e) {{",
+        f"{i}      grpcError = String(e);",
+        f"{i}    }}",
+        f"{i}  }}",
+        f"{i}  if ({ready}) {{",
+        f"{i}    try {{",
+        f"{i}      grpcRes = {client}.invoke({json.dumps(step.path.lstrip('/'))}, "
+        f"{body_expr(call.message, cap, has_data)}, {{ {params} }});",
+        f"{i}    }} catch (e) {{",
+        f"{i}      grpcError = String(e);",
+        f"{i}    }}",
+        f"{i}  }}",
+        f"{i}  const grpcChecks = {{ {json.dumps(step.name + ' status ' + call.expect_status)}: "
+        f"(r) => !!r && r.status === {grpc_status_js(call.expect_status)} }};",
+    ]
+    if call.expect:
+        e = call.expect
+        lines.append(
+            f"{i}  grpcChecks[{json.dumps(step.name + ' ' + e.label)}] = (r) => "
+            f"!!r && perfagentGrpcMatch(r.message, {json.dumps(e.path)}, {json.dumps(e.value)});"
+        )
+    lines += [
+        f"{i}  const grpcOk = check(grpcRes, grpcChecks, {{ perfagent_endpoint: {name} }});",
+        f"{i}  grpcFailed.add(!grpcOk, grpcTags);",
+        f"{i}  errorRate.add(!grpcOk, grpcTags);",
+        f"{i}  if (!grpcOk) console.error(`[FAIL][VU ${{__VU}}] gRPC {_js_template_safe(step.name)} "
+        "status ${grpcRes ? grpcRes.status : 'none'} ${grpcError}`);",
+        f"{i}}}",
+    ]
+    return "\n".join(lines)
+
+
+def _js_template_safe(text: str) -> str:
+    return " ".join(text.splitlines()).replace("\\", "\\\\").replace("`", "\\`").replace("${", "\\${")
+
+
+def _scenario_js(
+    sc,
+    si,
+    cap,
+    data_on,
+    needs_vars,
+    has_headers,
+    dynamic,
+    row_mode="random",
+    scenario_count=1,
+    arrival=False,
+    measure_hold=False,
+    auth_var: str | None = None,
+    grpc_index: dict[str, int] | None = None,
+) -> str:
     fn = _func_name(sc.name, si)
     key = scenario_key(sc, si)
     once = sc.setup_steps
@@ -288,9 +685,30 @@ def _scenario_js(sc, si, cap, data_on, needs_vars, has_headers, dynamic,
     out.append("  let thinkMs = 0;")
     out.append(f"  group({json.dumps(sc.name)}, function () {{")
 
-
     def emit(index, step, indent="    "):
-        out.append(_step_js(step, cap, dynamic, has_headers, data_on, indent=indent, measure_hold=measure_hold and not step.run_once))
+        repeats = not step.run_once and not step.once_per_user
+        if step.kind in ("websocket", "grpc"):
+            if step.kind == "grpc":
+                out.append(grpc_step_js(step, (grpc_index or {})[step.name], cap, data_on, indent=indent))
+            else:
+                out.append(websocket_step_js(step, cap, dynamic, has_headers, data_on, indent=indent))
+            pause = step.think_time or sc.think_time
+            think, lo = round(pause.max_seconds - pause.min_seconds, 3), pause.min_seconds
+            if not arrival or index < len(sc.steps) - 1:
+                out.append(f"{indent}thinkMs += perfagentThink({think}, {lo});")
+            return
+        out.append(
+            _step_js(
+                step,
+                cap,
+                dynamic,
+                has_headers,
+                data_on,
+                indent=indent,
+                measure_hold=measure_hold if repeats else False,
+                auth_var=auth_var,
+            )
+        )
         pause = step.think_time or sc.think_time
         think, lo = round(pause.max_seconds - pause.min_seconds, 3), pause.min_seconds
         if not arrival or index < len(sc.steps) - 1:
@@ -305,23 +723,48 @@ def _scenario_js(sc, si, cap, data_on, needs_vars, has_headers, dynamic,
         for index, step in enumerate(once):
             emit(index, step, indent="      ")
         out.append("    }")
+    per_user = sc.user_steps
+    if per_user:
+        # Once per virtual user: the first iteration runs these steps (a sign-in, say)
+        # and keeps what they capture; later iterations of the same user reuse it. k6
+        # runs a separate copy of the script per virtual user, so PERFAGENT_USER is per user.
+        # Nothing is kept while a capture is empty, so a failed sign-in is retried.
+        captures = [ex.var for step in per_user for ex in step.extract]
+        out.append(f"    if (PERFAGENT_USER[{json.dumps(key)}]) {{")
+        out.append(f"      Object.assign(vars, PERFAGENT_USER[{json.dumps(key)}]);")
+        out.append("    } else {")
+        out.append("      {")
+        if data_on:
+            out.append("        // Each virtual user uses its own row (row = user number).")
+            out.append("        const row = DATA.length ? DATA[(__VU - 1) % DATA.length] : {};")
+        for index, step in enumerate(per_user):
+            emit(index, step, indent="        ")
+        out.append("      }")
+        kept = ", ".join(f"{json.dumps(name)}: vars[{json.dumps(name)}]" for name in captures)
+        if captures:
+            ready = " && ".join(f"perfagentKept(vars[{json.dumps(name)}])" for name in captures)
+            out.append(f"      if ({ready}) PERFAGENT_USER[{json.dumps(key)}] = {{ {kept} }};")
+        else:
+            out.append(f"      PERFAGENT_USER[{json.dumps(key)}] = {{}};")
+        out.append("    }")
     for index, step in enumerate(sc.steps):
-        if step.run_once:
+        if step.run_once or step.once_per_user:
             continue
         emit(index, step)
     out.append("  });")
-    out.append("  journeyDuration.add(Date.now() - journeyStart - thinkMs, "
-               f"{{ journey: {json.dumps(sc.name)} }});")
+    out.append(f"  journeyDuration.add(Date.now() - journeyStart - thinkMs, {{ journey: {json.dumps(sc.name)} }});")
     out.append("}")
     return "\n".join(out)
 
 
-def _setup_js(model, cap, data_on, has_headers, dynamic) -> str:
+def _setup_js(model, cap, data_on, has_headers, dynamic, auth_var: str | None = None) -> str:
     """setup(): run each journey's run-once steps (such as a login) a single time."""
-    out = ["export function setup() {",
-           "  // Verify runs every step inside its journey, so nothing is shared here.",
-           "  if (__ENV.PERFAGENT_VERIFY === '1') return {};",
-           "  const shared = {};"]
+    out = [
+        "export function setup() {",
+        "  // Verify runs every step inside its journey, so nothing is shared here.",
+        "  if (__ENV.PERFAGENT_VERIFY === '1') return {};",
+        "  const shared = {};",
+    ]
     for si, sc in enumerate(model.scenarios):
         if not sc.setup_steps:
             continue
@@ -330,12 +773,19 @@ def _setup_js(model, cap, data_on, has_headers, dynamic) -> str:
         if data_on:
             out.append("    const row = DATA.length ? DATA[0] : {};")
         for step in sc.setup_steps:
-            out.append(_step_js(step, cap, dynamic, has_headers, data_on))
+            out.append(_step_js(step, cap, dynamic, has_headers, data_on, auth_var=auth_var))
         out.append("    return vars;")
         out.append("  })();")
     out.append("  return shared;")
     out.append("}")
     return "\n".join(out)
+
+
+PER_USER_DECLS = """// Values each virtual user keeps between its iterations (steps run once per user).
+const PERFAGENT_USER = {};
+function perfagentKept(value) {
+  return value !== undefined && value !== null && value !== '';
+}"""
 
 
 FORM_HELPER = """function perfagentForm(fields) {
@@ -347,16 +797,190 @@ FORM_HELPER = """function perfagentForm(fields) {
 }"""
 
 
+MULTIPART_HELPER = """function perfagentFileData(content, encoding) {
+  // Inline file content from the plan: text, or base64 for binary files.
+  return encoding === 'base64' ? perfagentEncoding.b64decode(content, 'std') : content;
+}
+function perfagentMultipart(fields, files) {
+  // multipart/form-data body: text fields as strings, then each file.
+  const body = {};
+  Object.keys(fields).forEach(function (key) {
+    const value = fields[key];
+    body[key] = value === undefined || value === null ? '' : String(value);
+  });
+  files.forEach(function (part) { body[part[0]] = part[1]; });
+  return body;
+}
+function perfagentNoContentType(headers) {
+  const out = {};
+  Object.keys(headers).forEach(function (key) {
+    if (key.toLowerCase() !== 'content-type') out[key] = headers[key];
+  });
+  return out;
+}"""
+
+
+def _sends_body(step) -> bool:
+    return step.method.value not in ("GET", "HEAD", "OPTIONS", "DELETE") and not step.graphql_query
+
+
+AUTH_TOKEN_STEP = "Get access token"
+
+
+def auth_helper_js(auth) -> str:
+    """OAuth2 client credentials: one token per virtual user, fetched again shortly
+    before it expires. k6 runs a separate copy of the script per virtual user, so the
+    cached token below belongs to one user."""
+    if auth.token_url.startswith(("http://", "https://")):
+        url = json.dumps(auth.token_url)
+    else:
+        url = "BASE_URL + " + json.dumps(auth.token_url)
+    fields = {"grant_type": "client_credentials"}
+    if auth.scope:
+        fields["scope"] = auth.scope
+    if auth.send_credentials == "body":
+        body = (
+            f"perfagentAuthForm(Object.assign({json.dumps(fields)}, "
+            "{ client_id: PERFAGENT_CLIENT_ID, client_secret: PERFAGENT_CLIENT_SECRET }))"
+        )
+        headers = "{ 'Content-Type': 'application/x-www-form-urlencoded' }"
+    else:
+        body = f"perfagentAuthForm({json.dumps(fields)})"
+        headers = (
+            "{ 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'Basic ' + "
+            "encoding.b64encode(encodeURIComponent(PERFAGENT_CLIENT_ID) + ':' + "
+            "encodeURIComponent(PERFAGENT_CLIENT_SECRET)) }"
+        )
+    token_path = json.dumps(auth.token_field.replace("[", ".").replace("]", ""))
+    expires_path = json.dumps(auth.expires_field.replace("[", ".").replace("]", ""))
+    name = json.dumps(AUTH_TOKEN_STEP)
+    expires = f"Number(res.json({expires_path})) || 0" if auth.expires_field else "0"
+    return f"""// Sign-in helper: OAuth2 client credentials, refreshed before the token expires.
+const PERFAGENT_CLIENT_ID = {json.dumps(auth.client_id)};
+const PERFAGENT_CLIENT_SECRET = (__ENV.PERF_OAUTH_CLIENT_SECRET || '');
+const PERFAGENT_AUTH = {{ token: '', refreshAt: 0 }};
+function perfagentAuthForm(fields) {{
+  return Object.keys(fields).map((key) => encodeURIComponent(key) + '=' + encodeURIComponent(fields[key])).join('&');
+}}
+function perfagentAuthToken() {{
+  if (PERFAGENT_AUTH.token && Date.now() < PERFAGENT_AUTH.refreshAt) return PERFAGENT_AUTH.token;
+  if (!PERFAGENT_CLIENT_SECRET) throw new Error('Set PERF_OAUTH_CLIENT_SECRET before running this script.');
+  const started = Date.now();
+  const res = http.post({url}, {body}, {{ headers: {headers}, tags: {{ name: {name} }}, timeout: REQUEST_TIMEOUT, redirects: 0 }});
+  let token = '';
+  let lifetime = 0;
+  try {{ token = res.json({token_path}) || ''; lifetime = {expires}; }} catch (e) {{ token = ''; }}
+  const ok = check(res, {{ {json.dumps(AUTH_TOKEN_STEP + " status ok")}: (r) => r.status >= 200 && r.status < 300 && token !== '' }}, {{ perfagent_endpoint: {name} }});
+  errorRate.add(!ok, {{ name: {name} }});
+  if (!ok) {{
+    console.error(`[FAIL][VU ${{__VU}}] ${{{name}}} — POST status ${{res.status}} · no token in the response`);
+    return PERFAGENT_AUTH.token;  // keep the old token (if any); try again on the next request
+  }}
+  const seconds = lifetime > 0 ? lifetime : {auth.default_lifetime_seconds};
+  // Refresh early, but never sooner than halfway through the token's life.
+  const early = Math.min({auth.refresh_before_seconds}, seconds / 2);
+  PERFAGENT_AUTH.token = String(token);
+  PERFAGENT_AUTH.refreshAt = started + (seconds - early) * 1000;
+  return PERFAGENT_AUTH.token;
+}}"""
+
+
+def browser_pages(model: LoadModel, taken: set[str]) -> list[dict]:
+    """One k6 browser scenario per page; the pa_page scenario tag labels its metrics."""
+    out = []
+    for index, page in enumerate(model.browser.pages if model.browser else []):
+        key = f"pa_page_{index}"
+        while key in taken:
+            key += "_"
+        out.append(
+            {
+                "key": key,
+                "func_name": f"paPage{index}",
+                "tag": page_key(page.name),
+                "vus": model.browser.vus_per_page,
+            }
+        )
+    return out
+
+
+def browser_page_js(model: LoadModel, page, meta: dict) -> str:
+    """Open one page in the browser, time it, and count a failed visit."""
+    plan = model.browser
+    timeout = plan.timeout_seconds * 1000
+    lines = [
+        f"// Page speed: {' '.join(page.name.splitlines())}",
+        f"export async function {meta['func_name']}() {{",
+        "  const page = await browser.newPage();",
+        "  let failed = true;",
+        "  try {",
+        "    await perfagentSameOriginOnly(page);",
+        f"    const res = await page.goto(BASE_URL + {json.dumps(page.path)}, "
+        f"{{ waitUntil: 'load', timeout: {timeout} }});",
+    ]
+    if page.wait_for:
+        lines.append(
+            f"    await page.locator({json.dumps(page.wait_for)}).waitFor({{ state: 'visible', timeout: {timeout} }});"
+        )
+    lines += [
+        "    failed = !res || res.status() >= 400;",
+        "    // A small page can finish loading before its first paint; wait for the paint so the",
+        "    // browser reports First paint and Largest paint before the page closes.",
+        "    await perfagentAwaitPaint(page);",
+        "  } catch (err) {",
+        "    failed = true;",
+        "  } finally {",
+        "    pageVisitFailed.add(failed ? 1 : 0);",
+        "    await page.close();",
+        "  }",
+    ]
+    if plan.think_seconds:
+        lines.append(f"  sleep({str(plan.think_seconds).removesuffix('.0')});")
+    lines.append("}")
+    return "\n".join(lines)
+
+
+BROWSER_DECLS = """import { browser } from 'k6/browser';
+const pageVisitFailed = new Rate('page_visit_failed');
+const PAGE_ORIGIN = (BASE_URL.match(/^https?:\\/\\/[^/]+/i) || [BASE_URL])[0].toLowerCase();
+// Pages load only from the site under test: other sites (CDNs, analytics) are blocked.
+async function perfagentAwaitPaint(page) {
+  try {
+    await page.waitForFunction(
+      () => performance.getEntriesByType('paint').some((e) => e.name === 'first-contentful-paint'),
+      { polling: 'raf', timeout: 5000 },
+    );
+  } catch (err) {
+    // A page that never paints content is still a visit; its paint timings stay empty.
+  }
+  await page.waitForTimeout(250);
+}
+async function perfagentSameOriginOnly(page) {
+  if (typeof page.route !== 'function') return;
+  await page.route(/.*/, async (route) => {
+    const url = route.request().url();
+    const lower = url.toLowerCase();
+    const same = lower === PAGE_ORIGIN || lower.indexOf(PAGE_ORIGIN + '/') === 0 || lower.indexOf(PAGE_ORIGIN + '?') === 0;
+    if (same || lower.indexOf('data:') === 0 || lower.indexOf('blob:') === 0) await route.continue();
+    else await route.abort();
+  });
+}"""
+
+
 def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     data_on = uses_data(model)
     corr_on = uses_correlation(model)
     cap = captured_vars(model)
-    headers = getattr(model, "headers", {}) or {}
+    headers = dict(getattr(model, "headers", {}) or {})
+    auth = model.auth
+    auth_var = auth.var if auth else None
+    if auth and auth.add_header and not any(name.lower() == "authorization" for name in headers):
+        headers["Authorization"] = "Bearer ${" + auth.var + "}"
     has_headers = bool(headers)
     dynamic = has_headers and headers_dynamic(headers)
     run_once = any(sc.setup_steps for sc in model.scenarios)
+    per_user = any(sc.user_steps for sc in model.scenarios)
     # `vars` holds captured values; dynamic headers and shared setup values read it too.
-    needs_vars = corr_on or dynamic or run_once
+    needs_vars = corr_on or dynamic or run_once or per_user
 
     request_rate = model.load_profile.target_request_rate
     if request_rate is not None and (
@@ -366,8 +990,16 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         raise ValueError("Set a matching HTTP request rate and specify a target for each independent journey.")
 
     fractions = model.normalised_weights()
-    rates = _allocate(model.load_profile.arrival_rate, fractions) if model.load_profile.arrival_rate else [0] * len(fractions)
-    vus = _allocate(model.load_profile.pre_allocated_vus, fractions) if model.load_profile.arrival_rate else [0] * len(fractions)
+    rates = (
+        _allocate(model.load_profile.arrival_rate, fractions)
+        if model.load_profile.arrival_rate
+        else [0] * len(fractions)
+    )
+    vus = (
+        _allocate(model.load_profile.pre_allocated_vus, fractions)
+        if model.load_profile.arrival_rate
+        else [0] * len(fractions)
+    )
     scenarios_meta = []
     scenario_funcs = []
     profile = model.load_profile
@@ -384,39 +1016,61 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     if executor == "ramping-arrival-rate":
         vus = targets[0]
         rate_starts = _allocate(options.start_rate, fractions) if options.start_rate else rate_starts
-        rate_targets = [_allocate(stage.target_rate, fractions) if stage.target_rate else [0] * len(fractions)
-                        for stage in options.rate_stages]
+        rate_targets = [
+            _allocate(stage.target_rate, fractions) if stage.target_rate else [0] * len(fractions)
+            for stage in options.rate_stages
+        ]
     journey_rates = [sc.target_request_rate for sc in model.scenarios]
     if all(journey_rates):
         if sum(journey_rates) != request_rate:
             raise ValueError("Journey request rates must add up to the workload target.")
         rates = journey_rates
         if profile.request_hold:
-            rate_targets = [journey_rates if stage.target_rate else [0] * len(fractions)
-                            for stage in options.rate_stages]
+            rate_targets = [
+                journey_rates if stage.target_rate else [0] * len(fractions) for stage in options.rate_stages
+            ]
     if executor == "shared-iterations":
         spare = _allocate_users(options.iterations - profile.peak_users, fractions)
         iterations = [users + extra for users, extra in zip(targets[0], spare, strict=True)]
     for i, sc in enumerate(model.scenarios):
-        scenarios_meta.append({
-            "key": scenario_key(sc, i),
-            "func_name": _func_name(sc.name, i),
-            "stages": [{"duration": stage.duration_seconds, "target": allocation[i]}
-                       for stage, allocation in zip(profile.stages, targets, strict=True)],
-            "rate": rates[i],
-            "time_unit": len(sc.iteration_steps) if request_rate else 1,
-            "vus": vus[i],
-            "start_vus": starts[i],
-            "fixed_vus": targets[0][i],
-            "iterations": iterations[i],
-            "start_rate": rate_starts[i],
-            "rate_stages": [{"duration": stage.duration_seconds, "target": allocation[i]}
-                            for stage, allocation in zip(options.rate_stages if options else [], rate_targets, strict=True)],
-        })
-        scenario_funcs.append(_scenario_js(
-            sc, i, cap, data_on, needs_vars, has_headers, dynamic,
-            row_mode=model.data_file.row_mode if data_on else "random",
-            scenario_count=len(model.scenarios), arrival=open_model, measure_hold=bool(profile.request_hold)))
+        scenarios_meta.append(
+            {
+                "key": scenario_key(sc, i),
+                "func_name": _func_name(sc.name, i),
+                "stages": [
+                    {"duration": stage.duration_seconds, "target": allocation[i]}
+                    for stage, allocation in zip(profile.stages, targets, strict=True)
+                ],
+                "rate": rates[i],
+                "time_unit": sc.iteration_requests if request_rate else 1,
+                "vus": vus[i],
+                "start_vus": starts[i],
+                "fixed_vus": targets[0][i],
+                "iterations": iterations[i],
+                "start_rate": rate_starts[i],
+                "rate_stages": [
+                    {"duration": stage.duration_seconds, "target": allocation[i]}
+                    for stage, allocation in zip(options.rate_stages if options else [], rate_targets, strict=True)
+                ],
+            }
+        )
+        scenario_funcs.append(
+            _scenario_js(
+                sc,
+                i,
+                cap,
+                data_on,
+                needs_vars,
+                has_headers,
+                dynamic,
+                row_mode=model.data_file.row_mode if data_on else "random",
+                scenario_count=len(model.scenarios),
+                arrival=open_model,
+                measure_hold=(sc.target_request_rate or request_rate) if profile.request_hold else False,
+                auth_var=auth_var,
+                grpc_index={step.name: n for n, step in enumerate(grpc_steps(model))},
+            )
+        )
 
     # extra imports (uuid generator) + headers declarations.
     # Build as a list and join, so the uuid import is never overwritten by the
@@ -424,21 +1078,44 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     decl_parts = []
     if needs_exec_import(model) or profile.request_hold:
         decl_parts.append(EXEC_IMPORT)
-    if needs_uuid_import(model):
+    if needs_uuid_import(model) and UUID_IMPORT:
         decl_parts.append(UUID_IMPORT)
     if needs_faker(model):
         decl_parts.append(FAKER_HELPERS)
     if has_headers and dynamic:
         # DYN_HEADERS builds headers per request, substituting ${var}/${row} refs
-        decl_parts.append(
-            "function DYN_HEADERS(vars, row) {\n  return " + headers_expr(headers, cap, data_on) + ";\n}"
-        )
+        decl_parts.append("function DYN_HEADERS(vars, row) {\n  return " + headers_expr(headers, cap, data_on) + ";\n}")
     elif has_headers:
         decl_parts.append("const HEADERS = " + json.dumps(headers) + ";")
-    if any(step.body_format == "form" for sc in model.scenarios for step in sc.steps
-           if step.method.value not in ("GET", "DELETE") and not step.graphql_query):
+    if per_user:
+        decl_parts.append(PER_USER_DECLS)
+    if auth:
+        decl_parts.append(auth_helper_js(auth))
+    if any(
+        step.body_format == "form"
+        for sc in model.scenarios
+        for step in sc.steps
+        if step.method.value not in ("GET", "DELETE") and not step.graphql_query
+    ):
         decl_parts.append(FORM_HELPER)
+    if any(step.body_format == "multipart" and _sends_body(step) for sc in model.scenarios for step in sc.steps):
+        decl_parts.append("import perfagentEncoding from 'k6/encoding';")
+        decl_parts.append(MULTIPART_HELPER)
+    if any(
+        check.kind == "json_shape" for journey in model.scenarios for step in journey.steps for check in step.assertions
+    ):
+        decl_parts.append(RESPONSE_SHAPE_HELPER)
+    if websocket_steps(model):
+        decl_parts.append(WS_DECLS)
+    if grpc_steps(model):
+        decl_parts.append(GRPC_DECLS)
+        decl_parts.append(grpc_client_decls(model))
     header_decls = ("\n".join(decl_parts) + "\n") if decl_parts else ""
+    pages = browser_pages(model, {meta["key"] for meta in scenarios_meta})
+    if pages:
+        scenario_funcs += [
+            browser_page_js(model, page, meta) for page, meta in zip(model.browser.pages, pages, strict=True)
+        ]
 
     template = _env.get_template("k6.js.j2")
     return template.render(
@@ -459,7 +1136,11 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         data_loader=k6_data_loader(model) if data_on else "",
         header_decls=header_decls,
         scenario_funcs="\n\n".join(scenario_funcs),
-        setup_func=_setup_js(model, cap, data_on, has_headers, dynamic) if run_once else "",
+        setup_func=_setup_js(model, cap, data_on, has_headers, dynamic, auth_var) if run_once else "",
         request_timeout=f"{model.request_timeout_seconds or DEFAULT_REQUEST_TIMEOUT_SECONDS}s",
         insecure_tls=getattr(model, "insecure_tls", False),
+        keep_cookies=per_user,
+        basic_auth=bool(auth and auth.send_credentials == "basic"),
+        browser_pages=pages,
+        browser_decls=BROWSER_DECLS if pages else "",
     )

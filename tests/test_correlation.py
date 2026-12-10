@@ -26,11 +26,21 @@ def _balanced(s):
 def test_extract_captures_value():
     m = LoadModel(
         target_base_url="http://x:8000",
-        scenarios=[Scenario(name="auth", steps=[
-            Step(name="login", method="POST", path="/login", body={"u": "x"},
-                 extract=[Extract(var="token", source="json", path="token")]),
-            Step(name="me", method="GET", path="/me"),
-        ])],
+        scenarios=[
+            Scenario(
+                name="auth",
+                steps=[
+                    Step(
+                        name="login",
+                        method="POST",
+                        path="/login",
+                        body={"u": "x"},
+                        extract=[Extract(var="token", source="json", path="token")],
+                    ),
+                    Step(name="me", method="GET", path="/me"),
+                ],
+            )
+        ],
         load_profile=_profile(),
         headers={"Authorization": "Bearer ${token}"},
     )
@@ -38,22 +48,32 @@ def test_extract_captures_value():
     assert _balanced(s)
     assert "let vars = {}" in s
     assert 'vars.token = res.json("token")' in s
-    assert "DYN_HEADERS" in s                 # token used in a dynamic header
+    assert "DYN_HEADERS" in s  # token used in a dynamic header
 
 
 def test_extract_used_in_path():
     m = LoadModel(
         target_base_url="http://x:8000",
-        scenarios=[Scenario(name="order", steps=[
-            Step(name="create", method="POST", path="/orders", body={"i": 1},
-                 extract=[Extract(var="order_id", source="json", path="id")]),
-            Step(name="get", method="GET", path="/orders/${order_id}"),
-        ])],
+        scenarios=[
+            Scenario(
+                name="order",
+                steps=[
+                    Step(
+                        name="create",
+                        method="POST",
+                        path="/orders",
+                        body={"i": 1},
+                        extract=[Extract(var="order_id", source="json", path="id")],
+                    ),
+                    Step(name="get", method="GET", path="/orders/${order_id}"),
+                ],
+            )
+        ],
         load_profile=_profile(),
     )
     s = render_k6(m)
     assert "vars.order_id = res.json" in s
-    assert "/orders/${vars.order_id}" in s     # captured id used in the path
+    assert "/orders/${vars.order_id}" in s  # captured id used in the path
 
 
 def test_no_correlation_is_clean():
@@ -84,21 +104,33 @@ def test_static_headers_still_work():
 def test_data_and_correlation_together():
     m = LoadModel(
         target_base_url="http://x:8000",
-        scenarios=[Scenario(name="mix", steps=[
-            Step(name="login", method="POST", path="/login", body={"user": "${username}"},
-                 extract=[Extract(var="tok", source="json", path="token")]),
-            Step(name="buy", method="POST", path="/buy/${product_id}", body={"auth": "${tok}"}),
-        ])],
+        scenarios=[
+            Scenario(
+                name="mix",
+                steps=[
+                    Step(
+                        name="login",
+                        method="POST",
+                        path="/login",
+                        body={"user": "${username}"},
+                        extract=[Extract(var="tok", source="json", path="token")],
+                    ),
+                    Step(name="buy", method="POST", path="/buy/${product_id}", body={"auth": "${tok}"}),
+                ],
+            )
+        ],
         load_profile=_profile(),
         data_file=DataFile(filename="u.csv", fields=["username", "product_id"], source_format="csv"),
     )
     s = render_k6(m)
     assert _balanced(s)
-    assert "row.username" in s      # data column -> row.*
-    assert "vars.tok" in s          # captured var -> vars.*
+    assert "row.username" in s  # data column -> row.*
+    assert "vars.tok" in s  # captured var -> vars.*
 
 
 def test_extract_var_must_be_identifier():
     import pytest
-    with pytest.raises(Exception):
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
         Extract(var="not an identifier", path="token")

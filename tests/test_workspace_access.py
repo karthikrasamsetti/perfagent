@@ -1,7 +1,7 @@
+import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-import pytest
 
 from perfagent.api import access
 from perfagent.config import Settings
@@ -22,8 +22,10 @@ def protected_client(monkeypatch):
     @app.post("/api/report")
     def report(request: Request):
         principal = getattr(request.state, "principal", None)
-        return {"subject": principal.subject if principal else None,
-                "gateway_secret_forwarded": "x-perfagent-gateway-secret" in request.headers}
+        return {
+            "subject": principal.subject if principal else None,
+            "gateway_secret_forwarded": "x-perfagent-gateway-secret" in request.headers,
+        }
 
     with TestClient(app) as client:
         yield client, settings
@@ -33,21 +35,42 @@ def protected_client(monkeypatch):
 def test_managed_workspace_rejects_direct_and_forged_identity(protected_client, method):
     client, _ = protected_client
     assert client.request(method, "/api/report").status_code == 401
-    assert client.request(method, "/api/report", headers={
-        "X-PerfAgent-Subject": "member", "X-PerfAgent-Assurance": "mfa",
-    }).status_code == 401
+    assert (
+        client.request(
+            method,
+            "/api/report",
+            headers={
+                "X-PerfAgent-Subject": "member",
+                "X-PerfAgent-Assurance": "mfa",
+            },
+        ).status_code
+        == 401
+    )
 
 
 def test_managed_workspace_requires_membership_and_mfa(protected_client):
     client, _ = protected_client
     headers = {"X-PerfAgent-Gateway-Secret": "fixture-" * 5}
     assert client.post("/api/report", headers={**headers, "X-PerfAgent-Subject": "member"}).status_code == 403
-    assert client.post("/api/report", headers={
-        **headers, "X-PerfAgent-Subject": "outsider", "X-PerfAgent-Assurance": "mfa",
-    }).status_code == 403
-    response = client.post("/api/report", headers={
-        **headers, "X-PerfAgent-Subject": "member", "X-PerfAgent-Assurance": "mfa",
-    })
+    assert (
+        client.post(
+            "/api/report",
+            headers={
+                **headers,
+                "X-PerfAgent-Subject": "outsider",
+                "X-PerfAgent-Assurance": "mfa",
+            },
+        ).status_code
+        == 403
+    )
+    response = client.post(
+        "/api/report",
+        headers={
+            **headers,
+            "X-PerfAgent-Subject": "member",
+            "X-PerfAgent-Assurance": "mfa",
+        },
+    )
     assert response.json() == {"subject": "member", "gateway_secret_forwarded": False}
 
 
@@ -78,12 +101,18 @@ def test_real_app_applies_managed_access_before_routes(monkeypatch):
             assert response.status_code == 200, path
             assert 'id="root"' in response.text
             assert 'name="perfagent-access-mode" content="managed"' in response.text
-        asset = next((access_path for access_path in client.get("/").text.split('"')
-                      if access_path.startswith("/assets/") and access_path.endswith(".js")), None)
+        asset = next(
+            (
+                access_path
+                for access_path in client.get("/").text.split('"')
+                if access_path.startswith("/assets/") and access_path.endswith(".js")
+            ),
+            None,
+        )
         assert asset is not None
         assert client.head(asset).status_code == 200
-        artwork = next((_SPA_DIR / "assets").glob("release-prism-*.jpg"))
-        assert client.head("/assets/" + artwork.name).headers["content-type"] == "image/jpeg"
+        artwork = next((_SPA_DIR / "assets").glob("release-comparison-*.png"))
+        assert client.head("/assets/" + artwork.name).headers["content-type"] == "image/png"
         icon = next((_SPA_DIR / "assets").glob("perfagent-mark-*.svg"))
         assert client.head("/assets/" + icon.name).headers["content-type"] == "image/svg+xml"
         for path in ["/workspace", "/projects", "/projects/example/runs/private", "/legacy", "/metrics", "/docs"]:

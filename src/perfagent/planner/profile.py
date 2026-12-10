@@ -18,8 +18,7 @@ def _secs(fraction: float, total: int) -> int:
     return max(1, int(round(total * fraction)))
 
 
-def build_profile(profile_type: LoadProfileType, peak_users: int,
-                  total_seconds: int) -> LoadProfile:
+def build_profile(profile_type: LoadProfileType, peak_users: int, total_seconds: int) -> LoadProfile:
     """Build a stage list whose SHAPE matches the profile type."""
     peak = max(1, int(peak_users))
     total = max(3, int(total_seconds))
@@ -30,17 +29,17 @@ def build_profile(profile_type: LoadProfileType, peak_users: int,
         base = max(1, peak // 5)
         stages = [
             Stage(duration_seconds=_secs(0.25, total), target_users=base),
-            Stage(duration_seconds=_secs(0.05, total), target_users=peak),   # sudden spike
-            Stage(duration_seconds=_secs(0.20, total), target_users=peak),   # hold the spike
-            Stage(duration_seconds=_secs(0.05, total), target_users=base),   # drop
-            Stage(duration_seconds=_secs(0.45, total), target_users=base),   # recover/observe
+            Stage(duration_seconds=_secs(0.05, total), target_users=peak),  # sudden spike
+            Stage(duration_seconds=_secs(0.20, total), target_users=peak),  # hold the spike
+            Stage(duration_seconds=_secs(0.05, total), target_users=base),  # drop
+            Stage(duration_seconds=_secs(0.45, total), target_users=base),  # recover/observe
         ]
     elif t == LoadProfileType.SOAK:
         # quick ramp, then a long steady hold (endurance), short ramp down
         stages = [
-            Stage(duration_seconds=_secs(0.08, total), target_users=peak),   # quick ramp up
-            Stage(duration_seconds=_secs(0.84, total), target_users=peak),   # long steady soak
-            Stage(duration_seconds=_secs(0.08, total), target_users=0),      # ramp down
+            Stage(duration_seconds=_secs(0.08, total), target_users=peak),  # quick ramp up
+            Stage(duration_seconds=_secs(0.84, total), target_users=peak),  # long steady soak
+            Stage(duration_seconds=_secs(0.08, total), target_users=0),  # ramp down
         ]
     elif t == LoadProfileType.STRESS:
         # step the load up in increasing stages, pushing past the target
@@ -55,9 +54,9 @@ def build_profile(profile_type: LoadProfileType, peak_users: int,
         ]
     else:  # RAMP (default)
         stages = [
-            Stage(duration_seconds=_secs(0.2, total), target_users=peak),    # ramp up
-            Stage(duration_seconds=_secs(0.6, total), target_users=peak),    # steady
-            Stage(duration_seconds=_secs(0.2, total), target_users=0),       # ramp down
+            Stage(duration_seconds=_secs(0.2, total), target_users=peak),  # ramp up
+            Stage(duration_seconds=_secs(0.6, total), target_users=peak),  # steady
+            Stage(duration_seconds=_secs(0.2, total), target_users=0),  # ramp down
         ]
 
     return LoadProfile(type=t, stages=_fit_total(stages, total))
@@ -76,9 +75,9 @@ def _fit_total(stages: list[Stage], total: int) -> list[Stage]:
         longest = max(range(len(stages)), key=lambda i: stages[i].duration_seconds)
         step = 1 if diff > 0 else -1
         if stages[longest].duration_seconds + step < 1:
-            break                                  # nothing left to trim
+            break  # nothing left to trim
         stages[longest] = Stage(
-            duration_seconds=stages[longest].duration_seconds + step,
-            target_users=stages[longest].target_users)
+            duration_seconds=stages[longest].duration_seconds + step, target_users=stages[longest].target_users
+        )
         diff -= step
     return stages

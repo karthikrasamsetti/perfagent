@@ -13,9 +13,7 @@ from perfagent.runner.worker_http import worker_http
 from perfagent.runner.worker_protocol import MAX_SUMMARY_BYTES, WORKER_SUMMARY_TYPE
 
 
-def run_worker_job(
-    k6: Path, script: Path, bridge: Path, *, max_seconds: int, max_clients: int
-) -> int:
+def run_worker_job(k6: Path, script: Path, bridge: Path, *, max_seconds: int, max_clients: int) -> int:
     """Use the namespace's loopback adapter as the saved script's BASE_URL."""
     if max_seconds < 1:
         raise ValueError("A positive job deadline is required.")

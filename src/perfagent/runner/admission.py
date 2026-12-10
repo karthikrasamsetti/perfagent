@@ -54,7 +54,7 @@ def admission_checks(
         and exact_rate is not None
         and profile.arrival_rate == exact_rate
     )
-    return [
+    checks = [
         {
             "name": "Approved origin",
             "ok": bool(origin and origin in approved and not model.insecure_tls),
@@ -77,3 +77,18 @@ def admission_checks(
             f"{max_vus} VUs, and {max_seconds} s including graceful stop.",
         },
     ]
+    if model.auth:
+        checks.append(
+            {
+                "name": "Sign-in helper",
+                "ok": False,
+                "detail": "Use local k6 or a CI runner to supply the client secret.",
+            }
+        )
+    if any(step.kind == "websocket" for scenario in model.scenarios for step in scenario.steps):
+        checks.append({"name": "WebSocket steps", "ok": False, "detail": "Use local k6 for WebSocket steps."})
+    if any(step.kind == "grpc" for scenario in model.scenarios for step in scenario.steps):
+        checks.append({"name": "gRPC steps", "ok": False, "detail": "Use local k6 for gRPC steps."})
+    if model.browser:
+        checks.append({"name": "Page speed", "ok": False, "detail": "Use local k6 for page speed checks."})
+    return checks

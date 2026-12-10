@@ -23,12 +23,19 @@ multiple journeys that all hit the same endpoint(s). A single endpoint is one jo
 (browsing is usually far more common than checkout).
 - Order the steps in each scenario the way a real user would perform them \
 (e.g. log in before checking out).
+- A value saved in one scenario is unavailable in another. Put the request that \
+produces a value before every request that uses that value in the same scenario. \
+Keep a supplied request sequence together when one request depends on another.
 - Set sensible think times between steps (seconds a real user pauses).
 - When an endpoint has an example body, use it (or a realistic variation) as the \
 step's body so POST/PUT/PATCH requests send real data.
 - Include a couple of reasonable thresholds. Error rate is a FRACTION between 0 and \
 1 — a sensible pass bound is error_rate < 0.05 (5%), never < 1 (100%, meaningless). \
 Latency thresholds are positive milliseconds (e.g. p95_ms <= 500).
+- Put workload-wide rules such as error rate and p95 in the top-level "thresholds" array. They use symbolic operators ("<", "<=", ">", ">=") and numeric values.
+  Step "assertions" only check individual responses and use named operators
+  ("eq", "ne", "contains", "gt", "lt", "exists") and string values. Leave step
+  assertions empty when the user only requested workload-wide rules.
 - Only use the endpoints provided. Do not invent paths.
 
 CORRELATION — set up authentication automatically:
@@ -71,7 +78,8 @@ Return only the structured LoadModel. Do not add commentary.
 def evidence_lines(endpoint: EndpointSpec) -> list[str]:
     """Plain-text evidence for one endpoint (field names and counts only, never values)."""
     origin = {"openapi": "OpenAPI spec", "postman": "Postman collection", "har": "recording"}.get(
-        endpoint.evidence_source or "", "import")
+        endpoint.evidence_source or "", "import"
+    )
     out = []
     if endpoint.expected_statuses:
         out.append(f"expects status {', '.join(map(str, endpoint.expected_statuses))} ({origin})")
@@ -81,8 +89,10 @@ def evidence_lines(endpoint: EndpointSpec) -> list[str]:
         out.append(f"seen {endpoint.call_count} time{'s' if endpoint.call_count != 1 else ''} in the {origin}")
     for link in endpoint.correlations or []:
         where = f"{link.used_in} {link.field}".strip()
-        out.append(f"sends ${{{link.var}}} in {where} from {link.from_method.value} {link.from_path} "
-                   f"response {'header' if link.source == 'header' else 'field'} {link.source_path}")
+        out.append(
+            f"sends ${{{link.var}}} in {where} from {link.from_method.value} {link.from_path} "
+            f"response {'header' if link.source == 'header' else 'field'} {link.source_path}"
+        )
     return out
 
 
@@ -90,11 +100,12 @@ def build_user_prompt(request: PlanRequest) -> str:
     lines: list[str] = []
     lines.append(f"Target base URL: {request.target_base_url}")
     lines.append(f"Goal: {request.goal}")
-    lines.append(f"Guard rails: max_users={request.max_users}, "
-                 f"duration_seconds={request.duration_seconds}")
+    lines.append(f"Guard rails: max_users={request.max_users}, duration_seconds={request.duration_seconds}")
     if request.target_request_rate is not None:
-        lines.append(f"Schedule {request.target_request_rate} HTTP requests per second. "
-                     "Use one journey with all supplied endpoints in the supplied order.")
+        lines.append(
+            f"Schedule {request.target_request_rate} HTTP requests per second. "
+            "Use one journey with all supplied endpoints in the supplied order."
+        )
     elif request.target_iteration_rate is not None:
         lines.append(f"Schedule {request.target_iteration_rate} journey starts per second in total.")
     lines.append("")

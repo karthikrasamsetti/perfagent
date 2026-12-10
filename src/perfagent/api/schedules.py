@@ -1,7 +1,8 @@
 """Local opt-in schedules pin a reviewed GitHub workload and emit workspace alerts."""
+
 import hashlib
-import logging
 import json
+import logging
 import time
 
 from fastapi import APIRouter, HTTPException
@@ -59,8 +60,12 @@ def save_schedule(project_id: str, plan_id: str, body: ScheduleBody):
     reviewed = github_prelaunch(plan_id, body.script_id)
     if not reviewed["ready"] or reviewed["commit"] != body.commit or reviewed["script_identity"] != "matched":
         raise HTTPException(409, "Review a matching committed script before enabling a schedule.")
-    value = {**body.model_dump(), "configuration_hash": _digest(configured[0]),
-             "next_at": int(time.time()) + 3600 * body.interval_hours, "last_status": "Scheduled"}
+    value = {
+        **body.model_dump(),
+        "configuration_hash": _digest(configured[0]),
+        "next_at": int(time.time()) + 3600 * body.interval_hours,
+        "last_status": "Scheduled",
+    }
     _store(project_id, plan_id, value)
     return {"schedule": value}
 
@@ -103,8 +108,11 @@ def _pause_or_discard(project_id, plan_id, value):
         if not plan or plan.project_id != project_id or not isinstance(value, dict):
             schedules.pop(plan_id, None)
         else:
-            schedules[plan_id] = {**value, "next_at": None,
-                                  "last_status": "Paused. Review and save the schedule again."}
+            schedules[plan_id] = {
+                **value,
+                "next_at": None,
+                "last_status": "Paused. Review and save the schedule again.",
+            }
         project.settings_json = json.dumps(settings)
         session.commit()
 
@@ -113,16 +121,22 @@ def reconcile_schedules():
     require_local_execution()
     now = int(time.time())
     with get_session() as session:
-        projects = session.query(ProjectRow.id, ProjectRow.settings_json).filter(
-            ProjectRow.settings_json.contains('"regression_schedules"')).all()
+        projects = (
+            session.query(ProjectRow.id, ProjectRow.settings_json)
+            .filter(ProjectRow.settings_json.contains('"regression_schedules"'))
+            .all()
+        )
     for project_id, raw in projects:
         for plan_id, value in json.loads(raw).get(KEY, {}).items():
             if not isinstance(value, dict) or not value.get("next_at") or value["next_at"] > now:
                 continue
             # Claim before network I/O. A restart skips ambiguous work instead of replaying load.
             try:
-                claimed = {**value, "next_at": now + int(value["interval_hours"]) * 3600,
-                           "last_status": "Dispatch requested"}
+                claimed = {
+                    **value,
+                    "next_at": now + int(value["interval_hours"]) * 3600,
+                    "last_status": "Dispatch requested",
+                }
                 if not _store(project_id, plan_id, claimed, expected=value):
                     continue
             except Exception:
@@ -133,11 +147,22 @@ def reconcile_schedules():
                 config = _configuration(plan_id)
                 if not config or _digest(config[0]) != value["configuration_hash"]:
                     raise HTTPException(409, "Workflow settings changed. Review and enable the schedule again.")
-                result = dispatch_github_run(plan_id, LaunchBody(
-                    release=f"scheduled-{value['next_at']}", expected_commit=value["commit"], expected_mapping=value["configuration_hash"], script_id=value["script_id"]))
+                result = dispatch_github_run(
+                    plan_id,
+                    LaunchBody(
+                        release=f"scheduled-{value['next_at']}",
+                        expected_commit=value["commit"],
+                        expected_mapping=value["configuration_hash"],
+                        script_id=value["script_id"],
+                    ),
+                )
                 updated = {**claimed, "last_status": "Dispatched", "tracking_id": result["tracking_id"]}
             except Exception as error:
-                detail = str(error.detail) if isinstance(error, HTTPException) else "Check the provider before enabling again."
+                detail = (
+                    str(error.detail)
+                    if isinstance(error, HTTPException)
+                    else "Check the provider before enabling again."
+                )
                 updated = {**claimed, "next_at": None, "last_status": "Paused. " + detail[:300]}
             _store(project_id, plan_id, updated, expected=claimed)
             return
@@ -154,8 +179,16 @@ def notify_regression(report_id):
         alert_id = hashlib.sha256(("release-alert:" + report_id).encode()).hexdigest()[:32]
         if session.get(AuditRow, alert_id):
             return
-        session.add(AuditRow(id=alert_id, action="release.budget_breached", entity="run", entity_id=report_id,
-                             target=row.target_base_url, summary=decision["reason"]))
+        session.add(
+            AuditRow(
+                id=alert_id,
+                action="release.budget_breached",
+                entity="run",
+                entity_id=report_id,
+                target=row.target_base_url,
+                summary=decision["reason"],
+            )
+        )
         try:
             session.commit()
         except IntegrityError:

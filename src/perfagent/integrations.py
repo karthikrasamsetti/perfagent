@@ -27,8 +27,17 @@ from perfagent.db import IntegrationSettingsRow, PlanRow, get_session
 LAST = "__last__"
 
 GIT_KEYS = ("repo_url", "branch", "framework", "test", "ci")
-JENKINS_KEYS = ("url", "username", "job", "test", "environment",
-                "repo_url", "branch", "framework", "git_credentials_id")
+JENKINS_KEYS = (
+    "url",
+    "username",
+    "job",
+    "test",
+    "environment",
+    "repo_url",
+    "branch",
+    "framework",
+    "git_credentials_id",
+)
 # Values a brand-new plan inherits from the last-used row.
 DEFAULT_GIT_KEYS = ("repo_url", "branch")
 DEFAULT_JENKINS_KEYS = ("url", "username", "git_credentials_id", "environment")
@@ -62,7 +71,7 @@ def _clean(section: str, values: dict) -> dict:
         if not v or len(v) > _MAX_LEN or "\n" in v or "\r" in v:
             continue
         if k in ("repo_url", "url") and _has_credentials(v):
-            continue                      # never keep credentials embedded in a URL
+            continue  # never keep credentials embedded in a URL
         if k == "username" and re.search(r"\s", v):
             continue
         out[k] = v
@@ -80,8 +89,7 @@ def _load(row: IntegrationSettingsRow | None, section: str) -> dict:
 
 
 def _row(s, plan_id: str) -> IntegrationSettingsRow | None:
-    return s.scalars(select(IntegrationSettingsRow)
-                     .where(IntegrationSettingsRow.plan_id == plan_id)).first()
+    return s.scalars(select(IntegrationSettingsRow).where(IntegrationSettingsRow.plan_id == plan_id)).first()
 
 
 def save(plan_id: str | None, *, git: dict | None = None, jenkins: dict | None = None) -> None:

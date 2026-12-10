@@ -7,15 +7,26 @@ import secrets
 from dataclasses import dataclass
 
 from fastapi import HTTPException
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from perfagent.config import get_settings
 
-
 PUBLIC_PAGES = frozenset({"/", "/demo", "/sign-in", "/sign-up"})
 PUBLIC_ASSET = re.compile(r"/assets/[a-zA-Z0-9_.-]+\.(?:js|css|png|jpg|svg|woff2?)")
+# Signed-in people who belong to no organization yet may only see who they are, accept an
+# invitation or create an organization.
+ONBOARDING = frozenset(
+    {
+        ("GET", "/api/me"),
+        ("POST", "/api/invitations/accept"),
+        ("POST", "/api/organizations"),
+        ("GET", "/api/workspace/session"),
+        ("GET", "/api/health"),
+    }
+)
 
 MANAGED_EXECUTION_DETAIL = "Execution is unavailable in managed workspaces until an isolated runner is configured."
 
@@ -71,19 +82,41 @@ class WorkspaceAccess:
         subject = _single_header(headers, "x-perfagent-subject")
         assurance = _single_header(headers, "x-perfagent-assurance")
 
-        if len(expected) < 32 or not allowed:
+        if len(expected) < 32:
             status, detail = 503, "Managed access is not configured."
         elif not secrets.compare_digest(supplied.encode(), expected.encode()) or not subject:
             status, detail = 401, "Sign in through the PerfAgent gateway."
-        elif subject not in allowed or assurance != "mfa":
+        elif assurance != "mfa":
             status, detail = 403, "Workspace membership and multi-factor sign-in are required."
         else:
-            scope.setdefault("state", {})["principal"] = Principal(subject)
+            status, detail, found = await self._membership(scope, headers, subject, allowed)
+        if status is None:
+            state = scope.setdefault("state", {})
+            state["principal"] = Principal(subject)
+            if found.get("org_id"):
+                state["organization"] = found
             # Gateway credentials terminate here and never reach API handlers.
             gateway_headers = {b"x-perfagent-gateway-secret", b"x-perfagent-subject", b"x-perfagent-assurance"}
-            scope = {**scope, "headers": [(key, value) for key, value in scope["headers"]
-                                        if key.lower() not in gateway_headers]}
+            scope = {
+                **scope,
+                "headers": [(key, value) for key, value in scope["headers"] if key.lower() not in gateway_headers],
+            }
             await self.app(scope, receive, send)
             return
 
         await JSONResponse({"detail": detail}, status_code=status)(scope, receive, send)
+
+    @staticmethod
+    async def _membership(scope: Scope, headers: Headers, subject: str, bootstrap: set[str]):
+        """(status, detail, membership): status None lets the request through."""
+        from perfagent.api.organizations import resolve_membership
+
+        requested = _single_header(headers, "x-perfagent-org")
+        found = await run_in_threadpool(resolve_membership, subject, requested, set(bootstrap))
+        if found.get("denied"):
+            return 404, "Organization not found.", found
+        # Pages and assets carry no customer data; the app must load to accept an invitation.
+        page = scope["method"] in {"GET", "HEAD"} and not scope["path"].startswith("/api/")
+        if found.get("onboarding") and not page and (scope["method"], scope["path"]) not in ONBOARDING:
+            return 403, "Workspace membership and multi-factor sign-in are required.", found
+        return None, None, found

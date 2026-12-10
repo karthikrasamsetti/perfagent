@@ -4,11 +4,11 @@
 
 ## Try a pipeline connection locally
 
-Open **More → Integrations → select a project → Try the pipeline connection demo**. Select Azure DevOps, GitHub Actions, GitLab CI, Jenkins, or Custom CI. Enter sample pipeline, runner, and environment values, then choose **Test demo connection → Simulate pipeline run → View sample k6 result**. The demo runs in the browser with sample results.
+Open **Tools → Integrations → select a project → Try the pipeline connection demo**. Select Azure DevOps, GitHub Actions, GitLab CI, Jenkins, or Custom CI. Enter sample pipeline, runner, and environment values, then choose **Test demo connection → Simulate pipeline run → View sample k6 result**. The demo runs in the browser with sample results.
 
 ## Publish a k6 result automatically
 
-1. Open **More → Integrations** or use **Integrations** from Project settings. Select your test project, then choose **Run externally and receive results → Set up result publishing**. For a standalone VM, choose **Use a VM or self-hosted runner** and keep **Custom CI** as the provider.
+1. Open **Tools → Integrations** or use **Integrations** from Project settings. Select your test project, then choose **Run externally and receive results → Set up result publishing**. For a standalone VM, choose **Use a VM or self-hosted runner** and keep **Custom CI** as the provider.
 2. Map the provider, saved test, actual target, and environment. Create the publisher and copy its one-time token into your CI secret store as `PERFAGENT_PUBLISH_TOKEN`.
 3. Add the displayed shell step after k6. Configure your CI to execute the step after threshold failures too, while preserving k6's exit status. Supply the generated `PERFAGENT_PUBLISH_URL` at an address the runner can reach, `K6_SUMMARY` pointing at the summary file, and `CI_RELEASE` with the release or commit. Set `CI_RUN_URL` to a stable pipeline run link when available.
 4. Refresh publisher status in Integrations. **Open latest report** links to the imported result. Revoke a publisher to stop future uploads while preserving previously imported reports.
@@ -64,7 +64,7 @@ Export the framework with the Azure template enabled. In Azure DevOps, create a 
 ## Bring back an external k6 result
 
 1. Download the exported pipeline artifact's `<test>-summary.json` file. For a test you run yourself, use `k6 run --summary-export ci-summary.json loadtest.js`.
-2. Open **Project workspace → Import k6 CI result** and choose an existing test.
+2. Open **Tests → Import k6 CI result** and choose an existing test.
 3. Upload the JSON and enter the actual target, environment, and release. Add a pipeline run URL if available, such as an Azure DevOps results link with a `buildId` query parameter.
 4. Choose **Import and open report**. The result appears in Dashboard and saved run history with the **external** run mode.
 
@@ -72,12 +72,34 @@ The importer accepts aggregate HTTP summaries up to 2 MB. It preserves the avail
 
 ## Save tests to Git and import them back
 
-### Save to Git (Step 3)
+### Save to Git (in Verify)
 
-After generating a k6 script, the **Save to Git for CI/CD** card exports it into a named
-framework and pushes it. Enter a framework name, a test name, the repository URL, branch
-and an access token with push rights (not needed for SSH URLs). The token is used for that
-push only and is never stored; no user name is needed. The exported script is built by the
+After generating a k6 script, **Save to Git** in Verify's header exports it into a named
+framework and pushes it to the project's repository on GitHub, Azure DevOps, GitLab,
+Bitbucket or any other Git server.
+
+How the push signs in is set once under **Project settings → Git push access**:
+
+- **Use this computer's Git sign-in** (local mode only). PerfAgent pushes the way `git push`
+  does in your terminal: your credential helper or Git Credential Manager for https://
+  addresses, your SSH key for SSH addresses. Nothing is stored in PerfAgent. **Check and use**
+  proves it with a dry-run push, which changes nothing. Git never prompts: if the sign-in is
+  missing or expired, the check or the push fails with a plain message.
+- **Save an access token** for https:// addresses. It is checked, encrypted and used only for
+  that repository. Create the narrowest token that can push: a GitHub fine-grained token with
+  Contents read and write; an Azure DevOps token with Code read & write (tokens for all
+  organizations stop working in January 2027); a GitLab project access token with
+  `write_repository`; a Bitbucket repository access token or API token with write (app
+  passwords no longer work).
+- With neither, Save to Git asks for a one-time token, used for that push only.
+
+**Save to Git** is in Verify's header and on each row of the Test Library. It opens a dialog with the project's destination, an editable commit message, and a one-time token field only when one is needed. Project settings also has a short "Why does pushing need a sign-in?".
+
+This is separate from the GitHub Actions connection below, which uses its own repository URL and token to run workflows.
+
+[![Project settings: Git push access](../screenshots/project-push-access.png)](../screenshots/project-push-access.png) [![Save to Git dialog](../screenshots/verify-save-to-git.png)](../screenshots/verify-save-to-git.png)
+
+A hosted PerfAgent never uses the server's own Git sign-in or SSH key: it needs a token. The exported script is built by the
 **same deterministic generator** used in the app, so it carries your assertions, correlation,
 dynamic data, GraphQL and TLS settings — with secret header values swapped for CI-provided
 environment variables.
@@ -125,11 +147,11 @@ environment variables.
 * **Download framework (.zip)** gives the same files without Git.
 * Uploaded scripts (the "My k6 script" tab) can't be saved to Git yet.
 
-### Import from Git (a tab on Step 1)
+### Import from Git (a tab in Describe)
 
 **Import an existing test from Git** lists what's on a branch:
 
-* **Tests PerfAgent saved** — *Import* loads one back as an editable plan (Step 2), asking
+* **Tests PerfAgent saved** — *Import* loads one back as an editable plan (Review), asking
   again for its secrets; committed test data comes along. Tests whose `loadtest.js` was
   edited by hand are flagged, because PerfAgent rebuilds scripts from the plan.
 * **Other load-test scripts** (k6, Locust, JMeter) — *View* shows them; a k6 script can be
@@ -144,7 +166,7 @@ Admins can set `GIT_ALLOWED_HOSTS`, `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL` in 
 API: `POST /api/scripts/{id}/export/git`, `POST /api/scripts/{id}/export/zip`,
 `GET /api/export/settings`, `POST /api/git/scan`, `POST /api/git/import`, `POST /api/git/script`.
 
-## Run in Jenkins (Step 3)
+## Run in Jenkins (from Verify)
 
 The **Run in Jenkins** card triggers the Jenkins pipeline for a test you saved to Git and
 follows it in PerfAgent: queued → running → finished, with the console log streaming in, a
@@ -181,7 +203,7 @@ Jenkins run or job set-up — and filled in when you open the plan again from *S
 A brand-new plan starts with the last-used repository, branch, Jenkins URL, user name,
 Git credentials ID and environment.
 
-**Never saved:** Git tokens, Jenkins API tokens and test secrets — you enter those each time.
+**Never saved here:** Jenkins API tokens and test secrets, which you enter each time. Git push access is saved only if you choose it under **Project settings → Git push access** (see Save to Git above).
 URLs that contain credentials are refused. *Forget saved details* on each card removes them
 (for that plan and from the last-used defaults). They live in the `integration_settings`
 table, which is added automatically to existing databases.
@@ -198,7 +220,7 @@ Before GitHub dispatch, Verify resolves the ref to a commit and checks the workf
 
 ## Azure Pipelines walkthrough
 
-1. In **More → Integrations → Azure Pipelines**, enter the Azure DevOps project URL. Enter a project-scoped PAT with Build read and execute access, then choose **Verify and save**. PerfAgent stores the credential encrypted and lists visible pipelines.
+1. In **Tools → Integrations → Azure Pipelines**, enter the Azure DevOps project URL. Enter a project-scoped PAT with Build read and execute access, then choose **Verify and save**. PerfAgent stores the credential encrypted and lists visible pipelines.
 2. Export the framework with Azure DevOps selected. In Azure, create a YAML pipeline using the committed `<framework>/ci/azure-pipelines.yml`. The template accepts `test`, `environment` and `agentPool` parameters. Refresh the connection after creating the pipeline.
 3. In Integrations, create an Azure result publisher for the saved test, actual environment and target. Set `PERFAGENT_PUBLISH_URL` and the secret `PERFAGENT_PUBLISH_TOKEN` in Azure pipeline variables. The URL must be HTTPS and reachable by the selected runner. A Microsoft-hosted runner cannot reach a developer laptop’s localhost. A self-hosted runner with a private route is an alternative.
 4. In **Verify → Start load test → Azure Pipelines**, select the pipeline, branch, committed test folder, agent pool and publisher. PerfAgent lists branches of the pipeline's Azure Repos repository and the agent pools available to the project. Listing pools needs the Agent Pools (Read) PAT scope; without it, type the pool name. Pipelines that build a GitHub repository also need the branch typed. Confirm that the committed environment file points to the intended target. Run follows the Azure job, then links the published report, including on a threshold failure.

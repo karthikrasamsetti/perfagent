@@ -53,11 +53,10 @@ from . import framework_files, templates
 ALL_CI = ("github", "jenkins", "azure", "gitlab")
 
 _SLUG_OK = re.compile(r"^[a-z0-9][a-z0-9_-]{0,59}$")
-_SECRET_HINT = re.compile(
-    r"auth|token|key|secret|cookie|session|password|passwd|signature|credential", re.I
-)
+_SECRET_HINT = re.compile(r"auth|token|key|secret|cookie|session|password|passwd|signature|credential", re.I)
 _PLACEHOLDER = re.compile(r"\$\{[^}]+\}")
 _SENTINEL = "__PERFAGENT_ENV__{}__"
+OAUTH_SECRET_ENV = "PERF_OAUTH_CLIENT_SECRET"
 
 
 class ExportError(ValueError):
@@ -68,12 +67,13 @@ class ExportError(ValueError):
 class ExportResult:
     framework: str
     test: str
-    files: list[str] = field(default_factory=list)      # repo-relative paths written
+    files: list[str] = field(default_factory=list)  # repo-relative paths written
     required_secrets: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- names
+
 
 def slugify(name: str, kind: str = "name") -> str:
     """Turn a user-given name into a safe folder name, or raise ExportError.
@@ -84,9 +84,7 @@ def slugify(name: str, kind: str = "name") -> str:
     slug = re.sub(r"[^a-z0-9_-]+", "-", (name or "").strip().lower()).strip("-_")
     slug = re.sub(r"-{2,}", "-", slug)[:60].strip("-_")
     if not _SLUG_OK.match(slug):
-        raise ExportError(
-            f"{kind} {name!r} is not usable; use letters, numbers, '-' or '_' (max 60)"
-        )
+        raise ExportError(f"{kind} {name!r} is not usable; use letters, numbers, '-' or '_' (max 60)")
     return slug
 
 
@@ -103,6 +101,7 @@ def is_secret_header(header: str, value: str) -> bool:
 
 
 # ------------------------------------------------------------------------ rendering
+
 
 def render_export_script(model: LoadModel) -> tuple[str, dict[str, str], LoadModel]:
     """Render the k6 script with secret header values replaced by __ENV lookups.
@@ -132,9 +131,16 @@ def render_export_script(model: LoadModel) -> tuple[str, dict[str, str], LoadMod
                     secrets[env] = name
                     render_model.scenarios[si].steps[index].headers[name] = _SENTINEL.format(env)
                     portable_model.scenarios[si].steps[index].headers[name] = f"<from environment variable {env}>"
+    if model.auth is not None:
+        # The sign-in helper's client secret never goes into Git either.
+        env = OAUTH_SECRET_ENV
+        secrets[env] = "OAuth client secret"
+        portable_model.auth = model.auth.model_copy(update={"client_secret": f"<from environment variable {env}>"})
     _filename, script = render(render_model, "k6")
 
     for env in secrets:
+        if env == OAUTH_SECRET_ENV:
+            continue  # the renderer emits this reference directly
         quoted = json.dumps(_SENTINEL.format(env))
         if quoted not in script:  # renderer changed shape; never silently ship a literal
             raise ExportError(f"could not wire secret {env} into the script")
@@ -195,8 +201,10 @@ def export_script_variants(model: LoadModel) -> list[str]:
 
 # ------------------------------------------------------------------------- building
 
-def _write(root: Path, rel: str, content: str, result: ExportResult, *, overwrite: bool = True,
-           executable: bool = False) -> bool:
+
+def _write(
+    root: Path, rel: str, content: str, result: ExportResult, *, overwrite: bool = True, executable: bool = False
+) -> bool:
     path = root / rel
     if path.exists() and not overwrite:
         return False
@@ -239,7 +247,7 @@ def build_framework(
     model: LoadModel,
     plan_id: str,
     script_id: str,
-    data_file: tuple[str, str] | None = None,   # (filename, content)
+    data_file: tuple[str, str] | None = None,  # (filename, content)
     include_data: bool = False,
     ci: list[str] | tuple[str, ...] = ALL_CI,
 ) -> ExportResult:
@@ -289,9 +297,7 @@ def build_framework(
             )
         else:
             _write(repo_root, tdir + ".gitignore", f"# test data is supplied by CI, never committed\n{fname}\n", result)
-            result.warnings.append(
-                f"Test data '{fname}' was NOT committed. CI must place it in {tdir} before the run."
-            )
+            result.warnings.append(f"Test data '{fname}' was NOT committed. CI must place it in {tdir} before the run.")
 
     test_meta = {
         "test": test,
@@ -307,8 +313,7 @@ def build_framework(
         "data_file": data_meta,
     }
     unchanged_test = (
-        not (script_changed or plan_changed or data_changed)
-        and {**prior_test, "exported_at": now} == test_meta
+        not (script_changed or plan_changed or data_changed) and {**prior_test, "exported_at": now} == test_meta
     )
     test_meta["exported_at"] = (prior_test.get("exported_at") or now) if unchanged_test else now
     _write(repo_root, tdir + "test.json", json.dumps(test_meta, indent=2) + "\n", result)
@@ -326,10 +331,10 @@ def build_framework(
                 f"{relative_path} sets BASE_URL={existing}, but this test targets "
                 f"{model.target_base_url}. The env file wins when the tests run."
             )
-        _write(repo_root, fw_rel + relative_path,
-               templates.env_file(name, model.target_base_url), result, overwrite=False)
-        _write(repo_root, f"{fw_rel}config/{name}.json", framework_files.config_file(name), result,
-               overwrite=False)
+        _write(
+            repo_root, fw_rel + relative_path, templates.env_file(name, model.target_base_url), result, overwrite=False
+        )
+        _write(repo_root, f"{fw_rel}config/{name}.json", framework_files.config_file(name), result, overwrite=False)
 
     manifest = {
         "framework": fw,
@@ -339,8 +344,10 @@ def build_framework(
         "layout": 2,
         "tiers": ["smoke", "load"],
         "updated_at": now,
-        "tests": {name: {k: meta.get(k) for k in ("plan_id", "script_id", "exported_at", "target_base_url")}
-                  for name, meta in sorted(tests.items())},
+        "tests": {
+            name: {k: meta.get(k) for k in ("plan_id", "script_id", "exported_at", "target_base_url")}
+            for name, meta in sorted(tests.items())
+        },
     }
     manifest_path = fw_dir / "perfagent.json"
     prior_manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
@@ -350,14 +357,17 @@ def build_framework(
 
     readme_path = fw_dir / "README.md"
     readme_ours = not readme_path.exists() or (
-        readme_path.is_file() and not readme_path.is_symlink()
-        and templates.README_MARKER in readme_path.read_text(encoding="utf-8", errors="ignore")[:500])
+        readme_path.is_file()
+        and not readme_path.is_symlink()
+        and templates.README_MARKER in readme_path.read_text(encoding="utf-8", errors="ignore")[:500]
+    )
     if readme_ours:
-        _write(repo_root, f"{fw_rel}README.md",
-               templates.readme(fw, sorted(tests), all_secrets, sorted(ci_set)), result)
+        _write(
+            repo_root, f"{fw_rel}README.md", templates.readme(fw, sorted(tests), all_secrets, sorted(ci_set)), result
+        )
     else:
         result.warnings.append(
-            "README.md was left as it is because it has no \"Managed by PerfAgent\" line. "
+            'README.md was left as it is because it has no "Managed by PerfAgent" line. '
             "Delete it and export again to get the guide to config/, lib/ and the smoke and load tiers."
         )
     for rel, content in framework_files.LIB_FILES.items():
@@ -372,8 +382,15 @@ def build_framework(
 
     k6_tar, k6_sha = _ARCHIVES[("linux", "amd64")]
     k6_win_zip, k6_win_sha = _ARCHIVES[("windows", "amd64")]
-    ctx = {"fw": fw, "secrets": all_secrets, "k6_version": K6_VERSION,
-           "k6_tar": k6_tar, "k6_sha": k6_sha, "k6_win_zip": k6_win_zip, "k6_win_sha": k6_win_sha}
+    ctx = {
+        "fw": fw,
+        "secrets": all_secrets,
+        "k6_version": K6_VERSION,
+        "k6_tar": k6_tar,
+        "k6_sha": k6_sha,
+        "k6_win_zip": k6_win_zip,
+        "k6_win_sha": k6_win_sha,
+    }
     if "github" in ci_set:
         _write(repo_root, f".github/workflows/perf-{fw}.yml", templates.github(ctx), result)
     if "jenkins" in ci_set:

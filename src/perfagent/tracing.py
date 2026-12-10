@@ -25,32 +25,44 @@ def current_step() -> str:
     return _current_step.get()
 
 
-def record(*, step: str, model: str, prompt_tokens: int, completion_tokens: int,
-           latency_ms: int, status: str = "ok", redactions: int = 0,
-           error: str = "") -> None:
+def record(
+    *,
+    step: str,
+    model: str,
+    prompt_tokens: int,
+    completion_tokens: int,
+    latency_ms: int,
+    status: str = "ok",
+    redactions: int = 0,
+    error: str = "",
+) -> None:
     """Record a trace of one LLM call. Best-effort — never breaks the request."""
     try:
         with get_session() as s:
-            s.add(TraceRow(
-                step=step or "llm", model=model,
-                prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
-                latency_ms=latency_ms, status=status, redactions=redactions,
-                error=error[:500],
-            ))
+            s.add(
+                TraceRow(
+                    step=step or "llm",
+                    model=model,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                    latency_ms=latency_ms,
+                    status=status,
+                    redactions=redactions,
+                    error=error[:500],
+                )
+            )
             s.commit()
     except Exception as e:  # noqa: BLE001
         _log.warning("trace.write_failed", error=str(e))
-    _log.info("trace", step=step, model=model,
-              tokens=prompt_tokens + completion_tokens, latency_ms=latency_ms,
-              status=status)
+    _log.info(
+        "trace", step=step, model=model, tokens=prompt_tokens + completion_tokens, latency_ms=latency_ms, status=status
+    )
 
 
 def recent(limit: int = 100) -> list[dict]:
     """Return recent traces (newest first) for the Traces view."""
     with get_session() as s:
-        rows = (s.query(TraceRow)
-                .order_by(TraceRow.created_at.desc())
-                .limit(limit).all())
+        rows = s.query(TraceRow).order_by(TraceRow.created_at.desc()).limit(limit).all()
         return [
             {
                 "id": r.id,

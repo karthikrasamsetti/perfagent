@@ -2,12 +2,24 @@
 
 from __future__ import annotations
 
+import re
 from math import isfinite
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from perfagent.contracts.load_model import Assertion, ExecutorOptions, HttpMethod, LoadProfile, LoadProfileType, Stage, Threshold
+from perfagent.contracts.load_model import (
+    Assertion,
+    ExecutorOptions,
+    Extract,
+    FilePart,
+    HttpMethod,
+    LoadProfile,
+    LoadProfileType,
+    Scenario,
+    Stage,
+    Threshold,
+)
 
 
 class DetectedCorrelation(BaseModel):
@@ -22,13 +34,14 @@ class DetectedCorrelation(BaseModel):
     from_method: HttpMethod
     from_path: str
     source: Literal["json", "header"] = "json"
-    source_path: str = Field(..., min_length=1, max_length=200,
-                             description="JSON field (dotted) or header name in the earlier response.")
+    source_path: str = Field(
+        ..., min_length=1, max_length=200, description="JSON field (dotted) or header name in the earlier response."
+    )
     used_in: Literal["path", "body", "header"] = "path"
-    field: str = Field(default="", max_length=200,
-                       description="Body field or header name the value is sent in.")
-    header_value: str | None = Field(default=None, max_length=500,
-                                     description="Header value with the placeholder, e.g. 'Bearer ${token}'.")
+    field: str = Field(default="", max_length=200, description="Body field or header name the value is sent in.")
+    header_value: str | None = Field(
+        default=None, max_length=500, description="Header value with the placeholder, e.g. 'Bearer ${token}'."
+    )
 
 
 class EndpointSpec(BaseModel):
@@ -47,11 +60,32 @@ class EndpointSpec(BaseModel):
 
     headers: dict[str, str] = Field(default_factory=dict)
     query_params: dict[str, str] = Field(default_factory=dict)
+    # How the body is sent, as imported (cURL or JMeter). Left out, the plan sends JSON.
+    body_format: Literal["json", "form", "multipart", "raw"] | None = None
+    raw_body: str = Field(default="", max_length=200_000)
+    content_type: str = Field(default="", max_length=200)
+    files: list[FilePart] = Field(default_factory=list, max_length=10)
+    extract: list[Extract] | None = Field(
+        default=None,
+        max_length=20,
+        description="Values to capture from this response, as imported (e.g. a JMeter extractor).",
+    )
     evidence_source: Literal["openapi", "postman", "har"] | None = None
     expected_statuses: list[int] | None = Field(default=None, max_length=20)
     response_fields: list[str] | None = Field(default=None, max_length=50)
     call_count: int | None = Field(default=None, ge=1, le=10_000_000)
     correlations: list[DetectedCorrelation] | None = Field(default=None, max_length=20)
+
+    @model_validator(mode="before")
+    @classmethod
+    def merge_secret_headers(cls, data):
+        """cURL and JMeter imports return sign-in headers apart, so screens can mask them.
+        They are sent like any other header; a header typed by the user wins."""
+        if isinstance(data, dict) and isinstance(data.get("secret_headers"), dict):
+            data = dict(data)
+            data["headers"] = {**data.pop("secret_headers"), **(data.get("headers") or {})}
+            data.pop("secret_headers_shown", None)
+        return data
 
     @field_validator("expected_statuses")
     @classmethod
@@ -70,7 +104,16 @@ class EndpointSpec(BaseModel):
     def path_must_start_with_slash(cls, v: str) -> str:
         if not v.startswith("/"):
             raise ValueError(f"path must start with '/': got {v!r}")
-        return v
+        return path_params_as_values(v)
+
+
+def path_params_as_values(path: str) -> str:
+    """ "/carts/{cart_id}/items" -> "/carts/${cart_id}/items"; a bare {id} after /products
+    becomes ${product_id}. API descriptions write path parameters as {name}; a plan sends a
+    saved value, and k6 would otherwise send the braces literally."""
+    from perfagent.explorer import _param_name
+
+    return re.sub(r"(?<!\$)\{([A-Za-z_][A-Za-z0-9_]*)\}", lambda m: "${" + _param_name(path, m.group(1)) + "}", path)
 
 
 class PlanRequest(BaseModel):
@@ -93,12 +136,42 @@ class PlanRequest(BaseModel):
     ramp_request_rate: bool = False
     test_intent: Literal["release", "peak", "breaking_point", "spike", "endurance", "rate_limit", "smoke"] | None = None
     success_criteria: list[str] = Field(
-        default_factory=list, max_length=30,
+        default_factory=list,
+        max_length=30,
         description="Business statements the test must prove, one per item, e.g. "
-                    "'checkout returns an order ID at 125 req/s'.")
+        "'checkout returns an order ID at 125 req/s'.",
+    )
     target_iteration_rate: int | None = Field(default=None, ge=1, le=1_000_000)
     stages: list[Stage] | None = Field(default=None, min_length=1, max_length=20)
     executor_options: ExecutorOptions | None = None
+    explored_journey: Scenario | None = Field(
+        default=None,
+        description="A journey built by exploring the API (POST /api/explore). The plan keeps it "
+        "exactly; the workload settings above still apply.",
+    )
+    explored_journeys: list[Scenario] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=12,
+        description="Several weighted journeys, one per main transaction (POST /api/transactions). "
+        "Kept exactly; a requests-per-second target is split across them by weight.",
+    )
+    data_file_id: str | None = Field(
+        default=None, max_length=64, description="An uploaded data file (POST /api/data) the plan reads values from."
+    )
+    data_row_mode: str | None = Field(default=None, max_length=20)
+    draft_id: str | None = Field(
+        default=None,
+        max_length=64,
+        description="A saved test (plan_id) in the same project to update as a new revision instead of "
+        "creating a new test. Earlier scripts and runs keep the revision they were made from.",
+    )
+    base_revision: str | None = Field(
+        default=None,
+        max_length=32,
+        description="The revision the tester started from (the plan's load_model.guided_post_revision). "
+        "Refused with 409 when the saved test has moved on since.",
+    )
 
     @field_validator("success_criteria")
     @classmethod
@@ -109,16 +182,24 @@ class PlanRequest(BaseModel):
         return [value for value in cleaned if value]
 
     @model_validator(mode="after")
-    def validate_workload(self) -> "PlanRequest":
+    def validate_workload(self) -> PlanRequest:
         if self.ramp_request_rate and (not self.target_request_rate or self.duration_seconds < 5):
-            raise ValueError("A staged HTTP rate needs a target and at least five seconds.")
+            raise ValueError(
+                "A requests-per-second test needs a target rate and at least 5 seconds. Change it under Traffic."
+            )
         if self.target_iteration_rate is not None and self.target_request_rate is not None:
             raise ValueError("Choose requests per second or journey starts per second.")
         if self.executor_options:
-            if self.stages is not None or self.target_request_rate is not None or self.target_iteration_rate is not None:
+            if (
+                self.stages is not None
+                or self.target_request_rate is not None
+                or self.target_iteration_rate is not None
+            ):
                 raise ValueError("Choose one traffic schedule.")
-            LoadProfile(stages=[Stage(duration_seconds=self.duration_seconds, target_users=self.max_users)],
-                        executor_options=self.executor_options)
+            LoadProfile(
+                stages=[Stage(duration_seconds=self.duration_seconds, target_users=self.max_users)],
+                executor_options=self.executor_options,
+            )
         if self.target_request_rate is not None or self.target_iteration_rate is not None:
             if self.stages is not None or self.profile_type != LoadProfileType.RAMP:
                 raise ValueError("A constant rate target uses a duration instead of VU stages.")
@@ -134,8 +215,17 @@ class PlanRequest(BaseModel):
     def known_thresholds(cls, values: list[Threshold] | None) -> list[Threshold] | None:
         for threshold in values or []:
             metric, value = threshold.metric, threshold.value
-            if metric not in {"error_rate", "checks_rate", "p50_ms", "p90_ms", "p95_ms", "p99_ms",
-                              "avg_ms", "median_ms", "max_ms"} or not isfinite(value):
+            if metric not in {
+                "error_rate",
+                "checks_rate",
+                "p50_ms",
+                "p90_ms",
+                "p95_ms",
+                "p99_ms",
+                "avg_ms",
+                "median_ms",
+                "max_ms",
+            } or not isfinite(value):
                 raise ValueError("Choose a supported threshold metric and a finite limit.")
             if value < 0 or (metric in ("error_rate", "checks_rate") and value > 1):
                 raise ValueError("Latency limits must be nonnegative and error rate must be between 0 and 1.")

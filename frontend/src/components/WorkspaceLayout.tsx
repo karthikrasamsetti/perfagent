@@ -13,9 +13,12 @@ import { ActivityPage } from '../pages/ActivityPage'
 import { AdminPage } from '../pages/AdminPage'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
+import { StatusBar } from './StatusBar'
 import { WorkspaceDialogs } from './WorkspaceDialogs'
+import { useWorkspaceTheme } from '../workspace/theme'
 
 export function WorkspaceLayout() {
+useWorkspaceTheme()
 return <>
 <div id={"appNotice"} role={"alert"} style={{"display": "none", "position": "fixed", "bottom": "20px", "right": "20px", "maxWidth": "min(480px,90vw)", "zIndex": "4000"} as CSSProperties} className={"note err"}>
 <span id={"appNoticeText"}>
@@ -56,6 +59,7 @@ return <>
 <ExternalRunPage />
 <RunsPage />
 </main>
+<StatusBar />
 </div>
 </div>
 <WorkspaceDialogs />

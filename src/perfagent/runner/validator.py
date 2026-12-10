@@ -14,10 +14,12 @@ real run), so the customer doesn't install it.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from perfagent.data.filenames import safe_runner_data_filename
 from perfagent.runner.k6_binary import K6Unavailable, ensure_k6, k6_ready_or_provisionable
@@ -34,8 +36,7 @@ def _k6_path() -> str:
     return ensure_k6()
 
 
-def validate_script(content: str, data_filename: str = "", data_content: str = "",
-                    timeout: float = 20.0) -> dict:
+def validate_script(content: str, data_filename: str = "", data_content: str = "", timeout: float = 20.0) -> dict:
     """Validate a k6 script with `k6 inspect`. Returns a result dict.
 
     {
@@ -47,9 +48,10 @@ def validate_script(content: str, data_filename: str = "", data_content: str = "
     """
     if not k6_available():
         return {
-            "ok": False, "status": "k6_missing",
+            "ok": False,
+            "status": "k6_missing",
             "message": "The k6 load engine is not available on this platform — cannot validate. "
-                       "Set PERFAGENT_K6_PATH to a k6 binary.",
+            "Set PERFAGENT_K6_PATH to a k6 binary.",
             "detail": "",
         }
     try:
@@ -68,12 +70,17 @@ def validate_script(content: str, data_filename: str = "", data_content: str = "
         cmd = [k6_path, "inspect", str(script_path)]
         try:
             proc = subprocess.run(
-                cmd, cwd=tmpdir, env=k6_process_environment(tmpdir),
-                capture_output=True, text=True, timeout=timeout,
+                cmd,
+                cwd=tmpdir,
+                env=k6_process_environment(tmpdir, short_sessions=True),
+                capture_output=True,
+                text=True,
+                timeout=timeout,
             )
         except subprocess.TimeoutExpired:
             return {
-                "ok": False, "status": "timeout",
+                "ok": False,
+                "status": "timeout",
                 "message": f"Validation timed out after {int(timeout)}s.",
                 "detail": "",
             }
@@ -81,22 +88,25 @@ def validate_script(content: str, data_filename: str = "", data_content: str = "
         if proc.returncode == 0:
             # inspect prints the parsed config as JSON on success; confirm it parsed.
             scenarios = _scenario_count(proc.stdout)
-            extra = f" ({scenarios} scenario(s) detected)" if scenarios else ""
+            extra = f" ({scenarios} scenario{'s' if scenarios != 1 else ''} detected)" if scenarios else ""
             return {
-                "ok": True, "status": "valid",
+                "ok": True,
+                "status": "valid",
                 "message": f"Script is valid — it parsed and its configuration is sound{extra}.",
                 "detail": "",
             }
 
         err = (proc.stderr or proc.stdout or "").strip()
         return {
-            "ok": False, "status": "failed",
+            "ok": False,
+            "status": "failed",
             "message": "Script failed validation — fix this before running.",
             "detail": _tail(err) or f"k6 inspect exited {proc.returncode}",
         }
     except Exception as e:  # noqa: BLE001
         return {
-            "ok": False, "status": "error",
+            "ok": False,
+            "status": "error",
             "message": f"Could not validate the script: {e}",
             "detail": "",
         }
@@ -119,12 +129,15 @@ def _tail(text: str, max_chars: int = 600) -> str:
         return text
     return "…" + text[-max_chars:]
 
+
 _VERIFICATION_WRAPPER = """
 import { check, group } from 'k6';
 import * as source from './loadtest.js';
 
 const { scenarios, stages, duration, iterations, vus, thresholds, ...settings } = source.options || {};
-const journeys = Object.entries(scenarios || { default: { exec: 'default' } });
+// Page speed scenarios run only in Chrome during a load test; Verify checks the API journeys.
+const journeys = Object.entries(scenarios || { default: { exec: 'default' } })
+  .filter(([, scenario]) => !(scenario.options && scenario.options.browser));
 if (journeys.length < 1 || journeys.length > 20) {
   throw new Error('Verification supports 1 to 20 journeys.');
 }
@@ -133,7 +146,7 @@ if (journeys.some(([, scenario]) => Object.keys(scenario.env || {}).length)) {
 }
 export const options = {
   ...settings, scenarios: {}, maxRedirects: 0,
-  systemTags: ['group', 'status', 'method', 'name', 'check'],
+  systemTags: ['group', 'status', 'method', 'name', 'check', 'error', 'error_code'],
 };
 export function setup() { return source.setup?.(); }
 export function teardown(data) { source.teardown?.(data); }
@@ -154,45 +167,127 @@ export default function (data) {
 """
 
 
+def _shown_name(name: str) -> str:
+    """A request's step name; an unnamed request's URL without credentials, query or fragment."""
+    if name.lower().startswith(("http://", "https://")):
+        parts = urlsplit(name)
+        host = parts.hostname or ""
+        port = f":{parts.port}" if parts.port else ""
+        name = f"{parts.scheme}://{host}{port}{parts.path}"
+    return name[:200]
+
+
 def _verification_results(metrics_path: Path) -> list[dict]:
-    """Read status and check results without retaining response bodies or request URLs."""
+    """Read each request's step name, status, time and connection error, and each check result,
+    without retaining response bodies or request URLs."""
     journeys: dict[str, dict] = {}
     if not metrics_path.exists():
         return []
+    durations: dict[tuple, list[float]] = {}
+    # WebSocket connect time and gRPC call time, by (group, step name), in the order they happened.
+    session_times: dict[tuple, list[float]] = {}
     with metrics_path.open(encoding="utf-8") as metrics:
-        for line in metrics:
-            sample = json.loads(line)
-            metric = sample.get("metric")
-            if sample.get("type") != "Point" or metric not in {"http_reqs", "checks"}:
-                continue
-            data = sample["data"]
+        lines = [json.loads(line) for line in metrics]
+    for sample in lines:
+        if sample.get("type") != "Point":
+            continue
+        data = sample["data"]
+        if sample.get("metric") == "http_req_duration":
+            key = (data.get("time"), json.dumps(data.get("tags", {}), sort_keys=True))
+            durations.setdefault(key, []).append(data.get("value"))
+        elif sample.get("metric") in ("ws_connecting", "grpc_req_duration"):
             tags = data.get("tags", {})
-            group_name = tags.get("group", "").split("::")[1:2]
-            if not group_name or not group_name[0].startswith("verify__"):
-                continue
-            name = group_name[0].removeprefix("verify__")
-            journey = journeys.setdefault(name, {
-                "name": name, "requests": [], "checks": [], "completed": False,
-            })
-            if metric == "http_reqs":
-                status = int(tags.get("status", "0"))
-                journey["requests"].append({
-                    "method": tags.get("method"), "status": status, "ok": 200 <= status < 400,
-                })
+            session_times.setdefault((tags.get("group"), tags.get("name")), []).append(data.get("value"))
+    for sample in lines:
+        metric = sample.get("metric")
+        if sample.get("type") != "Point" or metric not in {"http_reqs", "checks", "ws_session_failed", "grpc_failed"}:
+            continue
+        data = sample["data"]
+        tags = data.get("tags", {})
+        group_name = tags.get("group", "").split("::")[1:2]
+        if not group_name or not group_name[0].startswith("verify__"):
+            continue
+        name = group_name[0].removeprefix("verify__")
+        journey = journeys.setdefault(
+            name,
+            {
+                "name": name,
+                "requests": [],
+                "checks": [],
+                "completed": False,
+            },
+        )
+        if metric in ("ws_session_failed", "grpc_failed"):
+            # One WebSocket session or gRPC call: a numbered row like a request, without a body.
+            times = session_times.get((tags.get("group"), tags.get("name"))) or []
+            took = times.pop(0) if times else None
+            journey["requests"].append(
+                {
+                    "kind": "websocket" if metric == "ws_session_failed" else "grpc",
+                    "method": "WS" if metric == "ws_session_failed" else "gRPC",
+                    "status": 0,
+                    "ok": not data.get("value"),
+                    "name": _shown_name(str(tags.get("name") or "")),
+                    "duration_ms": round(took, 2) if isinstance(took, int | float) else None,
+                }
+            )
+        elif metric == "http_reqs":
+            status = int(tags.get("status", "0"))
+            key = (data.get("time"), json.dumps(tags, sort_keys=True))
+            took = (durations.get(key) or [None]).pop(0) if durations.get(key) else None
+            request = {
+                "method": tags.get("method"),
+                "status": status,
+                "ok": 200 <= status < 400,
+                "name": _shown_name(str(tags.get("name") or "")),
+                "duration_ms": round(took, 2) if isinstance(took, int | float) else None,
+            }
+            if tags.get("error_code"):
+                request["error_code"] = str(tags["error_code"])[:10]
+                request["error"] = str(tags.get("error") or "")[:200]
+            journey["requests"].append(request)
+        else:
+            check = tags.get("check", "Response check")
+            if check == "Journey completed" and tags["group"] == "::" + group_name[0]:
+                journey["completed"] = bool(data["value"])
             else:
-                check = tags.get("check", "Response check")
-                if check == "Journey completed" and tags["group"] == "::" + group_name[0]:
-                    journey["completed"] = bool(data["value"])
-                else:
-                    journey["checks"].append({"name": check, "ok": bool(data["value"])})
+                journey["checks"].append({"name": check, "ok": bool(data["value"])})
     for journey in journeys.values():
-        journey["ok"] = (journey["completed"] and bool(journey["requests"])
-                         and all(item["ok"] for item in journey["requests"] + journey["checks"]))
+        journey["ok"] = (
+            journey["completed"]
+            and bool(journey["requests"])
+            and all(item["ok"] for item in journey["requests"] + journey["checks"])
+        )
     return list(journeys.values())
 
 
-def preflight_script(content: str, data_filename: str = "", data_content: str = "",
-                     timeout: float = 30.0) -> dict:
+# The script's own failure line for a WebSocket session or gRPC call (it never contains a reply body):
+#   [FAIL][VU 1] gRPC Get price status none GoError: can't list services: ...
+_SESSION_FAIL = re.compile(r"\[FAIL\]\[VU \d+\] (gRPC|WebSocket) (.+?) status (\S+) ?(.*?)(?:\" source=|$)")
+
+
+def _attach_session_errors(journeys: list[dict], stderr: str) -> None:
+    """Give each failed WebSocket or gRPC row the error k6 reported, so Verify can say why it failed."""
+    errors: dict[str, str] = {}
+    for line in stderr.splitlines():
+        match = _SESSION_FAIL.search(line)
+        if match:
+            detail = match.group(4).replace('\\"', '"').strip()
+            errors.setdefault(match.group(2), detail[:300])
+    for journey in journeys:
+        for row in journey.get("requests", []):
+            if row.get("kind") in ("websocket", "grpc") and not row.get("ok") and errors.get(row.get("name", "")):
+                row["error"] = errors[row["name"]]
+
+
+def preflight_script(
+    content: str,
+    data_filename: str = "",
+    data_content: str = "",
+    timeout: float = 30.0,
+    *,
+    oauth_client_secret: str = "",
+) -> dict:
     """Exercise each configured journey once using one VU and a bounded runtime."""
     result = {"mode": "script", "all_ok": False, "journeys": []}
     try:
@@ -206,12 +301,33 @@ def preflight_script(content: str, data_filename: str = "", data_content: str = 
             entry.write_text(_VERIFICATION_WRAPPER, encoding="utf-8")
             metrics = directory / "perfagent-verification.jsonl"
             proc = subprocess.run(
-                [k6, "run", "--address=", "--quiet", "--vus", "1", "--iterations", "1",
-                 "--rps", "10", "-e", "PERFAGENT_VERIFY=1", "--out", f"json={metrics}", str(entry)],
-                cwd=tmpdir, env=k6_process_environment(tmpdir),
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout,
+                [
+                    k6,
+                    "run",
+                    "--address=",
+                    "--quiet",
+                    "--vus",
+                    "1",
+                    "--iterations",
+                    "1",
+                    "--rps",
+                    "10",
+                    "-e",
+                    "PERFAGENT_VERIFY=1",
+                    "--out",
+                    f"json={metrics}",
+                    str(entry),
+                ],
+                cwd=tmpdir,
+                env=k6_process_environment(tmpdir, oauth_client_secret=oauth_client_secret, short_sessions=True),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                errors="replace",
+                timeout=timeout,
             )
             journeys = _verification_results(metrics)
+            _attach_session_errors(journeys, proc.stderr or "")
     except subprocess.TimeoutExpired:
         return {**result, "message": f"Verification timed out after {int(timeout)} seconds."}
     except (K6Unavailable, OSError, ValueError):
@@ -223,6 +339,8 @@ def preflight_script(content: str, data_filename: str = "", data_content: str = 
     elif journeys:
         message = "Verification failed. Review the request and response check results."
     else:
-        message = ("Verification did not complete a journey. Validate the script and check "
-                   "that it uses supported HTTP journeys without scenario-specific environment overrides.")
+        message = (
+            "Verification did not complete a journey. Validate the script and check "
+            "that it uses supported HTTP journeys without scenario-specific environment overrides."
+        )
     return {**result, "all_ok": all_ok, "journeys": journeys, "message": message}

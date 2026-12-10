@@ -6,10 +6,12 @@
 
 The repository URL, branch and token come from the UI for each call. The token is
 used only for that call; nothing about the repository is kept except what the user
-explicitly imports (the plan and, if committed, its test-data file).
+explicitly imports (the plan and, if committed, its test-data file). Without a token,
+git reads with this computer's own Git sign-in only when PerfAgent runs locally.
 """
 
 from __future__ import annotations
+
 import hashlib
 
 from fastapi import APIRouter, HTTPException
@@ -17,6 +19,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 from perfagent import audit, integrations
 from perfagent.api.docs import doc
+from perfagent.api.git_push_access import machine_signin_allowed
 from perfagent.api.projects import begin_name_write, check_test_name, require_project
 from perfagent.config import get_settings
 from perfagent.data import load_data
@@ -41,7 +44,7 @@ class ImportBody(GitSource):
     test: str = ""
     # Values for the secrets the test needs, e.g. {"PERF_HEADER_AUTHORIZATION": "Bearer ..."}
     secrets: dict[str, SecretStr] = Field(default_factory=dict)
-    expected_commit: str | None = None   # commit the user browsed; warn if branch moved
+    expected_commit: str | None = None  # commit the user browsed; warn if branch moved
 
 
 class ScriptBody(GitSource):
@@ -62,6 +65,9 @@ def _target(src: GitSource) -> GitTarget:
         author_email=st.git_author_email,
         allowed_hosts=st.git_allowed_hosts.split(","),
         allow_local=st.git_allow_local,
+        # Without a token, read with this computer's Git sign-in (or SSH keys) only when
+        # PerfAgent runs locally; a hosted server never lends its own credentials.
+        use_machine_credentials=machine_signin_allowed(),
     )
 
 
@@ -88,8 +94,7 @@ def git_scan(body: GitSource) -> dict:
             "commit": scan.commit,
             "truncated": scan.truncated,
             "frameworks": [
-                {"name": f.name, "path": f.path, "tool": f.tool,
-                 "tests": [t.__dict__ for t in f.tests]}
+                {"name": f.name, "path": f.path, "tool": f.tool, "tests": [t.__dict__ for t in f.tests]}
                 for f in scan.frameworks
             ],
             "other_scripts": [s.__dict__ for s in scan.other_scripts],
@@ -123,16 +128,24 @@ def git_import(body: ImportBody) -> dict:
         if imported.data_file:
             fname, content = imported.data_file
             ds = load_data(fname, content)
-            row = DataFileRow(filename=fname, source_format=ds.source_format,
-                              columns_csv=",".join(ds.fields), row_count=ds.row_count,
-                              content=content)
+            row = DataFileRow(
+                filename=fname,
+                source_format=ds.source_format,
+                columns_csv=",".join(ds.fields),
+                row_count=ds.row_count,
+                content=content,
+            )
             s.add(row)
             s.flush()
             data_id, data_fields = row.id, ds.fields
 
         project_id = require_project(s, body.project_id)
         source_key = hashlib.sha256(f"{target.repo_url}|{imported.framework}|{imported.test}".encode()).hexdigest()
-        plan = s.query(PlanRow).filter_by(project_id=project_id, source_key=source_key).first() if body.project_id else None
+        plan = (
+            s.query(PlanRow).filter_by(project_id=project_id, source_key=source_key).first()
+            if body.project_id
+            else None
+        )
         model.test_name = model.test_name or imported.test
         if body.project_id:
             check_test_name(s, project_id, model.test_name, plan_id=plan.id if plan else None)
@@ -147,10 +160,22 @@ def git_import(body: ImportBody) -> dict:
         s.commit()
         plan_id = plan.id
 
-    integrations.save(plan_id, git={"repo_url": target.repo_url, "branch": target.branch,
-                                    "framework": imported.framework, "test": imported.test})
-    audit.record("git.imported", entity="plan", entity_id=plan_id, target=model.target_base_url,
-                 summary=f"Imported {imported.framework}/tests/{imported.test} from Git ({sha[:8]})")
+    integrations.save(
+        plan_id,
+        git={
+            "repo_url": target.repo_url,
+            "branch": target.branch,
+            "framework": imported.framework,
+            "test": imported.test,
+        },
+    )
+    audit.record(
+        "git.imported",
+        entity="plan",
+        entity_id=plan_id,
+        target=model.target_base_url,
+        summary=f"Imported {imported.framework}/tests/{imported.test} from Git ({sha[:8]})",
+    )
     return {
         "plan_id": plan_id,
         "load_model": model.model_dump(),

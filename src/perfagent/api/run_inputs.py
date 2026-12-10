@@ -1,15 +1,16 @@
 """Freeze script inputs once; reports expose hashes, never headers or data values."""
+
 import hashlib
 import json
 
 from fastapi import HTTPException
 
-from perfagent.contracts.load_model import LoadModel
-from perfagent.generator.k6_renderer import scenario_key
-from perfagent.db import DataFileRow
-from perfagent.db.models import ScriptSnapshotRow
 from perfagent.analyzer.requirements import approved_requirements
 from perfagent.api.test_identity import model_identity
+from perfagent.contracts.load_model import LoadModel
+from perfagent.db import DataFileRow
+from perfagent.db.models import ScriptSnapshotRow
+from perfagent.generator.k6_renderer import scenario_key, steady_request_tolerance
 
 
 def planned_phases(model: LoadModel) -> list[dict]:
@@ -17,15 +18,22 @@ def planned_phases(model: LoadModel) -> list[dict]:
     if profile.executor_options:
         options = profile.executor_options
         if options.executor != "ramping-arrival-rate":
-            return [{"label": options.executor.replace("-", " ").capitalize(),
-                     "start_s": 0, "end_s": profile.total_seconds}]
+            return [
+                {"label": options.executor.replace("-", " ").capitalize(), "start_s": 0, "end_s": profile.total_seconds}
+            ]
         elapsed = 0
         phases = []
         for stage in options.rate_stages:
             end = elapsed + stage.duration_seconds
             if profile.target_request_rate:
                 previous = options.start_rate if not phases else phases[-1]["target_rps"]
-                label = "Ramp up" if stage.target_rate > previous else "Ramp down" if stage.target_rate < previous else "Steady state"
+                label = (
+                    "Ramp up"
+                    if stage.target_rate > previous
+                    else "Ramp down"
+                    if stage.target_rate < previous
+                    else "Steady state"
+                )
                 phases.append({"label": label, "start_s": elapsed, "end_s": end, "target_rps": stage.target_rate})
                 elapsed = end
                 continue
@@ -38,8 +46,9 @@ def planned_phases(model: LoadModel) -> list[dict]:
     elapsed, users = 0, profile.start_users
     for stage in profile.stages:
         end = elapsed + stage.duration_seconds
-        label = ("Ramp up" if stage.target_users > users
-                 else "Ramp down" if stage.target_users < users else "Steady state")
+        label = (
+            "Ramp up" if stage.target_users > users else "Ramp down" if stage.target_users < users else "Steady state"
+        )
         phases.append({"label": label, "start_s": elapsed, "end_s": end})
         elapsed, users = end, stage.target_users
     return phases
@@ -58,22 +67,54 @@ def planned_stages(model: LoadModel) -> list[dict]:
         unit = "req/s" if profile.target_request_rate else "iterations/s"
         elapsed, load = 0, options.start_rate
         for stage in options.rate_stages:
-            stages.append({"index": len(stages) + 1, "start_s": elapsed, "end_s": elapsed + stage.duration_seconds,
-                           "unit": unit, "start_load": load, "target_load": stage.target_rate})
+            stages.append(
+                {
+                    "index": len(stages) + 1,
+                    "start_s": elapsed,
+                    "end_s": elapsed + stage.duration_seconds,
+                    "unit": unit,
+                    "start_load": load,
+                    "target_load": stage.target_rate,
+                }
+            )
             elapsed, load = elapsed + stage.duration_seconds, stage.target_rate
         return stages
     if options:
-        return [{"index": 1, "start_s": 0, "end_s": profile.total_seconds, "unit": "VUs",
-                 "start_load": profile.peak_users, "target_load": profile.peak_users}]
+        return [
+            {
+                "index": 1,
+                "start_s": 0,
+                "end_s": profile.total_seconds,
+                "unit": "VUs",
+                "start_load": profile.peak_users,
+                "target_load": profile.peak_users,
+            }
+        ]
     if profile.arrival_rate:
         rate = profile.target_request_rate or model.planned_iteration_rate
         unit = "req/s" if profile.target_request_rate else "iterations/s"
-        return [{"index": 1, "start_s": 0, "end_s": profile.total_seconds, "unit": unit,
-                 "start_load": rate, "target_load": rate}]
+        return [
+            {
+                "index": 1,
+                "start_s": 0,
+                "end_s": profile.total_seconds,
+                "unit": unit,
+                "start_load": rate,
+                "target_load": rate,
+            }
+        ]
     elapsed, users = 0, profile.start_users
     for stage in profile.stages:
-        stages.append({"index": len(stages) + 1, "start_s": elapsed, "end_s": elapsed + stage.duration_seconds,
-                       "unit": "VUs", "start_load": users, "target_load": stage.target_users})
+        stages.append(
+            {
+                "index": len(stages) + 1,
+                "start_s": elapsed,
+                "end_s": elapsed + stage.duration_seconds,
+                "unit": "VUs",
+                "start_load": users,
+                "target_load": stage.target_users,
+            }
+        )
         elapsed, users = elapsed + stage.duration_seconds, stage.target_users
     return stages
 
@@ -88,10 +129,14 @@ def freeze_script(session, script, model: LoadModel, *, generated=False):
         return saved
     filename, content = "", ""
     if model.data_file:
-        data = (session.get(DataFileRow, model.data_file.data_file_id)
-                if model.data_file.data_file_id else
-                session.query(DataFileRow).filter(DataFileRow.filename == model.data_file.filename)
-                .order_by(DataFileRow.created_at.desc()).first())
+        data = (
+            session.get(DataFileRow, model.data_file.data_file_id)
+            if model.data_file.data_file_id
+            else session.query(DataFileRow)
+            .filter(DataFileRow.filename == model.data_file.filename)
+            .order_by(DataFileRow.created_at.desc())
+            .first()
+        )
         if data is None:
             raise HTTPException(400, "The test data file is missing. Attach it before running.")
         filename, content = data.filename, data.content
@@ -99,8 +144,14 @@ def freeze_script(session, script, model: LoadModel, *, generated=False):
     model_json = model.model_dump_json()
     signature = script_workload_version(script.content, model_json, content)
     metadata = {
-        **({"approved_requirements": approved_requirements(model),
-           "success_criteria": [item.model_dump() for item in model.success_criteria]} if generated else {}),
+        **(
+            {
+                "approved_requirements": approved_requirements(model),
+                "success_criteria": [item.model_dump() for item in model.success_criteria],
+            }
+            if generated
+            else {}
+        ),
         **model_identity(model, script.filename),
         "workload_version": signature,
         "data_version": hashlib.sha256(content.encode()).hexdigest() if content else None,
@@ -111,17 +162,27 @@ def freeze_script(session, script, model: LoadModel, *, generated=False):
         "peak_users": model.load_profile.peak_users,
         "arrival_rate": model.load_profile.arrival_rate,
         "planned_iteration_rate": model.planned_iteration_rate,
-        "requests_per_iteration": model.iteration_time_unit_seconds if model.load_profile.target_request_rate and len(model.scenarios) == 1 else None,
+        "requests_per_iteration": model.iteration_time_unit_seconds
+        if model.load_profile.target_request_rate and len(model.scenarios) == 1
+        else None,
         "target_request_rate": model.load_profile.target_request_rate,
-        "journey_rate_targets": {scenario_key(sc, i): sc.target_request_rate for i, sc in enumerate(model.scenarios)
-                                 if sc.target_request_rate and model.load_profile.request_hold},
+        "steady_request_tolerance": steady_request_tolerance(model) if model.load_profile.request_hold else None,
+        "journey_rate_targets": {
+            scenario_key(sc, i): sc.target_request_rate
+            for i, sc in enumerate(model.scenarios)
+            if sc.target_request_rate and model.load_profile.request_hold
+        },
         "executor": model.load_profile.executor,
         "planned_iterations": model.load_profile.planned_iterations,
         "generated": generated,
         **({"planned_stages": planned_stages(model)} if generated else {}),
     }
-    saved = ScriptSnapshotRow(script_id=script.id, load_model_json=model_json,
-                              data_filename=filename, data_content=content,
-                              metadata_json=json.dumps(metadata))
+    saved = ScriptSnapshotRow(
+        script_id=script.id,
+        load_model_json=model_json,
+        data_filename=filename,
+        data_content=content,
+        metadata_json=json.dumps(metadata),
+    )
     session.add(saved)
     return saved

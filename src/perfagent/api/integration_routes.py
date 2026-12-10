@@ -28,6 +28,10 @@ def forget_integrations(section: str, plan_id: str | None = None) -> dict:
         integrations.forget(plan_id, section)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    audit.record("integrations.forgotten", entity="plan", entity_id=(plan_id or "")[:32],
-                 summary=f"Saved {section} details removed")
+    audit.record(
+        "integrations.forgotten",
+        entity="plan",
+        entity_id=(plan_id or "")[:32],
+        summary=f"Saved {section} details removed",
+    )
     return integrations.get(plan_id)

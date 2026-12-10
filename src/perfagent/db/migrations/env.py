@@ -30,7 +30,7 @@ def _run(connection) -> None:
 
 connection = config.attributes.get("connection")
 if connection is not None:
-    _run(connection)                      # the app's connection; it commits
+    _run(connection)  # the app's connection; it commits
 else:
     from perfagent.config import get_settings
     from perfagent.db.connection import build_engine

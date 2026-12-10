@@ -80,11 +80,13 @@ Then follow **Describe → Review Plan → Verify → Run → Report**. For fron
 
 Start PerfAgent and the sample target using the commands above. Open `/workspace` on port **8080** for the packaged UI or on the URL printed by Vite for frontend development. The sample target runs on port **8000**.
 
+**Quick option.** Open **Projects** and choose **Add the sample project** (on an empty workspace it is also offered on Home; with projects it is a line under the project cards). Open its report, which carries a **Sample run** note. **Run it yourself** opens Verify when the practice shop is running on port 8010. Delete the sample from **Project settings → Delete project** when done. Steps 1 to 5 below build a test from scratch.
+
 1. Create a project and select **Open project**. Confirm the workspace shows its tests and the configured Git framework. The tree previews the export layout. **Import / sync Git** is where you browse a repository.
 2. Choose **Create test**, give it a unique name, and enter `http://127.0.0.1:8000` and `POST /checkout` in Describe. Set the optional response check to `order_id`. The sample response contains that field. AI drafting uses the provider configured in `.env`.
-3. Use a small workload such as **2 peak VUs for 15 seconds**. In Review, confirm the path, response check, load chart, and thresholds. **Preview sample requests** displays sample input. **Approve & continue to Verify** saves the script version.
-4. Select **Verify test** and confirm the response check passes. Start the load test and compare the dashboard measurements with the saved report. Open the report and download the standalone HTML.
-5. Return to the plan and approve it again without edits. Verify should show **Latest version reused — no changes**. Then change a threshold and approve again. From **Project workspace → View history**, confirm you can inspect or download the older script while Verify stays on the latest version. Smoke run artifacts have a separate group.
+3. Use a small workload such as **2 peak VUs for 15 seconds**. In Review, confirm the path, response check, load chart, and thresholds. **Preview two iterations** displays sample input. **Approve & continue to Verify** saves the script version.
+4. In Verify, select **Check everything** (setup, syntax, then each journey once, with no load) and confirm every required row is Ready and the response check passes. Then select **Start load test** and compare the dashboard measurements with the saved report. Open the report and download the standalone HTML.
+5. Return to the plan and approve it again without edits. Verify should show **Latest version reused — no changes**. Then change a threshold and approve again. From **Tests → View history**, confirm you can inspect or download the older script while Verify stays on the latest version. Smoke run artifacts have a separate group.
 
 ---
 
@@ -137,7 +139,7 @@ Lint: `uv run ruff check src/ tests/`
 | Run logs show garbled characters (`â–ˆ`, `âœ"`) | Update to the current runner — k6 output is now decoded as UTF-8. |
 | A run PASSes even though the API returned an error payload | Add an assertion (e.g. **does NOT contain** the error string, or a **JSON field** check). Failed assertions count as errors. |
 | Save to Git: "folder already exists and was not created by PerfAgent" | Choose a new framework name; PerfAgent never writes into folders it didn't create. |
-| Save to Git / Import: "git ... failed: Authentication failed" | Check the token has access to that repository (push rights for Save to Git). |
+| Save to Git / Import: "git ... failed: Authentication failed" | Check the saved or one-time token has push rights to that repository. If you chose this computer's Git sign-in, check that your credential helper or SSH key works in a terminal. See [Save to Git](../guides/integrations.md#save-tests-to-git-and-import-them-back). |
 | Jenkins log: `Cannot run program "sh"` | The job ran an old Jenkinsfile on a Windows agent. Push the test again with **Save to Git** (the new Jenkinsfile supports Windows), then run again. |
 | Run in Jenkins: "doesn't accept parameters yet" | Run the job once in Jenkins, or use **Set up Jenkins job**. |
 | Run in Jenkins: "rejected the user name or API token" | Use a Jenkins **API token** (not your password) for that user. |
@@ -150,6 +152,6 @@ Lint: `uv run ruff check src/ tests/`
 | The run stopped with "the data file ran out of rows" | Rows are set to *Each row once* and there were fewer rows than requests. Add rows, shorten the test, or let rows repeat. |
 | Conversation tab is missing | `CHAT_CONVERSATION_ENABLED` is `false`, or dependencies are stale — run `uv sync`. |
 | Imported a spec but no endpoints | Confirm it's valid OpenAPI (JSON/YAML), a Postman collection, or a `.har`. |
-| `/me` (or a protected call) is 401 in pre-flight | Expected — pre-flight hits endpoints alone; correlation flows the token only in a full run. |
+| `/me` (or a protected call) is 401 in Verify test | Expected. Verify test sends each journey once; check that the login step comes first and its token is captured. |
 | `table ... already exists` on startup | Back up and delete the SQLite database once, then restart; see [Your database](database.md#back-up-and-reset). |
 | Tests fail on import | Run `uv sync` again; make sure you're in the project `.venv`. |

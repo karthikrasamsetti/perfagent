@@ -1023,6 +1023,348 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who am I
+         * @description The signed-in person, the organization this request acts in with their role, and every organization they belong to. Local mode reports the built-in local organization.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["me_api_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create an organization
+         * @description Create an organization with a unique address name; the creator becomes its owner. Hosted workspaces only.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["create_organization_api_organizations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List members
+         * @description Members of the current organization with their roles. Admins and owners also see open invitations.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["list_members_api_organization_members_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite someone
+         * @description Invite an email address with a role. Returns a one-time token once; only its hash is stored. Admins and owners only.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["invite_api_organization_invitations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/invitations/{invitation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke an invitation
+         * @description Revoke an open invitation in the current organization. Admins and owners only.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        delete: operations["revoke_invitation_api_organization_invitations__invitation_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/invitations/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept an invitation
+         * @description Join the organization an invitation is for. Each token works once and expires after seven days.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["accept_invitation_api_invitations_accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a member
+         * @description Remove someone from the current organization. The last owner cannot be removed.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        delete: operations["remove_member_api_organization_members__user_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a member's role
+         * @description Change a member's role. Only owners grant or remove the owner role, and one owner always remains.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        patch: operations["change_role_api_organization_members__user_id__patch"];
+        trace?: never;
+    };
+    "/api/organization/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export organization data
+         * @description Download every record the current organization owns as JSON, with members. Tokens, secrets, passwords and credentials are removed. Owners only.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["export_organization_api_organization_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Usage and limits
+         * @description This month's runs, requests, AI tokens and cost, plus projects, tests, members, the organization's limits and any scheduled deletion.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["usage_api_organization_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set organization limits
+         * @description Set or clear caps on runs per month, virtual users, requests per second and run length. Runs that would exceed a limit are refused before they start. Owners only.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        put: operations["set_limits_api_organization_limits_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Schedule the organization for deletion
+         * @description Schedule the current organization and all of its projects, tests, runs, reports and settings for permanent deletion after a seven-day waiting period. Owners only; confirm by typing the address name. The local organization cannot be deleted.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        delete: operations["schedule_deletion_api_organization_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/deletion/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a scheduled deletion
+         * @description Cancel the scheduled deletion of the current organization before its date. Owners only.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["cancel_deletion_api_organization_deletion_cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sites you may test
+         * @description Sites the current organization may send hosted load to, verified or waiting for proof. Admins also see the token to publish.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["list_targets_api_organization_targets_get"];
+        put?: never;
+        /**
+         * Add a site to verify
+         * @description Add an HTTPS site and receive a one-time token to publish at /.well-known/perfagent-verification.txt. Admins and owners.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["add_target_api_organization_targets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/targets/{target_id}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify a site
+         * @description Fetch the site's verification file once (HTTPS, no redirects, public addresses only) and mark it verified when the token is there. Admins and owners.
+         *
+         *     **Access level:** `integrate` — talks to an outside system (Git / Jenkins) with credentials from the call.
+         */
+        post: operations["verify_target_api_organization_targets__target_id__verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/targets/{target_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a site
+         * @description Stop allowing hosted load to a site. Admins and owners.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        delete: operations["remove_target_api_organization_targets__target_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/schedules/{plan_id}": {
         parameters: {
             query?: never;
@@ -1238,7 +1580,7 @@ export interface paths {
         put?: never;
         /**
          * Draft a plan from a k6 script
-         * @description Builds an editable plan from a pasted k6 script — requests, bodies, checks, captures, pauses, load and pass rules — so it can be reviewed, verified, smoke-tested and exported. No AI; stores nothing.
+         * @description Builds an editable plan from a pasted k6 script — requests, bodies, checks, captures, pauses, load and pass rules — so it can be reviewed, verified, smoke-tested and exported. A migration fidelity report lists, side by side, which checks, pacing, data, correlation, load and pass rules were preserved, changed or are unsupported. No AI; stores nothing.
          *
          *     **Access level:** `read` — only reads stored data.
          */
@@ -1260,7 +1602,7 @@ export interface paths {
         put?: never;
         /**
          * Turn an uploaded script into a plan
-         * @description Drafts an editable plan from an uploaded k6 script. Nothing is saved: approving the proposed plan generates a PerfAgent script for the same test, and the uploaded script is kept as an earlier version.
+         * @description Drafts an editable plan from an uploaded k6 script. Nothing is saved: approving the proposed plan generates a PerfAgent script for the same test, and the uploaded script is kept as an earlier version. Includes the same migration fidelity report as the pasted-script endpoint.
          *
          *     **Access level:** `read` — only reads stored data.
          */
@@ -1535,8 +1877,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List past runs
-         * @description Runs that have a saved report, newest first.
+         * List saved runs and optionally active runs
+         * @description Returns saved reports, newest first. In local mode, include_active adds run checkpoints in the same project scope.
          *
          *     **Access level:** `read` — only reads stored data.
          */
@@ -1643,6 +1985,140 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{result_id}/next-experiment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create the suggested follow-up test
+         * @description Create the report's proposed follow-up experiment as a new draft test with changed load steps. Nothing runs until it is reviewed and approved.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["create_next_experiment_api_runs__result_id__next_experiment_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/guided-post/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest settings from test notes
+         * @description Extracts possible response and workload settings from redacted notes for the tester to confirm.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         *
+         *     **Uses AI:** yes — spends tokens; inputs are redacted first.
+         */
+        post: operations["suggest_guided_post_notes_api_guided_post_notes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/guided-post/columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Inspect a guided dataset
+         * @description Validates a data file and returns only column names and a row count.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["guided_post_columns_api_guided_post_columns_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/describe/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a cURL command or OpenAPI specification
+         * @description Parses a request locally without sending target traffic.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        post: operations["describe_import_api_describe_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/describe/sample": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send one confirmed request
+         * @description Sends one request to the configured loopback project target and reports HTTP status and JSON field names.
+         *
+         *     **Access level:** `run` — sends real requests or load to the system under test.
+         */
+        post: operations["describe_sample_api_projects__project_id__describe_sample_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/guided-post": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft a guided POST test
+         * @description Compiles explicit request fields and optional datasets into a local draft for approval. Sends no traffic.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["guided_post_api_projects__project_id__guided_post_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/data": {
         parameters: {
             query?: never;
@@ -1698,11 +2174,33 @@ export interface paths {
         put?: never;
         /**
          * Import endpoints from a spec
-         * @description Reads an uploaded OpenAPI/Swagger file, Postman collection or HAR capture and returns the endpoints found, so they need not be typed. Nothing is stored and no AI is involved.
+         * @description Reads an uploaded OpenAPI/Swagger file, Postman collection, HAR capture, JMeter test plan (.jmx) or curl commands (pasted text sent as a .curl or .txt file) and returns the endpoints found, so they need not be typed. Nothing is stored and no AI is involved. Sign-in headers from curl and JMeter are returned in `secret_headers`, with `secret_headers_shown` masked for display. Supported OpenAPI JSON success responses include a structural check in `assertions`.
          *
          *     **Access level:** `read` — only reads stored data.
          */
         post: operations["import_endpoints_api_api_import_endpoints_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find the main transactions and the traffic mix
+         * @description Reads an access log, JSON log lines, the aggregate CSV or a HAR file (as text), matches requests to the API's routes, ignores health checks, static files and helpers, groups routes into plain transactions (browse, search, buy, check an order, account), finds the busiest minute and hour, and gives each transaction's share. With an explored journey it builds one journey per transaction with only the steps it needs. Only method, route, status and time are read; nothing is stored.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        post: operations["api_transactions_api_transactions_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1797,6 +2295,28 @@ export interface paths {
          *     **Access level:** `read` — only reads stored data.
          */
         post: operations["plan_review_api_plan_review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plan-criteria/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest evidence for a requirement
+         * @description Match one business requirement to response checks, pass rules or the traffic target already in the plan. Deterministic; adds nothing and stores nothing.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        post: operations["suggest_criterion_links_api_plan_criteria_suggest_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1929,6 +2449,28 @@ export interface paths {
         get: operations["download_script_api_scripts__script_id__download_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/explore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Explore an API and build a working journey
+         * @description Sends the imported endpoints one request at a time, reads each reply, fixes what it can (sign-in first, a missing header or query parameter, duplicates, requests that must wait for others) and keeps returned IDs. Reads are always allowed; other writes only on test or staging sites when allowed; deletes and resets are never sent; at most 60 requests. Passwords and tokens are masked in the record.
+         *
+         *     **Access level:** `run` — sends real requests or load to the system under test.
+         */
+        post: operations["api_explore_api_explore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2223,6 +2765,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One-page summary for the client
+         * @description Answer first, in plain words: the headline and reasons, key numbers, how much load the site held, the slowest requests, each requirement's outcome and what to test next. Prints on one A4 page (Save as PDF in any browser). Optional `client` names who it is prepared for; the project name is used otherwise.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["run_client_summary_api_runs__run_id__summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/metrics": {
         parameters: {
             query?: never;
@@ -2249,6 +2813,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AcceptIn */
+        AcceptIn: {
+            /** Token */
+            token: string;
+        };
         /**
          * Assertion
          * @description A check on a step's response — validates content, not just the status code.
@@ -2262,7 +2831,7 @@ export interface components {
         Assertion: {
             /**
              * Kind
-             * @description status | json_path | body_contains | not_contains | response_time
+             * @description status | json_path | body_contains | not_contains | response_time | json_shape
              */
             kind: string;
             /**
@@ -2320,6 +2889,47 @@ export interface components {
             pool: string;
             /** Publisher */
             publisher: string;
+        };
+        /** Body_describe_import_api_describe_import_post */
+        Body_describe_import_api_describe_import_post: {
+            /** File */
+            file: string;
+        };
+        /** Body_describe_sample_api_projects__project_id__describe_sample_post */
+        Body_describe_sample_api_projects__project_id__describe_sample_post: {
+            /** Design */
+            design: string;
+            /**
+             * Confirmed
+             * @default false
+             */
+            confirmed?: boolean;
+            /** File A */
+            file_a?: string | null;
+            /** File B */
+            file_b?: string | null;
+            /** Draft Id */
+            draft_id?: string | null;
+        };
+        /** Body_guided_post_api_projects__project_id__guided_post_post */
+        Body_guided_post_api_projects__project_id__guided_post_post: {
+            /** Test Name */
+            test_name: string;
+            /** Design */
+            design: string;
+            /** File A */
+            file_a?: string | null;
+            /** File B */
+            file_b?: string | null;
+            /** Draft Id */
+            draft_id?: string | null;
+            /** Base Revision */
+            base_revision?: string | null;
+        };
+        /** Body_guided_post_columns_api_guided_post_columns_post */
+        Body_guided_post_columns_api_guided_post_columns_post: {
+            /** File */
+            file: string;
         };
         /** Body_import_ci_result_api_projects__project_id__ci_results_post */
         Body_import_ci_result_api_projects__project_id__ci_results_post: {
@@ -2415,10 +3025,88 @@ export interface components {
             /** Environment */
             environment: string;
         };
+        /**
+         * ClientCredentialsAuth
+         * @description Sign in with OAuth2 client credentials, and get a new token before the old one expires.
+         *
+         *     Each virtual user asks token_url for a token (grant_type=client_credentials), keeps it in
+         *     the variable `var` (use it as ${token}), and asks again `refresh_before_seconds` before it
+         *     expires (from the response's expires_in). With add_header, every request sends
+         *     'Authorization: Bearer <token>'. client_secret is a secret: it is masked in Review, in run
+         *     logs and in exports (an exported script reads it from PERF_OAUTH_CLIENT_SECRET).
+         */
+        ClientCredentialsAuth: {
+            /**
+             * Kind
+             * @default client_credentials
+             * @constant
+             */
+            kind?: "client_credentials";
+            /**
+             * Token Url
+             * @description Token endpoint: a path on the target (/oauth/token) or a full URL.
+             */
+            token_url: string;
+            /** Client Id */
+            client_id: string;
+            /** Client Secret */
+            client_secret: string;
+            /**
+             * Scope
+             * @default
+             */
+            scope?: string;
+            /**
+             * Send Credentials
+             * @description 'body' sends client_id and client_secret as form fields; 'basic' sends them in an HTTP Basic Authorization header.
+             * @default body
+             * @enum {string}
+             */
+            send_credentials?: "body" | "basic";
+            /**
+             * Token Field
+             * @default access_token
+             */
+            token_field?: string;
+            /**
+             * Expires Field
+             * @default expires_in
+             */
+            expires_field?: string;
+            /**
+             * Default Lifetime Seconds
+             * @description Token lifetime to assume when the response does not say.
+             * @default 300
+             */
+            default_lifetime_seconds?: number;
+            /**
+             * Refresh Before Seconds
+             * @default 30
+             */
+            refresh_before_seconds?: number;
+            /**
+             * Var
+             * @description Saved-value name, usable as ${token}.
+             * @default token
+             */
+            var?: string;
+            /**
+             * Add Header
+             * @description Send 'Authorization: Bearer <token>' with every request.
+             * @default true
+             */
+            add_header?: boolean;
+        };
         /** ConnectBody */
         ConnectBody: {
             /** Repository */
             repository: string;
+        };
+        /** CriterionSuggestBody */
+        CriterionSuggestBody: {
+            load_model: components["schemas"]["LoadModel"];
+            /** Text */
+            text: string;
         };
         /** DataFile */
         DataFile: {
@@ -2447,6 +3135,11 @@ export interface components {
              * @default random
              */
             row_mode?: string;
+        };
+        /** DeleteIn */
+        DeleteIn: {
+            /** Confirm */
+            confirm: string;
         };
         /**
          * DetectedCorrelation
@@ -2534,6 +3227,25 @@ export interface components {
             query_params?: {
                 [key: string]: string;
             };
+            /** Body Format */
+            body_format?: ("json" | "form" | "multipart" | "raw") | null;
+            /**
+             * Raw Body
+             * @default
+             */
+            raw_body?: string;
+            /**
+             * Content Type
+             * @default
+             */
+            content_type?: string;
+            /** Files */
+            files?: components["schemas"]["FilePart"][];
+            /**
+             * Extract
+             * @description Values to capture from this response, as imported (e.g. a JMeter extractor).
+             */
+            extract?: components["schemas"]["Extract"][] | null;
             /** Evidence Source */
             evidence_source?: ("openapi" | "postman" | "har") | null;
             /** Expected Statuses */
@@ -2571,6 +3283,56 @@ export interface components {
              * @default k6
              */
             kind?: string;
+        };
+        /** ExploreEndpoint */
+        ExploreEndpoint: {
+            /** Method */
+            method: string;
+            /** Path */
+            path: string;
+            /** Example Body */
+            example_body?: {
+                [key: string]: unknown;
+            } | unknown[] | null;
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+        };
+        /** ExploreRequest */
+        ExploreRequest: {
+            /** Target Base Url */
+            target_base_url: string;
+            /** Endpoints */
+            endpoints: components["schemas"]["ExploreEndpoint"][];
+            /**
+             * Account
+             * @description Test account fields, e.g. email and password.
+             */
+            account?: {
+                [key: string]: string;
+            };
+            /**
+             * Account Columns
+             * @description Account fields that are columns of the test's data file; the journey uses ${column} for them.
+             */
+            account_columns?: string[];
+            /**
+             * Site Kind
+             * @default test
+             * @enum {string}
+             */
+            site_kind?: "test" | "staging" | "production";
+            /**
+             * Allow Writes
+             * @default false
+             */
+            allow_writes?: boolean;
+            /** Headers */
+            headers?: {
+                [key: string]: string;
+            };
         };
         /** ExportBody */
         ExportBody: {
@@ -2635,6 +3397,19 @@ export interface components {
              * @description json: dotted path, supports arrays e.g. 'data[0].id'; header: the header name e.g. 'X-Auth-Token'; cookie: the cookie name e.g. 'session'; regex: a pattern with one capture group, e.g. 'token=([A-Za-z0-9]+)'.
              */
             path: string;
+            /**
+             * Pick
+             * @description json only: 'value' saves the field at path; 'random' treats path as a list (empty path = the whole body) and saves a random item from it.
+             * @default value
+             * @enum {string}
+             */
+            pick?: "value" | "random";
+            /**
+             * Item Field
+             * @description With pick='random': the field to save from the chosen item, e.g. 'id'. Empty saves the whole item.
+             * @default
+             */
+            item_field?: string;
         };
         /** ExtractPlanBody */
         ExtractPlanBody: {
@@ -2655,6 +3430,43 @@ export interface components {
              * @default k6
              */
             kind?: string;
+        };
+        /**
+         * FilePart
+         * @description One file sent in a multipart/form-data body (an upload such as a receipt).
+         *
+         *     The file's content travels inside the plan: plain text, or base64 for binary files
+         *     such as a small PNG. The generated k6 script sends it with ``http.file``.
+         */
+        FilePart: {
+            /**
+             * Field
+             * @description Form field name the server reads the file from.
+             * @default file
+             */
+            field?: string;
+            /**
+             * Filename
+             * @default upload.txt
+             */
+            filename?: string;
+            /**
+             * Content Type
+             * @default application/octet-stream
+             */
+            content_type?: string;
+            /**
+             * Content
+             * @description The file content: text, or base64 when encoding is 'base64'.
+             * @default
+             */
+            content?: string;
+            /**
+             * Encoding
+             * @default text
+             * @enum {string}
+             */
+            encoding?: "text" | "base64";
         };
         /** GenerateBody */
         GenerateBody: {
@@ -2688,6 +3500,11 @@ export interface components {
             /** Git Token */
             git_token?: string | null;
         };
+        /** GuidedNotesBody */
+        GuidedNotesBody: {
+            /** Notes */
+            notes: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -2698,6 +3515,16 @@ export interface components {
          * @enum {string}
          */
         HttpMethod: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
+        /** InvitationIn */
+        InvitationIn: {
+            /** Email */
+            email: string;
+            /**
+             * Role
+             * @default member
+             */
+            role?: string;
+        };
         JsonValue: unknown;
         /** LaunchBody */
         LaunchBody: {
@@ -2712,6 +3539,17 @@ export interface components {
             expected_commit?: string | null;
             /** Script Id */
             script_id?: string | null;
+        };
+        /** LimitsIn */
+        LimitsIn: {
+            /** Max Runs Per Month */
+            max_runs_per_month?: number | null;
+            /** Max Virtual Users */
+            max_virtual_users?: number | null;
+            /** Max Requests Per Second */
+            max_requests_per_second?: number | null;
+            /** Max Run Seconds */
+            max_run_seconds?: number | null;
         };
         /** LoadModel */
         LoadModel: {
@@ -2733,12 +3571,24 @@ export interface components {
             /** Thresholds */
             thresholds?: components["schemas"]["Threshold"][];
             data_file?: components["schemas"]["DataFile"] | null;
+            /** Guided Post Bindings */
+            guided_post_bindings?: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            } | null;
+            /** Guided Post Revision */
+            guided_post_revision?: string | null;
             /** Success Criteria */
             success_criteria?: components["schemas"]["SuccessCriterion"][];
+            /** Test Intent */
+            test_intent?: ("release" | "peak" | "breaking_point" | "spike" | "endurance" | "rate_limit" | "smoke") | null;
             /** Headers */
             headers?: {
                 [key: string]: string;
             };
+            /** @description Optional sign-in helper that fetches and refreshes a token. */
+            auth?: components["schemas"]["ClientCredentialsAuth"] | null;
             /**
              * Environment
              * @description Environment label (dev/staging/prod).
@@ -2804,6 +3654,13 @@ export interface components {
          * @enum {string}
          */
         LoadProfileType: "ramp" | "spike" | "soak" | "stress";
+        /** OrganizationIn */
+        OrganizationIn: {
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+        };
         /** PlanDiffBody */
         PlanDiffBody: {
             before: components["schemas"]["LoadModel"];
@@ -2867,11 +3724,25 @@ export interface components {
              * @default false
              */
             ramp_request_rate?: boolean;
+            /** Test Intent */
+            test_intent?: ("release" | "peak" | "breaking_point" | "spike" | "endurance" | "rate_limit" | "smoke") | null;
+            /**
+             * Success Criteria
+             * @description Business statements the test must prove, one per item, e.g. 'checkout returns an order ID at 125 req/s'.
+             */
+            success_criteria?: string[];
             /** Target Iteration Rate */
             target_iteration_rate?: number | null;
             /** Stages */
             stages?: components["schemas"]["Stage"][] | null;
             executor_options?: components["schemas"]["ExecutorOptions"] | null;
+            /** @description A journey built by exploring the API (POST /api/explore). The plan keeps it exactly; the workload settings above still apply. */
+            explored_journey?: components["schemas"]["Scenario"] | null;
+            /**
+             * Explored Journeys
+             * @description Several weighted journeys, one per main transaction (POST /api/transactions). Kept exactly; a requests-per-second target is split across them by weight.
+             */
+            explored_journeys?: components["schemas"]["Scenario"][] | null;
         };
         /** PlanReviewBody */
         PlanReviewBody: {
@@ -2892,6 +3763,8 @@ export interface components {
             headers?: {
                 [key: string]: string;
             } | null;
+            /** Expected Plan Revision */
+            expected_plan_revision?: string | null;
         };
         /** ProjectBody */
         ProjectBody: {
@@ -2978,6 +3851,11 @@ export interface components {
          * @enum {string}
          */
         Role: "executive" | "qa_lead" | "engineer" | "viewer";
+        /** RoleIn */
+        RoleIn: {
+            /** Role */
+            role: string;
+        };
         /** RunOptions */
         RunOptions: {
             /**
@@ -2992,6 +3870,8 @@ export interface components {
              * @default
              */
             release_label?: string;
+            /** Expected Plan Revision */
+            expected_plan_revision?: string | null;
         };
         /** Sample */
         Sample: {
@@ -3007,6 +3887,22 @@ export interface components {
             active_vus: number | null;
             /** Dropped Iterations */
             dropped_iterations: number;
+            /** Requests */
+            requests?: number | null;
+            /** Failed */
+            failed?: number | null;
+            /** Throttled */
+            throttled?: number | null;
+            window?: components["schemas"]["SampleWindow"] | null;
+        };
+        /** SampleWindow */
+        SampleWindow: {
+            /** Seconds */
+            seconds: number;
+            /** Requests */
+            requests: number;
+            /** P95 */
+            p95: number | null;
         };
         /** Scenario */
         Scenario: {
@@ -3200,17 +4096,48 @@ export interface components {
             think_time?: components["schemas"]["ThinkTime"] | null;
             /**
              * Body Format
-             * @description How the body is sent: 'json' (application/json) or 'form' (application/x-www-form-urlencoded, for classic login forms).
+             * @description How the body is sent: 'json' (application/json), 'form' (application/x-www-form-urlencoded, for classic login forms), 'multipart' (multipart/form-data: body fields as text parts plus `files`) or 'raw' (`raw_body` sent as is, e.g. XML, with `content_type`).
              * @default json
              * @enum {string}
              */
-            body_format?: "json" | "form";
+            body_format?: "json" | "form" | "multipart" | "raw";
+            /**
+             * Raw Body
+             * @description For body_format 'raw': the exact text sent, e.g. an XML document. May contain ${name} placeholders.
+             * @default
+             */
+            raw_body?: string;
+            /**
+             * Content Type
+             * @description For body_format 'raw': the Content-Type sent, e.g. 'application/xml'. Defaults to text/plain.
+             * @default
+             */
+            content_type?: string;
+            /**
+             * Files
+             * @description For body_format 'multipart': the files sent with the text fields.
+             */
+            files?: components["schemas"]["FilePart"][];
             /**
              * Run Once
              * @description Run this step once before the test (k6 setup()) instead of every iteration, and share what it captures with every virtual user. Only the first steps of a journey can run once, e.g. a login.
              * @default false
              */
             run_once?: boolean;
+            /**
+             * Once Per User
+             * @description Run this step once per virtual user, on its first iteration, and keep what it captures for that user's later iterations. Each virtual user signs in with its own data-file row (row number = user number), so users do not share one account. Only the first steps of a journey.
+             * @default false
+             */
+            once_per_user?: boolean;
+            /** @description Send this request again until a condition on its response holds, e.g. an order's status becomes 'completed'. */
+            wait_until?: components["schemas"]["WaitUntil"] | null;
+            /**
+             * Repeat
+             * @description Send this request this many times in a row (a simple loop).
+             * @default 1
+             */
+            repeat?: number;
         };
         /** StopBody */
         StopBody: {
@@ -3256,6 +4183,11 @@ export interface components {
         SuggestChecksBody: {
             /** Sample Response */
             sample_response: string;
+        };
+        /** TargetIn */
+        TargetIn: {
+            /** Url */
+            url: string;
         };
         /** TelemetryBody */
         TelemetryBody: {
@@ -3322,6 +4254,41 @@ export interface components {
              * @default false
              */
             abort_on_fail?: boolean;
+        };
+        /** TransactionsRequest */
+        TransactionsRequest: {
+            /**
+             * Endpoints
+             * @description The API's routes ({method, path}), from docs or Describe.
+             */
+            endpoints?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Journey
+             * @description An explored journey (POST /api/explore).
+             */
+            journey?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Traffic Filename
+             * @default
+             */
+            traffic_filename?: string;
+            /**
+             * Traffic
+             * @description Access log, JSON lines, aggregate CSV or HAR, as text.
+             * @default
+             */
+            traffic?: string;
+            /**
+             * Busiest Hour
+             * @description When there is no traffic file: journeys of each transaction in the busiest hour, e.g. {'buy': 1200, 'search': 3000, 'browse': 9000}.
+             */
+            busiest_hour?: {
+                [key: string]: number;
+            };
         };
         /** TriggerBody */
         TriggerBody: {
@@ -3405,6 +4372,51 @@ export interface components {
             load_model?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * WaitUntil
+         * @description Send a step again until a condition on its response holds (polling).
+         *
+         *     The condition uses the same kinds as a check: status, json_path, body_contains or
+         *     not_contains. The step stops at the first response that meets it, or after
+         *     max_attempts; a k6 check records whether the condition was met.
+         */
+        WaitUntil: {
+            /**
+             * Kind
+             * @description status | json_path | body_contains | not_contains | response_time | json_shape
+             */
+            kind: string;
+            /**
+             * Op
+             * @description eq | ne | contains | gt | lt | exists
+             * @default eq
+             */
+            op?: string;
+            /**
+             * Path
+             * @description For json_path: dotted field, e.g. 'data.id'.
+             * @default
+             */
+            path?: string;
+            /**
+             * Value
+             * @description Expected value (as text).
+             * @default
+             */
+            value?: string;
+            /**
+             * Max Attempts
+             * @description Most requests to send before giving up.
+             * @default 10
+             */
+            max_attempts?: number;
+            /**
+             * Interval Seconds
+             * @description Pause between attempts, in seconds.
+             * @default 1
+             */
+            interval_seconds?: number;
         };
         /** WorkflowConnection */
         WorkflowConnection: {
@@ -5248,6 +6260,515 @@ export interface operations {
             };
         };
     };
+    me_api_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    create_organization_api_organizations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_members_api_organization_members_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    invite_api_organization_invitations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_invitation_api_organization_invitations__invitation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_invitation_api_invitations_accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptIn"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_member_api_organization_members__user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_role_api_organization_members__user_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_organization_api_organization_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    usage_api_organization_usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    set_limits_api_organization_limits_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LimitsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    schedule_deletion_api_organization_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_deletion_api_organization_deletion_cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    list_targets_api_organization_targets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    add_target_api_organization_targets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetIn"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_target_api_organization_targets__target_id__verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_target_api_organization_targets__target_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_schedule_api_projects__project_id__schedules__plan_id__get: {
         parameters: {
             query?: never;
@@ -5665,7 +7186,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description `load_model`, `findings`, `errors`, `warnings`. */
+            /** @description `load_model`, `findings`, `errors`, `warnings`, `fidelity` (rows of `area`, `item`, `status` preserved/changed/unsupported, `source`, `result`, `note`), `fidelity_summary` (counts per status, `total`, and per-area counts in `areas`). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5698,7 +7219,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description `plan_id`, `script_id`, `load_model`, `findings`, `errors`, `warnings`, `changes`, `accept`. */
+            /** @description `plan_id`, `script_id`, `load_model`, `findings`, `errors`, `warnings`, `fidelity`, `fidelity_summary`, `changes`, `accept`. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6103,6 +7624,7 @@ export interface operations {
             query?: {
                 limit?: number;
                 project_id?: string | null;
+                include_active?: boolean;
             };
             header?: never;
             path?: never;
@@ -6110,7 +7632,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description `runs`. */
+            /** @description `runs` and optional `active_runs`. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6291,6 +7813,218 @@ export interface operations {
             };
         };
     };
+    create_next_experiment_api_runs__result_id__next_experiment_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                result_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    suggest_guided_post_notes_api_guided_post_notes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuidedNotesBody"];
+            };
+        };
+        responses: {
+            /** @description Optional suggested settings and one clarification question. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    guided_post_columns_api_guided_post_columns_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_guided_post_columns_api_guided_post_columns_post"];
+            };
+        };
+        responses: {
+            /** @description `fields` and `row_count`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    describe_import_api_describe_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_describe_import_api_describe_import_post"];
+            };
+        };
+        responses: {
+            /** @description A target and supported requests. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    describe_sample_api_projects__project_id__describe_sample_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_describe_sample_api_projects__project_id__describe_sample_post"];
+            };
+        };
+        responses: {
+            /** @description Status, elapsed milliseconds, masked request and response previews, and response field names. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    guided_post_api_projects__project_id__guided_post_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_guided_post_api_projects__project_id__guided_post_post"];
+            };
+        };
+        responses: {
+            /** @description `plan_id` and `evaluation`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     upload_data_api_data_post: {
         parameters: {
             query?: never;
@@ -6372,7 +8106,42 @@ export interface operations {
             };
         };
         responses: {
-            /** @description `endpoints` (method, path, example body, and evidence: `expected_statuses`, `response_fields`, `call_count`, `correlations`), `source`, `base_url`, `warnings`. */
+            /** @description `endpoints` (method, path, example body, and evidence: `expected_statuses`, `response_fields`, `call_count`, `correlations`; from curl and JMeter also `headers`, `secret_headers`, `query_params`, `body_format`, `raw_body`, `content_type`, `files`, `extract`, `assertions`), `source`, `base_url`, `warnings`; from JMeter also `suggested_load` and `data_files`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_transactions_api_transactions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionsRequest"];
+            };
+        };
+        responses: {
+            /** @description `transactions`, `journeys`, `busiest_hour`, `busiest_minute`, `ignored`, `recommendation`, `questions`, `mix_source`. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6509,6 +8278,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PlanReviewBody"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    suggest_criterion_links_api_plan_criteria_suggest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CriterionSuggestBody"];
             };
         };
         responses: {
@@ -6725,6 +8529,41 @@ export interface operations {
                 };
                 content: {
                     "text/plain": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_explore_api_explore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExploreRequest"];
+            };
+        };
+        responses: {
+            /** @description `records` (each request and reply, masked), `journey` (plan steps), `captured`, `failed`, `not_tried`, `requests_sent`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -7145,6 +8984,39 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description An HTML file, as an attachment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_client_summary_api_runs__run_id__summary_get: {
+        parameters: {
+            query?: {
+                client?: string;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An HTML page. */
             200: {
                 headers: {
                     [name: string]: unknown;

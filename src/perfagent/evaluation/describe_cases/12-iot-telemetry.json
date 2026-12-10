@@ -1,0 +1,60 @@
+{
+  "id": "iot-telemetry",
+  "domain": "IoT",
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/devices",
+      "description": "List devices",
+      "needs_auth": true
+    },
+    {
+      "method": "POST",
+      "path": "/devices",
+      "description": "Register a device",
+      "needs_auth": true,
+      "example_body": {
+        "name": "sensor"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/devices/{device_id}/telemetry",
+      "description": "Send a reading",
+      "needs_auth": true,
+      "example_body": {
+        "temperature": 21.5
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/devices/{device_id}/telemetry",
+      "description": "Readings of a device",
+      "needs_auth": true
+    },
+    {
+      "method": "POST",
+      "path": "/admin/reset",
+      "description": "Reset",
+      "needs_auth": true
+    },
+    {
+      "method": "GET",
+      "path": "/health",
+      "description": "Service health",
+      "needs_auth": false
+    }
+  ],
+  "notes": "Thousands of devices send telemetry readings every few seconds.",
+  "expect": {
+    "requests": [
+      "GET /devices",
+      "POST /devices/{device_id}/telemetry"
+    ],
+    "never": [
+      "POST /admin/reset",
+      "GET /health",
+      "GET /devices/{device_id}/telemetry"
+    ]
+  }
+}

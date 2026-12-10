@@ -16,6 +16,7 @@ from one response are available to later steps as ${name}, and think time is
 applied after each step.
 """
 
+import base64
 import csv
 import json
 import random
@@ -244,6 +245,14 @@ class Journey(SequentialTaskSet):
         kwargs = {"name": step["name"], "headers": headers, "catch_response": True}
         if step["graphql"]:
             kwargs["json"] = {"query": step["graphql"], "variables": fill(step["body"] or {}, variables, self.user)}
+        elif step["method"] not in ("GET", "DELETE") and step["body_format"] == "raw":
+            kwargs["data"] = str(fill(step["raw_body"], variables, self.user)).encode()
+            kwargs["headers"] = {**headers, "Content-Type": step["content_type"] or "text/plain"}
+        elif step["method"] not in ("GET", "DELETE") and step["body_format"] == "multipart":
+            kwargs["data"] = {key: str(value) for key, value in fill(step["body"] or {}, variables, self.user).items()}
+            kwargs["files"] = [(part["field"], (part["filename"], base64.b64decode(part["content"]) if part["encoding"] == "base64"
+                                                else part["content"].encode(), part["content_type"])) for part in step["files"]]
+            kwargs["headers"] = {key: value for key, value in headers.items() if key.lower() != "content-type"}
         elif step["method"] not in ("GET", "DELETE"):
             kwargs["data" if step["body_format"] == "form" else "json"] = fill(step["body"] or {}, variables, self.user)
         path = fill(step["path"], variables, self.user)

@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { requestJson } from '../api/client'
 import { resolveRoute } from '../routing/routes'
-import { relativeTime, runPath, stageLabels, stageOf, type ExternalRun, type LocalRun, type Stage } from '../runs/model'
+import { localLivePath, relativeTime, runPath, runTimestamp, savedRunPath, stageLabels, stageOf, type ActiveLocalRun, type ExternalRun, type LocalRun, type Stage } from '../runs/model'
+
+import { followWorkspaceUpdates } from '../workspace/updates'
 
 type Row = {
   key: string; when: string; test: string; runner: string; target: string; release: string
@@ -22,6 +24,7 @@ function chipClass(stage: Row['stage']) {
 function RunsList({ projectId }: { projectId: string }) {
   const [external, setExternal] = useState<ExternalRun[]>([])
   const [local, setLocal] = useState<LocalRun[]>([])
+  const [activeLocal, setActiveLocal] = useState<ActiveLocalRun[]>([])
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState<typeof filters[number][0]>('all')
@@ -35,17 +38,21 @@ function RunsList({ projectId }: { projectId: string }) {
       const [ci, saved] = await Promise.allSettled([
         localMode ? requestJson<{ runs: ExternalRun[] }>('/api/external-runs?project_id=' + project, { signal: controller.signal })
           : Promise.resolve({ runs: [] }),
-        requestJson<{ runs: LocalRun[] }>('/api/runs?limit=100&project_id=' + project, { signal: controller.signal }),
+        requestJson<{ runs: LocalRun[]; active_runs?: ActiveLocalRun[] }>('/api/runs?limit=100&include_active=true&project_id=' + project, { signal: controller.signal }),
       ])
       if (controller.signal.aborted) return
       if (ci.status === 'fulfilled') setExternal((ci.value.runs || []).filter(run => run.project_id === projectId))
-      if (saved.status === 'fulfilled') setLocal(saved.value.runs || [])
+      if (saved.status === 'fulfilled') {
+        setLocal(saved.value.runs || [])
+        setActiveLocal((saved.value.active_runs || []).filter(run => run.project_id === projectId))
+      }
       setError(ci.status === 'rejected' && saved.status === 'rejected' ? 'Run history is temporarily unavailable.' : '')
       setLoaded(true)
     }
-    void load()
-    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load() }, 10000)
-    return () => { controller.abort(); clearInterval(timer) }
+    const updates = followWorkspaceUpdates({ refresh: load, enabled: () => true,
+      accepts: event => event.kind === 'runs' && (!event.projectId || event.projectId === projectId) })
+    updates.refresh()
+    return () => { controller.abort(); updates.dispose() }
   }, [projectId, localMode])
 
   const rows = useMemo(() => {
@@ -55,23 +62,32 @@ function RunsList({ projectId }: { projectId: string }) {
       return {
         key: 'ci:' + run.id, when: run.created_at, test: run.configuration.test || run.plan_id,
         runner: run.provider, target: [run.configuration.target, run.configuration.environment].filter(Boolean).join(' · '),
-        release: run.release, stage, label: stageLabels[stage], href: runPath(run),
+        release: run.release, stage, label: stageLabels[stage],
+        href: run.report_id ? savedRunPath(projectId, run.report_id) : runPath(run),
         active: !['ready', 'attention'].includes(stage),
       }
     })
     const localRows: Row[] = local.filter(run => !imported.has(run.run_id)).map(run => {
-      const verdict = (run.verdict || 'inconclusive') as Row['stage']
+      const verdict = (run.status === 'error' ? 'attention' : run.verdict || 'inconclusive') as Row['stage']
       return {
         key: 'local:' + run.run_id, when: run.created_at, test: run.test_name || run.goal || 'Unnamed test',
         runner: run.mode === 'external' ? 'Imported CI result' : run.mode === 'smoke' ? 'Local · smoke' : 'Local',
         target: [run.target, run.environment].filter(Boolean).join(' · '), release: run.release_label || '',
-        stage: verdict, label: verdictLabels[verdict] || 'Finished',
-        href: run.has_report ? `/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(run.run_id)}` : '',
+        stage: verdict, label: verdict === 'attention' ? 'Run error' : verdictLabels[verdict] || 'Finished',
+        href: run.has_report ? savedRunPath(projectId, run.run_id) : '',
         active: false,
       }
     })
-    return [...ciRows, ...localRows].sort((a, b) => b.when.localeCompare(a.when))
-  }, [external, local, projectId])
+    const savedIds = new Set(local.map(run => run.run_id))
+    const liveRows: Row[] = activeLocal.filter(run => !savedIds.has(run.run_id)).map(run => ({
+      key: 'local:' + run.run_id, when: run.created_at, test: run.test_name || 'Local run',
+      runner: run.mode === 'smoke' ? 'Local · smoke' : 'Local',
+      target: [run.target, run.environment].filter(Boolean).join(' · '), release: run.release_label || '',
+      stage: run.stage, label: stageLabels[run.stage], href: localLivePath(run),
+      active: run.stage !== 'attention',
+    }))
+    return [...ciRows, ...localRows, ...liveRows].sort((a, b) => runTimestamp(b.when) - runTimestamp(a.when))
+  }, [external, local, activeLocal, projectId])
 
   const visible = rows.filter(row => filter === 'all' || (filter === 'active' ? row.active : row.stage === 'attention'))
   const counts = { active: rows.filter(row => row.active).length, attention: rows.filter(row => row.stage === 'attention').length }

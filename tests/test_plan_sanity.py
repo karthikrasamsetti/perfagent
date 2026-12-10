@@ -30,7 +30,8 @@ class _Fake:
 def _req(*endpoints):
     return PlanRequest(
         target_base_url="http://127.0.0.1:8001",
-        max_users=3, duration_seconds=10,
+        max_users=3,
+        duration_seconds=10,
         endpoints=list(endpoints) or [EndpointSpec(method="POST", path="/login")],
     )
 
@@ -51,23 +52,32 @@ def test_duplicate_journeys_are_merged():
     )
     plan = draft_plan(_req(), _Fake(model))
     assert len(plan.load_model.scenarios) == 1
-    assert plan.load_model.scenarios[0].weight == 1.0   # weights summed
+    assert plan.load_model.scenarios[0].weight == 1.0  # weights summed
 
 
 def test_distinct_journeys_are_kept():
     model = LoadModel(
         target_base_url="http://wrong",
         scenarios=[
-            Scenario(name="Browse", weight=0.7, steps=[Step(name="v", method="GET", path="/products")]),
-            Scenario(name="Checkout", weight=0.3, steps=[
-                Step(name="l", method="POST", path="/login"),
-                Step(name="p", method="POST", path="/checkout")]),
+            Scenario(name="Browse", weight=7, steps=[Step(name="v", method="GET", path="/products")]),
+            Scenario(
+                name="Checkout",
+                weight=3,
+                steps=[Step(name="l", method="POST", path="/login"), Step(name="p", method="POST", path="/checkout")],
+            ),
         ],
         load_profile=_profile(),
     )
-    plan = draft_plan(_req(EndpointSpec(path="/products"), EndpointSpec(method="POST", path="/login"),
-                           EndpointSpec(method="POST", path="/checkout")), _Fake(model))
-    assert len(plan.load_model.scenarios) == 2   # genuinely different -> both kept
+    plan = draft_plan(
+        _req(
+            EndpointSpec(path="/products"),
+            EndpointSpec(method="POST", path="/login"),
+            EndpointSpec(method="POST", path="/checkout"),
+        ),
+        _Fake(model),
+    )
+    assert len(plan.load_model.scenarios) == 2  # genuinely different -> both kept
+    assert [scenario.weight for scenario in plan.load_model.scenarios] == [0.7, 0.3]
 
 
 def test_nonsensical_error_threshold_fixed():
@@ -75,11 +85,11 @@ def test_nonsensical_error_threshold_fixed():
         target_base_url="http://wrong",
         scenarios=[Scenario(name="s", steps=[Step(name="l", method="POST", path="/login")])],
         load_profile=_profile(),
-        thresholds=[Threshold(metric="error_rate", op="<", value=1.0)],   # 100% = meaningless
+        thresholds=[Threshold(metric="error_rate", op="<", value=1.0)],  # 100% = meaningless
     )
     plan = draft_plan(_req(), _Fake(model))
     er = next(t for t in plan.load_model.thresholds if t.metric == "error_rate")
-    assert er.value == 0.05   # fixed to 5%
+    assert er.value == 0.05  # fixed to 5%
 
 
 def test_zero_latency_threshold_fixed():
@@ -87,7 +97,7 @@ def test_zero_latency_threshold_fixed():
         target_base_url="http://wrong",
         scenarios=[Scenario(name="s", steps=[Step(name="v", method="GET", path="/products")])],
         load_profile=_profile(),
-        thresholds=[Threshold(metric="p95_ms", op="<=", value=0)],   # <= 0ms impossible
+        thresholds=[Threshold(metric="p95_ms", op="<=", value=0)],  # <= 0ms impossible
     )
     plan = draft_plan(_req(EndpointSpec(path="/products")), _Fake(model))
     p95 = next(t for t in plan.load_model.thresholds if t.metric == "p95_ms")
@@ -109,18 +119,26 @@ def test_missing_thresholds_get_defaults():
 def test_draft_retries_with_exact_missing_and_unexpected_endpoints():
     endpoints = [EndpointSpec(path=path) for path in ("/", "/api/config", "/api/quotes")]
     endpoints.append(EndpointSpec(method="POST", path="/api/pizza"))
-    steps = [Step(name=endpoint.path, path=endpoint.path, method=endpoint.method)
-             for endpoint in endpoints]
+    steps = [Step(name=endpoint.path, path=endpoint.path, method=endpoint.method) for endpoint in endpoints]
     prompts = []
 
     class RetryProvider:
         def structured(self, *, response_model, system, user):
             prompts.append(user)
-            draft_steps = steps if len(prompts) == 2 else [
-                steps[0], Step(name="fake", path="/api/quotes/cart"), steps[3],
-            ]
-            return LoadModel(target_base_url="https://fixture.test", load_profile=_profile(),
-                             scenarios=[Scenario(name="browse", steps=draft_steps)])
+            draft_steps = (
+                steps
+                if len(prompts) == 2
+                else [
+                    steps[0],
+                    Step(name="fake", path="/api/quotes/cart"),
+                    steps[3],
+                ]
+            )
+            return LoadModel(
+                target_base_url="https://fixture.test",
+                load_profile=_profile(),
+                scenarios=[Scenario(name="browse", steps=draft_steps)],
+            )
 
     plan = draft_plan(_req(*endpoints), RetryProvider())
     assert [(step.method, step.path) for step in plan.load_model.scenarios[0].steps] == [
@@ -174,11 +192,17 @@ def test_exact_stages_and_request_rate_are_owned_by_the_planner():
         scenarios=[Scenario(name="Browse", steps=[Step(name="Home", path="/")])],
         load_profile=_profile(),
     )
-    args = {"target_base_url": "https://fixture.test", "endpoints": [EndpointSpec(path="/")],
-            "max_users": 15, "duration_seconds": 60}
-    stages = [Stage(duration_seconds=10, target_users=15),
-              Stage(duration_seconds=30, target_users=15),
-              Stage(duration_seconds=20, target_users=0)]
+    args = {
+        "target_base_url": "https://fixture.test",
+        "endpoints": [EndpointSpec(path="/")],
+        "max_users": 15,
+        "duration_seconds": 60,
+    }
+    stages = [
+        Stage(duration_seconds=10, target_users=15),
+        Stage(duration_seconds=30, target_users=15),
+        Stage(duration_seconds=20, target_users=0),
+    ]
 
     custom = draft_plan(PlanRequest(**args, stages=stages), _Fake(model.model_copy(deep=True)))
     assert custom.load_model.load_profile.stages == stages
@@ -195,19 +219,29 @@ def test_exact_stages_and_request_rate_are_owned_by_the_planner():
 def test_multistep_http_rate_keeps_order_and_does_not_round_iteration_rate():
     from perfagent.generator.k6_renderer import render_k6
 
-    endpoints = [EndpointSpec(method="POST", path="/login"), EndpointSpec(path="/cart"),
-                 EndpointSpec(method="POST", path="/checkout", example_body={"sku": "${sku}"})]
+    endpoints = [
+        EndpointSpec(method="POST", path="/login"),
+        EndpointSpec(path="/cart"),
+        EndpointSpec(method="POST", path="/checkout", example_body={"sku": "${sku}"}),
+    ]
     model = LoadModel(
         target_base_url="https://fixture.test",
         scenarios=[
             Scenario(name="Cart", steps=[Step(name="Cart", path="/cart")]),
-            Scenario(name="Order", steps=[Step(name="Checkout", method="POST", path="/checkout"),
-                                          Step(name="Login", method="POST", path="/login")]),
+            Scenario(
+                name="Order",
+                steps=[
+                    Step(name="Checkout", method="POST", path="/checkout"),
+                    Step(name="Login", method="POST", path="/login"),
+                ],
+            ),
         ],
         load_profile=_profile(),
     )
     args = {"target_base_url": model.target_base_url, "endpoints": endpoints, "duration_seconds": 6}
-    journey_rate = draft_plan(PlanRequest(**args, target_iteration_rate=4), _Fake(model.model_copy(deep=True))).load_model
+    journey_rate = draft_plan(
+        PlanRequest(**args, target_iteration_rate=4), _Fake(model.model_copy(deep=True))
+    ).load_model
     assert journey_rate.planned_iteration_rate == 4
     assert journey_rate.load_profile.target_request_rate is None
     assert len(journey_rate.scenarios) == 2

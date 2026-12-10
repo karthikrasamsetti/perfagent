@@ -27,20 +27,29 @@ class _Fake:
 
 
 def _req():
-    return PlanRequest(target_base_url="http://x:8001", max_users=3, duration_seconds=10,
-                       endpoints=[EndpointSpec(method="POST", path="/login"), EndpointSpec(path="/me")])
+    return PlanRequest(
+        target_base_url="http://x:8001",
+        max_users=3,
+        duration_seconds=10,
+        endpoints=[EndpointSpec(method="POST", path="/login"), EndpointSpec(path="/me")],
+    )
 
 
 def _auth_model(var):
     return LoadModel(
         target_base_url="http://wrong",
-        scenarios=[Scenario(name="auth", steps=[
-            Step(name="login", method="POST", path="/login",
-                 extract=[Extract(var=var, source="json", path=var)]),
-            Step(name="me", method="GET", path="/me"),
-        ])],
-        load_profile=LoadProfile(type=LoadProfileType.RAMP,
-                                 stages=[Stage(duration_seconds=5, target_users=3)]),
+        scenarios=[
+            Scenario(
+                name="auth",
+                steps=[
+                    Step(
+                        name="login", method="POST", path="/login", extract=[Extract(var=var, source="json", path=var)]
+                    ),
+                    Step(name="me", method="GET", path="/me"),
+                ],
+            )
+        ],
+        load_profile=LoadProfile(type=LoadProfileType.RAMP, stages=[Stage(duration_seconds=5, target_users=3)]),
     )
 
 

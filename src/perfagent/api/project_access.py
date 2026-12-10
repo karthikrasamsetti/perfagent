@@ -4,14 +4,27 @@ from fastapi import HTTPException, Request
 
 from perfagent.api import access
 from perfagent.db import PlanRow, RunResultRow, ScriptRow, get_session
+from perfagent.db.models import ProjectRow
 
 # Endpoints with no project data, including execution routes with their own managed denial.
 _WORKSPACE_ROUTES = {
     ("GET", "/api/tools"),
     ("GET", "/api/workspace/session"),
+    ("GET", "/api/health"),
+    # Activity, AI traces and usage read organization-scoped tables only.
+    ("GET", "/api/audit"),
+    ("GET", "/api/traces"),
+    ("GET", "/api/usage/total"),
+    # Evaluation scores hold no project data; AI cost reads the organization-scoped audit table.
+    ("GET", "/api/ai-quality"),
     ("GET", "/api/run/available"),
     ("GET", "/api/projects"),
+    # The sample project's status reads the organization's own plans; the shop probe reads nothing.
+    ("GET", "/api/sample-project"),
+    ("GET", "/api/sample-project/practice-shop"),
     ("POST", "/api/preflight"),
+    ("POST", "/api/explore"),
+    ("POST", "/api/transactions"),
     ("POST", "/api/plan-review"),
     ("POST", "/api/plan-diff"),
     ("POST", "/api/scripts/explain"),
@@ -19,6 +32,24 @@ _WORKSPACE_ROUTES = {
     ("POST", "/api/validation/explain"),
     ("POST", "/api/scripts/{script_id}/run"),
     ("POST", "/api/jenkins/trigger"),
+    # Organization routes check membership and role themselves (api/organizations.py).
+    ("GET", "/api/me"),
+    ("POST", "/api/organizations"),
+    ("GET", "/api/organization/members"),
+    ("POST", "/api/organization/invitations"),
+    ("DELETE", "/api/organization/invitations/{invitation_id}"),
+    ("POST", "/api/invitations/accept"),
+    ("PATCH", "/api/organization/members/{user_id}"),
+    ("DELETE", "/api/organization/members/{user_id}"),
+    ("GET", "/api/organization/export"),
+    ("DELETE", "/api/organization"),
+    ("POST", "/api/organization/deletion/cancel"),
+    ("GET", "/api/organization/usage"),
+    ("PUT", "/api/organization/limits"),
+    ("GET", "/api/organization/targets"),
+    ("POST", "/api/organization/targets"),
+    ("POST", "/api/organization/targets/{target_id}/verify"),
+    ("DELETE", "/api/organization/targets/{target_id}"),
 }
 _QUERY_SCOPED = {
     ("GET", "/api/plans"),
@@ -27,9 +58,16 @@ _QUERY_SCOPED = {
 }
 _PROJECT_ROUTES = {
     ("GET", "/api/projects/{project_id}/dashboard"): ("project_id", "viewer"),
+    ("GET", "/api/projects/{project_id}/release-timeline"): ("project_id", "viewer"),
+    # Names, columns and row counts only; replacing rows is a data upload, unavailable when managed.
+    ("GET", "/api/projects/{project_id}/data-files"): ("project_id", "viewer"),
     ("PUT", "/api/projects/{project_id}"): ("project_id", "editor"),
+    ("DELETE", "/api/projects/{project_id}"): ("project_id", "editor"),
     ("GET", "/api/plans/{plan_id}"): ("plan_id", "editor"),
     ("GET", "/api/plans/{plan_id}/workloads"): ("plan_id", "viewer"),
+    ("GET", "/api/plans/{plan_id}/rule-suggestions"): ("plan_id", "viewer"),
+    ("GET", "/api/plans/{plan_id}/capacity"): ("plan_id", "viewer"),
+    ("POST", "/api/plans/{plan_id}/plan-from-result"): ("plan_id", "editor"),
     ("POST", "/api/plans/{plan_id}/workloads"): ("plan_id", "editor"),
     ("GET", "/api/reporting/trend"): ("plan_id", "viewer"),
     ("GET", "/api/scripts/{script_id}/readiness"): ("script_id", "viewer"),
@@ -39,20 +77,52 @@ _PROJECT_ROUTES = {
     ("POST", "/api/scripts/{script_id}/extract-plan"): ("script_id", "editor"),
     ("POST", "/api/plan/{plan_id}/refine"): ("plan_id", "editor"),
     ("GET", "/api/runs/{result_id}/saved-report"): ("result_id", "viewer"),
+    ("POST", "/api/runs/{result_id}/next-experiment"): ("result_id", "editor"),
+    ("POST", "/api/runs/{result_id}/ask"): ("result_id", "viewer"),
     ("GET", "/api/runs/{run_id}/report/download"): ("run_id", "viewer"),
+    ("GET", "/api/runs/{run_id}/summary"): ("run_id", "viewer"),
     ("POST", "/api/runs/{run_id}/ci-analysis"): ("run_id", "editor"),
     ("PUT", "/api/runs/{run_id}/release-policy"): ("run_id", "editor"),
     ("GET", "/api/plans/{plan_id}/release-policies"): ("plan_id", "viewer"),
 }
 
 
+class _OrganizationGrants(dict):
+    """Project grants that follow the person's role in the current organization.
+
+    A viewer reads; a member, admin or owner edits. Only projects that exist in the current
+    organization are granted: the data layer never finds another organization's project.
+    """
+
+    whole_organization = True  # every project the data layer returns is granted
+
+    def __init__(self, role: str) -> None:
+        super().__init__()
+        self.level = "viewer" if role == "viewer" else "editor"
+
+    def get(self, project_id, default=None):
+        if not project_id:
+            return default
+        with get_session() as session:
+            return self.level if session.get(ProjectRow, project_id) is not None else default
+
+
 def project_grants(request: Request) -> dict | None:
-    """Return grants keyed by project ID, or None for local mode."""
+    """Return grants keyed by project ID, or None for local mode.
+
+    Explicit PERFAGENT_PROJECT_GRANTS entries still apply to the people they name; everyone
+    else gets the access their organization role allows.
+    """
     settings = access.get_settings()
     if settings.perfagent_access_mode == "local":
         return None
     principal = getattr(request.state, "principal", None)
-    return settings.perfagent_project_grants.get(principal.subject, {}) if principal else {}
+    if principal is None:
+        return {}
+    if principal.subject in settings.perfagent_project_grants:
+        return settings.perfagent_project_grants[principal.subject]
+    found = getattr(request.state, "organization", None)
+    return _OrganizationGrants(found["role"]) if found else {}
 
 
 def enforce_project_access(request: Request) -> None:

@@ -34,19 +34,30 @@ _COMMON_GAPS = (
     "generation stops with an error instead.",
     "PerfAgent cannot run, verify, smoke-test or export this script to Git; run it in the tool itself.",
     "Release decisions and baselines only use k6 results.",
+    "Page speed checks (browser pages and their pass rules) are only in the k6 script.",
+    "WebSocket steps are k6 only; generation stops with an error for a plan that has them.",
+    "gRPC steps are k6 only; generation stops with an error for a plan that has them.",
 )
 
 TOOLS: dict[str, ToolInfo] = {
     "k6": ToolInfo(
-        tool="k6", label="k6", filename="loadtest.js", primary=True, runs_in_perfagent=True,
+        tool="k6",
+        label="k6",
+        filename="loadtest.js",
+        primary=True,
+        runs_in_perfagent=True,
         summary="Primary tool. Every plan feature is supported, and PerfAgent can verify, "
-                "run, smoke-test and export the script to Git.",
+        "run, smoke-test and export the script to Git.",
     ),
     "locust": ToolInfo(
-        tool="locust", label="Locust (experimental)", filename="locustfile.py", experimental=True,
+        tool="locust",
+        label="Locust (experimental)",
+        filename="locustfile.py",
+        experimental=True,
         summary="Each journey runs its steps in order, with captured values, checks, think "
-                "time, headers and data-file rows. Review before relying on it.",
-        known_gaps=_COMMON_GAPS + (
+        "time, headers and data-file rows. Review before relying on it.",
+        known_gaps=_COMMON_GAPS
+        + (
             "Pass/fail rules are checked once, when Locust stops, from Locust's own "
             "statistics (p95/p99/average/max response time and error rate only).",
             "Realistic fake data (names, cities, phone numbers) uses a small built-in list, "
@@ -56,15 +67,20 @@ TOOLS: dict[str, ToolInfo] = {
         ),
     ),
     "jmeter": ToolInfo(
-        tool="jmeter", label="JMeter (experimental)", filename="loadtest.jmx", experimental=True,
+        tool="jmeter",
+        label="JMeter (experimental)",
+        filename="loadtest.jmx",
+        experimental=True,
         summary="One thread group per journey with an HTTP sampler per step. Captures, "
-                "headers and most checks need to be added in JMeter.",
-        known_gaps=_COMMON_GAPS + (
+        "headers and most checks need to be added in JMeter.",
+        known_gaps=_COMMON_GAPS
+        + (
             "Captured values (extract) are not wired up: later steps reference ${name} "
             "JMeter variables you must define, for example with a JSON Extractor.",
             "Plan headers (including authorization) and data files are not added; add an "
             "HTTP Header Manager and a CSV Data Set Config.",
             "Think time is not added between steps.",
+            "File uploads (multipart bodies) are not translated; the step sends no file.",
             "Ramp-up uses one linear ramp over 20% of the duration instead of the plan's stages.",
             "JSON field checks become 'response contains' text checks; response-time, "
             "not-contains and comparison checks are skipped.",
@@ -72,10 +88,14 @@ TOOLS: dict[str, ToolInfo] = {
         ),
     ),
     "gatling": ToolInfo(
-        tool="gatling", label="Gatling (experimental)", filename="LoadSimulation.scala", experimental=True,
+        tool="gatling",
+        label="Gatling (experimental)",
+        filename="LoadSimulation.scala",
+        experimental=True,
         summary="One Gatling scenario per journey with pauses and basic checks. Captures, "
-                "headers and data need to be added in Gatling.",
-        known_gaps=_COMMON_GAPS + (
+        "headers and data need to be added in Gatling.",
+        known_gaps=_COMMON_GAPS
+        + (
             "Captured values (extract) are not saved: later steps reference #{name} session "
             "values you must set, for example with jsonPath(...).saveAs(...).",
             "Plan headers (including authorization) and data files are not added; add them "
@@ -84,6 +104,7 @@ TOOLS: dict[str, ToolInfo] = {
             "Injection is one ramp over 20% of the duration instead of the plan's stages.",
             "Only status, 'body contains' and JSON-equals checks are translated.",
             "Pass/fail rules (thresholds) are not added as Gatling assertions.",
+            "File uploads (multipart bodies) are not translated; the step sends no file.",
         ),
     ),
 }

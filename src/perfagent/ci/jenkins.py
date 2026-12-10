@@ -47,14 +47,15 @@ class JenkinsError(RuntimeError):
 
 @dataclass
 class JenkinsTarget:
-    url: str                       # e.g. https://jenkins.mycorp.com  (may include a /jenkins prefix)
+    url: str  # e.g. https://jenkins.mycorp.com  (may include a /jenkins prefix)
     username: str
     api_token: str
-    job: str                       # job name; folders with '/', e.g. "perf/demo-perf"
+    job: str  # job name; folders with '/', e.g. "perf/demo-perf"
     allowed_hosts: list[str] = field(default_factory=list)
 
 
 # ------------------------------------------------------------------ validation / paths
+
 
 def validate(t: JenkinsTarget) -> list[str]:
     """Check the target; returns warnings (e.g. plain http). Raises JenkinsError."""
@@ -95,6 +96,7 @@ def _base(t: JenkinsTarget) -> str:
 
 # ------------------------------------------------------------------ HTTP
 
+
 @dataclass
 class _Resp:
     status: int
@@ -115,8 +117,14 @@ class JenkinsClient:
             text = text.replace(s, "***")
         return text
 
-    def _send(self, method: str, path: str, data: bytes | None = None,
-              content_type: str | None = None, max_bytes: int = MAX_ARTIFACT_BYTES) -> _Resp:
+    def _send(
+        self,
+        method: str,
+        path: str,
+        data: bytes | None = None,
+        content_type: str | None = None,
+        max_bytes: int = MAX_ARTIFACT_BYTES,
+    ) -> _Resp:
         url = _base(self.t) + path
         req = urllib.request.Request(url, data=data, method=method)
         req.add_header("Authorization", self._auth)
@@ -137,8 +145,14 @@ class JenkinsClient:
             reason = getattr(e, "reason", e)
             raise JenkinsError(self._scrub(f"could not reach Jenkins at {_base(self.t)}: {reason}")) from None
 
-    def request(self, method: str, path: str, data: bytes | None = None,
-                content_type: str | None = None, max_bytes: int = MAX_ARTIFACT_BYTES) -> _Resp:
+    def request(
+        self,
+        method: str,
+        path: str,
+        data: bytes | None = None,
+        content_type: str | None = None,
+        max_bytes: int = MAX_ARTIFACT_BYTES,
+    ) -> _Resp:
         r = self._send(method, path, data, content_type, max_bytes)
         if r.status == 403 and method != "GET" and b"crumb" in r.body.lower() and not self._crumb:
             self._fetch_crumb()
@@ -172,11 +186,13 @@ class JenkinsClient:
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """Don't follow redirects (they would re-send credentials to wherever Jenkins points)."""
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
         return None
 
 
 # ------------------------------------------------------------------ operations
+
 
 def trigger(client: JenkinsClient, params: dict[str, str]) -> int:
     """Start a build with parameters. Returns the queue item id."""
@@ -203,11 +219,11 @@ def trigger(client: JenkinsClient, params: dict[str, str]) -> int:
 
 @dataclass
 class BuildStatus:
-    state: str                     # queued | running | finished | cancelled
-    why: str = ""                  # why it's still queued
+    state: str  # queued | running | finished | cancelled
+    why: str = ""  # why it's still queued
     number: int | None = None
     url: str = ""
-    result: str | None = None      # SUCCESS | FAILURE | UNSTABLE | ABORTED | NOT_BUILT
+    result: str | None = None  # SUCCESS | FAILURE | UNSTABLE | ABORTED | NOT_BUILT
     duration_ms: int = 0
 
 
@@ -217,7 +233,9 @@ def queue_status(client: JenkinsClient, queue_id: int) -> BuildStatus:
     except JenkinsError as e:
         if "not found" in str(e):
             # Jenkins forgets queue items a few minutes after the build starts.
-            raise JenkinsError("Jenkins no longer knows this queue item; open the job in Jenkins to see the build") from None
+            raise JenkinsError(
+                "Jenkins no longer knows this queue item; open the job in Jenkins to see the build"
+            ) from None
         raise
     if j.get("cancelled"):
         return BuildStatus(state="cancelled", why="the build was cancelled while queued")
@@ -228,18 +246,24 @@ def queue_status(client: JenkinsClient, queue_id: int) -> BuildStatus:
 
 
 def build_status(client: JenkinsClient, number: int) -> BuildStatus:
-    j = client.get_json(f"{_job_path(client.t.job)}/{int(number)}/api/json"
-                        "?tree=building,result,duration,url,number")
+    j = client.get_json(f"{_job_path(client.t.job)}/{int(number)}/api/json?tree=building,result,duration,url,number")
     building = bool(j.get("building"))
-    return BuildStatus(state="running" if building else "finished", number=int(number),
-                       url=str(j.get("url", "")), result=j.get("result"),
-                       duration_ms=int(j.get("duration") or 0))
+    return BuildStatus(
+        state="running" if building else "finished",
+        number=int(number),
+        url=str(j.get("url", "")),
+        result=j.get("result"),
+        duration_ms=int(j.get("duration") or 0),
+    )
 
 
 def console_chunk(client: JenkinsClient, number: int, start: int) -> tuple[str, int, bool]:
     """Return (text, next_start, more_data) from the build's console log."""
-    r = client.request("GET", f"{_job_path(client.t.job)}/{int(number)}/logText/progressiveText"
-                              f"?start={max(0, int(start))}", max_bytes=MAX_LOG_CHUNK)
+    r = client.request(
+        "GET",
+        f"{_job_path(client.t.job)}/{int(number)}/logText/progressiveText?start={max(0, int(start))}",
+        max_bytes=MAX_LOG_CHUNK,
+    )
     if r.status >= 400:
         return "", start, False
     text = r.body.decode("utf-8", errors="replace")
@@ -259,10 +283,10 @@ def stop_build(client: JenkinsClient, number: int) -> None:
 
 # ------------------------------------------------------------------ results
 
+
 def k6_results(client: JenkinsClient, number: int) -> list[dict]:
     """Read the k6 summaries the Jenkinsfile archived (results/<test>-summary.json)."""
-    j = client.get_json(f"{_job_path(client.t.job)}/{int(number)}/api/json"
-                        "?tree=artifacts[relativePath,fileName]")
+    j = client.get_json(f"{_job_path(client.t.job)}/{int(number)}/api/json?tree=artifacts[relativePath,fileName]")
     out = []
     for art in j.get("artifacts") or []:
         rel = str(art.get("relativePath", ""))
@@ -307,8 +331,11 @@ def summarize_k6(summary: dict) -> dict:
         "requests": int(reqs.get("count") or 0),
         "rps": round(float(reqs.get("rate") or 0), 2),
         "error_rate": round(float(failed.get("rate", failed.get("value")) or 0), 4),
-        "avg_ms": ms("avg"), "p90_ms": ms("p(90)"), "p95_ms": ms("p(95)"),
-        "p99_ms": ms("p(99)"), "max_ms": ms("max"),
+        "avg_ms": ms("avg"),
+        "p90_ms": ms("p(90)"),
+        "p95_ms": ms("p(95)"),
+        "p99_ms": ms("p(99)"),
+        "max_ms": ms("max"),
         "thresholds": thresholds,
         "verdict": verdict,
     }
@@ -316,12 +343,13 @@ def summarize_k6(summary: dict) -> dict:
 
 # ------------------------------------------------------------------ job set-up
 
-def job_config_xml(*, repo_url: str, branch: str, script_path: str,
-                   git_credentials_id: str = "", description: str = "") -> str:
+
+def job_config_xml(
+    *, repo_url: str, branch: str, script_path: str, git_credentials_id: str = "", description: str = ""
+) -> str:
     """config.xml for a Pipeline job that runs <script_path> from Git, with the
     TEST and PERF_ENV parameters declared up front (so no manual first build)."""
-    creds = (f"<credentialsId>{escape(git_credentials_id)}</credentialsId>"
-             if git_credentials_id else "")
+    creds = f"<credentialsId>{escape(git_credentials_id)}</credentialsId>" if git_credentials_id else ""
     return f"""<?xml version='1.1' encoding='UTF-8'?>
 <flow-definition plugin="workflow-job">
   <description>{escape(description)}</description>
@@ -369,8 +397,9 @@ def job_config_xml(*, repo_url: str, branch: str, script_path: str,
 """
 
 
-def setup_job(client: JenkinsClient, *, repo_url: str, branch: str, framework: str,
-              git_credentials_id: str = "") -> str:
+def setup_job(
+    client: JenkinsClient, *, repo_url: str, branch: str, framework: str, git_credentials_id: str = ""
+) -> str:
     """Create the job, or update it if it exists. Returns 'created' or 'updated'."""
     if not re.match(r"^(https://|ssh://|git@)[^\s<>]+$", repo_url or ""):
         raise JenkinsError("enter the Git repository URL (https://… or git@…) the job should build")
@@ -381,7 +410,9 @@ def setup_job(client: JenkinsClient, *, repo_url: str, branch: str, framework: s
     if git_credentials_id and not re.match(r"^[A-Za-z0-9._-]{1,100}$", git_credentials_id):
         raise JenkinsError("invalid Git credentials ID")
     xml = job_config_xml(
-        repo_url=repo_url, branch=branch, script_path=f"{framework}/ci/Jenkinsfile",
+        repo_url=repo_url,
+        branch=branch,
+        script_path=f"{framework}/ci/Jenkinsfile",
         git_credentials_id=git_credentials_id,
         description=f"PerfAgent performance tests for '{framework}'. Managed by PerfAgent.",
     ).encode()
@@ -396,11 +427,11 @@ def setup_job(client: JenkinsClient, *, repo_url: str, branch: str, framework: s
     if exists.status != 404:
         raise JenkinsError(f"could not check the job in Jenkins (HTTP {exists.status})")
     parent = "".join(f"/job/{urllib.parse.quote(p, safe='')}" for p in segs[:-1])
-    r = client.request("POST", f"{parent}/createItem?name={urllib.parse.quote(segs[-1])}",
-                       xml, "application/xml")
+    r = client.request("POST", f"{parent}/createItem?name={urllib.parse.quote(segs[-1])}", xml, "application/xml")
     if r.status == 404 and parent:
         raise JenkinsError("the Jenkins folder doesn't exist — create the folder first")
     if r.status not in (200, 201):
-        raise JenkinsError(f"Jenkins refused to create the job (HTTP {r.status}); "
-                           "your user may need the 'Job/Create' permission")
+        raise JenkinsError(
+            f"Jenkins refused to create the job (HTTP {r.status}); your user may need the 'Job/Create' permission"
+        )
     return "created"

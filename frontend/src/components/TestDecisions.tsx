@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { requestJson } from '../api/client'
 import { resolveRoute } from '../routing/routes'
+import { followWorkspaceUpdates } from '../workspace/updates'
 
 type Plan = {
   plan_id: string; test_name: string; target: string
@@ -21,10 +22,18 @@ export function TestDecisions() {
     setPlans(null)
     if (!projectId) return
     const controller = new AbortController()
-    requestJson<{ plans: Plan[] }>('/api/plans?project_id=' + encodeURIComponent(projectId), { signal: controller.signal })
-      .then(result => setPlans(Array.isArray(result.plans) ? result.plans : []))
-      .catch(() => { if (!controller.signal.aborted) setPlans([]) })
-    return () => controller.abort()
+    const updates = followWorkspaceUpdates({
+      async refresh() {
+        const result = await requestJson<{ plans: Plan[] }>(
+          '/api/plans?project_id=' + encodeURIComponent(projectId), { signal: controller.signal },
+        )
+        if (!controller.signal.aborted) setPlans(Array.isArray(result.plans) ? result.plans : [])
+      },
+      enabled: () => true,
+      accepts: update => update.kind === 'runs' && (!update.projectId || update.projectId === projectId),
+    })
+    updates.refresh()
+    return () => { controller.abort(); updates.dispose() }
   }, [projectId])
   if (!projectId || !plans?.length) return null
   const order = { blocked: 0, needs_evidence: 1, ready: 2 }

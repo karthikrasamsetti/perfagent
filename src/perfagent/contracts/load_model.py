@@ -10,11 +10,14 @@ steps reference as ${var} (e.g. capture a login token, reuse it on protected cal
 
 from __future__ import annotations
 
-from enum import Enum
+import json
 import re
+from enum import Enum
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
+
+from perfagent.contracts.response_shape import response_shape
 
 
 def _omit_defaults(data, model, defaults: dict) -> dict:
@@ -29,6 +32,25 @@ def _omit_defaults(data, model, defaults: dict) -> dict:
 
 # Characters k6 cannot read inside a tag filter such as http_req_duration{name:...}.
 _TAG_UNSAFE = re.compile(r"[{},]")
+# A step tag groups requests for a pass rule ("writes", "search"): a short plain name.
+_STEP_TAG = re.compile(r"[A-Za-z][A-Za-z0-9 _-]{0,39}")
+
+
+def tag_key(tag: str) -> str:
+    """The k6 tag a step tag is sent as: 'Write calls' -> 'pa_tag_write_calls'."""
+    return "pa_tag_" + re.sub(r"[^a-z0-9]+", "_", tag.lower()).strip("_")
+
+
+def page_key(name: str) -> str:
+    """The k6 tag value a browser page is sent as: 'Product page' -> 'product_page'."""
+    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+
+
+def page_names(model: LoadModel | None) -> dict[str, str]:
+    """Each browser page's k6 tag value -> its name in the plan."""
+    if model is None or model.browser is None:
+        return {}
+    return {page_key(page.name): page.name for page in model.browser.pages}
 
 
 class HttpMethod(str, Enum):
@@ -57,10 +79,40 @@ class Extract(BaseModel):
     path: str = Field(
         ...,
         description="json: dotted path, supports arrays e.g. 'data[0].id'; "
-                    "header: the header name e.g. 'X-Auth-Token'; "
-                    "cookie: the cookie name e.g. 'session'; "
-                    "regex: a pattern with one capture group, e.g. 'token=([A-Za-z0-9]+)'.",
+        "header: the header name e.g. 'X-Auth-Token'; "
+        "cookie: the cookie name e.g. 'session'; "
+        "regex: a pattern with one capture group, e.g. 'token=([A-Za-z0-9]+)'.",
     )
+
+    pick: Literal["value", "random"] = Field(
+        default="value",
+        description="json only: 'value' saves the field at path; 'random' treats path as a "
+        "list (empty path = the whole body) and saves a random item from it.",
+    )
+    item_field: str = Field(
+        default="",
+        max_length=200,
+        description="With pick='random': the field to save from the chosen item, e.g. 'id'. "
+        "Empty saves the whole item.",
+    )
+
+    inferred: bool = Field(
+        default=False,
+        description="True when PerfAgent guessed this capture from names alone, with no sample "
+        "response or API description to confirm the field. Review asks to confirm it.",
+    )
+
+    @model_serializer(mode="wrap")
+    def serialize_extract(self, serialize):
+        return _omit_defaults(serialize(self), self, {"pick": "value", "item_field": "", "inferred": False})
+
+    @model_validator(mode="after")
+    def check_pick(self) -> Extract:
+        if self.pick == "random" and self.source != "json":
+            raise ValueError("A random item can only be picked from a JSON list in the response.")
+        if self.item_field and self.pick != "random":
+            raise ValueError("A field of an item is only used when picking a random item from a list.")
+        return self
 
     @field_validator("var")
     @classmethod
@@ -87,7 +139,7 @@ class Assertion(BaseModel):
     op: eq | ne | contains | gt | lt | exists (exists checks whether a JSON field is present)
     """
 
-    kind: str = Field(..., description="status | json_path | body_contains | not_contains | response_time")
+    kind: str = Field(..., description="status | json_path | body_contains | not_contains | response_time | json_shape")
     op: str = Field(default="eq", description="eq | ne | contains | gt | lt | exists")
     path: str = Field(default="", description="For json_path: dotted field, e.g. 'data.id'.")
     value: str = Field(default="", description="Expected value (as text).")
@@ -95,9 +147,10 @@ class Assertion(BaseModel):
     @field_validator("kind")
     @classmethod
     def known_kind(cls, v: str) -> str:
-        if v not in {"status", "json_path", "body_contains", "not_contains", "response_time"}:
-            raise ValueError("kind must be status, json_path, body_contains, "
-                             "not_contains, or response_time")
+        if v not in {"status", "json_path", "body_contains", "not_contains", "response_time", "json_shape"}:
+            raise ValueError(
+                "kind must be status, json_path, body_contains, not_contains, response_time, or json_shape"
+            )
         return v
 
     @field_validator("op")
@@ -107,10 +160,23 @@ class Assertion(BaseModel):
             raise ValueError(f"unsupported assertion op {v!r}")
         return v
 
+    @model_validator(mode="after")
+    def check_json_shape(self) -> Assertion:
+        if self.kind == "json_shape":
+            if self.op != "eq" or self.path or len(self.value) > 24_000:
+                raise ValueError("Use one bounded JSON response shape with equality.")
+            try:
+                response_shape(json.loads(self.value))
+            except (ValueError, RecursionError) as exc:
+                raise ValueError("Invalid or unsupported JSON response shape.") from exc
+        return self
+
     @property
     def label(self) -> str:
         """The k6 check name. Reports match measured results to the plan by this label."""
         op, val, path = self.op, self.value, self.path
+        if self.kind == "json_shape":
+            return "Matches imported JSON response shape"
         if self.kind == "status":
             return f"status {op} {val}"
         if self.kind == "json_path":
@@ -122,6 +188,32 @@ class Assertion(BaseModel):
         return f"response under {val}ms"
 
 
+class WaitUntil(Assertion):
+    """Send a step again until a condition on its response holds (polling).
+
+    The condition uses the same kinds as a check: status, json_path, body_contains or
+    not_contains. The step stops at the first response that meets it, or after
+    max_attempts; a k6 check records whether the condition was met.
+    """
+
+    max_attempts: int = Field(default=10, ge=2, le=100, description="Most requests to send before giving up.")
+    interval_seconds: float = Field(default=1.0, ge=0, le=60, description="Pause between attempts, in seconds.")
+
+    @model_validator(mode="after")
+    def check_condition(self) -> WaitUntil:
+        if self.kind == "response_time":
+            raise ValueError("Wait until a status, a JSON field or body text, not a response time.")
+        if self.kind == "json_shape":
+            raise ValueError("Use a JSON response shape as a check on a request.")
+        if self.kind == "json_path" and not self.path.strip():
+            raise ValueError("Name the JSON field to wait for, e.g. 'status'.")
+        if self.kind == "status" and not self.value.strip().isdigit():
+            raise ValueError("Give the status code to wait for, e.g. 200.")
+        if self.kind in {"body_contains", "not_contains"} and not self.value:
+            raise ValueError("Give the text to wait for in the response body.")
+        return self
+
+
 class ThinkTime(BaseModel):
     min_seconds: float = Field(1.0, ge=0)
     max_seconds: float = Field(3.0, ge=0)
@@ -130,6 +222,153 @@ class ThinkTime(BaseModel):
     def check_order(self) -> ThinkTime:
         if self.max_seconds < self.min_seconds:
             raise ValueError("max_seconds must be >= min_seconds")
+        return self
+
+
+# Most bytes one inline file part may hold (after base64 decoding). Plans are stored as
+# JSON and the file is written into the generated script, so it must stay small.
+MAX_FILE_PART_BYTES = 256 * 1024
+
+
+class FilePart(BaseModel):
+    """One file sent in a multipart/form-data body (an upload such as a receipt).
+
+    The file's content travels inside the plan: plain text, or base64 for binary files
+    such as a small PNG. The generated k6 script sends it with ``http.file``.
+    """
+
+    field: str = Field(
+        default="file", min_length=1, max_length=100, description="Form field name the server reads the file from."
+    )
+    filename: str = Field(default="upload.txt", min_length=1, max_length=200)
+    content_type: str = Field(default="application/octet-stream", max_length=200)
+    content: str = Field(default="", description="The file content: text, or base64 when encoding is 'base64'.")
+    encoding: Literal["text", "base64"] = "text"
+
+    @model_serializer(mode="wrap")
+    def serialize_file(self, serialize):
+        return _omit_defaults(serialize(self), self, {"encoding": "text"})
+
+    @model_validator(mode="after")
+    def check_size(self) -> FilePart:
+        if self.encoding == "base64":
+            import base64
+            import binascii
+
+            try:
+                size = len(base64.b64decode(self.content, validate=True))
+            except (binascii.Error, ValueError) as exc:
+                raise ValueError(f"File {self.filename!r} is not valid base64.") from exc
+        else:
+            size = len(self.content.encode("utf-8"))
+        if size > MAX_FILE_PART_BYTES:
+            raise ValueError(f"File {self.filename!r} is larger than 256 KB; use a smaller sample file.")
+        if any(ch in self.field + self.filename for ch in '"\r\n'):
+            raise ValueError("A file field or file name cannot contain quotes or line breaks.")
+        return self
+
+
+class WsMessage(BaseModel):
+    """One text message a WebSocket step sends; may contain ${name} placeholders."""
+
+    text: str = Field(..., min_length=1, max_length=16_384)
+
+
+class WsExpect(BaseModel):
+    """The reply a WebSocket step waits for: text it contains, or a JSON field's value."""
+
+    kind: Literal["contains", "json_field"] = "contains"
+    path: str = Field(default="", max_length=200, description="JSON field path, e.g. type or data.symbol.")
+    value: str = Field(..., min_length=1, max_length=500)
+
+    @model_serializer(mode="wrap")
+    def serialize_expect(self, serialize):
+        return _omit_defaults(serialize(self), self, {"kind": "contains", "path": ""})
+
+    @model_validator(mode="after")
+    def field_path(self) -> WsExpect:
+        if self.kind == "json_field" and not re.fullmatch(r"[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*|\.\d+)*", self.path):
+            raise ValueError("A JSON field to wait for is a field name such as type or data.symbol.")
+        if self.kind == "contains" and self.path:
+            raise ValueError("A 'reply contains' check has no JSON field.")
+        return self
+
+    @property
+    def label(self) -> str:
+        return f"reply {self.path} = {self.value}" if self.kind == "json_field" else f"reply contains {self.value}"
+
+
+class WebSocketStep(BaseModel):
+    """A WebSocket session: connect to the step's path, send messages, wait for a reply, hold, close."""
+
+    messages: list[WsMessage] = Field(default_factory=list, max_length=10)
+    send_interval_ms: int = Field(default=0, ge=0, le=10_000, description="Pause between messages.")
+    expect: WsExpect | None = None
+    reply_timeout_seconds: int = Field(default=5, ge=1, le=30)
+    hold_seconds: int = Field(
+        default=5, ge=0, le=300, description="How long the connection stays open after the reply (or the last send)."
+    )
+
+    @model_serializer(mode="wrap")
+    def serialize_ws(self, serialize):
+        return _omit_defaults(
+            serialize(self),
+            self,
+            {"messages": [], "send_interval_ms": 0, "expect": None, "reply_timeout_seconds": 5, "hold_seconds": 5},
+        )
+
+
+GRPC_STATUSES = (
+    "OK",
+    "CANCELLED",
+    "UNKNOWN",
+    "INVALID_ARGUMENT",
+    "DEADLINE_EXCEEDED",
+    "NOT_FOUND",
+    "ALREADY_EXISTS",
+    "PERMISSION_DENIED",
+    "RESOURCE_EXHAUSTED",
+    "FAILED_PRECONDITION",
+    "ABORTED",
+    "OUT_OF_RANGE",
+    "UNIMPLEMENTED",
+    "INTERNAL",
+    "UNAVAILABLE",
+    "DATA_LOSS",
+    "UNAUTHENTICATED",
+)
+_GRPC_METHOD = re.compile(r"/[A-Za-z_][\w.]*/[A-Za-z_]\w*")
+_GRPC_META_KEY = re.compile(r"[a-z0-9][a-z0-9_.-]*")
+
+
+class GrpcStep(BaseModel):
+    """A unary gRPC call. The method is the step's path (/package.Service/Method); the server
+    must have reflection turned on. The call goes to the target's host, on `port` if set."""
+
+    message: dict = Field(default_factory=dict, description="Request message as JSON; may use ${name}.")
+    metadata: dict[str, str] = Field(default_factory=dict, description="gRPC metadata (lowercase keys).")
+    port: int | None = Field(default=None, ge=1, le=65535, description="gRPC port; empty = the target's port.")
+    timeout_seconds: int = Field(default=10, ge=1, le=60)
+    expect_status: Literal[GRPC_STATUSES] = "OK"  # type: ignore[valid-type]
+    expect: WsExpect | None = Field(default=None, description="A reply field that must have a value.")
+
+    @model_serializer(mode="wrap")
+    def serialize_grpc(self, serialize):
+        return _omit_defaults(
+            serialize(self),
+            self,
+            {"message": {}, "metadata": {}, "port": None, "timeout_seconds": 10, "expect_status": "OK", "expect": None},
+        )
+
+    @model_validator(mode="after")
+    def check_grpc(self) -> GrpcStep:
+        if len(json.dumps(self.message)) > 65_536:
+            raise ValueError("A gRPC message can be at most 64 KB.")
+        for key in self.metadata:
+            if not _GRPC_META_KEY.fullmatch(key) or key.startswith("grpc-"):
+                raise ValueError(f"gRPC metadata {key!r}: use lowercase names, not starting with grpc- or ':'.")
+        if self.expect and self.expect.kind != "json_field":
+            raise ValueError("A gRPC reply check compares a reply field with a value.")
         return self
 
 
@@ -155,26 +394,189 @@ class Step(BaseModel):
     graphql_query: str = Field(
         default="",
         description="If set, this step is a GraphQL request: the body is sent as "
-                    "{query, variables}. The method should be POST.",
+        "{query, variables}. The method should be POST.",
     )
     headers: dict[str, str] = Field(default_factory=dict)
     query_params: dict[str, str] = Field(default_factory=dict)
     think_time: ThinkTime | None = None
-    body_format: Literal["json", "form"] = Field(
+    body_format: Literal["json", "form", "multipart", "raw"] = Field(
         default="json",
-        description="How the body is sent: 'json' (application/json) or 'form' "
-                    "(application/x-www-form-urlencoded, for classic login forms).",
+        description="How the body is sent: 'json' (application/json), 'form' "
+        "(application/x-www-form-urlencoded, for classic login forms), "
+        "'multipart' (multipart/form-data: body fields as text parts plus "
+        "`files`) or 'raw' (`raw_body` sent as is, e.g. XML, with `content_type`).",
+    )
+    raw_body: str = Field(
+        default="",
+        max_length=200_000,
+        description="For body_format 'raw': the exact text sent, e.g. an XML document. "
+        "May contain ${name} placeholders.",
+    )
+    content_type: str = Field(
+        default="",
+        max_length=200,
+        description="For body_format 'raw': the Content-Type sent, e.g. 'application/xml'. Defaults to text/plain.",
+    )
+    files: list[FilePart] = Field(
+        default_factory=list,
+        max_length=10,
+        description="For body_format 'multipart': the files sent with the text fields.",
     )
     run_once: bool = Field(
         default=False,
         description="Run this step once before the test (k6 setup()) instead of every "
-                    "iteration, and share what it captures with every virtual user. "
-                    "Only the first steps of a journey can run once, e.g. a login.",
+        "iteration, and share what it captures with every virtual user. "
+        "Only the first steps of a journey can run once, e.g. a login.",
     )
+    once_per_user: bool = Field(
+        default=False,
+        description="Run this step once per virtual user, on its first iteration, and keep "
+        "what it captures for that user's later iterations. Each virtual user "
+        "signs in with its own data-file row (row number = user number), so "
+        "users do not share one account. Only the first steps of a journey.",
+    )
+
+    wait_until: WaitUntil | None = Field(
+        default=None,
+        description="Send this request again until a condition on its response holds, "
+        "e.g. an order's status becomes 'completed'.",
+    )
+    repeat: int = Field(
+        default=1, ge=1, le=100, description="Send this request this many times in a row (a simple loop)."
+    )
+    tags: list[str] = Field(
+        default_factory=list,
+        max_length=5,
+        description="Group names for pass rules that cover several requests, e.g. ['writes'].",
+    )
+    kind: Literal["http", "websocket", "grpc"] = Field(
+        default="http", description="'websocket' for a WebSocket session, 'grpc' for a gRPC call."
+    )
+    ws: WebSocketStep | None = Field(default=None, description="The WebSocket session, for kind 'websocket'.")
+    grpc: GrpcStep | None = Field(default=None, description="The gRPC call, for kind 'grpc'.")
+
+    @field_validator("tags")
+    @classmethod
+    def plain_tags(cls, value: list[str]) -> list[str]:
+        cleaned = []
+        for tag in value:
+            tag = tag.strip()
+            if not _STEP_TAG.fullmatch(tag):
+                raise ValueError(
+                    "A request tag starts with a letter and uses letters, digits, spaces, '-' or '_' (up to 40)."
+                )
+            if tag not in cleaned:
+                cleaned.append(tag)
+        return cleaned
 
     @model_serializer(mode="wrap")
     def serialize_step(self, serialize):
-        return _omit_defaults(serialize(self), self, {"body_format": "json", "run_once": False, "query_params": {}, "headers": {}, "think_time": None})
+        return _omit_defaults(
+            serialize(self),
+            self,
+            {
+                "body_format": "json",
+                "run_once": False,
+                "once_per_user": False,
+                "query_params": {},
+                "headers": {},
+                "think_time": None,
+                "raw_body": "",
+                "content_type": "",
+                "files": [],
+                "wait_until": None,
+                "repeat": 1,
+                "tags": [],
+                "kind": "http",
+                "ws": None,
+                "grpc": None,
+            },
+        )
+
+    @model_validator(mode="after")
+    def check_repeat(self) -> Step:
+        if self.wait_until is not None and self.repeat > 1:
+            raise ValueError(
+                f"Step {self.name!r} either repeats a set number of times or waits until a condition holds, not both."
+            )
+        return self
+
+    @property
+    def planned_requests(self) -> int:
+        """HTTP requests this step sends per iteration (at least one for a wait-until step)."""
+        return self.repeat if self.is_http else 0
+
+    @property
+    def is_http(self) -> bool:
+        return self.kind == "http"
+
+    @model_validator(mode="after")
+    def check_grpc_step(self) -> Step:
+        if (self.kind == "grpc") != (self.grpc is not None):
+            raise ValueError(f"Step {self.name!r}: a gRPC step needs its call settings, and only it has them.")
+        if self.kind != "grpc":
+            return self
+        if (
+            self.method != HttpMethod.GET
+            or self.body
+            or self.raw_body
+            or self.files
+            or self.graphql_query
+            or self.assertions
+            or self.extract
+            or self.wait_until
+            or self.run_once
+            or self.once_per_user
+            or self.repeat != 1
+            or self.query_params
+            or self.headers
+            or self.body_format != "json"
+        ):
+            raise ValueError(
+                f"gRPC step {self.name!r} only has a method, a message, metadata and a reply check. "
+                "Remove its body, headers, checks, captures, repeats and run-once settings."
+            )
+        if not _GRPC_METHOD.fullmatch(self.path):
+            raise ValueError(f"gRPC step {self.name!r}: write the method as package.Service/Method.")
+        if _TAG_UNSAFE.search(self.name) or self.name != self.name.strip():
+            raise ValueError(
+                f"gRPC step {self.name!r}: the name cannot contain commas or curly braces, or start or end with a space."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def check_websocket(self) -> Step:
+        if (self.kind == "websocket") != (self.ws is not None):
+            raise ValueError(f"Step {self.name!r}: a WebSocket step needs its session settings, and only it has them.")
+        if self.kind != "websocket":
+            return self
+        if (
+            self.method != HttpMethod.GET
+            or self.body
+            or self.raw_body
+            or self.files
+            or self.graphql_query
+            or self.assertions
+            or self.extract
+            or self.wait_until
+            or self.run_once
+            or self.once_per_user
+            or self.repeat != 1
+            or self.query_params
+            or self.body_format != "json"
+        ):
+            raise ValueError(
+                f"WebSocket step {self.name!r} only has a path, headers, messages and a reply to wait for. "
+                "Remove its body, checks, captures, repeats and run-once settings."
+            )
+        if self.path.startswith("//") or _PAGE_PATH_BAD.search(self.path):
+            raise ValueError(f"WebSocket step {self.name!r} needs a path on the site, such as /ws/prices.")
+        if _TAG_UNSAFE.search(self.name) or self.name != self.name.strip():
+            raise ValueError(
+                f"WebSocket step {self.name!r}: the name cannot contain commas or curly braces, "
+                "or start or end with a space."
+            )
+        return self
 
     @model_validator(mode="after")
     def check_body_format(self) -> Step:
@@ -183,6 +585,19 @@ class Step(BaseModel):
                 raise ValueError("A GraphQL step cannot send a form body.")
             if any(isinstance(value, (dict, list)) for value in (self.body or {}).values()):
                 raise ValueError("A form body can only hold simple values, not nested objects or lists.")
+        if self.body_format in ("multipart", "raw") and self.graphql_query:
+            raise ValueError("A GraphQL step sends JSON; it cannot send a file upload or raw text.")
+        if self.body_format == "multipart":
+            if any(isinstance(value, (dict, list)) for value in (self.body or {}).values()):
+                raise ValueError(
+                    "A file upload's text fields can only hold simple values, not nested objects or lists."
+                )
+        elif self.files:
+            raise ValueError("Files can only be sent with a multipart (file upload) body.")
+        if self.body_format != "raw" and (self.raw_body or self.content_type):
+            raise ValueError("Raw text and its content type are only used with a raw (text or XML) body.")
+        if any(ch in self.content_type for ch in "\r\n"):
+            raise ValueError("A content type cannot contain line breaks.")
         return self
 
     @field_validator("path")
@@ -207,12 +622,19 @@ class Scenario(BaseModel):
 
     @model_validator(mode="after")
     def check_run_once(self) -> Scenario:
-        flags = [step.run_once for step in self.steps]
-        once = sum(flags)
-        if once and (any(flags[once:]) or once == len(flags)):
+        if any(step.run_once and step.once_per_user for step in self.steps):
             raise ValueError(
-                f"In journey {self.name!r}, steps that run once must come first, and at least "
-                "one step must still run on every iteration.")
+                f"In journey {self.name!r}, a step runs either once for the whole test or once "
+                "per virtual user, not both."
+            )
+        # Order: run-once-for-the-test steps, then once-per-user steps, then the rest.
+        rank = [0 if step.run_once else 1 if step.once_per_user else 2 for step in self.steps]
+        if rank != sorted(rank) or rank[-1] != 2:
+            raise ValueError(
+                f"In journey {self.name!r}, steps that run once must come first (once for the "
+                "test, then once per user), and at least one step must still run on every "
+                "iteration."
+            )
         return self
 
     @property
@@ -220,8 +642,17 @@ class Scenario(BaseModel):
         return [step for step in self.steps if step.run_once]
 
     @property
+    def user_steps(self) -> list[Step]:
+        return [step for step in self.steps if step.once_per_user]
+
+    @property
     def iteration_steps(self) -> list[Step]:
-        return [step for step in self.steps if not step.run_once]
+        return [step for step in self.steps if not step.run_once and not step.once_per_user]
+
+    @property
+    def iteration_requests(self) -> int:
+        """HTTP requests one iteration sends (repeated steps count each time)."""
+        return sum(step.planned_requests for step in self.iteration_steps)
 
 
 class LoadProfileType(str, Enum):
@@ -263,10 +694,15 @@ class ExecutorOptions(BaseModel):
 class LoadProfile(BaseModel):
     type: LoadProfileType = LoadProfileType.RAMP
     stages: list[Stage] = Field(..., min_length=1)
-    arrival_rate: int | None = Field(default=None, ge=1, le=1_000_000,
-                                    description="Constant arrival numerator. HTTP rate goals use a time unit of one second per request in the journey.")
-    target_request_rate: int | None = Field(default=None, ge=1, le=1_000_000,
-                                            description="HTTP requests per second for one ordered k6 journey.")
+    arrival_rate: int | None = Field(
+        default=None,
+        ge=1,
+        le=1_000_000,
+        description="Constant arrival numerator. HTTP rate goals use a time unit of one second per request in the journey.",
+    )
+    target_request_rate: int | None = Field(
+        default=None, ge=1, le=1_000_000, description="HTTP requests per second for one ordered k6 journey."
+    )
     pre_allocated_vus: int = Field(default=10, ge=1, le=1_000_000)
     graceful_stop_seconds: int = Field(default=30, ge=0, le=3600)
     start_users: int = Field(default=0, ge=0, le=1_000_000)
@@ -285,16 +721,24 @@ class LoadProfile(BaseModel):
         options = self.executor_options
         if not options:
             return self
-        if self.arrival_rate or (self.target_request_rate and options.executor != "ramping-arrival-rate") or len(self.stages) != 1 or not self.peak_users:
+        if (
+            self.arrival_rate
+            or (self.target_request_rate and options.executor != "ramping-arrival-rate")
+            or len(self.stages) != 1
+            or not self.peak_users
+        ):
             raise ValueError("This executor uses one duration and one positive VU allocation.")
-        if self.target_request_rate and (options.start_rate != 0 or [s.target_rate for s in options.rate_stages] !=
-                                         [self.target_request_rate, self.target_request_rate, 0]):
+        if self.target_request_rate and (
+            options.start_rate != 0
+            or [s.target_rate for s in options.rate_stages] != [self.target_request_rate, self.target_request_rate, 0]
+        ):
             raise ValueError("Staged HTTP traffic must ramp to the target, hold it, then return to zero.")
         if options.executor == "shared-iterations" and options.iterations < self.peak_users:
             raise ValueError("Shared iterations must be at least the number of virtual users.")
-        if options.executor == "ramping-arrival-rate" and sum(
-            stage.duration_seconds for stage in options.rate_stages
-        ) != self.total_seconds:
+        if (
+            options.executor == "ramping-arrival-rate"
+            and sum(stage.duration_seconds for stage in options.rate_stages) != self.total_seconds
+        ):
             raise ValueError("Arrival-rate stages must add up to the test duration.")
         return self
 
@@ -332,6 +776,78 @@ class LoadProfile(BaseModel):
         return sum(s.duration_seconds for s in self.stages)
 
 
+GRPC_METRICS = ("grpc_p95_ms", "grpc_p99_ms", "grpc_error_rate")
+"""Pass-rule metrics for gRPC calls; the whole test or one gRPC step."""
+
+WS_METRICS = ("ws_connect_p95_ms", "ws_connect_p99_ms", "ws_reply_p95_ms", "ws_session_error_rate")
+"""Pass-rule metrics for WebSocket sessions; the whole test or one WebSocket step."""
+
+PAGE_METRICS = ("lcp_p75_ms", "lcp_p95_ms", "fcp_p75_ms", "ttfb_p75_ms", "cls_p75", "page_error_rate")
+"""Pass-rule metrics measured in a real browser; each needs a page scope."""
+
+_PAGE_PATH_BAD = re.compile(r"[\\\s\x00-\x1f\x7f]")
+_SELECTOR_BAD = re.compile(r"[\r\n\"'`\\\\]")
+
+
+class BrowserPage(BaseModel):
+    """A page on the target that a browser opens and times (largest paint, first paint,
+    first byte, layout shift). The path is joined to the target address at run time."""
+
+    name: str = Field(..., description="Short page name, also used in reports and pass rules.")
+    path: str = Field(..., max_length=500, description="Path on the target, for example /shop.")
+    wait_for: str = Field(default="", max_length=200, description="Optional CSS selector to wait for.")
+
+    @model_serializer(mode="wrap")
+    def serialize_page(self, serialize):
+        return _omit_defaults(serialize(self), self, {"wait_for": ""})
+
+    @field_validator("name")
+    @classmethod
+    def page_name(cls, v: str) -> str:
+        v = v.strip()
+        if not _STEP_TAG.fullmatch(v):
+            raise ValueError("A page name starts with a letter and uses letters, digits, spaces, - or _ (40 at most).")
+        return v
+
+    @field_validator("path")
+    @classmethod
+    def page_path(cls, v: str) -> str:
+        v = v.strip()
+        if not v.startswith("/") or v.startswith("//") or _PAGE_PATH_BAD.search(v):
+            raise ValueError("A page path starts with / and has no spaces or backslashes, for example /shop.")
+        return v
+
+    @field_validator("wait_for")
+    @classmethod
+    def page_selector(cls, v: str) -> str:
+        v = v.strip()
+        if _SELECTOR_BAD.search(v):
+            raise ValueError("The element to wait for must be a CSS selector without quotes or line breaks.")
+        return v
+
+
+class BrowserPlan(BaseModel):
+    """Pages timed in a real browser while the API load runs (k6 browser, local runs only)."""
+
+    pages: list[BrowserPage] = Field(..., min_length=1, max_length=5)
+    vus_per_page: int = Field(default=1, ge=1, le=2)
+    think_seconds: float = Field(default=3, ge=0, le=60)
+    timeout_seconds: int = Field(default=30, ge=5, le=120)
+
+    @model_serializer(mode="wrap")
+    def serialize_browser(self, serialize):
+        return _omit_defaults(serialize(self), self, {"vus_per_page": 1, "think_seconds": 3, "timeout_seconds": 30})
+
+    @model_validator(mode="after")
+    def unique_page_names(self) -> BrowserPlan:
+        seen: set[str] = set()
+        for page in self.pages:
+            if tag_key(page.name) in seen:
+                raise ValueError(f"Two pages are named {page.name!r} or too alike. Rename one.")
+            seen.add(tag_key(page.name))
+        return self
+
+
 class Threshold(BaseModel):
     """A pass rule. Without `step` or `journey` it applies to the whole test.
 
@@ -340,23 +856,25 @@ class Threshold(BaseModel):
     step:    limit the rule to one request (by step name)
     journey: limit the rule to one journey (latency rules use the journey's own
              duration, excluding think time)
+    tag:     limit the rule to every request with this tag
+    page:    a browser page; page metrics (PAGE_METRICS) need it and allow nothing else
     abort_on_fail: stop the test early once this rule is clearly broken
     """
 
     metric: str = Field(..., description="e.g. 'p95_ms', 'error_rate', 'checks_rate'.")
     op: str = Field(..., description="Comparison operator: '<', '<=', '>', '>='.")
     value: float
-    step: str = Field(default="", max_length=200,
-                      description="Apply the rule to one request only (its step name).")
-    journey: str = Field(default="", max_length=200,
-                         description="Apply the rule to one journey only (its name).")
-    abort_on_fail: bool = Field(default=False,
-                                description="Stop the test early when this rule fails.")
+    step: str = Field(default="", max_length=200, description="Apply the rule to one request only (its step name).")
+    journey: str = Field(default="", max_length=200, description="Apply the rule to one journey only (its name).")
+    tag: str = Field(default="", max_length=40, description="Apply the rule to every request with this tag.")
+    page: str = Field(default="", max_length=40, description="Apply the rule to one browser page (page metrics).")
+    abort_on_fail: bool = Field(default=False, description="Stop the test early when this rule fails.")
 
     @model_serializer(mode="wrap")
     def serialize_threshold(self, serialize):
-        return _omit_defaults(serialize(self), self,
-                              {"step": "", "journey": "", "abort_on_fail": False})
+        return _omit_defaults(
+            serialize(self), self, {"step": "", "journey": "", "tag": "", "page": "", "abort_on_fail": False}
+        )
 
     @field_validator("op")
     @classmethod
@@ -367,13 +885,29 @@ class Threshold(BaseModel):
 
     @model_validator(mode="after")
     def check_scope(self) -> Threshold:
-        if self.step and self.journey:
-            raise ValueError("A pass rule can target one request or one journey, not both.")
+        if sum(bool(scope) for scope in (self.step, self.journey, self.tag, self.page)) > 1:
+            raise ValueError("A pass rule can target one request, one journey, one tag or one page, not more.")
+        if (self.metric in PAGE_METRICS) != bool(self.page):
+            raise ValueError(
+                "Page speed rules (LCP, FCP, TTFB, CLS, page errors) need a page, and a page rule can use only those."
+            )
+        if self.metric in WS_METRICS and (self.journey or self.tag):
+            raise ValueError("A WebSocket rule covers the whole test or one WebSocket step.")
+        if self.metric in GRPC_METRICS and (self.journey or self.tag):
+            raise ValueError("A gRPC rule covers the whole test or one gRPC step.")
+        if self.metric in ("page_error_rate", "ws_session_error_rate", "grpc_error_rate") and not 0 <= self.value <= 1:
+            raise ValueError("A page error-rate limit must be between 0 and 1 (for example 0.05).")
+        if self.tag:
+            if not _STEP_TAG.fullmatch(self.tag):
+                raise ValueError("A pass rule's tag must be a request tag name.")
+            if self.metric == "checks_rate":
+                raise ValueError("A tag pass rule can limit latency or the error rate, not the check pass rate.")
         for label, name in (("request", self.step), ("journey", self.journey)):
             if name and (_TAG_UNSAFE.search(name) or name != name.strip()):
                 raise ValueError(
                     f"A {label} name used in a pass rule cannot contain commas or curly braces, "
-                    "or start or end with a space. Rename it first.")
+                    "or start or end with a space. Rename it first."
+                )
         if self.metric == "checks_rate" and not 0 <= self.value <= 1:
             raise ValueError("A check pass-rate limit must be between 0 and 1 (for example 0.99).")
         return self
@@ -391,8 +925,8 @@ class DataFile(BaseModel):
     row_mode: str = Field(
         default="random",
         description="How rows are handed to requests: 'random' (any row, repeats "
-                    "possible), 'sequential' (in file order, starting again at the "
-                    "top) or 'unique' (each row once; the test stops when rows run out).",
+        "possible), 'sequential' (in file order, starting again at the "
+        "top) or 'unique' (each row once; the test stops when rows run out).",
     )
 
     @field_validator("row_mode")
@@ -435,6 +969,56 @@ class SuccessCriterion(BaseModel):
         return v
 
 
+class ClientCredentialsAuth(BaseModel):
+    """Sign in with OAuth2 client credentials, and get a new token before the old one expires.
+
+    Each virtual user asks token_url for a token (grant_type=client_credentials), keeps it in
+    the variable `var` (use it as ${token}), and asks again `refresh_before_seconds` before it
+    expires (from the response's expires_in). With add_header, every request sends
+    'Authorization: Bearer <token>'. client_secret is a secret: it is masked in Review, in run
+    logs and in exports (an exported script reads it from PERF_OAUTH_CLIENT_SECRET).
+    """
+
+    kind: Literal["client_credentials"] = "client_credentials"
+    token_url: str = Field(
+        ...,
+        min_length=1,
+        max_length=2000,
+        description="Token endpoint: a path on the target (/oauth/token) or a full URL.",
+    )
+    client_id: str = Field(..., min_length=1, max_length=500)
+    client_secret: str = Field(..., min_length=1, max_length=2000)
+    scope: str = Field(default="", max_length=1000)
+    send_credentials: Literal["body", "basic"] = Field(
+        default="body",
+        description="'body' sends client_id and client_secret as form fields; 'basic' sends "
+        "them in an HTTP Basic Authorization header.",
+    )
+    token_field: str = Field(default="access_token", min_length=1, max_length=200)
+    expires_field: str = Field(default="expires_in", max_length=200)
+    default_lifetime_seconds: int = Field(
+        default=300, ge=1, le=86_400, description="Token lifetime to assume when the response does not say."
+    )
+    refresh_before_seconds: int = Field(default=30, ge=0, le=3600)
+    var: str = Field(default="token", description="Saved-value name, usable as ${token}.")
+    add_header: bool = Field(default=True, description="Send 'Authorization: Bearer <token>' with every request.")
+
+    @field_validator("var")
+    @classmethod
+    def var_is_identifier(cls, v: str) -> str:
+        if not v.isidentifier():
+            raise ValueError(f"The token name must be a simple name such as token: {v!r}")
+        return v
+
+    @field_validator("token_url")
+    @classmethod
+    def token_url_shape(cls, v: str) -> str:
+        v = v.strip()
+        if not (v.startswith("/") or v.startswith("http://") or v.startswith("https://")):
+            raise ValueError("The token URL must be a path starting with / or a full http(s) URL.")
+        return v
+
+
 class LoadModel(BaseModel):
     test_name: str = Field(default="", max_length=120)
     script_filename: str = Field(default="", max_length=120)
@@ -443,26 +1027,108 @@ class LoadModel(BaseModel):
     load_profile: LoadProfile
     thresholds: list[Threshold] = Field(default_factory=list)
     data_file: DataFile | None = None
+    guided_post_bindings: dict[str, dict[str, str]] | None = None
+    guided_post_revision: str | None = None
     success_criteria: list[SuccessCriterion] = Field(default_factory=list, max_length=30)
     test_intent: TestIntent | None = None
     headers: dict[str, str] = Field(default_factory=dict)
+    auth: ClientCredentialsAuth | None = Field(
+        default=None, description="Optional sign-in helper that fetches and refreshes a token."
+    )
     environment: str = Field(default="", description="Environment label (dev/staging/prod).")
     insecure_tls: bool = Field(default=False, description="Skip TLS verification (test hosts only).")
     request_timeout_seconds: int | None = Field(
-        default=None, ge=1, le=600,
-        description="How long one request may take before it is counted as failed. "
-                    "Defaults to 60 seconds.")
+        default=None,
+        ge=1,
+        le=600,
+        description="How long one request may take before it is counted as failed. Defaults to 60 seconds.",
+    )
+    browser: BrowserPlan | None = Field(
+        default=None, description="Optional pages timed in a real browser while the load runs."
+    )
 
     @model_serializer(mode="wrap")
     def serialize_model(self, serialize):
-        return _omit_defaults(serialize(self), self, {"request_timeout_seconds": None, "success_criteria": [], "test_intent": None})
+        return _omit_defaults(
+            serialize(self),
+            self,
+            {
+                "request_timeout_seconds": None,
+                "success_criteria": [],
+                "test_intent": None,
+                "auth": None,
+                "guided_post_bindings": None,
+                "guided_post_revision": None,
+                "browser": None,
+            },
+        )
+
+    @property
+    def browser_vus(self) -> int:
+        """Browser users on top of the API load: pages x users per page."""
+        return len(self.browser.pages) * self.browser.vus_per_page if self.browser else 0
 
     @property
     def iteration_time_unit_seconds(self) -> int:
         if self.load_profile.target_request_rate and len(self.scenarios) == 1:
             # Steps that run once in setup() are not part of the per-iteration rate.
-            return len(self.scenarios[0].iteration_steps)
+            return self.scenarios[0].iteration_requests
         return 1
+
+    @model_validator(mode="after")
+    def validate_tag_rules(self):
+        tags = {tag for sc in self.scenarios for step in sc.steps for tag in step.tags}
+        keys: dict[str, str] = {}
+        for tag in tags:
+            if keys.setdefault(tag_key(tag), tag) != tag:
+                raise ValueError(f"The request tags {keys[tag_key(tag)]!r} and {tag!r} are too alike. Rename one.")
+        for rule in self.thresholds:
+            if rule.tag and rule.tag not in tags:
+                raise ValueError(f"No request has the tag {rule.tag!r} that a pass rule uses. Tag a request first.")
+        return self
+
+    @model_validator(mode="after")
+    def validate_websocket_steps(self):
+        return self._validate_protocol_steps(
+            "websocket", WS_METRICS, "WebSocket", "connect time, reply time or failed sessions"
+        )
+
+    @model_validator(mode="after")
+    def validate_grpc_steps(self):
+        return self._validate_protocol_steps("grpc", GRPC_METRICS, "gRPC", "call time or failed calls")
+
+    def _validate_protocol_steps(self, kind: str, metrics: tuple[str, ...], label: str, use: str):
+        steps = [step for scenario in self.scenarios for step in scenario.steps if step.kind == kind]
+        if not steps:
+            for rule in self.thresholds:
+                if rule.metric in metrics:
+                    raise ValueError(f"{label} rules need a {label} step in the plan.")
+            return self
+        names = [step.name for step in steps]
+        all_names = [step.name for scenario in self.scenarios for step in scenario.steps]
+        for name in names:
+            if all_names.count(name) > 1:
+                raise ValueError(
+                    f"Two steps are named {name!r} (one is a {label} step). Rename one; pass rules find steps by name."
+                )
+        if self.load_profile.target_request_rate or any(sc.target_request_rate for sc in self.scenarios):
+            raise ValueError(
+                f"A test with {label} steps cannot set an HTTP request-rate target yet. Use users instead."
+            )
+        for rule in self.thresholds:
+            if rule.metric in metrics and rule.step and rule.step not in names:
+                raise ValueError(f"The {label} rule's step {rule.step!r} is not a {label} step.")
+            if rule.metric not in metrics and rule.step in names:
+                raise ValueError(f"{rule.step!r} is a {label} step; use {use} for it.")
+        return self
+
+    @model_validator(mode="after")
+    def validate_page_rules(self):
+        pages = {page.name for page in self.browser.pages} if self.browser else set()
+        for rule in self.thresholds:
+            if rule.page and rule.page not in pages:
+                raise ValueError(f"No browser page is named {rule.page!r} that a pass rule uses. Add the page first.")
+        return self
 
     @model_validator(mode="after")
     def validate_journey_rates(self):
@@ -475,7 +1141,7 @@ class LoadModel(BaseModel):
     @property
     def planned_iteration_rate(self) -> float | None:
         if self.load_profile.arrival_rate and all(sc.target_request_rate for sc in self.scenarios):
-            return sum(sc.target_request_rate / len(sc.iteration_steps) for sc in self.scenarios)
+            return sum(sc.target_request_rate / sc.iteration_requests for sc in self.scenarios)
         rate = self.load_profile.arrival_rate
         return rate / self.iteration_time_unit_seconds if rate is not None else None
 

@@ -1,6 +1,6 @@
 """Protect browser writes and set baseline response headers."""
 
-from starlette.datastructures import Headers, MutableHeaders, URL
+from starlette.datastructures import URL, Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -38,8 +38,8 @@ class BrowserWriteProtection:
             url = URL(scope=scope)
             own_origin = f"{url.scheme}://{url.netloc}"
             trusted = get_settings().perfagent_trusted_browser_origins
-            permitted = len(origins) == 1 and origins[0] != "null" and (
-                origins[0] == own_origin or origins[0] in trusted
+            permitted = (
+                len(origins) == 1 and origins[0] != "null" and (origins[0] == own_origin or origins[0] in trusted)
             )
         else:
             # CLI clients send no Fetch Metadata. Browser requests marked as coming

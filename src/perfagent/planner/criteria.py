@@ -6,6 +6,7 @@ states it exactly (an explicit percentile and limit, an error-rate percentage, a
 response field the request is known to return, or a quoted body text). Anything
 else stays unlinked so Review can ask the tester to clarify it.
 """
+
 from __future__ import annotations
 
 import re
@@ -14,21 +15,68 @@ from perfagent.analyzer.requirements import TRAFFIC_REF, check_ref, threshold_re
 from perfagent.contracts.load_model import Assertion, LoadModel, SuccessCriterion, Threshold
 
 _NUMBER = r"(\d[\d,]*(?:\.\d+)?)"
-_RATE = re.compile(_NUMBER + r"\s*(?:(?:http\s+)?req(?:uest)?s?\s*/\s*s(?:ec(?:ond)?)?|(?:http\s+)?requests?\s+(?:per|a|each)\s+second|rps)\b")
+_RATE = re.compile(
+    _NUMBER
+    + r"\s*(?:(?:http\s+)?req(?:uest)?s?\s*/\s*s(?:ec(?:ond)?)?|(?:http\s+)?requests?\s+(?:per|a|each)\s+second|rps)\b"
+)
 _LIMIT_WORDS = r"(?:under|below|less than|within|faster than|at most|no more than|<=?|≤)"
-_LATENCY = re.compile(r"\b(p50|p90|p95|p99|median|average|avg|max(?:imum)?)\b[^.;]*?" + _LIMIT_WORDS
-                      + r"\s*" + _NUMBER + r"\s*(ms|milliseconds?|s|secs?|seconds?)\b")
-_ERRORS = re.compile(r"\b(?:error rate|errors?|failures?|failed requests?)\b[^.;]*?" + _LIMIT_WORDS
-                     + r"\s*" + _NUMBER + r"\s*%")
+_LATENCY = re.compile(
+    r"\b(p50|p90|p95|p99|median|average|avg|max(?:imum)?)\b[^.;]*?"
+    + _LIMIT_WORDS
+    + r"\s*"
+    + _NUMBER
+    + r"\s*(ms|milliseconds?|s|secs?|seconds?)\b"
+)
+_ERRORS = re.compile(
+    r"\b(?:error rate|errors?|failures?|failed requests?)\b[^.;]*?" + _LIMIT_WORDS + r"\s*" + _NUMBER + r"\s*%"
+)
 _ZERO_ERRORS = re.compile(r"\b(?:no|zero|0)\s+(?:http\s+)?(?:errors?|failures?|failed requests?)\b")
-_RETURNS = re.compile(r"\b(?:returns?|responds? with|includes?|gets?|receives?)\s+(?:an?\s+|the\s+|its\s+|a\s+valid\s+)?"
-                      r"([a-z][a-z0-9 _.-]{0,40}?)(?=\s+(?:at|with|under|and|within|for|in|when|while|during|on)\b|[.,;!]|$)")
+_RETURNS = re.compile(
+    r"\b(?:returns?|responds? with|includes?|gets?|receives?)\s+(?:an?\s+|the\s+|its\s+|a\s+valid\s+)?"
+    r"([a-z][a-z0-9 _.-]{0,40}?)(?=\s+(?:at|with|under|and|within|for|in|when|while|during|on)\b|[.,;!]|$)"
+)
 _STATUS = re.compile(r"\b(?:returns?|responds? with|gets?)\s+(?:http\s+|status\s+|an?\s+)?([1-5]\d\d)\b")
 _QUOTED = re.compile(r"\b(?:contains?|shows?|includes?)\s+[\"“']([^\"”']{1,80})[\"”']")
-_METRICS = {"p50": "p50_ms", "median": "p50_ms", "p90": "p90_ms", "p95": "p95_ms", "p99": "p99_ms",
-            "average": "avg_ms", "avg": "avg_ms", "max": "max_ms", "maximum": "max_ms"}
-_STOP = {"the", "a", "an", "and", "or", "to", "of", "for", "in", "on", "at", "with", "must", "should", "api",
-         "request", "requests", "returns", "return", "under", "below", "http", "get", "post", "put", "patch", "delete"}
+_METRICS = {
+    "p50": "p50_ms",
+    "median": "p50_ms",
+    "p90": "p90_ms",
+    "p95": "p95_ms",
+    "p99": "p99_ms",
+    "average": "avg_ms",
+    "avg": "avg_ms",
+    "max": "max_ms",
+    "maximum": "max_ms",
+}
+_STOP = {
+    "the",
+    "a",
+    "an",
+    "and",
+    "or",
+    "to",
+    "of",
+    "for",
+    "in",
+    "on",
+    "at",
+    "with",
+    "must",
+    "should",
+    "api",
+    "request",
+    "requests",
+    "returns",
+    "return",
+    "under",
+    "below",
+    "http",
+    "get",
+    "post",
+    "put",
+    "patch",
+    "delete",
+}
 
 
 def _norm(text: str) -> str:
@@ -66,13 +114,22 @@ def _mentioned_step(model: LoadModel, statement: str):
     return scored[0][1], scored[0][2]
 
 
-def _link_threshold(model: LoadModel, metric: str, value: float, step_name: str, created: list[str],
-                    op: str = "<", tighten: bool = False) -> str | None:
+def _link_threshold(
+    model: LoadModel,
+    metric: str,
+    value: float,
+    step_name: str,
+    created: list[str],
+    op: str = "<",
+    tighten: bool = False,
+) -> str | None:
     probe = {"metric": metric, "step": step_name, "journey": ""}
     ref = threshold_ref(probe)
     same_scope = [rule for rule in model.thresholds if threshold_ref(rule) == ref]
-    if any(rule.op in {"<", "<="} and (rule.value < value or rule.value == value and (rule.op == "<" or op == "<="))
-           for rule in same_scope):
+    if any(
+        rule.op in {"<", "<="} and (rule.value < value or rule.value == value and (rule.op == "<" or op == "<="))
+        for rule in same_scope
+    ):
         return ref
     if same_scope and not tighten:
         return None  # The tester's own rule is looser than the statement; let them decide.
@@ -119,11 +176,19 @@ def _link_response(model: LoadModel, statement: str, scope, fields_by_step, crea
         if re.fullmatch(r"[1-5]\d\d|status.*|http.*|success(ful)?|ok|response|results?|data", phrase):
             continue
         wanted = _norm(phrase)
-        hits = [(step, a) for _, step in candidates for a in step.assertions
-                if a.kind == "json_path" and _field_matches(a.path, wanted)]
+        hits = [
+            (step, a)
+            for _, step in candidates
+            for a in step.assertions
+            if a.kind == "json_path" and _field_matches(a.path, wanted)
+        ]
         if not hits:
-            known = [(step, field) for _, step in candidates for field in fields_by_step.get(id(step), [])
-                     if _field_matches(field, wanted)]
+            known = [
+                (step, field)
+                for _, step in candidates
+                for field in fields_by_step.get(id(step), [])
+                if _field_matches(field, wanted)
+            ]
             if len({id(step) for step, _ in known}) == 1:
                 step, field = known[0]
                 assertion = Assertion(kind="json_path", op="exists", path=field)
@@ -134,8 +199,9 @@ def _link_response(model: LoadModel, statement: str, scope, fields_by_step, crea
     return links
 
 
-def link_success_criteria(model: LoadModel, statements: list[str], endpoints=(), *,
-                          tighten_rules: bool = True) -> list[str]:
+def link_success_criteria(
+    model: LoadModel, statements: list[str], endpoints=(), *, tighten_rules: bool = True
+) -> list[str]:
     """Attach statements to the plan; returns notes about rules and checks it added.
 
     tighten_rules lets an explicit statement replace a planner-chosen default limit.
@@ -157,7 +223,11 @@ def link_success_criteria(model: LoadModel, statements: list[str], endpoints=(),
         step_name = scope[1].name if scope else ""
         links: list[str] = []
         rate = _RATE.search(statement)
-        if rate and model.load_profile.target_request_rate and _number(rate.group(1)) == model.load_profile.target_request_rate:
+        if (
+            rate
+            and model.load_profile.target_request_rate
+            and _number(rate.group(1)) == model.load_profile.target_request_rate
+        ):
             links.append(TRAFFIC_REF)
         for match in _LATENCY.finditer(statement):
             limit = _number(match.group(2)) * (1000 if match.group(3).startswith("s") else 1)
@@ -166,7 +236,9 @@ def link_success_criteria(model: LoadModel, statements: list[str], endpoints=(),
                 links.append(ref)
         errors = _ERRORS.search(statement)
         if errors and _number(errors.group(1)) <= 100:
-            ref = _link_threshold(model, "error_rate", _number(errors.group(1)) / 100, step_name, created, tighten=tighten_rules)
+            ref = _link_threshold(
+                model, "error_rate", _number(errors.group(1)) / 100, step_name, created, tighten=tighten_rules
+            )
         elif _ZERO_ERRORS.search(statement):
             ref = _link_threshold(model, "error_rate", 0.0, step_name, created, op="<=", tighten=tighten_rules)
         else:

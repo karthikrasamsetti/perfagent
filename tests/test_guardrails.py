@@ -14,6 +14,7 @@ T = TypeVar("T", bound=BaseModel)
 
 # ---- redaction unit tests ----
 
+
 def test_email_is_redacted_one_way():
     r = redact("contact me at jane.doe@example.com please")
     assert "jane.doe@example.com" not in r.text
@@ -90,8 +91,10 @@ def test_nested_json_redaction():
 
 # ---- guarded provider integration ----
 
+
 class _CapturingProvider:
     """A fake provider that records exactly what it was sent."""
+
     name = "capture"
 
     def __init__(self, return_model):
@@ -116,7 +119,7 @@ def test_guarded_provider_never_sends_secrets():
         response_model=_Plan,
         system="You are a planner.",
         user="Test endpoint /login with body email=admin@corp.com password=secret123 "
-             "against https://api.internal/login",
+        "against https://api.internal/login",
     )
     # the raw secrets must NOT appear in what the inner provider received
     assert "admin@corp.com" not in inner.seen_user

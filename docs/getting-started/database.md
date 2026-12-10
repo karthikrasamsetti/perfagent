@@ -19,7 +19,7 @@ With the app running, open <http://127.0.0.1:8080/api/health>:
 
 ```json
 {"status": "ok", "database": {"backend": "sqlite", "host": "", "name": "perfagent.db",
-  "schema_revision": "0014_plan_ai_draft", "schema_up_to_date": true}}
+  "schema_revision": "0015_organizations", "schema_up_to_date": true}}
 ```
 
 `backend` is `sqlite` or `postgresql`. `schema_up_to_date` should be `true`.
@@ -52,7 +52,7 @@ DATABASE_URL=sqlite:///perfagent-develop.db
 
 3. Restart the app. It creates every table on first start. Then check `/api/health` shows `"backend": "postgresql"`.
 
-A new Postgres database starts empty. Data in an existing `perfagent.db` is not copied. To go back to SQLite, comment the line out again. Connection pooling, time zones and other details are in the [operations reference](../reference/operations.md#database--sqlite-or-postgres).
+Connect as an ordinary role that owns the database, not a superuser: superusers skip the row-level security that keeps organizations apart. A new Postgres database starts empty. Data in an existing `perfagent.db` is not copied. To go back to SQLite, comment the line out again. Connection pooling, time zones and other details are in the [operations reference](../reference/operations.md#database--sqlite-or-postgres).
 
 ## Back up and reset
 
@@ -65,6 +65,6 @@ A new Postgres database starts empty. Data in an existing `perfagent.db` is not 
 ## Your data is safe from the test suite
 
 - `pytest` never touches the database in `.env`. Each test uses its own temporary SQLite file.
-- To run the suite against Postgres, set `PERFAGENT_TEST_DATABASE_URL` in your shell (not in `.env`) to a **separate, empty** database. Each test gets its own schema, which is removed afterwards.
+- To run the suite against Postgres, set `PERFAGENT_TEST_DATABASE_URL` in your shell (not in `.env`) to a **separate, empty** database owned by an **ordinary role** (not a superuser), so row-level security is tested. Each test gets its own schema, which is removed afterwards.
 - The browser checks (`tests/ui_smoke.cjs`) use mocked APIs and no database.
 - `*.db`, `*.sqlite` and `.env` are ignored by Git, so local data and passwords are never committed.

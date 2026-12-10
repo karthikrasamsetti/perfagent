@@ -25,15 +25,19 @@ from perfagent.analyzer.verdict import format_threshold_value
 
 _OPS = {"<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge}
 _JUDGED = ("p95_ms", "error_rate")
-P95_RECOVERY_TOLERANCE = 0.20     # recovered p95 may sit up to 20% above the baseline
-ERROR_RECOVERY_TOLERANCE = 0.01   # and the error rate up to 1 percentage point above it
+P95_RECOVERY_TOLERANCE = 0.20  # recovered p95 may sit up to 20% above the baseline
+ERROR_RECOVERY_TOLERANCE = 0.01  # and the error rate up to 1 percentage point above it
 INSUFFICIENT = "Insufficient evidence"
 
-SAMPLED_NOTE = ("Stage values are sampled. Throughput and error rate are differences of running totals "
-                "between the samples nearest each stage boundary; p95 is the request-weighted average of "
-                "sampled latency windows inside the stage, not an exact stage percentile. Stage times are approximate.")
-DERIVED_NOTE = ("These samples predate running totals, so stage throughput and error rate are derived from "
-                "running averages and stage p95 is unavailable.")
+SAMPLED_NOTE = (
+    "Stage values are sampled. Throughput and error rate are differences of running totals "
+    "between the samples nearest each stage boundary; p95 is the request-weighted average of "
+    "sampled latency windows inside the stage, not an exact stage percentile. Stage times are approximate."
+)
+DERIVED_NOTE = (
+    "These samples predate running totals, so stage throughput and error rate are derived from "
+    "running averages and stage p95 is unavailable."
+)
 
 
 def _num(value):
@@ -62,11 +66,18 @@ def _stage_rows(execution: dict) -> list[dict]:
             start, end, target = _num(phase.get("start_s")), _num(phase.get("end_s")), _num(phase.get("target_rps"))
             if None in (start, end, target) or end <= start:
                 return []
-            stages.append({"start_s": start, "end_s": end, "unit": "req/s", "start_load": previous, "target_load": target})
+            stages.append(
+                {"start_s": start, "end_s": end, "unit": "req/s", "start_load": previous, "target_load": target}
+            )
             previous = target
     for index, stage in enumerate(stages, 1):
-        kind = ("ramp_up" if stage["target_load"] > stage["start_load"]
-                else "ramp_down" if stage["target_load"] < stage["start_load"] else "hold")
+        kind = (
+            "ramp_up"
+            if stage["target_load"] > stage["start_load"]
+            else "ramp_down"
+            if stage["target_load"] < stage["start_load"]
+            else "hold"
+        )
         stage.update(index=index, kind=kind, planned_load=_planned_load(stage, kind))
     return stages
 
@@ -94,11 +105,20 @@ def _points(samples: list[dict]) -> tuple[list[dict], bool]:
             requests = rps * t
             failed = requests * min(err, 100) / 100 if err is not None else None
         window = sample.get("window") if isinstance(sample.get("window"), dict) else {}
-        points.append({"t": t, "requests": requests, "failed": failed,
-                       "throttled": _num(sample.get("throttled")),
-                       "active_vus": _num(sample.get("active_vus")),
-                       "window": window if _num(window.get("seconds")) is not None
-                       and _num(window.get("requests")) and _num(window.get("p95")) is not None else None})
+        points.append(
+            {
+                "t": t,
+                "requests": requests,
+                "failed": failed,
+                "throttled": _num(sample.get("throttled")),
+                "active_vus": _num(sample.get("active_vus")),
+                "window": window
+                if _num(window.get("seconds")) is not None
+                and _num(window.get("requests"))
+                and _num(window.get("p95")) is not None
+                else None,
+            }
+        )
     points.sort(key=lambda point: point["t"])
     return points, derived
 
@@ -119,21 +139,27 @@ def _measure(points: list[dict], start: float, end: float) -> dict | None:
     requests = last["requests"] - base["requests"]
     if requests < 0:
         return None
-    failed = (last["failed"] - base["failed"]
-              if last["failed"] is not None and base["failed"] is not None else None)
-    throttled = (last["throttled"] - base["throttled"]
-                 if last["throttled"] is not None and base["throttled"] is not None else None)
+    failed = last["failed"] - base["failed"] if last["failed"] is not None and base["failed"] is not None else None
+    throttled = (
+        last["throttled"] - base["throttled"]
+        if last["throttled"] is not None and base["throttled"] is not None
+        else None
+    )
     inside = [p for p in points if base["t"] < p["t"] <= last["t"]]
-    windows = [p["window"] for p in inside
-               if p["window"] and p["t"] - p["window"]["seconds"] >= base["t"] - 1]
+    windows = [p["window"] for p in inside if p["window"] and p["t"] - p["window"]["seconds"] >= base["t"] - 1]
     weight = sum(window["requests"] for window in windows)
     vus = [p["active_vus"] for p in inside if p["active_vus"] is not None]
     error_rate = max(0.0, min(1.0, failed / requests)) if failed is not None and requests > 0 else None
-    unexpected = (max(0.0, min(1.0, (failed - throttled) / requests))
-                  if error_rate is not None and throttled is not None else None)
+    unexpected = (
+        max(0.0, min(1.0, (failed - throttled) / requests))
+        if error_rate is not None and throttled is not None
+        else None
+    )
     return {
-        "measured_from_s": round(base["t"], 2), "measured_to_s": round(last["t"], 2),
-        "requests": round(requests), "rps": round(requests / span, 3),
+        "measured_from_s": round(base["t"], 2),
+        "measured_to_s": round(last["t"], 2),
+        "requests": round(requests),
+        "rps": round(requests / span, 3),
         "error_rate": round(error_rate, 5) if error_rate is not None else None,
         "unexpected_error_rate": round(unexpected, 5) if unexpected is not None else None,
         "throttled": round(throttled) if throttled is not None else None,
@@ -158,15 +184,23 @@ def _rules(execution: dict, verdict: dict, only_request: str | None = None) -> t
     A rule scoped to the plan's only request measures the same traffic as a whole-test rule.
     """
     approved = execution.get("approved_requirements")
-    source = ([row for row in approved if isinstance(row, dict) and row.get("kind") == "threshold"]
-              if isinstance(approved, list) else list((verdict or {}).get("checks") or []))
+    source = (
+        [row for row in approved if isinstance(row, dict) and row.get("kind") == "threshold"]
+        if isinstance(approved, list)
+        else list((verdict or {}).get("checks") or [])
+    )
     rules, unjudged = [], []
     for row in source:
         metric, op, limit = row.get("metric"), row.get("op"), _num(row.get("target"))
         if op not in _OPS or limit is None or not isinstance(metric, str):
             continue
         label = f"{'p95' if metric == 'p95_ms' else metric.removesuffix('_ms').replace('_', ' ')} {op} {format_threshold_value(metric, limit)}"
-        scope = row.get("step") or row.get("journey")
+        scope = (
+            row.get("step")
+            or row.get("journey")
+            or (f"tag {row['tag']}" if row.get("tag") else "")
+            or (f"page {row['page']}" if row.get("page") else "")
+        )
         if scope and not (row.get("step") and row["step"] == only_request):
             unjudged.append(f"{label} ({scope})")
             continue
@@ -186,12 +220,22 @@ def _judge(stage: dict, rules: list[dict], rate_limit: bool) -> None:
         if rule["metric"] == "p95_ms":
             value = stage["p95_ms"]
         else:
-            value = stage["unexpected_error_rate"] if rate_limit and stage["unexpected_error_rate"] is not None else stage["error_rate"]
+            value = (
+                stage["unexpected_error_rate"]
+                if rate_limit and stage["unexpected_error_rate"] is not None
+                else stage["error_rate"]
+            )
         if value is None:
             unknown = True
         elif not _OPS[rule["op"]](value, rule["limit"]):
-            breaches.append({"metric": rule["metric"], "rule": rule["label"], "value": value,
-                             "measured": format_threshold_value(rule["metric"], round(value, 6))})
+            breaches.append(
+                {
+                    "metric": rule["metric"],
+                    "rule": rule["label"],
+                    "value": value,
+                    "measured": format_threshold_value(rule["metric"], round(value, 6)),
+                }
+            )
     stage.update(within_rules=False if breaches else None if unknown else True, breaches=breaches)
 
 
@@ -211,15 +255,29 @@ def throttling(snapshot: dict, samples: list[dict] | None = None, stages: list[d
             elif status == "0" or status.isascii() and status.isdigit() and len(status) == 3 and int(status) >= 400:
                 other += value
     total = _num((snapshot or {}).get("requests"))
-    first = next((s for s in sorted((s for s in samples or [] if isinstance(s, dict) and _num(s.get("t")) is not None),
-                                    key=lambda s: s["t"]) if (_num(s.get("throttled")) or 0) > 0), None)
+    first = next(
+        (
+            s
+            for s in sorted(
+                (s for s in samples or [] if isinstance(s, dict) and _num(s.get("t")) is not None), key=lambda s: s["t"]
+            )
+            if (_num(s.get("throttled")) or 0) > 0
+        ),
+        None,
+    )
     first_seen = first["t"] if first else None
-    stage = next((s["index"] for s in stages or [] if first_seen is not None and s["start_s"] <= first_seen < s["end_s"]), None)
+    stage = next(
+        (s["index"] for s in stages or [] if first_seen is not None and s["start_s"] <= first_seen < s["end_s"]), None
+    )
     if stage is None and first_seen is not None and stages and first_seen >= stages[-1]["end_s"]:
         stage = stages[-1]["index"]
-    return {"count": count, "share": round(count / total, 5) if total else None,
-            "other_http_failures": other,
-            "first_seen_s": first_seen, "stage": stage}
+    return {
+        "count": count,
+        "share": round(count / total, 5) if total else None,
+        "other_http_failures": other,
+        "first_seen_s": first_seen,
+        "stage": stage,
+    }
 
 
 def _pct(rate):
@@ -256,16 +314,20 @@ def _answer_breaking_point(stages, rules, highest, breach):
     if not rules:
         return "No whole-test p95 or error-rate pass rule was approved, so no stage can be judged against your requirements."
     if highest and breach:
-        return (f"Highest tested load meeting your requirements: {_peak(highest)} (stage {highest['index']}); "
-                f"requirements were first breached at {_describe_breach(breach)}.")
+        return (
+            f"Highest tested load meeting your requirements: {_peak(highest)} (stage {highest['index']}); "
+            f"requirements were first breached at {_describe_breach(breach)}."
+        )
     if breach:
         return f"No tested stage met your requirements; they were first breached at {_describe_breach(breach)}."
     tested = _top_load(stages, [s for s in _load_stages(stages)])
     unjudged = [s["index"] for s in _load_stages(stages) if s["within_rules"] is None]
     if unjudged:
         return f"{INSUFFICIENT}: stage {', '.join(map(str, unjudged))} could not be judged from the recorded samples."
-    return (f"Every tested stage met your requirements up to the highest tested load of {_peak(tested)} "
-            f"(stage {tested['index']}); the breaking point was not reached within the tested range.")
+    return (
+        f"Every tested stage met your requirements up to the highest tested load of {_peak(tested)} "
+        f"(stage {tested['index']}); the breaking point was not reached within the tested range."
+    )
 
 
 def _answer_target(stages, rules):
@@ -274,8 +336,10 @@ def _answer_target(stages, rules):
         return f"{INSUFFICIENT}: the samples do not cover the target stage."
     measured = f"sampled p95 {_ms(target['p95_ms'])} and error rate {_pct(target['error_rate'])}"
     if not rules:
-        return (f"At the target load of {target['planned_load']} (stage {target['index']}) {measured}; "
-                "no whole-test p95 or error-rate pass rule was approved to judge it.")
+        return (
+            f"At the target load of {target['planned_load']} (stage {target['index']}) {measured}; "
+            "no whole-test p95 or error-rate pass rule was approved to judge it."
+        )
     if target["within_rules"] is None:
         return f"{INSUFFICIENT}: the target stage {target['index']} could not be judged from the recorded samples."
     if target["within_rules"]:
@@ -291,33 +355,51 @@ def _answer_spike(stages, rules):
         end += 1
     after = stages[end:]
     recovery = next((s for s in after if s["kind"] == "hold"), after[0] if after else None)
-    before = [s for s in stages[:rise["index"] - 1] if s["target_load"] < peak["target_load"]]
-    baseline = next((s for s in reversed(before) if s["kind"] == "hold" and s["covered"]),
-                    next((s for s in reversed(before) if s["covered"]), None))
+    before = [s for s in stages[: rise["index"] - 1] if s["target_load"] < peak["target_load"]]
+    baseline = next(
+        (s for s in reversed(before) if s["kind"] == "hold" and s["covered"]),
+        next((s for s in reversed(before) if s["covered"]), None),
+    )
     if recovery is None:
         return f"{INSUFFICIENT}: the plan has no stage after the spike in which to measure recovery."
     if not recovery["covered"]:
         return f"{INSUFFICIENT}: the samples do not cover the stage after the spike (stage {recovery['index']})."
     spike = f"After the spike to {_peak(peak)} (stage {peak['index']})"
     if baseline:
-        p95_ok = (None if recovery["p95_ms"] is None or baseline["p95_ms"] is None
-                  else recovery["p95_ms"] <= baseline["p95_ms"] * (1 + P95_RECOVERY_TOLERANCE))
-        err_ok = (None if recovery["error_rate"] is None or baseline["error_rate"] is None
-                  else recovery["error_rate"] <= baseline["error_rate"] + ERROR_RECOVERY_TOLERANCE)
-        compared = (f"sampled p95 {_ms(recovery['p95_ms'])} vs {_ms(baseline['p95_ms'])} before it and error rate "
-                    f"{_pct(recovery['error_rate'])} vs {_pct(baseline['error_rate'])} "
-                    f"(stage {recovery['index']} vs stage {baseline['index']})")
+        p95_ok = (
+            None
+            if recovery["p95_ms"] is None or baseline["p95_ms"] is None
+            else recovery["p95_ms"] <= baseline["p95_ms"] * (1 + P95_RECOVERY_TOLERANCE)
+        )
+        err_ok = (
+            None
+            if recovery["error_rate"] is None or baseline["error_rate"] is None
+            else recovery["error_rate"] <= baseline["error_rate"] + ERROR_RECOVERY_TOLERANCE
+        )
+        compared = (
+            f"sampled p95 {_ms(recovery['p95_ms'])} vs {_ms(baseline['p95_ms'])} before it and error rate "
+            f"{_pct(recovery['error_rate'])} vs {_pct(baseline['error_rate'])} "
+            f"(stage {recovery['index']} vs stage {baseline['index']})"
+        )
         if p95_ok is None or err_ok is None:
             return f"{INSUFFICIENT}: {spike.lower()}, recovery could not be compared: {compared}."
-        verdict = "the system recovered" if p95_ok and err_ok else "the system did not recover to its pre-spike baseline"
-        return (f"{spike} {verdict}: {compared}; recovery allows {P95_RECOVERY_TOLERANCE:.0%} above baseline p95 "
-                f"and {ERROR_RECOVERY_TOLERANCE * 100:g} percentage point of error rate.")
+        verdict = (
+            "the system recovered" if p95_ok and err_ok else "the system did not recover to its pre-spike baseline"
+        )
+        return (
+            f"{spike} {verdict}: {compared}; recovery allows {P95_RECOVERY_TOLERANCE:.0%} above baseline p95 "
+            f"and {ERROR_RECOVERY_TOLERANCE * 100:g} percentage point of error rate."
+        )
     if not rules or recovery["within_rules"] is None:
-        return (f"{INSUFFICIENT}: no pre-spike baseline stage was measured and the recovery stage "
-                f"{recovery['index']} could not be judged against requirements.")
+        return (
+            f"{INSUFFICIENT}: no pre-spike baseline stage was measured and the recovery stage "
+            f"{recovery['index']} could not be judged against requirements."
+        )
     state = "met" if recovery["within_rules"] else "breached"
-    return (f"{spike} no pre-spike baseline was measured; the recovery stage {recovery['index']} {state} your requirements "
-            f"(sampled p95 {_ms(recovery['p95_ms'])}, error rate {_pct(recovery['error_rate'])}).")
+    return (
+        f"{spike} no pre-spike baseline was measured; the recovery stage {recovery['index']} {state} your requirements "
+        f"(sampled p95 {_ms(recovery['p95_ms'])}, error rate {_pct(recovery['error_rate'])})."
+    )
 
 
 def _answer_endurance(stages, points):
@@ -329,44 +411,69 @@ def _answer_endurance(stages, points):
     first = _measure(points, hold["start_s"], hold["start_s"] + third)
     last = _measure(points, hold["end_s"] - third, hold["end_s"])
     if not first or not last or first["p95_ms"] is None or last["p95_ms"] is None or first["p95_ms"] <= 0:
-        return f"{INSUFFICIENT}: the samples do not cover both the first and last thirds of the hold (stage {hold['index']}).", None
+        return (
+            f"{INSUFFICIENT}: the samples do not cover both the first and last thirds of the hold (stage {hold['index']}).",
+            None,
+        )
     p95_change = (last["p95_ms"] - first["p95_ms"]) / first["p95_ms"]
-    err_change = ((last["error_rate"] or 0) - (first["error_rate"] or 0)
-                  if first["error_rate"] is not None and last["error_rate"] is not None else None)
-    drift = {"stage": hold["index"], "first_third": first, "last_third": last,
-             "p95_change": round(p95_change, 4), "error_rate_change": round(err_change, 5) if err_change is not None else None}
+    err_change = (
+        (last["error_rate"] or 0) - (first["error_rate"] or 0)
+        if first["error_rate"] is not None and last["error_rate"] is not None
+        else None
+    )
+    drift = {
+        "stage": hold["index"],
+        "first_third": first,
+        "last_third": last,
+        "p95_change": round(p95_change, 4),
+        "error_rate_change": round(err_change, 5) if err_change is not None else None,
+    }
     stable = p95_change <= P95_RECOVERY_TOLERANCE and (err_change is None or err_change <= ERROR_RECOVERY_TOLERANCE)
-    return (f"{'Stable' if stable else 'Drift detected'}: over the {hold['end_s'] - hold['start_s']:g} s hold at "
-            f"{hold['planned_load']} (stage {hold['index']}), sampled p95 moved from {_ms(first['p95_ms'])} in the first third "
-            f"to {_ms(last['p95_ms'])} in the last ({p95_change:+.0%}), error rate from {_pct(first['error_rate'])} "
-            f"to {_pct(last['error_rate'])} and throughput from {first['rps']:.1f} to {last['rps']:.1f} req/s."), drift
+    return (
+        f"{'Stable' if stable else 'Drift detected'}: over the {hold['end_s'] - hold['start_s']:g} s hold at "
+        f"{hold['planned_load']} (stage {hold['index']}), sampled p95 moved from {_ms(first['p95_ms'])} in the first third "
+        f"to {_ms(last['p95_ms'])} in the last ({p95_change:+.0%}), error rate from {_pct(first['error_rate'])} "
+        f"to {_pct(last['error_rate'])} and throughput from {first['rps']:.1f} to {last['rps']:.1f} req/s."
+    ), drift
 
 
 def _answer_rate_limit(stages, throttle):
     if throttle is None:
         return f"{INSUFFICIENT}: no HTTP status codes were recorded, so throttling cannot be separated from failures."
     others = throttle["other_http_failures"]
-    tail = ("no other failures" if not others else
-            f"{others:,} unexpected failure{'s' if others != 1 else ''} besides 429")
+    tail = (
+        "no other failures" if not others else f"{others:,} unexpected failure{'s' if others != 1 else ''} besides 429"
+    )
     tested = _top_load(stages, _load_stages(stages))
     if not throttle["count"]:
-        return (f"No HTTP 429 responses up to the highest tested load of {_peak(tested)}: throttling did not "
-                f"start within the tested range; {tail}.")
-    stage = next((s for s in stages if s["covered"] and (s["throttled"] or 0) > 0),
-                 next((s for s in stages if s["index"] == throttle["stage"] and s["covered"]), None))
+        return (
+            f"No HTTP 429 responses up to the highest tested load of {_peak(tested)}: throttling did not "
+            f"start within the tested range; {tail}."
+        )
+    stage = next(
+        (s for s in stages if s["covered"] and (s["throttled"] or 0) > 0),
+        next((s for s in stages if s["index"] == throttle["stage"] and s["covered"]), None),
+    )
     if stage:
         rate = f" (~{stage['rps']:.1f} req/s measured, planned {stage['planned_load']})"
         return f"Throttling began at stage {stage['index']}{rate}; {tail}."
-    return (f"{throttle['count']:,} requests ({_pct(throttle['share'])}) were rate limited (HTTP 429), but the samples "
-            f"do not show the stage where throttling began; {tail}.")
+    return (
+        f"{throttle['count']:,} requests ({_pct(throttle['share'])}) were rate limited (HTTP 429), but the samples "
+        f"do not show the stage where throttling began; {tail}."
+    )
 
 
-def stage_findings(execution: dict, snapshot: dict, samples: list[dict] | None,
-                   verdict: dict | None, status: str | None) -> dict | None:
+def stage_findings(
+    execution: dict, snapshot: dict, samples: list[dict] | None, verdict: dict | None, status: str | None
+) -> dict | None:
     """Per-stage sampled measurements and the plain-language answer to the test's question."""
     execution = execution or {}
-    if (execution.get("mode") == "smoke" or execution.get("test_intent") == "smoke"
-            or execution.get("script_edited") or execution.get("generated") is False):
+    if (
+        execution.get("mode") == "smoke"
+        or execution.get("test_intent") == "smoke"
+        or execution.get("script_edited")
+        or execution.get("generated") is False
+    ):
         return None
     stages = _stage_rows(execution)
     if not stages:
@@ -377,11 +484,24 @@ def stage_findings(execution: dict, snapshot: dict, samples: list[dict] | None,
     for stage in stages:
         measured = _measure(points, stage["start_s"], stage["end_s"]) if points else None
         stage["covered"] = measured is not None
-        stage.update(measured or {"rps": None, "error_rate": None, "unexpected_error_rate": None, "throttled": None,
-                                  "p95_ms": None, "p95_windows": 0, "active_vus": None, "requests": None})
+        stage.update(
+            measured
+            or {
+                "rps": None,
+                "error_rate": None,
+                "unexpected_error_rate": None,
+                "throttled": None,
+                "p95_ms": None,
+                "p95_windows": 0,
+                "active_vus": None,
+                "requests": None,
+            }
+        )
         _judge(stage, rules, intent == "rate_limit")
     breach = next((s for s in stages if s["within_rules"] is False), None)
-    passing = [s for s in _load_stages(stages) if s["within_rules"] and (breach is None or s["index"] < breach["index"])]
+    passing = [
+        s for s in _load_stages(stages) if s["within_rules"] and (breach is None or s["index"] < breach["index"])
+    ]
     highest = _top_load(stages, passing)
     throttle = throttling(snapshot, samples, stages)
     drift = None
@@ -404,23 +524,56 @@ def stage_findings(execution: dict, snapshot: dict, samples: list[dict] | None,
     finished = status == "finished"
     if unjudged and rules and not answer.startswith(INSUFFICIENT):
         # Say which rules the stage verdicts used, so "met" never implies an unjudged rule held.
-        answer += (f" Judged per stage on {', '.join(rule['label'] for rule in rules)} only; "
-                   f"{', '.join(unjudged)} applied to the whole run, see Release requirements.")
+        answer += (
+            f" Judged per stage on {', '.join(rule['label'] for rule in rules)} only; "
+            f"{', '.join(unjudged)} applied to the whole run, see Release requirements."
+        )
     return {
         "intent": intent,
         "sampled": True,
         "note": SAMPLED_NOTE + (" " + DERIVED_NOTE if derived else ""),
         "rules": rules,
         "unjudged_rules": unjudged,
-        "rules_note": None if rules else "No whole-test p95 or error-rate pass rule was approved, so stages are not judged.",
-        "stages": [{key: stage[key] for key in (
-            "index", "kind", "start_s", "end_s", "unit", "start_load", "target_load", "planned_load", "covered",
-            "rps", "p95_ms", "p95_windows", "error_rate", "unexpected_error_rate", "throttled", "active_vus",
-            "requests", "within_rules", "breaches")} for stage in stages],
-        "highest_passing_stage": ({key: highest[key] for key in ("index", "planned_load", "target_load", "unit")}
-                                  if highest and finished else None),
-        "first_breach": ({"index": breach["index"], "planned_load": breach["planned_load"], **breach["breaches"][0]}
-                         if breach and finished else None),
+        "rules_note": None
+        if rules
+        else "No whole-test p95 or error-rate pass rule was approved, so stages are not judged.",
+        "stages": [
+            {
+                key: stage[key]
+                for key in (
+                    "index",
+                    "kind",
+                    "start_s",
+                    "end_s",
+                    "unit",
+                    "start_load",
+                    "target_load",
+                    "planned_load",
+                    "covered",
+                    "rps",
+                    "p95_ms",
+                    "p95_windows",
+                    "error_rate",
+                    "unexpected_error_rate",
+                    "throttled",
+                    "active_vus",
+                    "requests",
+                    "within_rules",
+                    "breaches",
+                )
+            }
+            for stage in stages
+        ],
+        "highest_passing_stage": (
+            {key: highest[key] for key in ("index", "planned_load", "target_load", "unit")}
+            if highest and finished
+            else None
+        ),
+        "first_breach": (
+            {"index": breach["index"], "planned_load": breach["planned_load"], **breach["breaches"][0]}
+            if breach and finished
+            else None
+        ),
         "drift": drift,
         "answer": answer,
         "conclusive": finished and bool(points) and not answer.startswith(INSUFFICIENT),
@@ -446,18 +599,23 @@ def capacity_html(capacity: dict | None, throttle: dict | None = None) -> str:
 
     rows = "".join(
         f'<tr><th scope="row">{stage["index"]}</th><td>{esc(stage["planned_load"])}</td>'
-        f'<td>{value(stage["rps"], " req/s")}</td><td>{value(stage["p95_ms"], " ms")}</td>'
-        f'<td>{esc(_pct(stage["error_rate"])) if stage["error_rate"] is not None else "Unavailable"}</td>'
-        f'<td>{value(stage["active_vus"])}</td><td>{within(stage)}</td></tr>'
-        for stage in capacity["stages"])
+        f"<td>{value(stage['rps'], ' req/s')}</td><td>{value(stage['p95_ms'], ' ms')}</td>"
+        f"<td>{esc(_pct(stage['error_rate'])) if stage['error_rate'] is not None else 'Unavailable'}</td>"
+        f"<td>{value(stage['active_vus'])}</td><td>{within(stage)}</td></tr>"
+        for stage in capacity["stages"]
+    )
     throttled = ""
     if throttle and (throttle.get("count") or capacity.get("intent") == "rate_limit"):
-        where = (f" · first seen near {throttle['first_seen_s']:g} s" if throttle.get("first_seen_s") is not None else "")
+        where = f" · first seen near {throttle['first_seen_s']:g} s" if throttle.get("first_seen_s") is not None else ""
         where += f" (stage {throttle['stage']})" if throttle.get("stage") else ""
-        throttled = (f"<p>Rate limited (HTTP 429): {throttle['count']:,} requests"
-                     f"{' · ' + esc(_pct(throttle['share'])) + ' of all requests' if throttle.get('share') is not None else ''}"
-                     f"{esc(where)}. Other HTTP failures: {throttle.get('other_http_failures', 0):,}.</p>")
-    rules = capacity.get("rules_note") or ("Judged against " + ", ".join(rule["label"] for rule in capacity["rules"]) + ".")
+        throttled = (
+            f"<p>Rate limited (HTTP 429): {throttle['count']:,} requests"
+            f"{' · ' + esc(_pct(throttle['share'])) + ' of all requests' if throttle.get('share') is not None else ''}"
+            f"{esc(where)}. Other HTTP failures: {throttle.get('other_http_failures', 0):,}.</p>"
+        )
+    rules = capacity.get("rules_note") or (
+        "Judged against " + ", ".join(rule["label"] for rule in capacity["rules"]) + "."
+    )
     if capacity.get("unjudged_rules"):
         rules += " Not judged per stage: " + ", ".join(capacity["unjudged_rules"]) + "."
     return (

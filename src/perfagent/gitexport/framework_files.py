@@ -298,7 +298,8 @@ else
 fi
 """
 
-RUN_SH = r"""#!/bin/sh
+RUN_SH = (
+    r"""#!/bin/sh
 # Managed by PerfAgent - regenerated on every export, edit environments/ and config/ instead.
 #
 # Usage:  sh scripts/run-tests.sh [test-name|all] [environment] [tier]
@@ -308,7 +309,9 @@ RUN_SH = r"""#!/bin/sh
 #
 # Exit code: 0 = every test passed its thresholds, 1 = a test failed or errored,
 # 2 = bad arguments. CI uses this exit code to pass or fail the build.
-""" + _SH_SETUP + r"""
+"""
+    + _SH_SETUP
+    + r"""
 status=0
 for t in $TESTS; do
   if [ ! -f "tests/$t/loadtest.js" ]; then
@@ -332,14 +335,18 @@ for t in $TESTS; do
 done
 exit $status
 """
+)
 
-VALIDATE_SH = r"""#!/bin/sh
+VALIDATE_SH = (
+    r"""#!/bin/sh
 # Managed by PerfAgent - regenerated on every export.
 #
 # Usage:  sh scripts/validate-tests.sh [test-name|all] [environment] [tier]
 # Runs `k6 inspect` on each test: checks the script, lib/ imports, config/<env>.json,
 # required secrets and the tier's options. Sends no traffic. CI runs it before tests.
-""" + _SH_SETUP + r"""
+"""
+    + _SH_SETUP
+    + r"""
 status=0
 for t in $TESTS; do
   if [ ! -f "tests/$t/loadtest.js" ]; then
@@ -356,6 +363,7 @@ for t in $TESTS; do
 done
 exit $status
 """
+)
 
 RUN_PS1 = r"""# Managed by PerfAgent - regenerated on every export, edit environments/ and config/ instead.
 # Usage:  pwsh scripts/run-tests.ps1 [-Test all|<name>] [-Environment dev] [-Tier load|smoke] [-Validate]

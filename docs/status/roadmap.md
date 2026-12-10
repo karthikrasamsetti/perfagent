@@ -8,14 +8,21 @@ What comes next, in order. The [feature tracker](feature-tracker.md) is the sing
 
 | Priority | Work | Done when |
 | --- | --- | --- |
+| Now | Organizations: hosted execution and sign-in | The redesign (D0 to D5), O1 to O3 and O4 admission are done. Remaining: O4 execution on the isolated Linux runner and staging, O5 SSO policy, and built-in OIDC sign-in without a gateway. See the [redesign and organizations plan](plan-redesign-and-organizations.md). |
 | Now | Team hands-on testing | The team has worked through the [hands-on testing guide](../getting-started/testing-guide.md) and recorded feedback per section. |
-| Now | Finish the repository cleanup | The open items in the [cleanup audit](cleanup-audit.md) are resolved. Retiring the `/legacy` workspace is deliberately deferred. |
+| Now | Finish the repository cleanup | One item is left in the [cleanup audit](cleanup-audit.md): merging duplicate stylesheet rules, with before-and-after screenshots of every screen. Retiring the `/legacy` workspace is deliberately deferred. |
 | P0 | Hosted acceptance | Live GitHub Actions and Azure Pipelines runs (pass, fail, cancel) import correctly, and staging verifies sign-in, MFA, session expiry, the managed k6 worker, enforced egress and PostgreSQL isolation. |
-| P1 | What to test next | A report proposes one follow-up experiment as a reviewable plan change, for example finer load steps around a breaking point. |
-| P1 | Demo refresh | `/demo` shows the purpose picker, requirement scorecard and capacity answer. |
-| P1 | Close smaller gaps | Purpose picker in conversation mode; convert imported results into plans; HAR migration fidelity; tag-scoped pass rules; per-step pacing. |
-| P1 | AI evaluations | The planner evaluation set covers ambiguous goals, missing evidence and unsafe suggestions. |
-| P2 | Broader coverage | Browser and hybrid workloads, distributed runners, live JMeter and Gatling, gRPC and WebSocket evaluation, external notifications and issue-tracker delivery. |
+| Done | Describe, Review and Verify by real use | Quick start, Try them on my site, Review summary-first, one readiness checklist with Check everything, push with this computer's Git sign-in, and the sample project (9 December 2026). |
+| Done | What to test next | Reports propose one follow-up experiment and create it as a draft test to review (2 December 2026). |
+| Done | Demo refresh | `/demo` shows the answer-first report, requirements, the trace and the proposed next test (2 December 2026). |
+| Done | Screens and AI work from the 9 December batch | Requirements library, test data manager, capacity planner, release timeline, AI quality, search, first-run checklist, Ask about this run, Verify request inspector, rules from history, Describe and report evaluation sets, results from JMeter/Gatling/Locust (9 December 2026). |
+| Done | Close smaller gaps | Purpose picker in Conversation, HAR fidelity, per-step pacing, imported results into plans and tag-scoped pass rules (9 December 2026). |
+| P1 | Secret store, project environments and signed requests (R2, SCR-1) | Designed in [secret-store-plan.md](../development/secret-store-plan.md); waiting on the owner's answers to its seven questions. |
+| Done (v1) | Browser tests and page speed (R3) | Up to five pages per test opened in Chrome (k6 browser) beside the API load: largest and first paint, first byte, layout shift and failed visits, with page pass rules and a Page speed report section. Local runs only; other sites are blocked. Next: clicks and multi-step browser journeys, sign-in, INP (10 December 2026). |
+| P1 | AI evaluations | Explicit checks, ambiguous rates, missing metrics and unsupported diagnoses have local regression coverage. A live OpenAI rerun scored 88.1% across 11 synthetic cases. Improve response capture when the source field is uncertain or the producer and consumer are split across journeys. |
+| Done (v1) | WebSocket steps (ENG-3, part 1) | WebSocket sessions as journey steps with their own rules and report table (10 December 2026). Next: capturing values from messages and HAR WebSocket import. |
+| Done (v1) | gRPC steps (ENG-3, part 2) | Unary gRPC calls through server reflection as journey steps, with their own rules, report table and Verify rows; practice service on port 8011 (10 December 2026). Next: streaming calls, .proto upload for services without reflection, capturing reply values. |
+| P2 | Broader coverage | Distributed runners, live JMeter and Gatling, external notifications and issue-tracker delivery. |
 
 ## Waiting on others
 
