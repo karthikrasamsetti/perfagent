@@ -848,7 +848,7 @@ These are the screens in the navy sidebar on the left.
 - **Why we have it:** It shows a new person around.
 - **How to find it:** Header → tour (help) button.
 - **Where it lives in the code:** `frontend/src/components/GuidedTour.tsx`.
-- **What's missing:** The text doesn't yet mention Quick start, the summary-first Review or the readiness checklist.
+- **Good to know:** The text was updated on 10 December 2026. The Describe stop now names Quick start, Manual form and the imports, and the Report stop says the first line gives the answer.
 
 ### 78. Design system page · Works
 - **What it is:** A page showing PerfAgent's colours, type and building blocks in light and dark.
@@ -1153,7 +1153,7 @@ flowchart TB
 
 ## 15. Tracker corrections found while writing this guide
 
-While checking each feature against the code, these tracker rows turned out to be out of date. The labels in this guide follow the code.
+While checking each feature against the code, these tracker rows turned out to be out of date. The labels in this guide follow the code. The Excel tracker (Features sheet) was corrected on 10 December 2026.
 
 | # | Feature | Tracker says | Code shows |
 | --- | --- | --- | --- |
@@ -1165,7 +1165,7 @@ While checking each feature against the code, these tracker rows turned out to b
 | 99 | Notifications | Not built | In-app Activity alerts exist → **Partly** |
 | 101 | Scheduled tests | Not built | Scheduling for GitHub-saved tests exists → **Partly** |
 | 102 | PDF executive summary | Not built | One-page summary exists (save as PDF) → **Partly** |
-| 77 | First-visit tour | "text updated 9 Dec 2026" | Tour text does not yet mention Quick start, summary-first Review or the readiness checklist |
+| 77 | First-visit tour | "text updated 9 Dec 2026" | Describe stop still had the old text; fixed on 10 Dec 2026 |
 | 68 | Integrations | Partly | Correct; note that the "Azure Boards and Jira" card is only a placeholder |
 | 62 | CI release gate | Works (automated) | Correct; no workflow in `.github/` calls it yet |
 
