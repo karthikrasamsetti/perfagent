@@ -664,7 +664,11 @@ def test_release_policy_agrees_across_report_dashboard_and_download(setup, p95, 
             "baseline_created_at": listed[0]["baseline_created_at"],
             "baseline_p95_ms": 224,
             "approved_at": listed[0]["approved_at"],
-            "budgets": {**dict.fromkeys(("max_error_percent",)), **policy["budgets"]},
+            "budgets": {
+                **dict.fromkeys(("max_error_percent", "max_request_p95_regression_percent")),
+                "request_p95_regression_percent": {},
+                **policy["budgets"],
+            },
         }
     ]
     assert client.get("/api/plans/missing/release-policies").status_code == 404

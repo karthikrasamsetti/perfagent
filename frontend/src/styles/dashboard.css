@@ -217,8 +217,11 @@
 .app #view-dashboard .release-timeline-tests em.worse { color: var(--red); }
 .app #view-dashboard .release-timeline-tests em.better { color: var(--ok-d, var(--ok)); }
 .app #view-dashboard .release-timeline > .btn { margin-top: 12px; }
+.app #view-dashboard .release-timeline-missing { grid-column: 2; margin: 0; padding: 8px 10px; border-radius: 8px; font-size: 13.5px;
+  color: var(--pa-ink); background: var(--warn-l); box-shadow: inset 0 0 0 1px var(--warn-ring); }
 @media (max-width: 760px) {
   .app #view-dashboard .release-timeline-list > li { grid-template-columns: minmax(0, 1fr); }
+  .app #view-dashboard .release-timeline-missing { grid-column: 1; }
   .app #view-dashboard .release-timeline-tests li { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 

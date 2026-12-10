@@ -497,6 +497,9 @@ tbody tr:hover { background: var(--pa-surface-2); }
 .release-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 12px; margin-block: 12px; }
 .release-grid label { display: grid; gap: 4px; align-content: start; }
 .release-grid input { width: 100%; min-width: 0; }
+.release-request-budgets { margin-block: 4px 12px; }
+.release-request-budgets summary { cursor: pointer; font-weight: 600; }
+.release-request-budgets .hint { margin: 8px 0 0; }
 .release-table { overflow-x: auto; margin-block: 12px; }
 .release-table table { min-width: 23rem; }
 .release-table th[scope="row"] { text-align: left; overflow-wrap: anywhere; text-transform: none; }

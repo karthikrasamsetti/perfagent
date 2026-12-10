@@ -682,7 +682,10 @@ p95 (ms)
 ### 59. Release comparison and budget · Works
 - **What it is:** Compares this run with an approved earlier run (the "baseline") and says **Ready**, **Blocked** or **Needs evidence** against the budget you set (for example "p95 may grow by at most 10%").
 - **Why we have it:** "Is this release slower than the last one?" is the question most teams really care about.
-- **How to find it:** Report → release decision block; budgets in project settings.
+- **How to find it:** Report → release decision block → **Set release budgets and approve this run as the baseline**.
+- **Good to know:**
+  - **One baseline per test and environment.** A project with ten tests has ten baselines in staging, and ten more in production. A run is compared only with a baseline that has the same target, tool, mode and script version; after you edit the test, approve a new baseline.
+  - **Budgets per request.** Besides limits for the whole test, you can say "each request's p95 may grow at most 15%", and give named requests their own limit (for example Checkout 5%, Search 20%).
 - **Where it lives in the code:** `src/perfagent/analyzer/release.py`, `src/perfagent/analyzer/baseline.py`, `src/perfagent/api/release_policies.py`; `frontend/src/components/ReleaseContext.tsx`.
 
 ### 60. Downloads (HTML, JSON) · Works
@@ -1074,7 +1077,7 @@ flowchart LR
 - **Where it lives in the code:** `src/perfagent/analyzer/rule_library.py`; `frontend/src/components/ruleLibraryModel.ts`.
 
 ### 107. Release timeline · Works (tested by computer)
-- **What it is:** Every release's decision (Ready, Blocked or Needs evidence) and its trend, in one view.
+- **What it is:** Every release's decision (Ready, Blocked or Needs evidence) and its trend, in one view. The decision covers the whole project: the worst result of its tests wins, and a test with a baseline that was not run for the release holds it at Needs evidence (shown as *Not run for this release*).
 - **Why we have it:** It shows whether you are getting faster or slower over time.
 - **How to find it:** Dashboard → **Release timeline**.
 - **Where it lives in the code:** `src/perfagent/analyzer/release_timeline.py`; `frontend/src/components/ReleaseTimeline.tsx`.

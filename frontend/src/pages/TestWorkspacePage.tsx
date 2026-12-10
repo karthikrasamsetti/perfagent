@@ -1362,7 +1362,7 @@ return <>
     <summary>How the release decision is made</summary>
     <ol>
       <li><strong>Pick a baseline.</strong> Approve a full run that passed its k6 thresholds as the reference for this test and environment.</li>
-      <li><strong>Set release budgets.</strong> Absolute limits (p95, error rate, throughput) and the allowed p95 increase over the baseline.</li>
+      <li><strong>Set release budgets.</strong> Absolute limits (p95, error rate, throughput), the allowed p95 increase over the baseline, and the allowed increase for each request.</li>
       <li><strong>Run a candidate.</strong> Every later run of this test in the same environment is judged against those budgets:
         <span className="status-chip pass">Ready</span> all budgets met, <span className="status-chip fail">Blocked</span> any budget breached,
         <span className="status-chip na">Needs evidence</span> no baseline yet, a different workload or target, or missing measurements.</li>
@@ -1379,7 +1379,13 @@ return <>
         <label>Maximum request errors (%)<input type="number" name="max_error_percent" min="0" max="100" step="any" /></label>
         <label>Minimum requests/s<input type="number" name="min_rps" min="0.000001" max="1000000" step="any" /></label>
         <label>Maximum p95 increase (%)<input type="number" name="max_p95_regression_percent" min="0" max="1000" step="any" /></label>
+        <label>Maximum p95 increase per request (%)<input type="number" name="max_request_p95_regression_percent" min="0" max="1000" step="any" /></label>
       </div>
+      <details id="releaseRequestBudgets" className="release-request-budgets" hidden>
+        <summary>Limits for single requests</summary>
+        <p className="hint">Each request is compared with the same request in the baseline. A request with its own limit here is not judged by the per-request limit above.</p>
+        <div className="release-grid" id="releaseRequestBudgetFields" />
+      </details>
       <button type="submit" className="btn sm">Approve baseline and save budgets</button>
       <p id="releasePolicyStatus" role="status" />
     </form>
