@@ -861,6 +861,20 @@ async function main(){
      return false;
    }finally{planModel.thresholds=original;renderSummary();}
  })()`);
+ await check('Review adds a page to time in a browser, with its own limits kept out of the rule list', `(()=>{
+   const thresholds=planModel.thresholds, browser=planModel.browser;
+   try{
+     planModel.thresholds=[...(thresholds||[])];delete planModel.browser;renderPlanForm();
+     const before=document.querySelectorAll('#thresholds > div').length;
+     const empty=document.getElementById('reviewPagesOverview').textContent.startsWith('No pages');
+     [...document.querySelectorAll('#pagesPanel button')].find(b=>b.textContent==='+ Add page').click();
+     const row=document.querySelector('#pagesPanel .page-row');
+     const rules=planModel.thresholds.filter(t=>t.page==='Home page').map(t=>t.metric).sort().join();
+     return empty&&row&&row.querySelector('legend').textContent==='Home page'&&planModel.browser.pages[0].path==='/'
+       &&rules==='lcp_p75_ms,page_error_rate'&&document.querySelectorAll('#thresholds > div').length===before
+       &&document.getElementById('reviewPagesOverview').textContent.includes('1 page opened in Chrome');
+   }finally{planModel.thresholds=thresholds;if(browser)planModel.browser=browser;else delete planModel.browser;renderPlanForm();}
+ })()`);
  await check('Review blocks approval while a request value has no source', `(async()=>{
    const original=planModel.scenarios[0].steps[0].path;
    planModel.scenarios[0].steps[0].path='/items/${'$'}{missing}';
@@ -1458,6 +1472,17 @@ async function main(){
        && document.getElementById('reportDropMarker').textContent.includes('10 s (2 cumulative)')
        && document.getElementById('reportSampleReadout').textContent.includes('Errors Unavailable');
    } finally { drawTsChart([]); }
+ })()`);
+ await check('Report shows page speed for pages timed in a browser', `(()=>{
+   const report=${JSON.stringify(report)};
+   try {
+     renderReportDetails({...report,verdict:{checks:[{metric:'lcp_p75_ms',op:'<',target:2500,actual:1800,passed:true,page:'Home page'}]},
+       snapshot:{per_page:[{page:'home_page',name:'Home page',visits:12,failed:0,lcp_p75_ms:1800,fcp_p75_ms:900,ttfb_p75_ms:120,cls_p75:0.012}]}});
+     const table=document.querySelector('.report-page-speed');
+     const rule=document.getElementById('reportHighlights').textContent;
+     return !!table&&table.textContent.includes('Home page')&&table.textContent.includes('1800 ms')&&table.textContent.includes('0.012')
+       &&rule.includes('Largest paint p75 · Home page');
+   } finally { renderReportDetails(report); }
  })()`);
  await check('Report ranks endpoints by the selected metric', `(()=>{
    const report=${JSON.stringify(report)};

@@ -793,6 +793,17 @@ return <>
             </div>
           </details>
         </section>
+        <section className="review-section" aria-labelledby="reviewPagesTitle">
+          <h3 id="reviewPagesTitle">Page speed</h3>
+          <p id="reviewPagesOverview" className="hint" />
+          <details className="review-editor" name="review-editors">
+            <summary className="edit-toggle"><span className="sr-only">Edit pages to time in a browser</span></summary>
+            <div className="review-editor-content">
+              <p className="hint">Pages on this site that Chrome opens and times while the load runs: largest and first paint, first byte, layout shift and failed visits. Only the site under test is loaded; other sites are blocked.</p>
+              <div id="pagesPanel" />
+            </div>
+          </details>
+        </section>
         <section className="review-section" aria-labelledby="reviewDataTitle">
           <h3 id="reviewDataTitle">Test data</h3>
           <p id="reviewDataOverview" className="hint" />
