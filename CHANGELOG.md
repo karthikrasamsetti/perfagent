@@ -4,6 +4,10 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ## Unreleased (develop)
 
+Nothing yet.
+
+## 0.5.0 (10 December 2026)
+
 ### Added
 - **gRPC steps (ENG-3):** a journey step can be a unary gRPC call (Review → step → *gRPC*). The step's path is the method (`/package.Service/Method`); the call goes to the target's host, on its own port if set, with TLS when the target is https. The service must have server reflection on, so no .proto file is needed. A step has a JSON request message (with `${name}` values), metadata, a timeout, the expected status (OK by default, or any gRPC status such as NOT_FOUND) and an optional reply field check, plus its own limits for call p95, call p99 and failed calls. The Report and HTML export show a *gRPC calls* table; each call counts once in the error rate. Verify shows each call as its own row; preflight checks that the port answers. k6 only (`k6/net/grpc`): other engines and hosted runs refuse gRPC steps, and plans with an HTTP request-rate target cannot have them yet. The practice shop can serve `perfagent.practice.v1.Prices/GetPrice` on port 8011 (`uv sync --group grpc`, then `--grpc-port 8011`; the symbol `MISSING` answers NOT_FOUND).
 - **WebSocket steps (ENG-3):** a journey step can be a WebSocket session (Review → step → *WebSocket*): it connects to a path on the site under test, sends up to ten messages (with `${name}` values), optionally waits for a reply (text it contains or a JSON field value), stays connected for a set time and closes. Each step has its own limits for connect p95, reply p95 and failed sessions. The Report and HTML export show a *WebSocket sessions* table; each session counts once in the error rate. Runs with k6's `k6/ws`; Verify and smoke runs keep connections open for one second at most. JMeter, Gatling and Locust exports and hosted runs refuse WebSocket steps, and plans with an HTTP request-rate target cannot have them yet. Preflight opens and closes each socket. The practice shop has `/ws/prices` (subscribe, echo and a tick every 500 ms).

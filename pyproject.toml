@@ -1,6 +1,6 @@
 [project]
 name = "perfagent"
-version = "0.4.0"
+version = "0.5.0"
 description = "AI Performance Testing Agent — k6-first, with web UI (plan -> approve -> generate)"
 readme = "README.md"
 license = { text = "Proprietary" }
