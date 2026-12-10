@@ -5,6 +5,11 @@ updates:
     directory: /
     target-branch: develop
     schedule: { interval: weekly }
+    # Only packages we name in pyproject.toml. Indirect ones are pinned by the packages that use them
+    # (instructor caps jiter, langsmith caps uuid-utils), and Dependabot bumped them in requirements.txt
+    # alone, which cannot install. Take indirect updates with `uv lock --upgrade` instead.
+    allow:
+      - dependency-type: direct
     groups:
       python-minor-and-patch: { update-types: [minor, patch] }
   - package-ecosystem: npm
