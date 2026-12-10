@@ -38,8 +38,6 @@
 .public-intro p { max-width: 36ch; font-size: clamp(1.05rem, 1.6vw, 1.2rem); margin: 1.45rem 0; }
 .public-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
 .public-actions a { display: inline-flex; align-items: center; justify-content: center; gap: .65rem; padding: .8rem 1rem; border-radius: .6rem; font-weight: 650; }
-.public-actions .public-primary { color: #151229; background: #c1b5ff; }
-.public-actions .public-primary:hover { background: #ded5ff; }
 .public-secondary { border: 1px solid var(--public-line); }
 .public-secondary:hover { background: #212942; }
 

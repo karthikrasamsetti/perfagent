@@ -3,8 +3,6 @@
 .describe-start .card { margin: 0; }
 .ds-box h3, .ds-found h3, .ds-test h3 { margin: 0 0 4px; font-family: var(--pa-font-condensed, inherit); font-size: 20px; }
 .ds-name { display: flex; gap: 8px; align-items: center; margin: 8px 0; font-size: 13px; color: var(--muted, var(--pa-muted)); flex-wrap: wrap; }
-.ds-name input { width: min(100%, 320px); }
-.ds-drop { border: 1.5px dashed var(--pa-rule); border-radius: 14px; background: var(--pa-surface-2); padding: 8px; transition: border-color .15s, background .15s; }
 .ds-drop.is-over { border-color: var(--pa-trace, var(--pa-trace)); background: var(--pa-trace-tint); }
 .ds-drop textarea { width: 100%; min-height: 96px; border: 0; background: transparent; resize: vertical; font: 14px/1.5 var(--mono, ui-monospace, monospace); box-shadow: none; }
 .ds-drop textarea:focus { outline: none; }
@@ -56,7 +54,6 @@
 .plan-summary-journey li .hint { display: block; }
 .plan-summary-journey code { color: var(--pa-trace-text, var(--pa-trace)); font-weight: 600; }
 button.ds-step { cursor: pointer; font: inherit; font-size: 13px; color: inherit; width: auto; }
-button.ds-step:hover, button.ds-step[aria-pressed="true"] { border-color: var(--pa-trace, var(--pa-trace)); box-shadow: 0 0 0 2px #efecfe; }
 .ds-card > .btnrow { margin: 0; }
 .ds-mode { max-width: 260px; margin-top: 8px; }
 .ds-repeat { margin: 8px 0 0; font-size: 12.5px; color: var(--pa-caution-text); background: var(--pa-caution-tint); border-radius: 8px; padding: 4px 8px; }
@@ -67,7 +64,6 @@ button.ds-step:hover, button.ds-step[aria-pressed="true"] { border-color: var(--
 .ds-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line, var(--pa-rule)); margin: 12px 0 16px; flex-wrap: wrap; }
 .ds-tabs button { border: 0; background: none; padding: 8px 12px; font-weight: 600; color: var(--muted, var(--pa-muted)); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; width: auto; border-radius: 0; }
 .ds-tabs button[aria-selected="true"] { color: var(--pa-trace-text, var(--pa-trace)); border-color: var(--pa-trace, var(--pa-trace)); }
-.ds-label { font-size: 12.5px; font-weight: 600; color: var(--muted, var(--pa-muted)); margin: 0 0 8px; }
 .ds-data-grid { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.4fr); gap: 16px; }
 .ds-data-grid textarea { min-height: 170px; font: 13px/1.5 var(--mono, ui-monospace, monospace); }
 .ds-fields { width: 100%; border-collapse: collapse; font-size: 13.5px; }
@@ -99,7 +95,6 @@ button.ds-step:hover, button.ds-step[aria-pressed="true"] { border-color: var(--
 .ds-explore > summary { cursor: pointer; font-weight: 600; color: var(--pa-trace-text, var(--pa-trace)); }
 /* Inside the Describe card the start page's sections are flat panels, not cards in a card. */
 .describe-start .card { box-shadow: none; border: 1px solid var(--line, var(--pa-rule)); border-radius: 14px; padding: 16px 20px; background: var(--pa-surface); }
-.describe-start .ds-box { background: var(--pa-surface); border-color: var(--pa-trace-ring); }
 .ds-lead { margin-top: 0; }
 .ds-arrow { color: var(--pa-muted); font-size: 12px; }
 .ds-saves { margin: 4px 0 0; font-size: 13px; color: var(--muted, var(--pa-muted)); }
@@ -199,7 +194,7 @@ b.bench-value { cursor: default; border-bottom: 0; }
 .ds-notes-line q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--pa-ink); }
 .ds-label { display: block; font-size: 12.5px; font-weight: 600; color: var(--pa-text-2, var(--pa-muted)); margin: 0 0 8px; }
 .ds-notes-line .ds-label { display: inline; margin: 0; flex: none; }
-.ds-drop { border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-card, 12px); background: var(--pa-surface-2); padding: 0; overflow: hidden;
+.ds-drop { transition: border-color .15s, background .15s; border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-card, 12px); background: var(--pa-surface-2); padding: 0; overflow: hidden;
   box-shadow: inset 0 1px 2px rgb(17 25 43 / .05); }
 .ds-drop:focus-within { border-color: var(--pa-trace); box-shadow: 0 0 0 3px var(--pa-trace-tint); }
 .ds-drop.is-over { border-style: dashed; }
