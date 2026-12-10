@@ -69,6 +69,11 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 - **Frontend dependencies updated:** Vite 8.4, Vitest 5.1.2.
 
 ### Fixed
+
+- Page speed: each visit waits for the first paint before closing, so First paint and Largest paint are recorded on small pages (they were missing and showed as 0 ms).
+- A k6 rule whose metric recorded no values is reported as "No values were recorded" and leaves the run inconclusive, instead of passing at 0.
+- Verify skips the Chrome page scenarios (they showed as journeys that sent nothing), lists each WebSocket session as its own row, and puts each check under its step; check lines no longer squeeze into a narrow column.
+- Review shows rate limits as percentages (not ms), names the page or step of each rule, labels WebSocket step rules, and shows a WebSocket step's reply wait in the outline.
 - **Dashboard capacity panel:** an unexpected reply no longer crashes the Dashboard (the GitHub Actions browser checks failed on it); the workloads and test data lists are guarded the same way.
 - **Review findings follow test data (bug 78):** changing only the data file's columns or shared headers now refreshes Review's findings.
 - **Members list loads reliably (bug 79):** opening Organization settings before the account details arrived left the members and sites lists empty; they now load as soon as the workspace is known to be hosted.
