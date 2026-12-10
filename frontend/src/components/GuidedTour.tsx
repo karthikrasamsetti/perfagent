@@ -7,11 +7,11 @@ const preferenceKey = 'perfagent:guided-tour:v2'
 const stops = [
   { title: 'Home', path: '/workspace', target: '.home-lead .btnrow', detail: 'Start with the example checkout test, open the sample project, or jump to its release report.' },
   { title: 'Projects', path: '/projects', target: '#view-projects .project-library-heading', detail: 'Open a project to find its tests, saved runs, and dashboard.' },
-  { title: 'Describe', path: demoTestPath + '?step=1', target: '#target', detail: 'Enter the site to test, then add requests: paste a URL, cURL or notes, or import a file. Choose a user count or a requests-per-second goal, and say what must pass.' },
+  { title: 'Describe', path: demoTestPath + '?step=1', target: '#target', detail: 'Pick how to start. Quick start (recommended) finds the requests for you from your site and API description. Manual form lets you paste a URL, cURL or notes, or import a file. You can also import a k6 script or a Git repository. Then choose users or requests per second, and say what must pass.' },
   { title: 'Review plan', path: demoTestPath + '?step=2', target: '#reviewGuideTitle', detail: 'Read the plan as one sentence, fix anything under Before you approve, and ask PerfAgent to change it in plain words. Open Full plan for every request, check and data source.' },
   { title: 'Verify', path: demoTestPath + '?step=3', target: '#verifyTrafficHeading', detail: 'One checklist: Check everything confirms the load engine, target, data, script syntax and each journey without sending load. Ready to load appears when all pass. Use Release or commit to label a candidate.' },
   { title: 'Run', path: demoTestPath + '?step=4', target: '#panel4 .live-primary', detail: 'This is where live measurements appear after you start a run from Verify. Watch throughput, errors, and latency here.' },
-  { title: 'Report', path: demoReportPath, target: '#releaseReadinessTitle', detail: 'Compare the candidate with its baseline and check the release verdict. Scroll farther down for k6 thresholds, timelines, and endpoint results.' },
+  { title: 'Report', path: demoReportPath, target: '#releaseReadinessTitle', detail: 'The first line says whether the test passed and why. Compare the candidate with its baseline and check the release verdict. Scroll down for the requirements, capacity by stage, run charts and results per request.' },
   { title: 'Dashboard', path: demoProjectPath + '/dashboard', target: '#view-dashboard .dashboard-audience', detail: 'Filter historical runs by test or environment. Inspect trends and open individual reports for evidence.' },
 ]
 
