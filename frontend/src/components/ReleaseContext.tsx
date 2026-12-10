@@ -1,8 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { requestJson } from '../api/client'
 import { verifyEnvironment, verifyExecutionPlanId } from '../workspace/controller'
+import { type Budgets, budgetSummary } from './releaseBudgets'
 
-type Budgets = { max_p95_ms: number | null; max_error_percent: number | null; min_rps: number | null; max_p95_regression_percent: number | null }
 type Policy = {
   environment: string; baseline_id: string; baseline_release: string | null; baseline_created_at: string | null
   baseline_p95_ms: number | null; approved_at: string; budgets: Budgets
@@ -11,15 +11,6 @@ type Policy = {
 function subscribe(update: () => void) {
   window.addEventListener('perfagent:verify-execution', update)
   return () => window.removeEventListener('perfagent:verify-execution', update)
-}
-
-export function budgetSummary(budgets: Budgets) {
-  return [
-    budgets.max_p95_ms != null && `p95 ≤ ${budgets.max_p95_ms} ms`,
-    budgets.max_error_percent != null && `errors ≤ ${budgets.max_error_percent}%`,
-    budgets.min_rps != null && `throughput ≥ ${budgets.min_rps} req/s`,
-    budgets.max_p95_regression_percent != null && `p95 at most ${budgets.max_p95_regression_percent}% above baseline`,
-  ].filter(Boolean).join(' · ')
 }
 
 /** Tells the user, before they start, what this run will be judged against. */

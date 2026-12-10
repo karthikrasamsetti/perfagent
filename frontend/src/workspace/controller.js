@@ -5600,6 +5600,24 @@ function releaseDecisionMarkup(decision,titleId){
 
 }
 
+// One optional limit per measured request, named by its step name (budgets per request).
+function renderRequestBudgetFields(panel,report,saved,disabled){
+  const details=panel.querySelector('#releaseRequestBudgets'), fields=panel.querySelector('#releaseRequestBudgetFields');
+  const names=[...new Set((report.snapshot?.per_endpoint||[])
+    .filter(item=>item.name&&item.requests&&Number(item.p95_ms)>0).map(item=>item.name))]
+    .sort((a,b)=>a.localeCompare(b));
+  fields.replaceChildren(...names.map(name=>{
+    const label=document.createElement('label'), input=document.createElement('input');
+    label.append(name+' p95 increase (%)',input);
+    Object.assign(input,{type:'number',min:'0',max:'1000',step:'any',disabled});
+    input.dataset.request=name;
+    input.value=saved[name]??'';
+    return label;
+  }));
+  details.hidden=!names.length;
+  details.open=Object.keys(saved).length>0;
+}
+
 function renderReleaseReport(report){
   const panel=document.getElementById('reportReleaseReadiness');
   const decision=report.release_readiness;
@@ -5640,10 +5658,15 @@ function renderReleaseReport(report){
     '. Set at least one limit. Saving replaces the current baseline and budgets for this test environment.'+
     (imported&&!hasWorkload?' This summary can use absolute limits. For a regression budget, re-export the workflow and run it again to record its workload identity.':'');
   form.elements.max_p95_regression_percent.disabled=imported&&!hasWorkload;
-  for(const field of form.querySelectorAll('input')) field.value=decision.budgets?.[field.name]??'';
+  form.elements.max_request_p95_regression_percent.disabled=imported&&!hasWorkload;
+  for(const field of form.querySelectorAll('input[name]')) field.value=decision.budgets?.[field.name]??'';
+  renderRequestBudgetFields(panel,report,decision.budgets?.request_p95_regression_percent||{},imported&&!hasWorkload);
   form.onsubmit=async event=>{
     event.preventDefault();
     const budgets=Object.fromEntries([...new FormData(form)].filter(([,value])=>value!=='').map(([key,value])=>[key,Number(value)]));
+    const perRequest=Object.fromEntries([...form.querySelectorAll('input[data-request]')]
+      .filter(field=>!field.disabled&&field.value!=='').map(field=>[field.dataset.request,Number(field.value)]));
+    if(Object.keys(perRequest).length)budgets.request_p95_regression_percent=perRequest;
     if(!Object.keys(budgets).length){status.textContent='Set at least one release budget.';form.querySelector('input').focus();return;}
     button.disabled=true;
     status.textContent='Saving release policy…';

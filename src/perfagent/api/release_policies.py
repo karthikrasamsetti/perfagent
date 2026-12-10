@@ -15,6 +15,7 @@ from perfagent.analyzer.release import (
     evaluate_release,
     full_measurement,
     measurements,
+    request_p95,
 )
 from perfagent.api.docs import doc
 from perfagent.db import AuditRow, PlanRow, RunResultRow, get_session
@@ -147,6 +148,15 @@ def approve_release_policy(run_id: str, body: PolicyInput, request: Request) -> 
             raise HTTPException(422, "A regression budget needs a run with a recorded workload identity.")
         if body.budgets.max_p95_regression_percent is not None and not measurements(report).get("p95_ms"):
             raise HTTPException(422, "The baseline needs a measured p95 above zero for a percentage comparison.")
+        if body.budgets.compares_requests:
+            if not report["execution"].get("workload_version"):
+                raise HTTPException(422, "A request budget needs a run with a recorded workload identity.")
+            measured = {name for name, value in request_p95(report).items() if value > 0}
+            missing = sorted(set(body.budgets.request_p95_regression_percent) - measured)
+            if missing:
+                raise HTTPException(422, f"This run has no measured p95 for the request {missing[0]!r}.")
+            if not measured:
+                raise HTTPException(422, "The baseline needs requests with a measured p95 for a request budget.")
 
         if len(environment(report)) > 120:
             raise HTTPException(422, "Use an environment label of 120 characters or fewer.")

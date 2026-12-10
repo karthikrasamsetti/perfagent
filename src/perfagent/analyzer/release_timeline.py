@@ -3,6 +3,10 @@
 One entry per release label and environment: the latest full run of each test for that
 release, its release decision (ready, blocked or needs evidence) and its p95, error rate and
 throughput, with the change in p95 from the previous release of the same test.
+
+A test with an approved baseline in that environment that has no run for the release is listed
+under "missing", and the release cannot be Ready until it runs: otherwise a release could look
+ready while one of its tests was never run.
 """
 
 from __future__ import annotations
@@ -14,8 +18,17 @@ MAX_RELEASES = 30
 _ORDER = {"blocked": 0, "needs_evidence": 1, "ready": 2}
 
 
+def _test_name(plan) -> str:
+    try:
+        model = json.loads(plan.load_model_json or "{}")
+    except ValueError:
+        model = {}
+    return model.get("test_name") or plan.goal or "Test " + plan.id[:8]
+
+
 def build_timeline(session, project_id: str, readiness) -> dict:
     from perfagent.db import PlanRow, RunResultRow
+    from perfagent.db.models import ReleasePolicyRow
 
     rows = (
         session.query(RunResultRow, PlanRow)
@@ -47,15 +60,16 @@ def build_timeline(session, project_id: str, readiness) -> dict:
             key,
             {"release": label, "environment": environment, "date": row.created_at.isoformat(), "tests": []},
         )
+        entry.setdefault("_scope", (execution.get("environment") or "").strip().lower())
+        entry.setdefault("_latest", row.created_at)
         try:
             status = readiness(session, row, report)["status"]
         except Exception:  # noqa: BLE001 - one bad report must not hide the timeline
             status = None
-        model = json.loads(plan.load_model_json or "{}")
         entry["tests"].append(
             {
                 "plan_id": row.plan_id,
-                "test_name": model.get("test_name") or plan.goal or "Test " + row.plan_id[:8],
+                "test_name": _test_name(plan),
                 "run_id": row.id,
                 "verdict": row.verdict,
                 "release_status": status,
@@ -76,8 +90,24 @@ def build_timeline(session, project_id: str, readiness) -> dict:
             test["p95_change"] = (test["p95_ms"] / before - 1) if before else None
             if test["p95_ms"]:
                 previous[key] = test["p95_ms"]
+    policies = (
+        session.query(ReleasePolicyRow, PlanRow)
+        .join(PlanRow, PlanRow.id == ReleasePolicyRow.plan_id)
+        .filter(PlanRow.project_id == project_id)
+        .all()
+    )
     for entry in timeline:
-        statuses = [t["release_status"] for t in entry["tests"]]
+        scope, latest = entry.pop("_scope"), entry.pop("_latest")
+        ran = {test["plan_id"] for test in entry["tests"]}
+        entry["missing"] = sorted(
+            (
+                {"plan_id": plan.id, "test_name": _test_name(plan)}
+                for policy, plan in policies
+                if policy.environment == scope and policy.approved_at <= latest and plan.id not in ran
+            ),
+            key=lambda test: test["test_name"].casefold(),
+        )
+        statuses = [t["release_status"] for t in entry["tests"]] + ["needs_evidence"] * len(entry["missing"])
         known = [s for s in statuses if s in _ORDER]
         entry["decision"] = min(known, key=_ORDER.get) if known else None
         entry["tests"].sort(key=lambda t: (_ORDER.get(t["release_status"], 3), t["test_name"].casefold()))

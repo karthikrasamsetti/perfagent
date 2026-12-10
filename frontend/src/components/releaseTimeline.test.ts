@@ -9,3 +9,13 @@ describe('release timeline p95 change', () => {
     expect(changeText(null)).toEqual({ text: '', tone: '' })
   })
 })
+
+describe('release budget summary', () => {
+  it('lists the per-request limits after the whole-test ones', async () => {
+    const { budgetSummary } = await import('./releaseBudgets')
+    expect(budgetSummary({
+      max_p95_ms: 500, max_error_percent: null, min_rps: null, max_p95_regression_percent: null,
+      max_request_p95_regression_percent: 15, request_p95_regression_percent: { Search: 20, Checkout: 5 },
+    })).toBe("p95 ≤ 500 ms · each request's p95 at most 15% above baseline · Checkout p95 at most 5% above baseline · Search p95 at most 20% above baseline")
+  })
+})

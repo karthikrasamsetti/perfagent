@@ -4,7 +4,11 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ## Unreleased (develop)
 
-Nothing yet.
+### Added
+- **Release budgets per request:** a release budget can now limit each request's own p95 against the same request in the baseline. *Maximum p95 increase per request (%)* applies to every request, and *Limits for single requests* sets a different limit for named requests (by step name, up to 100), for example Checkout 5% and Search 20%. The release decision shows one row per named request and one row for the worst of the rest; a named request that did not run makes the decision Needs evidence. Approving such a budget needs a run with a recorded workload identity and a measured p95 for every named request. `ReleaseBudgets.max_request_p95_regression_percent` and `request_p95_regression_percent`.
+
+### Changed
+- **Release timeline counts tests that did not run:** a test with an approved baseline in an environment, approved before the release's latest run, that has no run for that release is listed as *Not run for this release*, and the release is Needs evidence instead of Ready. `missing` in `GET /api/projects/{id}/release-timeline`.
 
 ## 0.5.0 (10 December 2026)
 
