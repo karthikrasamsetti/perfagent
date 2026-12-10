@@ -13,6 +13,11 @@ updates:
     schedule: { interval: weekly }
     groups:
       frontend-minor-and-patch: { update-types: [minor, patch] }
+    ignore:
+      # typescript-eslint 8 supports TypeScript below 6.1, so a TypeScript major cannot install.
+      # Take TypeScript majors by hand together with a typescript-eslint that supports them.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
     directory: /
     target-branch: develop
