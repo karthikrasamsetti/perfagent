@@ -9,6 +9,7 @@
 | [PerfAgent at a glance](overview.md) | 5 min | What it is, who it is for, how a test works, what is inside |
 | [PerfAgent in diagrams](diagrams/README.md) | 5 min | Nine pictures: the five steps, AI vs code, the system, one test end to end, CI, Git, organizations |
 | [Screenshot gallery](guides/screenshots.md) | 5 min | Every screen in the order you meet it |
+| [Every feature explained](guides/every-feature-explained.md) | 45 min | All 118 features in plain words: what each is, why it exists, where to find it, where the code lives, with diagrams |
 
 Images and diagrams live in separate places: screenshots of the app in [`screenshots/`](screenshots), diagrams in [`diagrams/`](diagrams/README.md).
 
