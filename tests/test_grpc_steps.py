@@ -115,7 +115,7 @@ def test_grpc_rules_follow_their_steps():
         _model(thresholds=[{"metric": "grpc_p95_ms", "op": "<", "value": 300, "journey": "Trade"}])
     with pytest.raises(ValidationError, match="between 0 and 1|0 and 1"):
         _model(thresholds=[{"metric": "grpc_error_rate", "op": "<", "value": 5}])
-    with pytest.raises(ValidationError, match="used twice"):
+    with pytest.raises(ValidationError, match="Two steps are named"):
         LoadModel.model_validate(
             {
                 **BASE,

@@ -60,7 +60,7 @@ export function StepEditor({ state, si, sti, insight }: Props) {
       <div>
         <p className="review-step-kicker">{journey.name || 'Journey'} · step {sti + 1} of {journey.steps.length}</p>
         <h4 id="reviewStepEditorTitle" tabIndex={-1}>
-          <span className={'review-method-badge ' + (socket ? 'WS' : step.method || 'GET')}>{socket ? 'WS' : step.method || 'GET'}</span> {step.name || step.path || 'Request'}
+          {(() => { const badge = socket ? 'WS' : call ? 'gRPC' : step.method || 'GET'; return <span className={'review-method-badge ' + badge}>{badge}</span> })()} {step.name || step.path || 'Request'}
         </h4>
       </div>
       <span className="review-step-state" data-status={status}><span className="status-dot" data-status={status} aria-hidden="true" />{STATUS_LABEL[status]}</span>
