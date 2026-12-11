@@ -238,6 +238,12 @@ async function main(){
    if(req.method==='POST'){data={...body,workload_id:'profile-one'};profiles[p]=[data];}else data={workloads:profiles[p]||[]};
   }else if(p.endsWith('/project'))data={plan_id:'named-plan',project_id:body.project_id};
   else if(p==='/api/usage/total')data={tokens:820,cost_usd:.002};
+  else if(/^\/api\/plans\/[^/]+\/improvements$/.test(p)&&req.method==='POST'){
+   const proposed=JSON.parse(JSON.stringify(body.load_model||{}));
+   if(proposed.scenarios&&proposed.scenarios[0])proposed.scenarios[0].think_time={min_seconds:1,max_seconds:3};
+   data={suggestions:[{id:'think_time-1',source:'rules',kind:'think_time',title:'Pause 1–3 seconds between requests in “Checkout”',
+     why:'People take a moment between pages.',changes:[{label:'Checkout think time: 1–3 s'}],proposed}]};
+  }
   else if(p==='/api/ai-quality')data={saved_runs:4,
    sets:[{set:'plan',title:'Plan quality',rules:{score:1,cases:11,failed:[]},latest_ai:{at:'2026-12-10T10:00:00Z',score:.82,cases:11,failed:[]},history:[]}],
    cost:{days:30,calls:0,tokens:0,cost_usd:0,tests_created:0,cost_per_test_usd:null,by_step:[]},
@@ -2083,6 +2089,11 @@ async function main(){
   if(process.env.PERFAGENT_SCREENSHOT_DIR)await capture('review-summary-first');
   await evaluate("document.getElementById('planSummaryToggle').click()");await pause(100);
   await check('Full plan opens the full editor and is remembered', "document.querySelector('.plan-summary').dataset.compact==='false'&&getComputedStyle(document.querySelector('#panel2 .review-layout')).display!=='none'&&localStorage.getItem('perfagent:review-full')==='1'");
+  await evaluate("[...document.querySelectorAll('.plan-improvements button')].find(b=>b.textContent==='Check for improvements').click()");await pause(300);
+  await check('Improve this test lists a rule suggestion with its change, and changes nothing yet', "(()=>{const item=document.querySelector('.plan-improvement');return !!item&&item.textContent.includes('Checkout think time: 1–3 s')&&!item.classList.contains('accepted')})()");
+  await evaluate("[...document.querySelectorAll('.plan-improvement button')].find(b=>b.textContent==='Accept').click()");await pause(200);
+  await check('Accepting a suggestion applies it to the plan', "document.querySelector('.plan-improvement.accepted')!==null&&document.querySelector('.plan-improvement').textContent.includes('Accepted')");
+  if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('.plan-improvements').scrollIntoView({block:'start'})");await capture('review-improvements');}
   await evaluate("goStep(1)");await pause(200);
   await evaluate("window.dispatchEvent(new CustomEvent('perfagent:reset-guided-post',{detail:{name:'Guided sample',target:'https://shop.fixture.test',notes:''}}))");await pause(100);
   await check('A fresh page shows no sample data, only the box and templates', "!document.querySelector('.ds-found')&&document.getElementById('describeStartInput').value===''&&document.querySelectorAll('.ds-templates button').length===3");

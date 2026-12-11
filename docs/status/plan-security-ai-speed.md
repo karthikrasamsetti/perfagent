@@ -149,6 +149,11 @@ Live model comparisons need keys, which aren't in `.env` here.
 - Then an optional AI pass that suggests framework improvements.
 - Each suggestion shows the change, and the user accepts or rejects it. Nothing changes without approval.
 
+**Status (2026-12-11):** done in `feat/ai-review-7`. The work is in:
+- `planner/improve.py`: the five fixed rules, each offered only if its plan validates and adds no blocking finding, plus the AI pass, which returns instructions;
+- the improvements routes in `assist_routes.py`;
+- *Improve this test* on Review (`components/review/PlanImprovements.tsx`). AI suggestions are previewed through the refine endpoint, and accepting checks the plan has not changed since.
+
 ### P2 — Batch 8: speed of our own app
 - **Profiling:**
   - time every API endpoint;

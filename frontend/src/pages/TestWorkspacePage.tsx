@@ -17,6 +17,7 @@ import { CurlImport } from '../components/describe/CurlImport'
 import { TEST_INTENTS, TEST_INTENT_ORDER } from '../workspace/testIntents'
 import { ApprovalSummary } from "../components/review/ApprovalSummary"
 import { PlanAssistant } from "../components/review/PlanAssistant"
+import { PlanImprovements } from '../components/review/PlanImprovements'
 import { ApprovalBlocked, ReviewFindings, ReviewJourneys } from '../components/review/ReviewJourneys'
 import { SignInHelper } from '../components/review/SignInHelper'
 import { AskAboutRun } from '../components/AskAboutRun'
@@ -660,6 +661,7 @@ return <>
           </nav>
           <ReviewJourneys />
           <section className="review-ask" aria-label="Ask PerfAgent to change it"><PlanAssistant bar /></section>
+          <PlanImprovements />
           <details className="review-journey-tools">
             <summary>Journey tools <span className="hint">sign-in helper, sample requests, journey weights</span></summary>
             <SignInHelper />

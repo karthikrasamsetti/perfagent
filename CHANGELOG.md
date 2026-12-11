@@ -5,6 +5,17 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 ## Unreleased (develop)
 
 ### Added
+- **Improve this test:** Review has a new *Improve this test* section with two buttons.
+  - **Check for improvements** runs fixed rules, at no cost. It suggests:
+    - signing in once per virtual user instead of on every iteration;
+    - checking a field a step saves;
+    - sending fresh values in place of fixed emails and names in create requests;
+    - saving the id a journey creates instead of reusing a fixed one;
+    - pausing 1 to 3 seconds where pauses are missing or unrealistic.
+  - **Ask AI for more** asks the AI for up to five further improvements. Each one is previewed as a change first.
+
+  Every suggestion shows exactly what would change, and nothing changes until you choose *Accept*. A suggestion that would block approval is never offered. `POST /api/plans/{plan_id}/improvements`, `POST /api/plans/{plan_id}/improvements/ai`.
+
 - **AI evaluation across models, with cost and an AI judge:**
   - **New plan checks:** each plan case now checks that its k6 script is written and parses with `k6 inspect` when k6 is installed. Think time must be realistic: 0.5 to 30 seconds.
   - **Model comparison:** `python -m perfagent.evaluation.run --models all` runs a set on every configured model, or on the models you name. It prints score, cost per case, tokens and seconds per case for each.
