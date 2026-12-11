@@ -238,13 +238,14 @@ async function main(){
    if(req.method==='POST'){data={...body,workload_id:'profile-one'};profiles[p]=[data];}else data={workloads:profiles[p]||[]};
   }else if(p.endsWith('/project'))data={plan_id:'named-plan',project_id:body.project_id};
   else if(p==='/api/usage/total')data={tokens:820,cost_usd:.002};
-  else if(p==='/api/ai-costs')data={month:'2026-12',cost_usd:4.5,calls:12,tokens:90000,unpriced_calls:2,cap_usd:5,cap_key:'max_ai_cost_usd_per_month',
+  else if(p==='/api/ai-costs')data={month:'2026-12',cost_usd:4.5,calls:12,tokens:90000,unpriced_calls:2,cached_calls:3,saved_usd:1.25,cap_usd:5,cap_key:'max_ai_cost_usd_per_month',
     months:[{month:'2026-12',cost_usd:4.5,calls:12},{month:'2026-11',cost_usd:2,calls:6},{month:'2026-10',cost_usd:0,calls:0},{month:'2026-09',cost_usd:0,calls:0},{month:'2026-08',cost_usd:0,calls:0},{month:'2026-07',cost_usd:0,calls:0}],
     by_job:[{job:'planning',label:'Planning (drafting and refining tests)',calls:8,cost_usd:3.5},{job:'reports',label:'Reports and questions about runs',calls:4,cost_usd:1}],
     by_model:[{provider:'openai',model:'gpt-4o',calls:10,tokens:80000,cost_usd:4.5,price_known:true},{provider:'openrouter',model:'my/model',calls:2,tokens:10000,cost_usd:0,price_known:false}],
     by_project:[{project_id:'project-a',name:'Commerce',calls:9,cost_usd:4},{project_id:null,name:'Not tied to a project',calls:3,cost_usd:.5}],
     top_runs:[{run_id:'saved-a',test:'checkout',calls:2,cost_usd:.4}]};
   else if(p==='/api/ai-settings')data={problem:'',models:['gemini:gemini-2.5-flash','openai:gpt-4o'],jobs:[{job:'planning',label:'Planning (drafting and refining tests)',model:'openai:gpt-4o',fallback:'gemini:gemini-2.5-flash'},{job:'reports',label:'Reports and questions about runs',model:'openai:gpt-4o',fallback:''}],
+    cache:{enabled:true,ttl_seconds:86400,steps:['narrate'],prompt_caching:true,entries:3,hits:5},
     providers:[{provider:'openai',label:'OpenAI (OPENAI_API_KEY)',used:true,ready:true,missing:'',address:''},{provider:'gemini',label:'Google Gemini (GEMINI_API_KEY)',used:true,ready:false,missing:'GEMINI_API_KEY is not set; the gemini provider needs it (see .env).',address:'https://generativelanguage.googleapis.com/v1beta/openai/'},{provider:'ollama',label:'Ollama on your own server (OLLAMA_BASE_URL)',used:false,ready:true,missing:'',address:'http://localhost:11434/v1'}]};
   else if(p==='/api/ai-settings/test')data={model:'openai:gpt-4o',ok:true,message:'Connected.',latency_ms:840,tokens:12,cost_usd:.0001};
   else if(p==='/api/ai-prices')data={as_of:'2026-12',editable:true,prices:[{model:'gpt-4o',input:2.5,output:10,source:'default'},{model:'my-model',input:1,output:2,source:'saved'}]};
@@ -1239,7 +1240,7 @@ async function main(){
  await evaluate("showView('admin');document.getElementById('adminToken').value='wrong';loadAdminOverview()");await check('Admin denial visible',"document.getElementById('adminOverview').textContent.includes('Administrator access')");
  if(spaMode){
    await pause(300);
-   await check('AI models list each job with its fallback and the providers that are not ready', "(()=>{const card=document.querySelector('#view-admin .ai-settings');return !!card&&card.textContent.includes('gemini:gemini-2.5-flash')&&card.textContent.includes('In use, not ready')&&card.textContent.includes('GEMINI_API_KEY is not set')&&!card.textContent.includes('sk-')})()");
+   await check('AI models list each job with its fallback and the providers that are not ready', "(()=>{const card=document.querySelector('#view-admin .ai-settings');return !!card&&card.textContent.includes('gemini:gemini-2.5-flash')&&card.textContent.includes('In use, not ready')&&card.textContent.includes('GEMINI_API_KEY is not set')&&card.textContent.includes('stored for 1 day')&&card.textContent.includes('3 stored, reused 5 times')&&!card.textContent.includes('sk-')})()");
    await evaluate("[...document.querySelectorAll('#view-admin .ai-settings-tests button')].at(-1).click()");await pause(300);
    await check('Testing an AI model reports the connection', "document.querySelector('#view-admin .ai-settings-result.ok')?.textContent==='Connected in 0.8 s'");
    await capture('admin-ai-models');
@@ -1631,7 +1632,7 @@ async function main(){
    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowLeft',code:'ArrowLeft',windowsVirtualKeyCode:37});
    await check('Activity tabs follow keyboard focus and selection', "document.activeElement.id==='activity-tab-audit' && document.activeElement.getAttribute('aria-selected')==='true'");
    await evaluate("document.getElementById('activity-tab-spend').click()");await pause(300);
-   await check('AI spend shows the month against its budget, by project and model, with unknown prices named', "(()=>{const panel=document.getElementById('activity-panel-spend');return !panel.hidden&&panel.querySelector('.ai-spend-meter.near')!==null&&panel.textContent.includes('Commerce')&&panel.textContent.includes('Not tied to a project')&&panel.textContent.includes('my/model (openrouter) price unknown')&&panel.textContent.includes('2 calls used a model with no price')&&panel.querySelectorAll('.ai-spend-months li').length===6&&panel.querySelector('input[aria-label=\"gpt-4o input price\"]').value==='2.5'})()");
+   await check('AI spend shows the month against its budget, by project and model, with unknown prices named', "(()=>{const panel=document.getElementById('activity-panel-spend');return !panel.hidden&&panel.querySelector('.ai-spend-meter.near')!==null&&panel.textContent.includes('Commerce')&&panel.textContent.includes('Not tied to a project')&&panel.textContent.includes('my/model (openrouter) price unknown')&&panel.textContent.includes('2 calls used a model with no price')&&panel.textContent.includes('Reused stored replies 3 times, saving $1.25')&&panel.querySelectorAll('.ai-spend-months li').length===6&&panel.querySelector('input[aria-label=\"gpt-4o input price\"]').value==='2.5'})()");
    await capture('activity-ai-spend');
    await evaluate("document.getElementById('activity-tab-audit').click()");
    await evaluate("showView('history');window.scrollTo(0,0)");

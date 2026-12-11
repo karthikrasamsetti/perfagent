@@ -24,6 +24,7 @@ _WORKSPACE_ROUTES = {
     # AI settings show no keys; both routes need the admin role (api/ai_settings.py).
     ("GET", "/api/ai-settings"),
     ("POST", "/api/ai-settings/test"),
+    ("DELETE", "/api/ai-cache"),
     ("GET", "/api/run/available"),
     ("GET", "/api/projects"),
     # The sample project's status reads the organization's own plans; the shop probe reads nothing.

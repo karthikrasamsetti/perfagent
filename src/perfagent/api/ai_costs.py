@@ -27,6 +27,8 @@ from perfagent.providers.factory import JOBS, job_for_step
 router = APIRouter()
 _MONTH = re.compile(r"(\d{4})-(0[1-9]|1[0-2])")
 NO_PROJECT = "Not tied to a project"
+# Calls that produced an answer: fresh ones and replies reused from the AI reply cache.
+SERVED = ("ok", "cached")
 
 
 def _month(value: str | None) -> datetime:
@@ -79,13 +81,17 @@ def ai_costs(month: str | None = Query(default=None, max_length=7)) -> dict:
                 TraceRow.project_id,
                 TraceRow.plan_id,
                 TraceRow.run_id,
-            ).where(TraceRow.created_at >= start, TraceRow.created_at < end, TraceRow.status == "ok")
+                TraceRow.status,
+                TraceRow.saved_usd,
+            ).where(TraceRow.created_at >= start, TraceRow.created_at < end, TraceRow.status.in_(SERVED))
         ).all()
         history = []
         for first in months:
             total, calls = session.execute(
                 select(func.coalesce(func.sum(TraceRow.cost_usd), 0.0), func.count()).where(
-                    TraceRow.created_at >= first, TraceRow.created_at < next_month_start(first), TraceRow.status == "ok"
+                    TraceRow.created_at >= first,
+                    TraceRow.created_at < next_month_start(first),
+                    TraceRow.status.in_(SERVED),
                 )
             ).one()
             history.append({"month": f"{first:%Y-%m}", "cost_usd": _rounded(float(total)), "calls": calls})
@@ -118,10 +124,12 @@ def ai_costs(month: str | None = Query(default=None, max_length=7)) -> dict:
     by_project: dict[str, dict] = defaultdict(lambda: {"calls": 0, "cost_usd": 0.0})
     by_run: dict[str, dict] = defaultdict(lambda: {"calls": 0, "cost_usd": 0.0})
     unpriced = 0
-    for job, step, provider, model, tokens, cost, project_id, plan_id, run_id in rows:
+    cached = [row for row in rows if row.status == "cached"]
+    saved = sum(row.saved_usd or 0.0 for row in cached)
+    for job, step, provider, model, tokens, cost, project_id, plan_id, run_id, status, _saved in rows:
         job = job or job_for_step(step)  # traces from before jobs were recorded
         # No cost on a call means its model had no price (or it predates prices).
-        unknown = cost is None
+        unknown = cost is None and status != "cached"
         unpriced += unknown
         cost = cost or 0.0
         plan_id = plan_id or run_plans.get(run_id)
@@ -150,6 +158,8 @@ def ai_costs(month: str | None = Query(default=None, max_length=7)) -> dict:
         "calls": len(rows),
         "tokens": sum(bucket["tokens"] for bucket in by_model.values()),
         "unpriced_calls": unpriced,
+        "cached_calls": len(cached),
+        "saved_usd": _rounded(saved),
         "cap_usd": cap,
         "cap_key": LIMIT_KEY,
         "months": history,

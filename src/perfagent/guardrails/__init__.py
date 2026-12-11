@@ -22,7 +22,8 @@ from typing import TypeVar
 
 from pydantic import BaseModel
 
-from perfagent import ai_prices, tracing
+from perfagent import tracing
+from perfagent.guardrails import cache as reply_cache
 from perfagent.guardrails.output import scrub_output_model
 from perfagent.guardrails.redaction import redact, restore
 from perfagent.logging_config import get_logger
@@ -72,10 +73,33 @@ class GuardedProvider:
                 user_sha256=hashlib.sha256(usr_r.text.encode("utf-8")).hexdigest()[:16],
             )
 
+        # 2. a stored reply for the same redacted request, when this step may reuse one.
+        #    It costs nothing, so it is served even when the AI budget is used up.
+        _t0 = time.perf_counter()
+        step = tracing.current_step()
+        key = self._cache_key(step, response_model, system, usr_r.text)
+        hit = reply_cache.lookup(key, response_model) if key else None
+        if hit is not None:
+            result, row = hit
+            self.last_usage = Usage(model=row.model, provider=row.provider)
+            tracing.record(
+                step=step,
+                provider=row.provider,
+                model=row.model,
+                prompt_tokens=0,
+                completion_tokens=0,
+                cost_usd=0.0,
+                saved_usd=row.cost_usd,
+                latency_ms=int((time.perf_counter() - _t0) * 1000),
+                status="cached",
+                redactions=sum(self.last_redaction_counts.values()),
+            )
+            return self._finish(result, mapping, debug)
+
         # The monthly AI budget, when one is set, is checked before anything is sent.
         _check_budget()
 
-        # 2. call the wrapped provider: system prompt as-is, user prompt redacted
+        # 3. call the wrapped provider: system prompt as-is, user prompt redacted
         #    (timed + traced for the Traces view)
         _t0 = time.perf_counter()
         _status = "ok"
@@ -88,7 +112,7 @@ class GuardedProvider:
         except Exception as e:  # noqa: BLE001
             _latency = int((time.perf_counter() - _t0) * 1000)
             tracing.record(
-                step=tracing.current_step(),
+                step=step,
                 provider=getattr(self._inner, "provider", "") or getattr(self._inner, "name", ""),
                 model=getattr(self._inner, "model", ""),
                 prompt_tokens=0,
@@ -108,29 +132,54 @@ class GuardedProvider:
         else:
             self.last_usage = extract_usage(result, getattr(self._inner, "model", ""))
 
-        provider = self.last_usage.provider or getattr(self._inner, "provider", "")
-        model = self.last_usage.model or getattr(self._inner, "model", "")
+        if not self.last_usage.provider:
+            self.last_usage.provider = getattr(self._inner, "provider", "")
+        if not self.last_usage.model:
+            self.last_usage.model = getattr(self._inner, "model", "")
+        usage = self.last_usage
+        cost = usage.priced()
         tracing.record(
-            step=tracing.current_step(),
-            provider=provider,
-            model=model,
-            prompt_tokens=self.last_usage.prompt_tokens,
-            completion_tokens=self.last_usage.completion_tokens,
-            cost_usd=ai_prices.cost_usd(
-                self.last_usage.prompt_tokens, self.last_usage.completion_tokens, model, provider
-            ),
+            step=step,
+            provider=usage.provider,
+            model=usage.model,
+            prompt_tokens=usage.prompt_tokens + usage.cache_write_tokens + usage.cache_read_tokens,
+            completion_tokens=usage.completion_tokens,
+            cost_usd=cost,
             latency_ms=_latency,
             status=_status,
             redactions=sum(self.last_redaction_counts.values()),
         )
+        if key:
+            reply_cache.store(key, result, step=step, provider=usage.provider, model=usage.model, cost_usd=cost)
+        return self._finish(result, mapping, debug)
 
-        # 3. restore reversible identifiers (hosts, IPs) so text reads naturally.
+    def _cache_key(self, step: str, response_model, system: str, user: str) -> str | None:
+        try:
+            if not reply_cache.enabled_for(step):
+                return None
+            from perfagent.tenancy import current_org_id
+
+            identity = getattr(self._inner, "cache_identity", None)
+            models = (
+                identity()
+                if callable(identity)
+                else f"{getattr(self._inner, 'name', '')}:{getattr(self._inner, 'model', '')}"
+            )
+            return reply_cache.cache_key(
+                org_id=current_org_id(), models=models, response_model=response_model, system=system, user=user
+            )
+        except Exception as exc:  # noqa: BLE001 - no cache rather than no answer
+            _log.warning("ai_cache.key_failed", error=type(exc).__name__)
+            return None
+
+    def _finish(self, result: T, mapping: dict, debug: bool) -> T:
+        # 4. restore reversible identifiers (hosts, IPs) so text reads naturally.
         #    Done before the scrub, and the scrub removes secrets only, so a
         #    placeholder can only ever map back to what the user actually sent.
         if self._restore and mapping:
             result = _restore_model(result, mapping)
 
-        # 4. scrub the output for any leaked secret-looking content
+        # 5. scrub the output for any leaked secret-looking content
         result, scrubbed = scrub_output_model(result)
         if debug:
             _log.info("guardrail.debug.output_scrubbed", output_modified=scrubbed)

@@ -88,6 +88,7 @@ def record(
     error: str = "",
     provider: str = "",
     cost_usd: float | None = None,
+    saved_usd: float | None = None,
 ) -> None:
     """Record a trace of one LLM call. Best-effort — never breaks the request."""
     from perfagent.providers.factory import job_for_step
@@ -103,6 +104,7 @@ def record(
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
                 cost_usd=cost_usd,
+                saved_usd=saved_usd,
                 latency_ms=latency_ms,
                 status=status,
                 redactions=redactions,

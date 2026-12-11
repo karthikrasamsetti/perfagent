@@ -84,6 +84,15 @@ that need keys or servers.
 - **No new framework dependency:** thin adapters only.
 
 ### P1 — Batch 4: caching
+**Status (2026-12-11):** done in `feat/caching`. 4a: AI reply cache, saved on the spend page, Anthropic prompt caching. 4b: hashed frontend files cached for a year, pages `no-cache`.
+
+Measured before building the other two, and left out because they would not pay for themselves yet:
+
+| Item | Measurement (local SQLite, sample reports of 43 KB) | Decision |
+| --- | --- | --- |
+| Stored run summaries | 300 runs: run list 28 ms, reporting list 29 ms, release timeline 73 ms. 2,000 runs: 76, 78 and 225 ms. Report page 2 ms. | Not now. Revisit in batch 8 with real report sizes; the release timeline is the first candidate. A shared parsed-report cache would need a deep copy per read, costing about what parsing does. |
+| Parsed spec and HAR cache | OpenAPI of 219 KB (162 operations): 2 ms. HAR of 4 MB (2,000 requests): 29 ms. | Not needed. |
+
 - **AI reply cache** (as above):
   - a time-to-live and an on/off setting;
   - counted in the cost page as "saved".

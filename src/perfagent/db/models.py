@@ -363,10 +363,33 @@ class TraceRow(TenantMixin, Base):
     project_id: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
     plan_id: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
     run_id: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
+    # A reply served from the AI reply cache: what the original call cost.
+    saved_usd: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     latency_ms: Mapped[int] = mapped_column(default=0)
-    status: Mapped[str] = mapped_column(String(20), default="ok")  # ok | error
+    status: Mapped[str] = mapped_column(String(20), default="ok")  # ok | cached | error
     redactions: Mapped[int] = mapped_column(default=0)
     error: Mapped[str] = mapped_column(Text, default="")
+
+
+class AICacheRow(TenantMixin, Base):
+    """A stored AI reply, reused for the same redacted request until it expires.
+
+    ``key`` hashes the organization, models, reply schema and the redacted prompts, so a
+    reply is only ever served to the organization that paid for it. The reply is stored as
+    the model returned it, before identifiers are restored, so no restored value is kept.
+    """
+
+    __tablename__ = "ai_cache"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+    step: Mapped[str] = mapped_column(String(40), default="")
+    provider: Mapped[str] = mapped_column(String(30), default="")
+    model: Mapped[str] = mapped_column(String(80), default="")
+    reply_json: Mapped[str] = mapped_column(Text)
+    cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    hits: Mapped[int] = mapped_column(default=0)
 
 
 class IntegrationSettingsRow(TenantMixin, Base):

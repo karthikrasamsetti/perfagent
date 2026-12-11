@@ -120,6 +120,12 @@ def _e(tag, summary, description, access="read", uses_ai=False, returns="Success
 
 
 ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
+    ("DELETE", "/api/ai-cache"): _e(
+        "Organizations",
+        "Clear the AI reply cache",
+        "Forget this organization's stored AI replies, so the next explanation, report narrative or suggestion asks the model again. Admins only.",
+        "write",
+    ),
     ("GET", "/api/ai-settings"): _e(
         "Organizations",
         "AI settings",

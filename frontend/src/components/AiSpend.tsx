@@ -5,6 +5,7 @@ import { money } from './AiQuality'
 type Row = { calls: number, cost_usd: number }
 type Spend = {
   month: string, cost_usd: number, calls: number, tokens: number, unpriced_calls: number, cap_usd: number | null,
+  cached_calls?: number, saved_usd?: number,
   months: ({ month: string } & Row)[],
   by_job: ({ job: string, label: string } & Row)[],
   by_model: ({ provider: string, model: string, tokens: number, price_known: boolean } & Row)[],
@@ -59,6 +60,9 @@ export function AiSpend() {
         <span style={{ inlineSize: used * 100 + '%' }} />
       </div> : <p className="ai-quality-meta">No monthly budget is set. Owners can set one under Usage and limits.</p>}
       {used >= 1 && <p className="ai-spend-warning" role="status">The budget is used up: AI requests are refused until it is raised or the month ends.</p>}
+      {!!data.cached_calls && <p className="ai-quality-meta ai-spend-saved">
+        Reused stored replies {data.cached_calls === 1 ? 'once' : data.cached_calls.toLocaleString() + ' times'}, saving {money(data.saved_usd ?? 0)}.
+      </p>}
       {data.unpriced_calls > 0 && <p className="ai-quality-meta">
         {calls(data.unpriced_calls)} used a model with no price, so {data.unpriced_calls === 1 ? 'its' : 'their'} cost is unknown and not counted. Add the model to the price table.
       </p>}

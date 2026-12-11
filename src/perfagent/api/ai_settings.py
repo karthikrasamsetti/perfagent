@@ -117,7 +117,29 @@ def ai_settings(request: Request) -> dict:
             }
         )
     providers.sort(key=lambda item: (not item["used"], not item["ready"], item["provider"]))
-    return {"jobs": jobs, "models": sorted(models), "providers": providers, "problem": problem}
+    from perfagent.guardrails import cache as reply_cache
+
+    try:
+        stored = reply_cache.stats()
+    except Exception:  # noqa: BLE001
+        stored = {"entries": 0, "hits": 0}
+    cache = {
+        "enabled": settings.perfagent_ai_cache_enabled,
+        "ttl_seconds": settings.perfagent_ai_cache_ttl_seconds,
+        "steps": sorted(reply_cache.CACHEABLE_STEPS),
+        "prompt_caching": settings.perfagent_ai_prompt_caching,
+        **stored,
+    }
+    return {"jobs": jobs, "models": sorted(models), "providers": providers, "problem": problem, "cache": cache}
+
+
+@router.delete("/api/ai-cache", **doc("DELETE", "/api/ai-cache"))
+def clear_cache(request: Request) -> dict:
+    """Forget this organization's stored AI replies, so the next requests ask the model again."""
+    from perfagent.guardrails import cache as reply_cache
+
+    require_role(request, "admin")
+    return {"removed": reply_cache.clear()}
 
 
 class TestIn(BaseModel):
