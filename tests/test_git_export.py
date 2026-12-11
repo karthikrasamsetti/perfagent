@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -542,3 +543,50 @@ def test_jenkinsfile_supports_windows_and_linux_agents(tmp_path):
     assert jf.count("credentialsId: 'PERF_HEADER_AUTHORIZATION'") == 1
     ps1 = (tmp_path / "fw/scripts/run-tests.ps1").read_text()
     assert '$ErrorActionPreference = "Continue"' in ps1
+
+
+# ---- security review finding 4: links in the target repository ----
+
+
+def _seed_with_links(bare_repo, tmp_path, links):
+    """Push a commit whose tree holds the given {path: link target} symlinks."""
+    work = tmp_path / "seed"
+    subprocess.run(["git", "init", "-q", "-b", "main", str(work)], check=True)
+    # An earlier PerfAgent export, so the folder-ownership check lets the export in.
+    (work / "fw").mkdir()
+    (work / "fw" / "perfagent.json").write_text('{"generator": "PerfAgent"}')
+    for rel, dest in links.items():
+        path = work / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(dest, path)
+    run = lambda *a: subprocess.run(["git", "-C", str(work), *a], check=True, capture_output=True)  # noqa: E731
+    run("add", "-A")
+    run("-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "seed")
+    run("push", "-q", str(bare_repo), "main")
+
+
+@pytest.mark.skipif(platform.system() == "Windows", reason="needs symlinks")
+def test_export_never_writes_through_a_link_in_the_repository(bare_repo, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    victim = outside / "victim.txt"
+    victim.write_text("untouched")
+    _seed_with_links(bare_repo, tmp_path, {"fw/tests/one/loadtest.js": str(victim)})
+    with pytest.raises(ExportError, match="is a link in the repository"):
+        publish(_target(bare_repo), _builder("one", _model()), "export")
+    assert victim.read_text() == "untouched"
+
+
+@pytest.mark.skipif(platform.system() == "Windows", reason="needs symlinks")
+def test_export_never_follows_a_linked_folder(bare_repo, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    _seed_with_links(bare_repo, tmp_path, {"fw/tests": str(outside)})
+    with pytest.raises(ExportError, match="fw/tests is a link in the repository"):
+        publish(_target(bare_repo), _builder("one", _model()), "export")
+    assert list(outside.iterdir()) == []
+
+
+def test_ssh_url_user_part_cannot_look_like_an_option():
+    with pytest.raises(ExportError):
+        publish(GitTarget(repo_url="-oProxyCommand@host:/x"), lambda r: ["x"], "m")
