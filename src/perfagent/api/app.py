@@ -925,6 +925,39 @@ async def describe_sample(
     return result
 
 
+@app.post("/api/describe/try-request", **doc("POST", "/api/describe/try-request"))
+async def describe_try_request(body: dict) -> dict:
+    """Send one request once, after the tester confirms, and show the request and reply, masked."""
+    from starlette.concurrency import run_in_threadpool
+
+    from perfagent.try_request import TryRequestBody, try_request
+
+    require_local_execution()
+    try:
+        request = TryRequestBody.model_validate(body)
+    except ValidationError as error:
+        first = error.errors(include_input=False)[0]
+        raise HTTPException(422, str(first["msg"]).removeprefix("Value error, ")) from None
+    try:
+        result = await run_in_threadpool(try_request, request)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    except httpx.TimeoutException:
+        raise HTTPException(504, "The site did not answer within 10 seconds.") from None
+    except httpx.HTTPError as error:
+        raise HTTPException(
+            502, f"The request could not reach {urlsplit(request.target).netloc} ({type(error).__name__})."
+        ) from None
+    audit.record(
+        "api.sampled",
+        entity="request",
+        entity_id=request.method + " " + request.path[:200],
+        target=request.target,
+        summary=f"One {request.method} try returned HTTP {result['status']}",
+    )
+    return result
+
+
 @app.post("/api/projects/{project_id}/guided-post", **doc("POST", "/api/projects/{project_id}/guided-post"))
 async def guided_post(
     project_id: str,

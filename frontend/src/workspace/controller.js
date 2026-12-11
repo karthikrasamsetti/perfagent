@@ -489,6 +489,11 @@ function addEndpoint(method="GET",path="",body="", evidence=null){
     <input class="bodyInput" aria-label="JSON request body" placeholder='body JSON e.g. {"user":"demo"}' />
     <button class="iconbtn gbtn" type="button" aria-label="Edit request body" title="Edit request body" onclick="openBodyEditor(this)">⋯</button>
     <button class="iconbtn" type="button" aria-label="Remove endpoint" onclick="this.parentElement.remove()">×</button>
+    <div class="endpoint-try" style="grid-column:1 / -1">
+      <button class="btn ghost sm" type="button" data-try-endpoint>Try this request</button>
+      <ul class="endpoint-checks" aria-label="Checks from tried replies"></ul>
+      <input type="hidden" class="draftChecks" value="[]" />
+    </div>
     <details style="grid-column:1 / -1">
       <summary>Parameters, headers and expected response</summary>
       <label>Query parameters (JSON object)<textarea class="draftQuery" placeholder='{"page":"1"}'></textarea></label>
@@ -515,6 +520,55 @@ function addEndpoint(method="GET",path="",body="", evidence=null){
   document.getElementById('endpoints').appendChild(d);
 }
 
+
+/* Checks added to a request row from a tried reply (Try this request), kept as plan assertions. */
+function endpointChecks(row){
+  try{ const list=JSON.parse(row.querySelector('.draftChecks')?.value||'[]'); return Array.isArray(list)?list.filter(c=>c&&typeof c.kind==='string'):[]; }catch{ return []; }
+}
+const CHECK_OPS={eq:'is',ne:'is not',gt:'is more than',lt:'is less than'};
+function endpointCheckLabel(c){
+  if(c.kind==='status') return 'HTTP status is '+c.value;
+  if(c.kind==='json_path') return c.op==='exists'?c.path+' is in the reply':c.path+' '+(CHECK_OPS[c.op]||c.op)+' '+(c.value??'');
+  if(c.kind==='body_contains') return 'Reply contains “'+c.value+'”';
+  if(c.kind==='not_contains') return 'Reply never contains “'+c.value+'”';
+  return c.kind;
+}
+function renderEndpointChecks(row){
+  const list=row.querySelector('.endpoint-checks'); if(!list) return;
+  list.replaceChildren(...endpointChecks(row).map((check,index)=>{
+    const item=document.createElement('li'); item.textContent=endpointCheckLabel(check);
+    const remove=document.createElement('button'); remove.type='button'; remove.className='iconbtn'; remove.textContent='×';
+    remove.setAttribute('aria-label','Remove the check '+endpointCheckLabel(check));
+    remove.onclick=()=>{ setEndpointChecks(row,endpointChecks(row).filter((_,j)=>j!==index)); };
+    item.append(' ',remove); return item;
+  }));
+}
+function setEndpointChecks(row,checks){
+  row.querySelector('.draftChecks').value=JSON.stringify(checks);
+  renderEndpointChecks(row);
+}
+/** Add a check (plan assertion form) to a Manual request row; a status check fills its Expected HTTP status. */
+export function addEndpointCheck(row,check){
+  if(check.kind==='status'&&!row.querySelector('.draftStatus').value){ row.querySelector('.draftStatus').value=check.value; row.querySelector('.draftStatus').dispatchEvent(new Event('input',{bubbles:true})); return; }
+  const have=endpointChecks(row);
+  if(have.some(c=>JSON.stringify(c)===JSON.stringify(check))) return;
+  setEndpointChecks(row,[...have,check]);
+}
+/** What Try this request sends for a Manual request row. Throws with a plain reason. */
+export function endpointTryInput(row){
+  const method=row.querySelector('select').value, path=row.querySelector('[aria-label="Endpoint path"]').value.trim();
+  if(!path) throw Error('Enter the request path first, for example /products.');
+  const target=document.getElementById('target')?.value.trim()||'';
+  if(!target) throw Error('Enter the site address first.');
+  const parse=(selector,what)=>{ const raw=row.querySelector(selector).value.trim(); if(!raw) return undefined;
+    try{ return JSON.parse(raw); }catch{ throw Error(what+' is not valid JSON.'); } };
+  const firstRow=dataFileInfo?.sample_rows?.[0];
+  return {target,method,path,query:parse('.draftQuery','Query parameters'),headers:parse('.draftHeaders','Request headers'),
+    body:['POST','PUT','PATCH'].includes(method)?parse('.bodyInput','The request body'):undefined,
+    data_row:firstRow?Object.fromEntries(Object.entries(firstRow).map(([k,v])=>[k,String(v??'')])):null,
+    checks:[...(row.querySelector('.draftStatus').value?[{kind:'status',op:'eq',value:row.querySelector('.draftStatus').value}]:[]),
+      ...(row.querySelector('.draftJsonPath').value.trim()?[{kind:'json_path',op:'exists',path:row.querySelector('.draftJsonPath').value.trim()}]:[]),...endpointChecks(row)]};
+}
 
 /** Plain words for what an imported request sends beyond its path and JSON body. */
 function importedRequestNotes(e){
@@ -661,6 +715,7 @@ function readEndpoints(){
       ep[key]=fields;
     }
     if(jsonPath) (ep.assertions??=[]).push({kind:'json_path',op:'exists',path:jsonPath});
+    for(const check of endpointChecks(d)) (ep.assertions??=[]).push(check);
     const expected=d.querySelector(".draftStatus").value;
     if(expected){if(!/^[1-5][0-9]{2}$/.test(expected))throw Error("Enter an HTTP status between 100 and 599.");(ep.assertions??=[]).push({kind:"status",op:"eq",value:expected});}
     if(bodyRaw){ try{ep.example_body=JSON.parse(bodyRaw)}catch(e){throw new Error(`Body for ${method} ${path} isn't valid JSON: ${e.message}`,{cause:e})} }
@@ -818,7 +873,7 @@ export async function saveWorkspaceDraft(stage,button){
       fields:Object.fromEntries(describeDraftFields.map(id=>[id,document.getElementById(id).value])),
       endpoints:[...document.querySelectorAll('#endpoints .endpoint')].map(row=>({
         method:row.querySelector('select').value,path:row.querySelector('[aria-label="Endpoint path"]').value,
-        expected:row.querySelector('.draftStatus').value,query:row.querySelector('.draftQuery').value,headers:row.querySelector('.draftHeaders').value,evidence:row.importEvidence||undefined,body:row.querySelector('.bodyInput').value,check:row.querySelector('.draftJsonPath').value,
+        expected:row.querySelector('.draftStatus').value,query:row.querySelector('.draftQuery').value,headers:row.querySelector('.draftHeaders').value,evidence:row.importEvidence||undefined,body:row.querySelector('.bodyInput').value,check:row.querySelector('.draftJsonPath').value,checks:row.querySelector('.draftChecks').value,
       })),
       rampRequestRate:document.getElementById("draftRampRate").checked,
       sampledRate:document.getElementById('draftRequestRate').dataset.trafficRate,
@@ -869,6 +924,7 @@ export async function restoreWorkspaceDraft(stage,button){
         const row=document.querySelector('#endpoints .endpoint:last-child');
         row.querySelector('.draftStatus').value=endpoint.expected||'';row.querySelector('.draftQuery').value=endpoint.query||'';row.querySelector('.draftHeaders').value=endpoint.headers||'';
         document.querySelector('#endpoints .endpoint:last-child .draftJsonPath').value=endpoint.check||'';
+        if(typeof endpoint.checks==='string'){ try{ const list=JSON.parse(endpoint.checks); if(Array.isArray(list)) setEndpointChecks(row,list); }catch{} }
       }
       updateDescribeWorkload();
       libraryStatus.textContent='';

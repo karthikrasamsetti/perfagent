@@ -1,0 +1,48 @@
+/* Try one request: request sent, reply, and checks from it (Quick start panel and Manual dialog). */
+.try-exchange { display: grid; gap: 12px; min-width: 0; }
+.try-exchange-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.try-exchange-status > span { font-variant-numeric: tabular-nums; color: var(--pa-muted); }
+.try-exchange-note code { margin-inline: 2px; }
+.try-exchange-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.try-exchange-grid > section { display: grid; gap: 6px; align-content: start; min-width: 0; padding: 10px 12px;
+  border: 1px solid var(--pa-rule); border-radius: 10px; background: var(--pa-surface); box-shadow: var(--pa-elev-1); }
+.try-exchange h5 { margin: 0; font-size: 13px; font-weight: 650; color: var(--pa-ink); }
+.try-exchange h5 small { font-weight: 500; color: var(--pa-muted); }
+.try-exchange-url { margin: 0; overflow-wrap: anywhere; }
+.try-exchange-url code { font: 12px var(--pa-font-mono); }
+.try-exchange-headers { margin: 0; display: grid; gap: 2px; font: 12px/1.4 var(--pa-font-mono); }
+.try-exchange-headers div { display: flex; gap: 6px; min-width: 0; }
+.try-exchange-headers dt { flex: none; }
+.try-exchange-headers dt { color: var(--pa-muted); }
+.try-exchange-headers dt::after { content: ":"; }
+.try-exchange-headers dd { flex: 1 1 auto; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.try-exchange pre { margin: 0; padding: 8px 10px; max-height: 280px; overflow: auto; border: 1px solid var(--pa-rule); border-radius: 6px;
+  background: var(--pa-paper); color: var(--pa-ink); opacity: 1; font: 12px/1.45 var(--pa-font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.try-exchange .btnrow, .manual-try .btnrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.try-exchange .btnrow > .btn, .manual-try .btnrow > .btn { width: auto; }
+.manual-try > .btnrow { justify-content: flex-end; }
+/* Quick start: the exchange takes the panel's width; the request's checks follow below it. */
+.ds-checks:has(.try-exchange) { grid-template-columns: minmax(0, 1fr); }
+.try-exchange-checks { display: grid; gap: 8px; padding: 12px; border-radius: 10px; background: var(--pa-info-tint); }
+.try-check-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.try-check-chip { padding: 4px 10px; border: 1px solid var(--pa-rule); border-radius: 999px; background: var(--pa-surface); color: var(--pa-ink);
+  font: 12.5px var(--pa-font-mono, inherit); cursor: pointer; transition: background-color 150ms var(--pa-ease, ease), border-color 150ms var(--pa-ease, ease); }
+.try-check-chip:hover:not(:disabled) { border-color: var(--pa-info); }
+.try-check-chip[aria-pressed="true"] { border-color: var(--pa-pass); background: var(--pa-pass-tint); color: var(--pa-pass-text); cursor: default; }
+.try-check-chip small { margin-inline-start: 4px; padding: 0 5px; border-radius: 4px; background: var(--pa-info-tint); color: var(--pa-info-text); font-size: 10.5px; }
+.try-suggestions { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.try-suggestions li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+@media (max-width: 760px) { .try-exchange-grid { grid-template-columns: 1fr; } }
+
+/* Manual form: the Try this request button and the checks a row has gathered */
+.endpoint-try { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.endpoint-checks { display: contents; list-style: none; margin: 0; padding: 0; }
+.endpoint-checks li { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 10px; border: 1px solid var(--pa-pass);
+  border-radius: 999px; background: var(--pa-pass-tint); color: var(--pa-pass-text); font-size: 12.5px; }
+.endpoint-checks .iconbtn { width: 22px; height: 22px; min-height: 0; padding: 0; }
+.manual-try { width: min(calc(100% - 2rem), 60rem); max-height: calc(100vh - 3rem); overflow: auto; padding: 18px 20px; border: 1px solid var(--pa-rule);
+  border-radius: 14px; background: var(--pa-surface); color: var(--pa-ink); box-shadow: var(--pa-shadow-float, var(--pa-elev-3)); }
+.manual-try::backdrop { background: rgb(20 28 44 / .55); }
+.manual-try > * + * { margin-top: 12px; }
+.manual-try-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.manual-try-head h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }

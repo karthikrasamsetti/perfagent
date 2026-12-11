@@ -45,9 +45,9 @@ def hidden_values(data_rows: list[dict] | None = None, secrets: list[str] | None
     return sorted((value for value in values if len(value.strip()) >= 3), key=len, reverse=True)
 
 
-def mask_reply(reply: dict, hidden: list[str]) -> dict:
-    """The reply as it may be shown: at most 2 KB, with secrets and personal data replaced."""
-    body = str(reply.get("body") or "")[:REPLY_LIMIT]
+def mask_reply(reply: dict, hidden: list[str], limit: int = REPLY_LIMIT) -> dict:
+    """The reply as it may be shown: at most `limit` characters, with secrets and personal data replaced."""
+    body = str(reply.get("body") or "")[:limit]
     for value in hidden:
         body = body.replace(value, HIDDEN)
     content_type = str(reply.get("type") or "")[:120]
@@ -57,14 +57,14 @@ def mask_reply(reply: dict, hidden: list[str]) -> dict:
         parsed = None  # cut short at 2 KB, or not JSON after all
     counts: dict[str, int] = {}
     if parsed is not None:
-        body = json.dumps(redact_value(parsed, counts, {}), ensure_ascii=False, indent=2)[: REPLY_LIMIT * 2]
+        body = json.dumps(redact_value(parsed, counts, {}), ensure_ascii=False, indent=2)[: limit * 2]
     else:
         body = redact_text(body, counts, {})
     size = reply.get("size")
     return {
         "content_type": content_type,
         "body": body,
-        "truncated": isinstance(size, int) and size > REPLY_LIMIT,
+        "truncated": isinstance(size, int) and size > limit,
         "masked": sum(counts.values()) + sum(1 for value in hidden if value and value in str(reply.get("body") or "")),
     }
 

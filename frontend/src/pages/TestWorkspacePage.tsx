@@ -13,6 +13,7 @@ import { initializeDisabled } from '../components/initializeDisabled'
 import { TrafficImport } from '../components/TrafficImport'
 import { ExplorePanel } from '../components/describe/ExplorePanel'
 import { ManualBench, ManualChoice } from '../components/describe/ManualDescribe'
+import { ManualTry } from '../components/describe/ManualTry'
 import { CurlImport } from '../components/describe/CurlImport'
 import { TEST_INTENTS, TEST_INTENT_ORDER } from '../workspace/testIntents'
 import { ApprovalSummary } from "../components/review/ApprovalSummary"
@@ -368,6 +369,7 @@ return <>
 <aside className="manual-rail" aria-label="Your test so far">
 <h3 className="ds-rail-title">Your test so far</h3>
 <ManualBench />
+<ManualTry />
 <div className={"btnrow"}>
 <button className={"btn"} id={"planBtn"} onClick={handlers.h25}>
 {"Review test plan"}

@@ -399,3 +399,18 @@ Release 0.5.1 is merged to `master` and tagged `v0.5.1` locally (not pushed).
   - CSS is in `workbench.css` (`.verify-ai*`, `.verify-reply`, `.verify-diff`, `.verify-fix-applied`).
 - **Tests:** `tests/test_verify_ai_fix.py` (12, including a real k6 run against a local stub) and `verifyFix.test.ts`. Four smoke checks cover the failure → diagnose → apply → re-verify flow.
 - **Next:** step 3 of the proposal: script-level fixes for imported or edited scripts, and the same help for smoke-test failures. Step 4: add Verify failures to the AI evaluation set.
+
+**Describe: Try one request** (`feat/describe-try-request`):
+- **Backend:**
+  - `try_request.py` and `POST /api/describe/try-request` (local only; `fetch` rate-limit kind; audited as `api.sampled`). It takes `target`, `method` (no DELETE), `path`, `query`, `headers`, `body` and `data_row`.
+  - It sends once: no redirects, proxies or retries, 10 s timeout, 256 KB read. `${...}` tokens are filled through `request_data.resolve`; captured values that can't be filled are listed in `unresolved`.
+  - It returns `request` (headers, secret query values and data values hidden), `response` (via `verify_reply.mask_reply`, which now takes a `limit`; 8 KB here) and `fields` (`sample_request._fields`).
+  - `sample_request` (the one-request-with-data-file form) no longer requires a loopback target, only the project's own origin.
+- **Frontend:**
+  - `components/describe/tryModel.ts`: `sendTry`, `toAssertion`, `checkLabel`, `suggestionsFrom` (keeps status, json_path exists/eq/ne/gt/lt with numeric gt/lt, body_contains and not_contains; drops duplicates) and `suggestChecks` (sends the masked reply to `/api/suggest-checks`).
+  - `TryExchange.tsx` with `tryExchange.css`.
+  - Describe's `Check` type is wider, and `DescribeStart` uses `toAssertion`.
+  - `RequestPanel` uses `sendTry` and switches to the Checks tab after a try.
+  - Manual: `addEndpoint` rows have `[data-try-endpoint]`, `.endpoint-checks` and a hidden `.draftChecks` (JSON assertions, added in `readEndpoints`, saved and restored with Describe drafts).
+  - The controller exports `endpointTryInput` and `addEndpointCheck`. `ManualTry.tsx` is portalled to `document.body` and mounted after `ManualBench`.
+- **Tests:** `tests/test_describe_try_request.py` (stub site) and `tryModel.test.ts`. The smoke test covers the Quick start try → chip → AI suggestion flow and the Manual try → dialog → row checks flow. The AI quality and AI spend smoke checks now wait for their on-demand tabs.

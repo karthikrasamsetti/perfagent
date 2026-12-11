@@ -304,17 +304,25 @@ flowchart TB
 - **How to find it:** Quick start → requests table → warning row.
 - **Where it lives in the code:** `frontend/src/components/describe/RequestPanel.tsx`; `src/perfagent/generator/k6_data.py`.
 
-### 16. Try one request · Partly
-- **What it is:** Sends **one** real request to your site, after asking you first, and shows the real reply.
+### 16. Try one request · Works
+- **What it is:** Sends **one** real request to your site, after asking you first, and shows **what was sent and what came back**.
+  - The request is shown with its address, headers and body.
+  - The start of the reply (8 KB) is shown with its real values.
+  - Secret headers and fields, data-file values and personal data are hidden. Nothing is saved.
 - **Why we have it:** To see what the site really answers before building checks on it.
-- **How to find it:** Quick start → **Try one request**.
-- **Where it lives in the code:** `POST /api/projects/{id}/describe/sample`; `frontend/src/components/describe/SampleExchange.tsx`.
+- **How to find it:**
+  - **Quick start:** open a request, then **Try one request**. The panel switches to *Checks* and shows both sides.
+  - **Manual form:** **Try this request** on any request row opens the same view in a dialog.
+  - GET, POST, PUT, PATCH, HEAD and OPTIONS can be tried. DELETE is sent only in the test.
+- **Where it lives in the code:** `POST /api/describe/try-request` (`src/perfagent/try_request.py`); `frontend/src/components/describe/TryExchange.tsx`, `ManualTry.tsx`, `tryModel.ts`. The *One request with a data file* form keeps `POST /api/projects/{id}/describe/sample`.
 
 ### 17. Checks from the reply · Works
-- **What it is:** Click a field in a real reply to turn it into a check ("the reply has an `id`"), or let PerfAgent suggest checks.
+- **What it is:** Turn the reply into checks: the HTTP status, or a field that must be in the reply (one click each).
+  - **Suggest checks with AI** reads the masked reply and proposes more, each with a reason. For example: a field's value (`status is confirmed`), a number above zero, or error text that must never appear.
+  - You pick which to add. In the Manual form, the checks you pick appear on the request row and go into the plan.
 - **Why we have it:** A site can answer "200 OK" and still be wrong. Checks catch wrong answers.
-- **How to find it:** After **Try one request** → **Use as a response check**.
-- **Where it lives in the code:** `src/perfagent/check_suggest.py`, `POST /api/suggest-checks`; `frontend/src/components/describe/SampleExchange.tsx`.
+- **How to find it:** After **Try one request**, under **Add checks from this reply**.
+- **Where it lives in the code:** `src/perfagent/check_suggest.py`, `POST /api/suggest-checks`; `frontend/src/components/describe/tryModel.ts` (`suggestionsFrom` keeps only checks the test can run).
 
 ### 18. Test data (CSV) · Works
 - **What it is:** Attach a spreadsheet file (CSV) of values (usernames, product IDs), and each pretend user takes rows from it.
