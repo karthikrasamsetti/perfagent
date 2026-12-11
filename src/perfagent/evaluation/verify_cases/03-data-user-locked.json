@@ -1,0 +1,75 @@
+{
+  "id": "03-data-user-locked",
+  "description": "The data file's user is locked; the request itself is right",
+  "plan": {
+    "target_base_url": "https://shop.example.test",
+    "load_profile": {
+      "stages": [
+        {
+          "duration_seconds": 10,
+          "target_users": 1
+        }
+      ]
+    },
+    "thresholds": [
+      {
+        "metric": "error_rate",
+        "op": "<",
+        "value": 0.01
+      }
+    ],
+    "scenarios": [
+      {
+        "name": "Sign in",
+        "steps": [
+          {
+            "name": "Sign in",
+            "method": "POST",
+            "path": "/auth/login",
+            "body": {
+              "email": "${email}",
+              "password": "${password}"
+            },
+            "extract": [
+              {
+                "var": "token",
+                "path": "token"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "data_file": {
+      "filename": "users.csv",
+      "fields": [
+        "email",
+        "password"
+      ],
+      "row_count": 20
+    }
+  },
+  "journey": {
+    "name": "Sign in",
+    "completed": true,
+    "ok": false,
+    "requests": [
+      {
+        "name": "Sign in",
+        "method": "POST",
+        "status": 403,
+        "ok": false,
+        "reply": {
+          "content_type": "application/json",
+          "body": "{\"detail\":\"Account ‹hidden› is locked after too many failed attempts\"}"
+        }
+      }
+    ],
+    "checks": []
+  },
+  "expect": {
+    "kinds": [
+      "data"
+    ]
+  }
+}

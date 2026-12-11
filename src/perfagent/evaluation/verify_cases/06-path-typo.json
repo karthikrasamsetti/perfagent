@@ -1,0 +1,76 @@
+{
+  "id": "06-path-typo",
+  "description": "The plan calls /prodcts; the products list works on /products",
+  "plan": {
+    "target_base_url": "https://shop.example.test",
+    "load_profile": {
+      "stages": [
+        {
+          "duration_seconds": 10,
+          "target_users": 1
+        }
+      ]
+    },
+    "thresholds": [
+      {
+        "metric": "error_rate",
+        "op": "<",
+        "value": 0.01
+      }
+    ],
+    "scenarios": [
+      {
+        "name": "Browse",
+        "steps": [
+          {
+            "name": "Categories",
+            "method": "GET",
+            "path": "/categories"
+          },
+          {
+            "name": "Products",
+            "method": "GET",
+            "path": "/prodcts"
+          }
+        ]
+      }
+    ]
+  },
+  "journey": {
+    "name": "Browse",
+    "completed": true,
+    "ok": false,
+    "requests": [
+      {
+        "name": "Categories",
+        "method": "GET",
+        "status": 200,
+        "ok": true
+      },
+      {
+        "name": "Products",
+        "method": "GET",
+        "status": 404,
+        "ok": false,
+        "reply": {
+          "content_type": "application/json",
+          "body": "{\"detail\":\"Not Found\",\"path\":\"/prodcts\"}"
+        },
+        "fix": {
+          "title": "The address was not found",
+          "detail": "",
+          "where": "Review"
+        }
+      }
+    ],
+    "checks": []
+  },
+  "expect": {
+    "kinds": [
+      "test"
+    ],
+    "mentions": [
+      "/products"
+    ]
+  }
+}

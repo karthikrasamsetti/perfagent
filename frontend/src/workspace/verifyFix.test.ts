@@ -37,6 +37,23 @@ describe('Verify fix', () => {
     expect(html).not.toContain('data-verify-apply')
   })
 
+  it("shows an edited script's change as a diff, saved as a new version", () => {
+    const before = 'const body = { qty: 1 }\ncheck(res)'
+    const html = diagnosisHtml({ ...base, from_plan: false, proposal: null,
+      script_proposal: { content: "const body = { qty: 1, product_id: 'p-1' }\ncheck(res)", summary: 'Sends product_id.', edits: 1 } },
+    'smoke', before)
+    expect(html).toContain('data-verify-apply="smoke"')
+    expect(html).toContain('Save change and verify again')
+    expect(html).toContain('1 added, 1 removed')
+    expect(html).toContain('data-sign="add"')
+    expect(html).not.toContain('data-verify-review')
+    expect(html).not.toContain('What to do:')
+    const weaker = diagnosisHtml({ ...base, proposal: null, weakens: ['It removes a check.'],
+      script_proposal: { content: '', summary: '', edits: 1 } }, 0, before)
+    expect(weaker).toContain('Save anyway')
+    expect(weaker).toContain('It removes a check.')
+  })
+
   it('escapes what the AI and the site wrote', () => {
     const html = diagnosisHtml({ ...base, diagnosis: { ...base.diagnosis, cause: '<img src=x onerror=alert(1)>' } }, 0)
     expect(html).not.toContain('<img')

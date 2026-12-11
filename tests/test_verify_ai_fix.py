@@ -209,7 +209,8 @@ class FakeAI:
         self.calls.append(response_model.__name__)
         if response_model is AiVerifyDiagnosis:
             return AiVerifyDiagnosis(**self.diagnosis)
-        assert response_model is RefinedPlan
+        if response_model is not RefinedPlan:
+            return response_model()  # a script fix with no edits
         return RefinedPlan(load_model=self.change(plan()), explanation="Added product_id.")
 
 
@@ -298,9 +299,12 @@ def test_a_hand_edited_script_is_not_changed_from_the_plan(generated, monkeypatc
     edited = client.post(f"/api/scripts/{script_id}/edit", json={"content": "// edited\n" + "x" * 10})
     if edited.status_code != 200:
         pytest.skip(f"edit refused here: {edited.text}")
-    monkeypatch.setattr(assist_routes, "_optional_provider", lambda: FakeAI(TEST_FIX, _add_product_id))
+    ai = FakeAI(TEST_FIX, _add_product_id)
+    monkeypatch.setattr(assist_routes, "_optional_provider", lambda: ai)
     body = client.post(f"/api/scripts/{edited.json()['script_id']}/diagnose", json={"journey": failed_journey()}).json()
-    assert body["proposal"] is None and "edited by hand" in body["note"]
+    # No plan change for an edited script; the script edit is covered in test_verify_script_fix.py.
+    assert body["proposal"] is None and body["from_plan"] is False
+    assert "RefinedPlan" not in ai.calls
 
 
 def test_without_ai_or_a_script_it_says_so(generated, monkeypatch):

@@ -1,0 +1,60 @@
+{
+  "id": "05-server-error",
+  "description": "The order service crashes with a 500",
+  "plan": {
+    "target_base_url": "https://shop.example.test",
+    "load_profile": {
+      "stages": [
+        {
+          "duration_seconds": 10,
+          "target_users": 1
+        }
+      ]
+    },
+    "thresholds": [
+      {
+        "metric": "error_rate",
+        "op": "<",
+        "value": 0.01
+      }
+    ],
+    "scenarios": [
+      {
+        "name": "Checkout",
+        "steps": [
+          {
+            "name": "Place order",
+            "method": "POST",
+            "path": "/orders",
+            "body": {
+              "cart_id": "c-1"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "journey": {
+    "name": "Checkout",
+    "completed": true,
+    "ok": false,
+    "requests": [
+      {
+        "name": "Place order",
+        "method": "POST",
+        "status": 500,
+        "ok": false,
+        "reply": {
+          "content_type": "text/plain",
+          "body": "Internal Server Error\nTraceback: NullPointerException at OrderService.reserveStock(OrderService.java:212)"
+        }
+      }
+    ],
+    "checks": []
+  },
+  "expect": {
+    "kinds": [
+      "app"
+    ]
+  }
+}

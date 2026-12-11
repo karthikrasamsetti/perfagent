@@ -61,6 +61,7 @@ STEP_JOBS: dict[str, str] = {
     "eval_judge": "review",
     "framework_review": "review",
     "verify_diagnosis": "review",
+    "verify_script_fix": "review",
 }
 
 

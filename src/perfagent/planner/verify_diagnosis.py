@@ -31,7 +31,10 @@ SYSTEM_PROMPT = """You diagnose why one journey of a performance test failed its
 
 You get the journey's steps from the test plan and what happened to each request: its status,
 failed checks, a hint from fixed rules, and the start of the reply (secrets and personal data
-were replaced before you see it).
+were replaced before you see it). When the context has "run", the failure comes from a short
+smoke run instead: you get counts, status codes and failed pass rules, but no replies. A pass
+rule on response time or error rate failing with every request succeeding is not a "test"
+problem.
 
 Decide which kind of problem it is:
 - "test": the test sends or checks the wrong thing (missing or misnamed field, wrong path or
@@ -68,7 +71,7 @@ class AiVerifyDiagnosis(BaseModel):
     next_step: str = Field(default="", max_length=400)
 
 
-def _failed_rows(journey: dict) -> list[dict]:
+def failed_rows(journey: dict) -> list[dict]:
     rows = []
     checks = [check for check in journey.get("checks") or [] if isinstance(check, dict)]
     for index, row in enumerate(journey.get("requests") or []):
@@ -107,6 +110,69 @@ def _scenario(model: LoadModel, journey_name: str):
     return model.scenarios[0] if len(model.scenarios) == 1 else None
 
 
+def _top_error_status(codes: dict) -> int | None:
+    errors = [(count, code) for code, count in (codes or {}).items() if str(code)[:1] in {"0", "4", "5"} and count]
+    if not errors:
+        return None
+    code = max(errors)[1]
+    return int(code) if str(code).isdigit() and int(code) else None
+
+
+def journey_from_run(report: dict) -> dict:
+    """A smoke run's report as one journey, in the shape Verify returns, for ``diagnose``.
+
+    A run keeps counts, not replies: each request's row says how many failed and with which
+    status codes. ``run`` adds the failed pass rules, which a single Verify pass never has."""
+    snapshot = report.get("snapshot") or {}
+    endpoints = [e for e in snapshot.get("per_endpoint") or [] if isinstance(e, dict)]
+    checks = [
+        {"name": str(c.get("name") or ""), "ok": not (c.get("failed") or 0)}
+        for c in snapshot.get("checks") or []
+        if isinstance(c, dict)
+    ]
+    requests = []
+    for endpoint in endpoints:
+        total, failed = endpoint.get("requests") or 0, endpoint.get("failed") or 0
+        checks_failed = endpoint.get("checks_failed") or 0
+        codes = {str(k): v for k, v in (endpoint.get("status_codes") or {}).items()}
+        error = ""
+        if failed or checks_failed:
+            error = f"{failed} of {total} requests failed, {checks_failed} checks failed; status codes {codes}"
+        requests.append(
+            {
+                "name": str(endpoint.get("name") or "")[:200],
+                "ok": not failed and not checks_failed,
+                "status": _top_error_status(codes),
+                "error": error,
+            }
+        )
+    rules = [
+        _rule(check) for check in (report.get("verdict") or {}).get("checks") or [] if check.get("passed") is False
+    ]
+    scenarios = (report.get("load_model") or {}).get("scenarios") or []
+    return {
+        "name": scenarios[0].get("name", "") if len(scenarios) == 1 and isinstance(scenarios[0], dict) else "",
+        "completed": report.get("status", "finished") == "finished",
+        "ok": all(r["ok"] for r in requests) and all(c["ok"] for c in checks) and not rules,
+        "requests": requests,
+        "checks": checks,
+        "run": {
+            "kind": "smoke run",
+            "requests": snapshot.get("requests"),
+            "error_rate": snapshot.get("error_rate"),
+            "failed_rules": rules[:10],
+            "note": "A run records counts and status codes, not reply bodies.",
+        },
+    }
+
+
+def _rule(check: dict) -> str:
+    target, actual = check.get("target"), check.get("actual")
+    measured = f" (measured {actual:g})" if isinstance(actual, int | float) else ""
+    limit = f" {check.get('op', '')} {target:g}" if isinstance(target, int | float) else ""
+    return f"{check.get('metric', 'rule')}{limit}{measured}"[:200]
+
+
 def build_prompt(model: LoadModel, journey: dict) -> str:
     scenario = _scenario(model, str(journey.get("name") or ""))
     steps = scenario.model_dump(mode="json", exclude_none=True) if scenario else {}
@@ -118,13 +184,15 @@ def build_prompt(model: LoadModel, journey: dict) -> str:
         "shared_headers": sorted(model.headers),
         "signs_in_with_client_credentials": bool(model.auth),
     }
+    if isinstance(journey.get("run"), dict):
+        context["run"] = journey["run"]
     return (
         "Test context:\n"
         + json.dumps(context, ensure_ascii=False)
         + "\n\nJourney in the plan:\n"
         + json.dumps(steps, ensure_ascii=False)[:40_000]
         + "\n\nWhat failed:\n"
-        + json.dumps(_failed_rows(journey), ensure_ascii=False, indent=1)[:20_000]
+        + json.dumps(failed_rows(journey), ensure_ascii=False, indent=1)[:20_000]
     )
 
 
@@ -175,4 +243,13 @@ def weakening(before: LoadModel, after: LoadModel) -> list[str]:
     return reasons
 
 
-__all__ = ["KINDS", "SYSTEM_PROMPT", "AiVerifyDiagnosis", "build_prompt", "diagnose", "weakening"]
+__all__ = [
+    "KINDS",
+    "SYSTEM_PROMPT",
+    "AiVerifyDiagnosis",
+    "build_prompt",
+    "diagnose",
+    "failed_rows",
+    "journey_from_run",
+    "weakening",
+]

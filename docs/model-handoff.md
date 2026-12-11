@@ -398,7 +398,38 @@ Release 0.5.1 is merged to `master` and tagged `v0.5.1` locally (not pushed).
   - `showGenerated(j)` is pulled out of `doGenerate`.
   - CSS is in `workbench.css` (`.verify-ai*`, `.verify-reply`, `.verify-diff`, `.verify-fix-applied`).
 - **Tests:** `tests/test_verify_ai_fix.py` (12, including a real k6 run against a local stub) and `verifyFix.test.ts`. Four smoke checks cover the failure → diagnose → apply → re-verify flow.
-- **Next:** step 3 of the proposal: script-level fixes for imported or edited scripts, and the same help for smoke-test failures. Step 4: add Verify failures to the AI evaluation set.
+- **Next:** steps 3 and 4 are done (below).
+
+**Verify AI fix, steps 3 and 4** (`feat/verify-ai-fix-2`):
+- **Script fixes:** `planner/script_fix.py`.
+  - `AiScriptFix` holds up to 8 `{old_text, new_text}` edits. Step `verify_script_fix` maps to the review job.
+  - `apply_edits` refuses any edit whose text is not in the script exactly once.
+  - `script_weakening` flags fewer `http.*(` calls or `check(` calls, a changed `thresholds` block, an added `insecureSkipTLSVerify: true`, or a new 4xx/5xx `r.status ===`.
+  - Scripts over 60k characters get no proposal.
+- **Routes:** `api/assist_routes._diagnose(script_id, journey, source=)` is the shared core.
+  - A test-kind diagnosis on an edited or imported k6 script returns `script_proposal {content, summary, edits}`. Failures become `note`. Nothing is saved.
+  - New route `POST /api/scripts/{script_id}/diagnose-run` takes `{result_id}`. It is registered in rate limits (ai), project_access (editor) and docs.
+    - The run must belong to the script's plan; otherwise it returns 409, and also 409 when the run passed.
+    - `verify_diagnosis.journey_from_run(report)` turns `per_endpoint`, `checks` and the failed verdict rules into a journey with a `run` context. `build_prompt` passes that context to the model, and the system prompt explains it.
+  - `_failed_rows` is now the public `failed_rows`.
+- **Frontend:**
+  - `diagnosisHtml(result, index, scriptBefore)` renders `script_proposal` as a diff with **Save change and verify again**. `index` can be `'smoke'`.
+  - In the controller:
+    - `showSavedScript(j, content)` is shared with `ensureScriptId`. New functions `applyScriptFix` and `renderSmokeAi` (`#verifySmokeAi` in the smoke checklist row, keyed by run and script). `smokeDiagnosis` and `diagnosisFor(key)` are new.
+    - `verifyFixNotice.kind` is `'plan'` or `'script'`, and a script undo saves `before` again.
+    - `rememberSmoke` is exposed in actions, and `smokeDiagnosis` in properties. The outcome keeps `resultId` (= run id).
+  - `scriptDiff` lists removed lines before added ones. `rememberSmoke` renders its box before the checklist hides it, so the outcome is no longer shown twice.
+  - The verify AI CSS is scoped to `:is(.verify-inspector, .verify-smoke-ai)`.
+- **Evaluation:** `evaluation/verify_set.py` with 8 cases in `verify_cases/`; case 08 is a smoke `run_report`.
+  - Checks: kind, evidence (60% of the words appear in the journey), instruction (`expect.mentions`) and not_weakening.
+  - `rules_diagnoser` is the floor (91%: right kind, never names the fix).
+  - Wired into `run.py --set verify`, `compare.evaluate_with` and `/api/ai-quality` (`SETS["verify"]`).
+- **Tests:**
+  - `tests/test_verify_script_fix.py` (8) and `tests/test_verify_eval.py` (4).
+  - `test_verify_ai_fix` now expects no plan change for an edited script.
+  - `verifyFix.test.ts` adds a script-change case.
+  - Smoke: 4 new checks for smoke run → AI → script diff → save → re-verify.
+- **Not done:** no live AI run of the verify set yet. Smoke runs keep no reply bodies, so a smoke diagnosis works from counts only.
 
 **Describe: Try one request** (`feat/describe-try-request`):
 - **Backend:**

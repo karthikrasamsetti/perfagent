@@ -1,0 +1,97 @@
+{
+  "id": "01-missing-body-field",
+  "description": "Add to cart is refused because the body has no product_id",
+  "plan": {
+    "target_base_url": "https://shop.example.test",
+    "load_profile": {
+      "stages": [
+        {
+          "duration_seconds": 10,
+          "target_users": 1
+        }
+      ]
+    },
+    "thresholds": [
+      {
+        "metric": "error_rate",
+        "op": "<",
+        "value": 0.01
+      }
+    ],
+    "scenarios": [
+      {
+        "name": "Buy",
+        "steps": [
+          {
+            "name": "Products",
+            "method": "GET",
+            "path": "/products",
+            "extract": [
+              {
+                "var": "product_id",
+                "path": "items.0.id"
+              }
+            ]
+          },
+          {
+            "name": "Add to cart",
+            "method": "POST",
+            "path": "/carts/items",
+            "body": {
+              "qty": 1
+            },
+            "assertions": [
+              {
+                "kind": "status",
+                "op": "eq",
+                "value": "201"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "journey": {
+    "name": "Buy",
+    "completed": true,
+    "ok": false,
+    "requests": [
+      {
+        "name": "Products",
+        "method": "GET",
+        "status": 200,
+        "ok": true
+      },
+      {
+        "name": "Add to cart",
+        "method": "POST",
+        "status": 422,
+        "ok": false,
+        "reply": {
+          "content_type": "application/json",
+          "body": "{\"detail\":[{\"loc\":[\"body\",\"product_id\"],\"msg\":\"Field required\"}]}"
+        },
+        "fix": {
+          "title": "The site refused the request body",
+          "detail": "",
+          "where": "Review"
+        }
+      }
+    ],
+    "checks": [
+      {
+        "name": "Add to cart status 201",
+        "ok": false
+      }
+    ]
+  },
+  "expect": {
+    "kinds": [
+      "test"
+    ],
+    "mentions": [
+      "product_id"
+    ]
+  }
+}

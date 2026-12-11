@@ -447,21 +447,32 @@ class DiagnoseBody(BaseModel):
     journey: dict
 
 
-_NOT_FROM_PLAN = (
-    "This script was edited by hand or imported, so PerfAgent cannot change it from the plan. "
-    "Make the change in the script, or open Review and generate it again from the plan."
-)
+_TOO_LARGE = "This journey result is too large to diagnose."
 
 
-@router.post("/api/scripts/{script_id}/diagnose", **doc("POST", "/api/scripts/{script_id}/diagnose"))
-def diagnose_verify_failure(script_id: str, body: DiagnoseBody) -> dict:
-    """Why a Verify journey failed, and, when the test itself is wrong, the plan change that fixes
-    it. Saves nothing: the change is applied by approving it, like any plan edit."""
+def _script_change(script: str, diagnosis: dict, journey: dict, provider) -> tuple[dict | None, list[str], str]:
+    """For an edited or imported script: the AI's exact script edits, previewed, never saved."""
+    from perfagent.planner.script_fix import ScriptFixError, propose_script_fix, script_weakening
+    from perfagent.planner.verify_diagnosis import failed_rows
+
+    try:
+        change = propose_script_fix(script, diagnosis, failed_rows(journey), provider)
+    except ScriptFixError as exc:
+        return None, [], str(exc)
+    except Exception as exc:  # noqa: BLE001 - provider/network failures become a plain message
+        _log.warning("verify_script_fix.failed", error=safe_error(exc))
+        return None, [], "The AI could not write the script change right now. Make the change in the script."
+    return change, script_weakening(script, change["content"]), ""
+
+
+def _diagnose(script_id: str, journey: dict, *, source: str) -> dict:
+    """Why a journey failed and the change that fixes it: a plan change for generated scripts,
+    exact script edits for edited or imported ones. Saves nothing."""
     from perfagent.db.models import ScriptSnapshotRow
     from perfagent.planner.verify_diagnosis import diagnose, weakening
 
-    if len(json.dumps(body.journey, default=str)) > 200_000:
-        raise HTTPException(413, "This journey result is too large to diagnose.")
+    if len(json.dumps(journey, default=str)) > 200_000:
+        raise HTTPException(413, _TOO_LARGE)
     with get_session() as s:
         saved = s.get(ScriptSnapshotRow, script_id)
         script = s.get(ScriptRow, script_id)
@@ -469,7 +480,7 @@ def diagnose_verify_failure(script_id: str, body: DiagnoseBody) -> dict:
             raise HTTPException(404, "This script was not found. Verify the current version again.")
         model = LoadModel.model_validate_json(saved.load_model_json)
         metadata = json.loads(saved.metadata_json or "{}")
-        plan_id = script.plan_id
+        plan_id, content, tool = script.plan_id, script.content, script.tool
     from_plan = (
         bool(metadata.get("generated", True))
         and not metadata.get("script_edited")
@@ -479,15 +490,18 @@ def diagnose_verify_failure(script_id: str, body: DiagnoseBody) -> dict:
     if provider is None:
         raise HTTPException(503, "AI is not set up for this workspace. The fixed-rule hints above still apply.")
     try:
-        result = diagnose(model, body.journey, provider)
+        result = diagnose(model, journey, provider)
     except Exception as exc:  # noqa: BLE001 - provider/network failures become a plain message
         _log.warning("verify_diagnosis.failed", script_id=script_id, error=safe_error(exc))
         raise HTTPException(502, "The AI could not diagnose this failure right now. Try again in a moment.") from exc
 
-    proposal, weakens, note = None, [], ""
+    proposal, script_proposal, weakens, note = None, None, [], ""
     if result.kind == "test" and result.instruction:
         if not from_plan:
-            note = _NOT_FROM_PLAN
+            if tool != "k6":
+                note = "PerfAgent changes only k6 scripts. Make the change in the script."
+            else:
+                script_proposal, weakens, note = _script_change(content, result.model_dump(), journey, provider)
         else:
             try:
                 proposal = propose_change(plan_id, model, result.instruction, provider)
@@ -498,12 +512,13 @@ def diagnose_verify_failure(script_id: str, body: DiagnoseBody) -> dict:
                 if proposal["unchanged"]:
                     note, proposal = "The AI's change left the plan as it is. Make the change in Review.", None
     usage = usage_summary(provider)
+    changed = " with a plan change" if proposal else " with a script change" if script_proposal else ""
     audit.record(
         "script.verify_diagnosed",
         entity="script",
         entity_id=script_id,
         target=model.target_base_url,
-        summary=f"Verify failure diagnosed as {result.kind}" + (" with a plan change" if proposal else ""),
+        summary=f"{source} failure diagnosed as {result.kind}{changed}",
         tokens=usage.get("total_tokens", 0),
         cost_usd=usage.get("cost_usd", 0.0),
     )
@@ -513,8 +528,43 @@ def diagnose_verify_failure(script_id: str, body: DiagnoseBody) -> dict:
         "diagnosis": result.model_dump(),
         "from_plan": from_plan,
         "proposal": proposal,
+        "script_proposal": script_proposal,
         "weakens": weakens,
         "note": note,
         "guardrail": guardrail_summary(provider),
         "usage": usage,
     }
+
+
+@router.post("/api/scripts/{script_id}/diagnose", **doc("POST", "/api/scripts/{script_id}/diagnose"))
+def diagnose_verify_failure(script_id: str, body: DiagnoseBody) -> dict:
+    """Why a Verify journey failed, and the change that fixes it when the test itself is wrong:
+    a plan change for generated scripts, script edits for edited or imported ones. Saves nothing:
+    a plan change is applied by approving it, a script change by saving it as a new version."""
+    return _diagnose(script_id, body.journey, source="Verify")
+
+
+class DiagnoseRunBody(BaseModel):
+    result_id: str = Field(min_length=1, max_length=64)
+
+
+@router.post("/api/scripts/{script_id}/diagnose-run", **doc("POST", "/api/scripts/{script_id}/diagnose-run"))
+def diagnose_smoke_failure(script_id: str, body: DiagnoseRunBody) -> dict:
+    """Why a smoke run of this test did not pass, from its saved report (counts, status codes and
+    failed pass rules; runs keep no replies), with the same fixes as a Verify failure."""
+    from perfagent.api.app import get_saved_report
+    from perfagent.planner.verify_diagnosis import journey_from_run
+
+    report = get_saved_report(body.result_id)
+    with get_session() as s:
+        script = s.get(ScriptRow, script_id)
+        if script is None:
+            raise HTTPException(404, "This script was not found. Verify the current version again.")
+        plan_id = script.plan_id
+    if report.get("plan_id") != plan_id:
+        raise HTTPException(409, "This run is from a different test. Open its test and ask again.")
+    journey = journey_from_run(report)
+    if journey["ok"]:
+        raise HTTPException(409, "This run passed. There is nothing to diagnose.")
+    result = _diagnose(script_id, journey, source="Smoke run")
+    return {**result, "result_id": body.result_id}

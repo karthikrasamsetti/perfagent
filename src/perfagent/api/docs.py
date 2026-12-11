@@ -231,12 +231,24 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Send one `journey` as `/api/preflight` returned it. The AI says whether the test, its "
         "data, the environment or the site itself is at fault, quoting the evidence. When the test "
         "is wrong and the script was generated from the plan, `proposal` is the plan change (as "
-        "from refine) and `weakens` lists any way it makes the test less strict. Nothing is saved; "
-        "approve the proposed plan through generate to apply it.",
+        "from refine); for an edited or imported k6 script, `script_proposal` holds the edited "
+        "script `content`. `weakens` lists any way the change makes the test less strict. Nothing "
+        "is saved; approve the proposed plan through generate, or save the script through edit.",
         "read",
         True,
         "`diagnosis` (`kind`, `cause`, `evidence`, `confidence`, `fix_title`, `instruction`, `next_step`), "
-        "`from_plan`, `proposal`, `weakens`, `note`, `guardrail`, `usage`.",
+        "`from_plan`, `proposal`, `script_proposal` (`content`, `summary`, `edits`), `weakens`, `note`, "
+        "`guardrail`, `usage`.",
+    ),
+    ("POST", "/api/scripts/{script_id}/diagnose-run"): _e(
+        "Planning",
+        "Diagnose a failed smoke run",
+        "Send the `result_id` of a smoke run of this test. Its saved report (counts, status codes "
+        "and failed pass rules; runs keep no replies) is diagnosed like a Verify journey, with the "
+        "same `proposal`, `script_proposal` and `weakens`. Nothing is saved.",
+        "read",
+        True,
+        "The same fields as diagnose, plus `result_id`.",
     ),
     ("GET", "/api/plans/{plan_id}/rule-suggestions"): _e(
         "Planning",
