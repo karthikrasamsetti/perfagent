@@ -1167,7 +1167,9 @@ function showPlanEval(e){
 /* ---------- session token usage (top bar) ---------- */
 export async function refreshUsage(){
   try{
-    const j=await (await fetch('/api/usage/total')).json();
+    const r=await fetch('/api/usage/total');
+    if(!r.ok) return; // people limited to some projects cannot see organization-wide usage
+    const j=await r.json();
     const t=document.getElementById('sessionTokens'); const c=document.getElementById('sessionCost');
     if(t) t.textContent=(j.tokens||0).toLocaleString();
     if(c) c.textContent = j.cost_usd ? ('· ~$'+j.cost_usd.toFixed(4)) : '';

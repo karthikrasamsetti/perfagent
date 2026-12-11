@@ -30,8 +30,9 @@ class Settings(BaseSettings):
     llm_provider: str = Field(default="openai")
 
     # API keys (leave blank for whichever provider you are not using).
-    openai_api_key: str = Field(default="")
-    anthropic_api_key: str = Field(default="")
+    # SecretStr keeps the keys out of reprs, logs and tracebacks.
+    openai_api_key: SecretStr = Field(default=SecretStr(""))
+    anthropic_api_key: SecretStr = Field(default=SecretStr(""))
 
     # Model names — override in .env if you want different models.
     openai_model: str = Field(default="gpt-4o-2024-11-20")
@@ -69,6 +70,9 @@ class Settings(BaseSettings):
     # for example a LAN name. Any other Host header is refused in local mode, so a
     # web page cannot reach the workspace by re-pointing its own name at 127.0.0.1.
     perfagent_allowed_hosts: list[str] = Field(default_factory=list)
+    # Hosted mode: refuse invitations unless the gateway sends the person's verified
+    # email (X-PerfAgent-Email). With the header, an invitation only works for its address.
+    perfagent_invitations_require_email: bool = False
 
     # ---- k6 load engine -------------------------------------------------------
     # k6 is found or downloaded automatically (see runner/k6_binary.py). Set this to

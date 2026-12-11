@@ -23,6 +23,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
+from perfagent.api import access
 from perfagent.api.docs import doc
 from perfagent.db import get_session
 from perfagent.db.models import InvitationRow, MembershipRow, OrganizationRow, UserRow
@@ -269,7 +270,8 @@ def invite(body: InvitationIn, request: Request) -> dict:
             "role": body.role,
             "expires_at": row.expires_at.isoformat(),
             "token": token,
-            "accept_path": "/sign-in?invitation=" + token,
+            # After "#", so the token never reaches server or proxy logs.
+            "accept_path": "/sign-in#invitation=" + token,
         }
 
 
@@ -292,10 +294,16 @@ def revoke_invitation(invitation_id: str, request: Request) -> dict:
 def accept_invitation(body: AcceptIn, request: Request) -> dict:
     """Join the organization an invitation is for. Each token works once, before it expires."""
     subject = _hosted(request)
+    signed_in_email = getattr(request.state.principal, "email", None)
+    if signed_in_email is None and access.get_settings().perfagent_invitations_require_email:
+        raise HTTPException(403, "Invitations need a verified email address from the sign-in gateway.")
     with unscoped(), get_session() as session:
         row = session.scalar(select(InvitationRow).where(InvitationRow.token_hash == _token_hash(body.token)))
         if row is None or row.accepted_at is not None or _naive_utc(row.expires_at) <= _naive_utc():
             raise HTTPException(404, "This invitation is not valid. Ask your administrator for a new one.")
+        if signed_in_email is not None and signed_in_email.casefold() != row.email.casefold():
+            # A forwarded or leaked link only works for the person it was sent to.
+            raise HTTPException(403, "This invitation was sent to a different email address.")
         user = session.scalar(select(UserRow).where(UserRow.subject == subject))
         if user is None:
             user = UserRow(subject=subject, email=row.email)

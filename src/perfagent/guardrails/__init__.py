@@ -8,14 +8,15 @@ once protects every touchpoint (planning and reporting).
     provider = GuardedProvider(build_provider())
 
 GUARDRAIL DEBUG MODE (for verifying redaction before testing real endpoints):
-  Set the env var GUARDRAIL_DEBUG=1 to log the REDACTED prompts actually sent to the
-  LLM, plus redaction counts and output-scrub results. It logs only the *redacted*
-  text — never the raw original — so you can confirm no secret survives, without
-  writing real secrets to the log. Turn it OFF for normal use.
+  Set the env var GUARDRAIL_DEBUG=1 to log, for each AI call, how many values of each
+  kind were redacted, the prompt size and a short fingerprint of what was sent, plus
+  whether the output scrub changed anything. Prompt text is never logged. To inspect
+  what redaction does to some text, call perfagent.guardrails.redact() directly.
 """
 
 from __future__ import annotations
 
+import hashlib
 import time
 from typing import TypeVar
 
@@ -62,11 +63,13 @@ class GuardedProvider:
 
         debug = _debug_on()
         if debug:
-            # Log ONLY the redacted user text that will actually be sent to the LLM.
+            # Counts, size and a fingerprint only: even redacted prompts hold user data
+            # that does not belong in a log file.
             _log.info(
                 "guardrail.debug.sent_to_llm",
                 redaction_counts=self.last_redaction_counts,
-                user_redacted=usr_r.text,
+                user_chars=len(usr_r.text),
+                user_sha256=hashlib.sha256(usr_r.text.encode("utf-8")).hexdigest()[:16],
             )
 
         # 2. call the wrapped provider: system prompt as-is, user prompt redacted

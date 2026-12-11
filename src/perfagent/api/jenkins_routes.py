@@ -129,6 +129,7 @@ def jenkins_trigger(body: TriggerBody) -> dict:
 
 @router.post("/api/jenkins/status", **doc("POST", "/api/jenkins/status"))
 def jenkins_status(body: StatusBody) -> dict:
+    require_local_execution()  # reaches a server the caller names; local workspaces only
     client, _w = _client(body)
 
     def run():
@@ -186,6 +187,7 @@ def jenkins_status(body: StatusBody) -> dict:
 
 @router.post("/api/jenkins/stop", **doc("POST", "/api/jenkins/stop"))
 def jenkins_stop(body: StopBody) -> dict:
+    require_local_execution()  # reaches a server the caller names; local workspaces only
     client, _w = _client(body)
     if body.build_number <= 0:
         raise HTTPException(status_code=400, detail="no build to stop")
@@ -202,6 +204,7 @@ def jenkins_stop(body: StopBody) -> dict:
 
 @router.post("/api/jenkins/setup-job", **doc("POST", "/api/jenkins/setup-job"))
 def jenkins_setup_job(body: SetupBody) -> dict:
+    require_local_execution()  # reaches a server the caller names; local workspaces only
     client, warnings = _client(body)
     try:
         action = setup_job(

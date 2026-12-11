@@ -33,6 +33,20 @@ Batch 1b:
 - **XML imports:** JMeter plans and JMeter XML results are read with `defusedxml` (now a dependency), which refuses DOCTYPEs and entities in every encoding.
 - **Script upload and edit** accept up to 4 MB.
 
+Batch 1c (hosted mode):
+- **Execution routes** (preflight, explore, all Jenkins actions, script runs) are refused in hosted mode before any project lookup; running a script will need the editor role on its project once hosted runs exist.
+- **Organization-wide views** (activity, AI traces, usage, AI quality, members, organization usage and export) are refused to people limited to some projects by `PERFAGENT_PROJECT_GRANTS`.
+- **Invitations:** links carry the token after `#` (`/sign-in#invitation=…`), so it never reaches server or proxy logs; older `?invitation=` links still work. When the gateway sends `X-PerfAgent-Email`, an invitation only works for the address it was sent to; `PERFAGENT_INVITATIONS_REQUIRE_EMAIL=true` refuses invitations without it.
+- **Git in hosted mode** needs `GIT_ALLOWED_HOSTS` and a host with public addresses, and never follows redirects. Every git call allows only https and SSH, and large-file (LFS) downloads are skipped.
+- **Hosted load** (managed egress) only goes to a public address, so a verified site re-pointed at a private network receives nothing.
+- **Site verification** connects to the exact address it checked (with the site's name for TLS) and reads at most 4 KB.
+- **Security headers:** pages get a Content-Security-Policy (no plugins, no framing, scripts and data only from PerfAgent, forms only to PerfAgent), and https responses get Strict-Transport-Security.
+- **Health** (`/api/health`) no longer shows the database host, name or schema revision in hosted mode.
+- **List limits:** activity and traces accept at most 500, runs 500, trends 100, conversations 100.
+- **Guardrail debug** logs counts, size and a fingerprint of each prompt, never its text. AI keys are kept as protected secrets in settings.
+- After a second review: a request with two `X-PerfAgent-Email` headers is refused; the invitation token is removed from the address bar once read; HSTS is sent only in hosted mode; hosted git pins the checked address for every call (`http.curloptResolve`), refuses SSH, and refuses NAT64 and 6to4 addresses; site verification asks for uncompressed replies and gives up after 10 seconds overall; the top-bar usage total stays quiet for people without organization-wide access.
+- Names in `PERFAGENT_ALLOWED_HOSTS` and trusted origins must be names you control: anything listed there is trusted as the workspace itself.
+
 ### Fixed
 - **Test library with an outdated plan:** a plan that an older version saved in a shape the current checks refuse (for example request-rate stages that do not match the target rate) no longer makes the whole test list fail. The list shows it, and opening it says what is wrong (422) instead of a server error. Any saved item that fails the checks now gets that message.
 

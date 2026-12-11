@@ -125,7 +125,7 @@ def test_managed_lifecycle_streams_summary_and_cleans_up(monkeypatch, outcome):
     monkeypatch.setattr(k6_runner, "docker_worker", fake_docker)
     policy = k6_runner.ManagedWorkerOptions(
         image="sha256:" + "1" * 64,
-        pinned_address="127.0.0.1",
+        pinned_address="93.184.216.34",  # public: the broker refuses private addresses (never contacted here)
         approved_origins=("https://fixture.test",),
         max_vus=1,
         max_rps=1,

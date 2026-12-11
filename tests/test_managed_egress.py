@@ -72,7 +72,7 @@ def test_egress_pins_peer_checks_tls_and_never_follows_redirects(tmp_path, monke
         monkeypatch.setattr(managed_egress.ssl, "create_default_context", lambda: client_tls)
         try:
             origin = f"https://approved.test:{server.server_port}"
-            broker = ManagedEgress(origin, "127.0.0.1", max_rps=1, max_active=1, max_seconds=10)
+            broker = ManagedEgress(origin, "127.0.0.1", max_rps=1, max_active=1, max_seconds=10, allow_private=True)
             response = broker.request("GET", "/checkout", {}, b"")
             assert response.status == 302
             assert observed == [("/checkout", origin.removeprefix("https://"))]
@@ -88,12 +88,13 @@ def test_egress_pins_peer_checks_tls_and_never_follows_redirects(tmp_path, monke
                 max_rps=1,
                 max_active=1,
                 max_seconds=10,
+                allow_private=True,
             )
             with pytest.raises(ssl.SSLCertVerificationError):
                 other_name.request("GET", "/checkout", {}, b"")
             assert len(observed) == 1
 
-            bridged = ManagedEgress(origin, "127.0.0.1", max_rps=1, max_active=1, max_seconds=10)
+            bridged = ManagedEgress(origin, "127.0.0.1", max_rps=1, max_active=1, max_seconds=10, allow_private=True)
             with worker_bridge(bridged, max_clients=2) as socket_path:
                 assert socket_path.stat().st_mode & 0o777 == 0o600
                 with pytest.raises(BridgeError, match="origin-relative"):
@@ -124,6 +125,7 @@ export default function () {
                     max_rps=1,
                     max_active=1,
                     max_seconds=10,
+                    allow_private=True,
                 )
                 with worker_bridge(isolated, max_clients=2) as socket_path:
                     assert (
@@ -147,6 +149,7 @@ export default function () {
                     max_rps=1,
                     max_active=1,
                     max_seconds=20,
+                    allow_private=True,
                 )
                 with worker_bridge(docker_broker, max_clients=2) as socket_path:
                     with docker_worker(
@@ -161,7 +164,7 @@ export default function () {
                         assert '"metric":"http_reqs"' in stdout
                 assert len(observed) == prior_count + 1
 
-            slow = ManagedEgress(origin, "127.0.0.1", max_rps=1, max_active=1, max_seconds=10)
+            slow = ManagedEgress(origin, "127.0.0.1", max_rps=1, max_active=1, max_seconds=10, allow_private=True)
 
             def request_slow():
                 try:
@@ -193,7 +196,9 @@ export default function () {
     ],
 )
 def test_egress_rejects_alternate_destinations_before_connecting(path, headers):
-    broker = ManagedEgress("https://approved.test", "127.0.0.1", max_rps=1, max_active=1, max_seconds=1)
+    broker = ManagedEgress(
+        "https://approved.test", "127.0.0.1", max_rps=1, max_active=1, max_seconds=1, allow_private=True
+    )
     with pytest.raises(EgressDenied):
         broker.request("GET", path, headers, b"")
 
@@ -201,6 +206,15 @@ def test_egress_rejects_alternate_destinations_before_connecting(path, headers):
 def test_worker_message_cannot_set_the_destination():
     from perfagent.runner.worker_bridge import _dispatch
 
-    broker = ManagedEgress("https://approved.test", "127.0.0.1", max_rps=1, max_active=1, max_seconds=1)
+    broker = ManagedEgress(
+        "https://approved.test", "127.0.0.1", max_rps=1, max_active=1, max_seconds=1, allow_private=True
+    )
     with pytest.raises(ValueError, match="request fields"):
         _dispatch(broker, {"method": "GET", "path": "/", "headers": {}, "body": "", "origin": "https://other.test"})
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", "10.0.0.5", "192.168.1.2", "::1", "100.64.0.1"])
+def test_egress_refuses_a_private_or_loopback_destination(address):
+    # A verified name re-pointed at the hosting network must never receive load.
+    with pytest.raises(ValueError, match="public address"):
+        ManagedEgress("https://approved.test", address, max_rps=1, max_active=1, max_seconds=1)
