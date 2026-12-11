@@ -22,6 +22,8 @@ import sqlalchemy
 # Starlette's test client sends "Host: testserver"; the local app accepts only
 # loopback names and names listed here.
 os.environ.setdefault("PERFAGENT_ALLOWED_HOSTS", '["testserver"]')
+# Many tests call the same routes within a minute; rate limits get their own tests.
+os.environ.setdefault("PERFAGENT_RATE_LIMITS_ENABLED", "false")
 
 _PG_URL = os.environ.get("PERFAGENT_TEST_DATABASE_URL", "").strip()
 _schemas: list[str] = []

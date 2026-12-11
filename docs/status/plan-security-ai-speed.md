@@ -57,6 +57,8 @@ that need keys or servers.
 4. Deliverable: `docs/security/review-2026-12.md`, findings ranked by severity. Then fixes in separate commits. The `planner` agent reviews any change to sign-in or user data.
 
 ### P0 — Batch 2: rate limiting
+**Status (2026-12-11):** done in `feat/rate-limits` (`api/rate_limits.py`, `tests/test_rate_limits.py`). The shared store (Redis) for several servers is not built yet: counters are per process.
+
 - One small limiter in our app, keyed by user and organization. It runs in memory, with a shared store (Redis) as an option for several servers.
 - Limits on:
   - sign-in attempts;

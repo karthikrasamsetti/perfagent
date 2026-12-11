@@ -88,6 +88,12 @@ class Settings(BaseSettings):
     perfagent_max_concurrent_runs: int = Field(default=2, ge=1)
     perfagent_max_run_seconds: int = Field(default=3600, ge=1)
 
+    # Requests per minute for each person (or, in local mode, this workspace), by kind:
+    # ai, fetch, upload, run, invitation, publisher, write. Unset kinds keep their
+    # defaults (see perfagent.api.rate_limits.DEFAULT_LIMITS); 0 turns a kind off.
+    perfagent_rate_limits_enabled: bool = True
+    perfagent_rate_limits: dict[str, int] = Field(default_factory=dict)
+
     # Target-scoped Prometheus or Grafana Prometheus datasource proxy.
     perfagent_prometheus_url: str = Field(default="")
     perfagent_prometheus_token: SecretStr = Field(default=SecretStr(""))

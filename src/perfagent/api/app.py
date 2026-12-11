@@ -81,6 +81,7 @@ from perfagent.api.organizations import router as organizations_router
 from perfagent.api.project_access import enforce_project_access
 from perfagent.api.projects import begin_name_write, check_test_name, is_imported_result_plan, require_project
 from perfagent.api.projects import router as projects_router
+from perfagent.api.rate_limits import RateLimit
 from perfagent.api.release_policies import release_readiness
 from perfagent.api.release_policies import router as release_policy_router
 from perfagent.api.reporting_routes import router as reporting_router
@@ -201,6 +202,8 @@ def _saved_kind(model_name: str) -> str:
 
 
 app.add_middleware(OrganizationContext)
+# Inside WorkspaceAccess, so limits apply per signed-in person and organization.
+app.add_middleware(RateLimit)
 app.add_middleware(WorkspaceAccess)
 app.add_middleware(BrowserWriteProtection)
 app.include_router(export_router)
