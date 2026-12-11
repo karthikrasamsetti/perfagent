@@ -57,7 +57,9 @@ def test_route_reports_scores_history_and_cost(setup, tmp_path, monkeypatch):
     sets = {item["set"]: item for item in body["sets"]}
     assert set(sets) == {"plan", "describe", "report"}
     assert sets["plan"]["rules"]["score"] == 1 and sets["plan"]["latest_ai"]["score"] == 0.881
-    assert sets["plan"]["history"] == [{"at": sets["plan"]["latest_ai"]["at"], "planner": "ai", "score": 0.881}]
+    assert sets["plan"]["history"] == [
+        {"at": sets["plan"]["latest_ai"]["at"], "planner": "ai", "model": "", "score": 0.881}
+    ]
     cost = body["cost"]
     assert cost["calls"] == 2 and cost["tokens"] == 1500 and cost["cost_usd"] == 0.015
     assert [row["action"] for row in cost["by_step"]] == ["plan.drafted", "report.narrated"]

@@ -91,7 +91,7 @@ def ai_cost(days: int = 30) -> dict:
 
 @router.get("/api/ai-quality", **doc("GET", "/api/ai-quality"))
 def ai_quality() -> dict:
-    from perfagent.evaluation.history import load_history
+    from perfagent.evaluation.history import latest_by_model, load_history, score_drops
 
     history = load_history()
     rules = rules_scores()
@@ -105,10 +105,16 @@ def ai_quality() -> dict:
                 "title": title,
                 "rules": rules[key],
                 "latest_ai": ai_runs[-1] if ai_runs else None,
-                "history": [{"at": e["at"], "planner": e["planner"], "score": e["score"]} for e in runs[-30:]],
+                "history": [
+                    {"at": e["at"], "planner": e["planner"], "model": e.get("model", ""), "score": e["score"]}
+                    for e in runs[-30:]
+                ],
             }
         )
-    return {"sets": sets, "cost": ai_cost(), "saved_runs": len(history)}
+    titles = dict(SETS)
+    models = [{**row, "title": titles.get(row["set"], row["set"])} for row in latest_by_model(history)]
+    drops = [{**row, "title": titles.get(row["set"], row["set"])} for row in score_drops(history)]
+    return {"sets": sets, "cost": ai_cost(), "saved_runs": len(history), "models": models, "drops": drops}
 
 
 __all__ = ["ai_cost", "router", "rules_scores"]

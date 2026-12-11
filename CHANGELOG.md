@@ -5,6 +5,12 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 ## Unreleased (develop)
 
 ### Added
+- **AI evaluation across models, with cost and an AI judge:**
+  - **New plan checks:** each plan case now checks that its k6 script is written and parses with `k6 inspect` when k6 is installed. Think time must be realistic: 0.5 to 30 seconds.
+  - **Model comparison:** `python -m perfagent.evaluation.run --models all` runs a set on every configured model, or on the models you name. It prints score, cost per case, tokens and seconds per case for each.
+  - **AI judge:** `--judge` adds a judge's score for what fixed checks cannot measure: realistic journeys, clear names, load that fits the goal and meaningful checks. It uses a fixed guide and one judge model for every plan.
+  - **Saved runs:** `--save` keeps each run with its model. *Activity → AI quality* shows a *Models compared* table and warns when a score drops since the previous run.
+
 - **Faster repeat visits:** the workspace's built files, whose names change with their content, are now kept by the browser for a year (`Cache-Control: public, max-age=31536000, immutable`), and pages are checked on every visit (`no-cache`), so a new version shows up at once while unchanged files are not downloaded again.
 
 - **Stored AI replies and prompt caching:** an explanation of a script or a check, a report narrative or an answer about a finished run is stored for a day and reused for the same request, at no cost; *AI spend* shows how often and what it saved, and *Administration → AI models* shows the stored replies with *Clear stored replies*. Describe, suggestions, drafting and the conversation always ask the model again. A stored reply is kept per organization, with identifiers still hidden, and goes through the same restore and scrub as a fresh one; it is served even when the AI budget is used up. Long system prompts sent to Anthropic are marked for its prompt cache, and cache writes and reads are priced (1.25 and 0.1 times input). `PERFAGENT_AI_CACHE_ENABLED`, `PERFAGENT_AI_CACHE_TTL_SECONDS`, `PERFAGENT_AI_PROMPT_CACHING`, `DELETE /api/ai-cache`.

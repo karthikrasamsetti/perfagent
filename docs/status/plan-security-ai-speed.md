@@ -129,6 +129,16 @@ The injection check is pattern based. It lowers the risk but cannot remove it, w
 - **Model comparison:** run the same set on every configured model, with a table of score, cost and speed.
 - **Run history,** so a drop in score shows up.
 
+**Status (2026-12-11):** done in `feat/ai-eval-6`. The work is in:
+- `plan_set`: the `script_valid` check (k6 inspect only when k6 is installed; it is never downloaded for this) and realistic think time;
+- `evaluation/metering.py`: cost, tokens and time per run;
+- `evaluation/judge.py`: four criteria, 0 to 2 each;
+- `evaluation/compare.py`: `--models`, `--judge` and `--judge-model`;
+- `history.score_drops` and `latest_by_model`;
+- the *Models compared* table and the drop warning on *AI quality*.
+
+Live model comparisons need keys, which aren't in `.env` here.
+
 ### P2 — Batch 7: AI review after generation
 - Cheap fixed rules first:
   - repeated steps that should be shared;
