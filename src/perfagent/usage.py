@@ -70,9 +70,14 @@ def extract_usage(response, model: str = "") -> Usage:
     output_tokens. We handle all shapes and fall back to zeros.
     """
     raw = getattr(response, "_raw_response", response)
-    usage = getattr(raw, "usage", None)
+    usage = raw.get("usage") if isinstance(raw, dict) else getattr(raw, "usage", None)
     if usage is None:
         return Usage(model=model)
+    if isinstance(usage, dict):
+        # Bedrock Converse replies are plain dicts: inputTokens / outputTokens.
+        p = usage.get("inputTokens", usage.get("prompt_tokens", usage.get("input_tokens", 0)))
+        c = usage.get("outputTokens", usage.get("completion_tokens", usage.get("output_tokens", 0)))
+        return Usage(prompt_tokens=int(p or 0), completion_tokens=int(c or 0), model=model)
 
     # OpenAI style
     p = getattr(usage, "prompt_tokens", None)

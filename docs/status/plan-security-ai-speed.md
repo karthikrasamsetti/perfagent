@@ -70,6 +70,8 @@ that need keys or servers.
 - Settings with safe defaults, and an admin page that shows them.
 
 ### P1 — Batch 3: AI factory and clear costs
+**Status (2026-12-11):** 3a (adapters, model per job, fallback) done in `feat/ai-factory`. 3b (price table, cost pages, monthly cap) and 3c (settings page with connection tests) next.
+
 - **Adapters:**
   - an OpenAI-compatible adapter set by base URL. It covers OpenRouter, Azure OpenAI, Gemini, and in-house servers (Ollama, vLLM, LM Studio).
   - a native Anthropic adapter, also covering Claude on Bedrock and Vertex;

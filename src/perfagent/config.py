@@ -41,6 +41,33 @@ class Settings(BaseSettings):
     # Max tokens for the planning response.
     max_tokens: int = Field(default=4096)
 
+    # ---- AI factory: any provider, a model per job, a fallback per job -------------
+    # A model is written "provider:model", for example "openrouter:anthropic/claude-sonnet-4.5",
+    # "gemini:gemini-2.5-flash", "azure:my-deployment", "ollama:llama3.1:8b",
+    # "bedrock:amazon.nova-pro-v1:0". Providers: see perfagent.providers.factory.PROVIDERS.
+    # Default model for every job; empty = LLM_PROVIDER with OPENAI_MODEL or ANTHROPIC_MODEL.
+    perfagent_ai_model: str = ""
+    # Per job (planning, describe, reports, review) and its fallback, tried when the first
+    # model fails. "default" in PERFAGENT_AI_FALLBACKS applies to every job.
+    perfagent_ai_models: dict[str, str] = Field(default_factory=dict)
+    perfagent_ai_fallbacks: dict[str, str] = Field(default_factory=dict)
+
+    openrouter_api_key: SecretStr = Field(default=SecretStr(""))
+    gemini_api_key: SecretStr = Field(default=SecretStr(""))
+    azure_openai_api_key: SecretStr = Field(default=SecretStr(""))
+    azure_openai_endpoint: str = ""
+    azure_openai_api_version: str = "2024-10-21"
+    # In-house servers that speak the OpenAI API. Ollama's default address is below;
+    # vLLM, LM Studio and others use "compatible:" with their own address.
+    ollama_base_url: str = "http://localhost:11434/v1"
+    openai_compatible_base_url: str = ""
+    openai_compatible_api_key: SecretStr = Field(default=SecretStr(""))
+    # AWS Bedrock reads credentials the usual AWS way (environment, profile or role);
+    # it needs boto3 installed. Claude on Vertex needs google-auth.
+    aws_region: str = ""
+    vertex_project_id: str = ""
+    vertex_region: str = ""
+
     # Logging level for the structured logs (DEBUG | INFO | WARNING | ERROR).
     log_level: str = Field(default="INFO")
 
