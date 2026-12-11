@@ -244,6 +244,9 @@ async function main(){
     by_model:[{provider:'openai',model:'gpt-4o',calls:10,tokens:80000,cost_usd:4.5,price_known:true},{provider:'openrouter',model:'my/model',calls:2,tokens:10000,cost_usd:0,price_known:false}],
     by_project:[{project_id:'project-a',name:'Commerce',calls:9,cost_usd:4},{project_id:null,name:'Not tied to a project',calls:3,cost_usd:.5}],
     top_runs:[{run_id:'saved-a',test:'checkout',calls:2,cost_usd:.4}]};
+  else if(p==='/api/ai-settings')data={problem:'',models:['gemini:gemini-2.5-flash','openai:gpt-4o'],jobs:[{job:'planning',label:'Planning (drafting and refining tests)',model:'openai:gpt-4o',fallback:'gemini:gemini-2.5-flash'},{job:'reports',label:'Reports and questions about runs',model:'openai:gpt-4o',fallback:''}],
+    providers:[{provider:'openai',label:'OpenAI (OPENAI_API_KEY)',used:true,ready:true,missing:'',address:''},{provider:'gemini',label:'Google Gemini (GEMINI_API_KEY)',used:true,ready:false,missing:'GEMINI_API_KEY is not set; the gemini provider needs it (see .env).',address:'https://generativelanguage.googleapis.com/v1beta/openai/'},{provider:'ollama',label:'Ollama on your own server (OLLAMA_BASE_URL)',used:false,ready:true,missing:'',address:'http://localhost:11434/v1'}]};
+  else if(p==='/api/ai-settings/test')data={model:'openai:gpt-4o',ok:true,message:'Connected.',latency_ms:840,tokens:12,cost_usd:.0001};
   else if(p==='/api/ai-prices')data={as_of:'2026-12',editable:true,prices:[{model:'gpt-4o',input:2.5,output:10,source:'default'},{model:'my-model',input:1,output:2,source:'saved'}]};
   else if(p==='/api/workspace/session')data={managed:false};
   else if(p==='/api/organization/usage')data={period_start:'2026-12-01',deletion_after:null,usage:{runs:4,requests:550,ai_tokens:1200,ai_cost_usd:.02,projects:2,tests:4,members:0},limits:{max_runs_per_month:null,max_virtual_users:null,max_requests_per_second:null,max_run_seconds:null},limit_labels:{max_runs_per_month:'Runs per month',max_virtual_users:'Virtual users in one run',max_requests_per_second:'Requests per second in one run',max_run_seconds:'Length of one run (seconds)'},rate_limits:[{kind:'ai',label:'AI requests',per_minute:30},{kind:'run',label:'Runs and pipeline starts',per_minute:10}]};
@@ -1234,6 +1237,13 @@ async function main(){
  await check('Script import is separate',"document.getElementById('modeScript').style.display==='block'&&document.querySelector('#panel1 .modeswitch').style.display==='none'");
  await evaluate("startProjectImport('git')");await check('Git inherits project repository',"document.getElementById('impRepo').value==='https://github.com/org/shop.git'");
  await evaluate("showView('admin');document.getElementById('adminToken').value='wrong';loadAdminOverview()");await check('Admin denial visible',"document.getElementById('adminOverview').textContent.includes('Administrator access')");
+ if(spaMode){
+   await pause(300);
+   await check('AI models list each job with its fallback and the providers that are not ready', "(()=>{const card=document.querySelector('#view-admin .ai-settings');return !!card&&card.textContent.includes('gemini:gemini-2.5-flash')&&card.textContent.includes('In use, not ready')&&card.textContent.includes('GEMINI_API_KEY is not set')&&!card.textContent.includes('sk-')})()");
+   await evaluate("[...document.querySelectorAll('#view-admin .ai-settings-tests button')].at(-1).click()");await pause(300);
+   await check('Testing an AI model reports the connection', "document.querySelector('#view-admin .ai-settings-result.ok')?.textContent==='Connected in 0.8 s'");
+   await capture('admin-ai-models');
+ }
  await evaluate("document.getElementById('adminToken').value='fixture-admin';loadAdminOverview()");await check('Admin sees other projects',"document.getElementById('adminOverview').textContent.includes('Payments')");
  await evaluate("showView('projects');toggleSidebar()");await check('Collapsed toggle remains inside sidebar',"(()=>{const a=document.querySelector('.sb-toggle').getBoundingClientRect(),b=document.querySelector('.sidebar').getBoundingClientRect();return a.width>0&&a.left>=b.left&&a.right<=b.right})()");
  await send('Page.reload');await pause(500);await check('Sidebar state survives reload',"document.getElementById('sidebar').classList.contains('collapsed')");

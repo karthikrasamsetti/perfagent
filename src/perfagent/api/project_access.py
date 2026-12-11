@@ -21,6 +21,9 @@ _WORKSPACE_ROUTES = {
     # can only be changed in local workspaces.
     ("GET", "/api/ai-costs"),
     ("GET", "/api/ai-prices"),
+    # AI settings show no keys; both routes need the admin role (api/ai_settings.py).
+    ("GET", "/api/ai-settings"),
+    ("POST", "/api/ai-settings/test"),
     ("GET", "/api/run/available"),
     ("GET", "/api/projects"),
     # The sample project's status reads the organization's own plans; the shop probe reads nothing.

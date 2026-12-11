@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import { handlers } from '../workspace/controller'
+import { AiSettings } from '../components/AiSettings'
 
 export function AdminPage() {
 return <>
@@ -30,6 +31,7 @@ return <>
 
 </div>
 </div>
+<AiSettings />
 </div>
 </section>
 </>

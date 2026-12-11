@@ -69,6 +69,7 @@ _ROUTES: dict[str, tuple[str, ...]] = {
         "/api/chat/sessions/{id}/messages",
         "/api/chat/sessions/{id}/build",
         "/api/runs/{id}/ci-analysis",
+        "/api/ai-settings/test",
     ),
     "fetch": (
         "/api/explore",
