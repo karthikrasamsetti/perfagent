@@ -240,7 +240,20 @@ _WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 _SPA_DIR = _WEB_DIR / "spa"
 
 
+# Vite names built files after their content (index-mGVFglg7.js), so a name never changes
+# meaning: browsers may keep them for a year without asking again.
+_HASHED_ASSET = re.compile(r".+-[A-Za-z0-9_-]{8}\.(?:js|css|woff2?|png|jpg|svg)")
+
+
 class _FrontendAssets(StaticFiles):
+    def file_response(self, full_path, stat_result, scope, status_code: int = 200):
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        if _HASHED_ASSET.fullmatch(Path(full_path).name):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     async def check_config(self) -> None:
         if self.directory and not Path(self.directory).is_dir():
             return  # A source checkout without a frontend build still uses /legacy.
@@ -303,12 +316,14 @@ def health() -> dict:
 # ---------- UI ----------
 
 
-def _spa_html() -> str:
+def _spa_html() -> HTMLResponse:
     html = (_SPA_DIR / "index.html").read_text(encoding="utf-8")
     mode = access.get_settings().perfagent_access_mode
-    return html.replace(
+    html = html.replace(
         'name="perfagent-access-mode" content="local"', f'name="perfagent-access-mode" content="{mode}"', 1
     )
+    # The page names this build's hashed files, so browsers must check it on every visit.
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
