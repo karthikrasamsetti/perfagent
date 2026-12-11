@@ -32,7 +32,7 @@ from perfagent.importers.k6_script import (
     fidelity_summary,
 )
 from perfagent.logging_config import get_logger
-from perfagent.plan_summary import summarize_redactions, usage_summary
+from perfagent.plan_summary import guardrail_summary, summarize_redactions, usage_summary
 from perfagent.planner.diff import change_counts, diff_dicts
 from perfagent.planner.refine import RefineRejected, check_instruction, load_change, refine_plan
 from perfagent.planner.review import blocking, review_plan
@@ -184,7 +184,7 @@ def refine(plan_id: str, body: RefineBody) -> dict:
         "explanation": explanation or ("No changes were needed." if not changes else ""),
         "notes": notes,
         "provider": getattr(provider, "name", ""),
-        "guardrail": summarize_redactions(getattr(provider, "last_redaction_counts", {}) or {}),
+        "guardrail": guardrail_summary(provider),
         "usage": usage,
     }
 
@@ -252,7 +252,7 @@ def explain(body: ExplainScriptBody) -> dict:
         ai_summary=narrative.summary.strip() or None,
         ai_notes=narrative.risks[:4],
         provider=getattr(provider, "name", ""),
-        guardrail=summarize_redactions(getattr(provider, "last_redaction_counts", {}) or {}),
+        guardrail=guardrail_summary(provider),
         usage=usage_summary(provider),
     )
     return result
@@ -364,6 +364,6 @@ def explain_validation(body: ValidationExplainBody) -> dict:
     return {
         "items": items,
         "ai_used": used,
-        "guardrail": summarize_redactions(getattr(provider, "last_redaction_counts", {}) or {}),
+        "guardrail": guardrail_summary(provider),
         "usage": usage_summary(provider),
     }

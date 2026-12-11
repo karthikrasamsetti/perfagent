@@ -108,6 +108,15 @@ Measured before building the other two, and left out because they would not pay 
 - **"Local AI only" mode:** only in-house models are allowed, so no data leaves the customer's network.
 - **Guardrail report** per run: what was hidden and what was blocked.
 
+**Status (2026-12-11):** done in `feat/guardrails-5`. The work is in:
+- `guardrails/injection.py`: injection patterns, quoting and the host rule;
+- `GuardedProvider`: the data notice, the size caps and host removal after restore;
+- `providers/factory.local_only_problem`;
+- `traces.guard_json` (migration `0022_trace_guard`);
+- `guardrails/report.py` and `GET /api/runs/{run_id}/guardrails`, with the *Guardrails* section on the report.
+
+The injection check is pattern based. It lowers the risk but cannot remove it, which is why replies are still checked by schemas, the output scrub and the host rule.
+
 ### P2 — Batch 6: AI evaluation with parameters
 - **Fixed checks for each case:**
   - the script validates;

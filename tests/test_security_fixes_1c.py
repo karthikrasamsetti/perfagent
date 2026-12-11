@@ -239,7 +239,7 @@ def test_guardrail_debug_log_holds_no_prompt_text(monkeypatch):
     guardrails.GuardedProvider(Echo()).structured(response_model=Reply, system="s", user="checkout for Jane Doe")
     sent = dict(logged)["guardrail.debug.sent_to_llm"]
     assert "Jane" not in repr(sent)
-    assert set(sent) == {"redaction_counts", "user_chars", "user_sha256"}
+    assert set(sent) == {"redaction_counts", "injections", "user_chars", "user_sha256"}
 
 
 # ---- follow-ups from the second review ----

@@ -55,7 +55,7 @@ LOG_LEVEL=INFO
 GUARDRAIL_DEBUG=0               # set 1 temporarily to log the (redacted) prompt sent to the AI
 ```
 
-To use another AI provider, set `PERFAGENT_AI_MODEL` to `provider:model` instead of `LLM_PROVIDER`, with that provider's key, for example `PERFAGENT_AI_MODEL=openrouter:anthropic/claude-sonnet-4.5` and `OPENROUTER_API_KEY=...`, or `PERFAGENT_AI_MODEL=ollama:llama3.1:8b` for a model on your own Ollama server. Supported: OpenAI, Anthropic, OpenRouter, Gemini, Azure OpenAI, AWS Bedrock, Claude on Bedrock or Vertex, Ollama, and any server with the OpenAI API (vLLM, LM Studio). `PERFAGENT_AI_MODELS` picks a different model for planning, describe, reports or review, and `PERFAGENT_AI_FALLBACKS` a model to try when the first one fails. `.env.example` lists every setting.
+To use another AI provider, set `PERFAGENT_AI_MODEL` to `provider:model` instead of `LLM_PROVIDER`, with that provider's key, for example `PERFAGENT_AI_MODEL=openrouter:anthropic/claude-sonnet-4.5` and `OPENROUTER_API_KEY=...`, or `PERFAGENT_AI_MODEL=ollama:llama3.1:8b` for a model on your own Ollama server. Supported: OpenAI, Anthropic, OpenRouter, Gemini, Azure OpenAI, AWS Bedrock, Claude on Bedrock or Vertex, Ollama, and any server with the OpenAI API (vLLM, LM Studio). `PERFAGENT_AI_MODELS` picks a different model for planning, describe, reports or review, and `PERFAGENT_AI_FALLBACKS` a model to try when the first one fails. To keep all data inside your network, set `PERFAGENT_AI_LOCAL_ONLY=true`: only `ollama:` and `compatible:` models at private or loopback addresses are then used. `.env.example` lists every setting.
 
 > Keep provider keys and target credentials in local server-side configuration. Commit only placeholders in `.env.example`.
 

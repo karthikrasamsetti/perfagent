@@ -58,6 +58,14 @@ class Settings(BaseSettings):
     # Mark long system prompts for the provider's prompt cache (Anthropic). OpenAI caches
     # long prompts by itself.
     perfagent_ai_prompt_caching: bool = True
+    # Local AI only: refuse every model that is not an in-house server (ollama or
+    # compatible) at a private or loopback address, so no data leaves the network.
+    perfagent_ai_local_only: bool = False
+    # Size caps on each AI call: the prompt sent (system + user, in characters) and the
+    # reply received (as JSON). A call over a cap is refused and shown in the run's
+    # guardrail report.
+    perfagent_ai_max_input_chars: int = Field(default=400_000, ge=1_000)
+    perfagent_ai_max_output_chars: int = Field(default=200_000, ge=1_000)
 
     openrouter_api_key: SecretStr = Field(default=SecretStr(""))
     gemini_api_key: SecretStr = Field(default=SecretStr(""))

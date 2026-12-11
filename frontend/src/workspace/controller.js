@@ -398,8 +398,9 @@ function convRenderDraft(v){
   }
   el.innerHTML=h;
   const g=v.guardrail;
-  if(g && g.total>0){ guard.style.display='flex';
-    guard.innerHTML='<span><b>'+g.total+' sensitive value'+(g.total!==1?'s':'')+'</b> masked before the AI saw them ('+esc(g.detail)+')</span>'; }
+  if(g && (g.total>0 || g.warning)){ guard.style.display='flex';
+    guard.innerHTML=(g.total>0?'<span><b>'+g.total+' sensitive value'+(g.total!==1?'s':'')+'</b> masked before the AI saw them ('+esc(g.detail)+')</span>':'')+
+      (g.warning?'<span><b>Check your inputs:</b> '+esc(g.warning)+'.</span>':''); }
   else guard.style.display='none';
   btn.innerHTML = v.plan_current ? 'Open plan in review &rarr;' : (v.plan ? 'Rebuild plan &rarr;' : 'Build plan &rarr;');
 }
@@ -1151,7 +1152,10 @@ export function currentProjectEnvironment(){ return currentProject?.environment|
 
 function showGuardrail(g){
   const b=document.getElementById('guardrailBadge'); b.style.display='inline-flex';
-  if(g&&g.total>0){ b.className='rv-chip ok'; b.textContent=''+g.total+' sensitive value'+(g.total!==1?'s':'')+' hidden from the AI';
+  if(g&&g.warning){ b.className='rv-chip warn';
+    b.textContent=g.flagged?'Instructions found in your inputs were treated as data':'Unverified links removed from the plan';
+    b.title=g.warning.charAt(0).toUpperCase()+g.warning.slice(1)+'.'+(g.total>0?' '+g.total+' sensitive values were also hidden ('+g.detail+').':''); }
+  else if(g&&g.total>0){ b.className='rv-chip ok'; b.textContent=''+g.total+' sensitive value'+(g.total!==1?'s':'')+' hidden from the AI';
     b.title='Redacted before the AI saw them: '+g.detail; }
   else { b.className='rv-chip'; b.textContent='Nothing sensitive in the inputs'; b.title='The guardrail found nothing to redact.'; }
 }

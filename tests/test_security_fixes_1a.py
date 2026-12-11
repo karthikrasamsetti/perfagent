@@ -216,7 +216,8 @@ def no_tracing(monkeypatch):
 def test_a_host_the_model_invents_is_not_rewritten_to_the_users_host(no_tracing):
     provider = GuardedProvider(_Echo("See https://attacker.example/x and <HOST_1>"))
     result = provider.structured(response_model=_Reply, system="s", user="Target https://shop.example/a")
-    assert result.text == "See https://attacker.example/x and shop.example"
+    # Batch 5: a link to a host the user never sent is now removed, not just left alone.
+    assert result.text == "See [link to an unverified host removed] and shop.example"
 
 
 def test_url_password_never_comes_back_through_restore(no_tracing):
