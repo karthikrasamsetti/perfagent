@@ -195,6 +195,27 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Every load stage of this test's finished full runs (last 40) that was measured and judged against its whole-test p95 and error-rate rules: load, throughput, p95, error rate and whether it stayed within the rules. Also the highest load proven within the rules, the lowest load that broke them, and whether a lower load failed in another run. Nothing is extrapolated; no AI.",
         "read",
     ),
+    ("POST", "/api/plans/{plan_id}/improvements"): _e(
+        "Planning",
+        "Suggest improvements to a plan",
+        "Fixed rules, no AI: sign in once per user instead of every iteration, check the fields a "
+        "step saves, send fresh values in create requests, save an id a journey creates instead of "
+        "using a fixed one, and realistic pauses. Each suggestion has its `changes` and the "
+        "`proposed` plan with only that change; one that would block approval is not offered. "
+        "Send `load_model` to review unsaved edits. Nothing is saved.",
+        "read",
+        returns="`suggestions` (each `id`, `kind`, `title`, `why`, `changes`, `proposed`).",
+    ),
+    ("POST", "/api/plans/{plan_id}/improvements/ai"): _e(
+        "Planning",
+        "Ask AI for improvements to a plan",
+        "Up to five further improvements to how the test is built, each with a title, a reason and "
+        "an `instruction`. Preview an instruction with the refine endpoint before anything changes. "
+        "Nothing is saved.",
+        "read",
+        True,
+        "`suggestions` (each `id`, `title`, `why`, `instruction`), `guardrail`, `usage`.",
+    ),
     ("GET", "/api/plans/{plan_id}/rule-suggestions"): _e(
         "Planning",
         "Suggest pass rules from earlier runs",

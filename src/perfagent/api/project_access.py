@@ -105,6 +105,8 @@ _PROJECT_ROUTES = {
     ("POST", "/api/scripts/{script_id}/edit"): ("script_id", "editor"),
     ("POST", "/api/scripts/{script_id}/extract-plan"): ("script_id", "editor"),
     ("POST", "/api/plan/{plan_id}/refine"): ("plan_id", "editor"),
+    ("POST", "/api/plans/{plan_id}/improvements"): ("plan_id", "editor"),
+    ("POST", "/api/plans/{plan_id}/improvements/ai"): ("plan_id", "editor"),
     ("GET", "/api/runs/{result_id}/saved-report"): ("result_id", "viewer"),
     ("POST", "/api/runs/{result_id}/next-experiment"): ("result_id", "editor"),
     ("POST", "/api/runs/{result_id}/ask"): ("result_id", "viewer"),

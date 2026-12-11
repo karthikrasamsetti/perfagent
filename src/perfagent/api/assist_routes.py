@@ -189,6 +189,70 @@ def refine(plan_id: str, body: RefineBody) -> dict:
     }
 
 
+# ------------------------------------------------------------------------- improvements (batch 7)
+
+
+class ImprovementsBody(BaseModel):
+    load_model: LoadModel | None = None
+
+
+def _plan_for_review(plan_id: str, body: ImprovementsBody) -> LoadModel:
+    with get_session() as s:
+        row = s.get(PlanRow, plan_id)
+        if row is None:
+            raise HTTPException(404, "Plan not found.")
+        base = body.load_model or LoadModel.model_validate_json(row.load_model_json)
+        if _is_upload_placeholder(row, base):
+            raise HTTPException(
+                400, "This test is an uploaded script without a plan. Turn the script into a plan first."
+            )
+    return base
+
+
+@router.post("/api/plans/{plan_id}/improvements", **doc("POST", "/api/plans/{plan_id}/improvements"))
+def plan_improvements(plan_id: str, body: ImprovementsBody) -> dict:
+    """Improvements found by fixed rules, each with the plan it would produce. Saves nothing."""
+    from perfagent.planner.improve import rule_suggestions
+
+    base = _plan_for_review(plan_id, body)
+    return {"plan_id": plan_id, "suggestions": rule_suggestions(base)}
+
+
+@router.post("/api/plans/{plan_id}/improvements/ai", **doc("POST", "/api/plans/{plan_id}/improvements/ai"))
+def plan_improvements_ai(plan_id: str, body: ImprovementsBody) -> dict:
+    """Further improvements suggested by the AI, as instructions to preview. Saves nothing."""
+    from perfagent.planner.improve import ai_suggestions, rule_suggestions
+
+    base = _plan_for_review(plan_id, body)
+    provider = _optional_provider()
+    if provider is None:
+        raise HTTPException(503, NO_AI)
+    rules = rule_suggestions(base)
+    try:
+        suggestions = ai_suggestions(base, provider, rules)
+    except Exception as exc:  # noqa: BLE001 - provider/network failures become a plain message
+        _log.warning("improvements.failed", plan_id=plan_id, error=safe_error(exc))
+        raise HTTPException(502, "The AI could not review the plan right now. Try again in a moment.") from exc
+    finally:
+        tracing.set_step("")
+    usage = usage_summary(provider)
+    audit.record(
+        "plan.improvements_suggested",
+        entity="plan",
+        entity_id=plan_id,
+        target=base.target_base_url,
+        summary=f"AI suggested {len(suggestions)} improvement(s)",
+        tokens=usage.get("total_tokens", 0),
+        cost_usd=usage.get("cost_usd", 0.0),
+    )
+    return {
+        "plan_id": plan_id,
+        "suggestions": suggestions,
+        "guardrail": guardrail_summary(provider),
+        "usage": usage,
+    }
+
+
 # ------------------------------------------------------------------------------- scripts (D2)
 
 
