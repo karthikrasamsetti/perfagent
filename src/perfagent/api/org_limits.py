@@ -24,6 +24,7 @@ from perfagent.api.organizations import (
     require_role,
 )
 from perfagent.api.projects import sample_plan_ids
+from perfagent.api.rate_limits import describe_limits
 from perfagent.db import get_session
 from perfagent.db.models import (
     AuditRow,
@@ -161,6 +162,7 @@ def usage(request: Request) -> dict:
         },
         "limits": limits,
         "limit_labels": LIMITS,
+        "rate_limits": describe_limits(),
         "deletion_after": deletion,
     }
 

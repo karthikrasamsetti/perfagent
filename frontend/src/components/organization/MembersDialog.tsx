@@ -9,6 +9,7 @@ interface Usage {
   period_start: string; deletion_after: string | null
   usage: { runs: number; requests: number; ai_tokens: number; ai_cost_usd: number; projects: number; tests: number; members: number }
   limits: Record<string, number | null>; limit_labels: Record<string, string>
+  rate_limits?: { kind: string; label: string; per_minute: number }[]
 }
 const ROLES: Role[] = ['viewer', 'member', 'admin', 'owner']
 const ROLE_HELP: Record<Role, string> = {
@@ -140,6 +141,12 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
           <button type="submit" className="btn ghost">Save limits</button>
         </form> : <ul className="members-limit-list">{Object.entries(usage.limit_labels).map(([key, label]) =>
           <li key={key}><span>{label}</span><strong>{usage.limits[key] ?? 'No limit'}</strong></li>)}</ul>}
+        {!!usage.rate_limits?.length && <>
+          <h3>Request rate limits</h3>
+          <p className="members-rate-help">Most requests each person can make in one minute. Set on the server with PERFAGENT_RATE_LIMITS.</p>
+          <ul className="members-limit-list members-rate-limits">{usage.rate_limits.map(item =>
+            <li key={item.kind}><span>{item.label}</span><strong>{item.per_minute} a minute</strong></li>)}</ul>
+        </>}
       </section>}
       {hosted && <table className="pa-table">
         <thead><tr><th scope="col">Person</th><th scope="col">Role</th>{manager && <th scope="col"><span className="sr-only">Actions</span></th>}</tr></thead>
