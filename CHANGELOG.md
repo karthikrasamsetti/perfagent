@@ -5,6 +5,16 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 ## Unreleased (develop)
 
 ### Added
+- **A faster app with many saved runs:**
+  - Each saved run now keeps its status, mode, release label and environment as columns. With new indexes, the run lists, release timeline and rule suggestions no longer read every report.
+  - At 2,000 runs, rule suggestions drop from 472 ms to 13 ms, the release timeline from 218 ms to 17 ms, and the run list from 75 ms to 6 ms.
+  - Reports are decoded with orjson.
+  - Every API response carries a `Server-Timing` header (time taken and queries made), and requests slower than `PERFAGENT_SLOW_REQUEST_MS` are logged.
+  - Admins can see the totals for each route at `GET /api/timings`.
+  - The workspace's React code is a separately cached file, and the *AI quality* and *AI spend* tabs load when opened.
+  - `python -m perfagent.evaluation.run --workers N` drafts several evaluation cases at once.
+  - Measurements are in `docs/status/app-speed-2026-12.md`.
+
 - **Improve this test:** Review has a new *Improve this test* section with two buttons.
   - **Check for improvements** runs fixed rules, at no cost. It suggests:
     - signing in once per virtual user instead of on every iteration;

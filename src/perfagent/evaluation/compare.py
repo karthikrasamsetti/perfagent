@@ -35,13 +35,15 @@ def provider_for(model: str, settings: Settings):
     return GuardedProvider(make_adapter(model, settings))
 
 
-def evaluate_with(eval_set: str, provider, cases=None, *, judge=None) -> dict:
+def evaluate_with(eval_set: str, provider, cases=None, *, judge=None, workers: int = 1) -> dict:
     """Score one set with one provider; adds ``usage`` and, for plans, the judge's score."""
     meter = Meter(provider)
     if eval_set == "plan":
         from perfagent.evaluation.plan_set import load_cases, provider_planner, run_set
 
-        result = run_set(provider_planner(meter), cases if cases is not None else load_cases(), name="ai")
+        result = run_set(
+            provider_planner(meter), cases if cases is not None else load_cases(), name="ai", workers=workers
+        )
         data = result.to_dict()
         if judge is not None:
             data["judge"] = judge_set(judge, result)
@@ -90,7 +92,9 @@ def judge_set(judge_provider, result) -> dict:
     }
 
 
-def compare_models(eval_set: str, models: list[str], settings: Settings, cases=None, *, judge=None) -> list[dict]:
+def compare_models(
+    eval_set: str, models: list[str], settings: Settings, cases=None, *, judge=None, workers: int = 1
+) -> list[dict]:
     """One row per model: score, judge score, cost, tokens and time; failures are rows too."""
     rows = []
     for model in models:
@@ -99,7 +103,7 @@ def compare_models(eval_set: str, models: list[str], settings: Settings, cases=N
         except (AIConfigError, ValueError) as exc:
             rows.append({"model": model, "error": str(exc)})
             continue
-        data = evaluate_with(eval_set, provider, cases, judge=judge)
+        data = evaluate_with(eval_set, provider, cases, judge=judge, workers=workers)
         rows.append({"model": model, "result": data})
     return rows
 

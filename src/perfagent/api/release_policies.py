@@ -1,6 +1,5 @@
 """Manage release policy using saved runs inside the workspace access boundary."""
 
-import json
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Request
@@ -8,6 +7,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
+from perfagent import fastjson
 from perfagent.analyzer.release import (
     ReleaseBudgets,
     compatible,
@@ -40,7 +40,7 @@ def release_readiness(session, row: RunResultRow, report: dict, *, comparison_de
             "environment": scope,
         }
     baseline = session.get(RunResultRow, policy.baseline_id)
-    reference = json.loads(baseline.report_json or "{}") if baseline and baseline.plan_id == row.plan_id else {}
+    reference = fastjson.loads(baseline.report_json or "{}") if baseline and baseline.plan_id == row.plan_id else {}
     comparable = bool(
         reference
         and baseline.created_at < row.created_at
@@ -134,7 +134,7 @@ def approve_release_policy(run_id: str, body: PolicyInput, request: Request) -> 
         row = session.get(RunResultRow, run_id)
         if row is None or not row.report_json or session.get(PlanRow, row.plan_id) is None:
             raise HTTPException(404, "Saved test run not found.")
-        report = json.loads(row.report_json)
+        report = fastjson.loads(row.report_json)
         if (
             not full_measurement(report)
             or row.verdict != "pass"
@@ -201,7 +201,7 @@ def list_release_policies(plan_id: str) -> dict:
         policies = []
         for policy in session.query(ReleasePolicyRow).filter_by(plan_id=plan_id).order_by(ReleasePolicyRow.environment):
             baseline = session.get(RunResultRow, policy.baseline_id)
-            report = json.loads(baseline.report_json or "{}") if baseline else {}
+            report = fastjson.loads(baseline.report_json or "{}") if baseline else {}
             policies.append(
                 {
                     "environment": policy.environment,

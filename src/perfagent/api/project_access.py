@@ -25,6 +25,7 @@ _WORKSPACE_ROUTES = {
     ("GET", "/api/ai-settings"),
     ("POST", "/api/ai-settings/test"),
     ("DELETE", "/api/ai-cache"),
+    ("GET", "/api/timings"),
     ("GET", "/api/run/available"),
     ("GET", "/api/projects"),
     # The sample project's status reads the organization's own plans; the shop probe reads nothing.

@@ -442,10 +442,19 @@ def run_case(case: EvalCase, planner: Planner) -> CaseResult:
 
 
 def run_set(
-    planner: Planner = rules_planner, cases: Iterable[EvalCase] | None = None, name: str = "rules"
+    planner: Planner = rules_planner, cases: Iterable[EvalCase] | None = None, name: str = "rules", workers: int = 1
 ) -> SetResult:
+    """Score every case. With ``workers`` > 1 the cases are drafted side by side (each is an
+    independent AI call); results keep the case order."""
     selected = list(cases) if cases is not None else load_cases()
-    return SetResult(planner=name, cases=[run_case(case, planner) for case in selected])
+    if workers <= 1 or len(selected) <= 1:
+        return SetResult(planner=name, cases=[run_case(case, planner) for case in selected])
+    import contextvars
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=min(workers, len(selected)), thread_name_prefix="eval") as pool:
+        futures = [pool.submit(contextvars.copy_context().run, run_case, case, planner) for case in selected]
+        return SetResult(planner=name, cases=[future.result() for future in futures])
 
 
 def format_table(result: SetResult) -> str:
