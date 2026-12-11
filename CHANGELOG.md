@@ -4,6 +4,10 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ## Unreleased (develop)
 
+Nothing yet.
+
+## 0.5.1 (11 December 2026)
+
 ### Added
 - **A faster app with many saved runs:**
   - Each saved run now keeps its status, mode, release label and environment as columns. With new indexes, the run lists, release timeline and rule suggestions no longer read every report.
