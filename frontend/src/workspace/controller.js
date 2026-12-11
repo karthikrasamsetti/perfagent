@@ -16,6 +16,7 @@ import { hasRunCharts, renderRunCharts } from './runCharts'
 import { journeyRouteOptions, normalizedJourneyWeights } from './journeyWeights'
 import { analyzePlan, sortFindings } from './reviewModel'
 import { checklistState, isHosted, launchNote } from './readinessChecklist'
+import { diagnosisHtml, diffCounts, diffHtml, replyHtml, scriptDiff } from './verifyFix'
 import { TEST_INTENTS, intentQuestion, intentTemplateText, isReplaceableRequirementText, isTestIntent } from './testIntents'
 import { workspaceTabTitle, cleanValidationLog, countLabel, dateRangeProblem, durationLabel, localDay, runOptionLabel, scriptLoadSummary, testOptionLabels } from './wording'
 
@@ -2111,28 +2112,33 @@ async function doGenerate(){
     const hdrs=readHeaders(); planModel.headers=hdrs; if(Object.keys(hdrs).length) payload.headers=hdrs;
     const r=await fetch(`/api/plan/${currentPlanId}/generate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const j=await r.json(); if(!r.ok) throw new Error(j.detail||'generate failed');
-    setReviewSources(j.review_sources);
-    savedGuidedReview=planModel.guided_post_bindings!=null?JSON.stringify(reviewCheckpoint()):null;
-    currentScriptId=j.script_id; _scriptEdited=false;
-    markReviewSaved();
-    refreshServerStamp(currentPlanId);
-    publishWorkspaceUpdate({kind:'plan',projectId:currentProject?.project_id,planId:currentPlanId});
-    if(!j.reused) document.getElementById('preflightResult').style.display='none';
-    document.getElementById('scriptOut').textContent=j.content;
-    document.getElementById('dlBtn').disabled=false;
-    document.getElementById('runBtn').disabled=(j.tool!=='k6');
-    document.getElementById('preflightBtn').disabled=false;
-    document.getElementById('validateBtn').disabled=false; document.getElementById('checkAllBtn').disabled=false;
-    setGitExport(j.tool==='k6', '');
-    document.getElementById('scriptMeta').textContent=`${j.filename} (${j.tool}) · ${j.reused?'Latest version reused — no changes':'Latest script version'}`;
-    const pill=document.getElementById('scriptPill'); pill.style.display='inline-flex'; pill.textContent=j.tool;
-    if(j.tool!=='k6'){ const h=document.getElementById('runHint'); h.style.display='flex'; h.textContent='Live run is implemented for k6; download and run this '+j.tool+' script yourself.'; }
+    showGenerated(j);
     status.textContent='';
     goStep(3);
     if(moveFocus&&document.activeElement===document.body) document.querySelector('.step.active')?.focus({preventScroll:true});
     loadPlans();
   }catch(e){ status.className='statusline err'; status.textContent=e.message; }
   finally{ setWorkflowBusy(button,false); }
+}
+
+/* The page after a plan is approved and its script generated (from Review or a Verify fix). */
+function showGenerated(j){
+  setReviewSources(j.review_sources);
+  savedGuidedReview=planModel.guided_post_bindings!=null?JSON.stringify(reviewCheckpoint()):null;
+  currentScriptId=j.script_id; _scriptEdited=false;
+  markReviewSaved();
+  refreshServerStamp(currentPlanId);
+  publishWorkspaceUpdate({kind:'plan',projectId:currentProject?.project_id,planId:currentPlanId});
+  if(!j.reused) document.getElementById('preflightResult').style.display='none';
+  document.getElementById('scriptOut').textContent=j.content;
+  document.getElementById('dlBtn').disabled=false;
+  document.getElementById('runBtn').disabled=(j.tool!=='k6');
+  document.getElementById('preflightBtn').disabled=false;
+  document.getElementById('validateBtn').disabled=false; document.getElementById('checkAllBtn').disabled=false;
+  setGitExport(j.tool==='k6', '');
+  document.getElementById('scriptMeta').textContent=`${j.filename} (${j.tool}) · ${j.reused?'Latest version reused — no changes':'Latest script version'}`;
+  const pill=document.getElementById('scriptPill'); pill.style.display='inline-flex'; pill.textContent=j.tool;
+  if(j.tool!=='k6'){ const h=document.getElementById('runHint'); h.style.display='flex'; h.textContent='Live run is implemented for k6; download and run this '+j.tool+' script yourself.'; }
 }
 
 /* Attach a data file that is already stored (e.g. one imported from Git). */
@@ -4780,6 +4786,102 @@ export async function updateVerifyExecution(){
   }
 }
 
+/* ---------- Verify: why a journey failed, and its fix ---------- */
+let lastVerify=null;      // {scriptId, journeys, diagnoses: {index: result}}
+let verifyFixNotice=null; // {scriptId, title, before, after, previous, previousScriptId}
+function verifyFixNoticeHtml(scriptId){
+  const notice=verifyFixNotice;
+  if(!notice||notice.scriptId!==scriptId) return '';
+  const lines=scriptDiff(notice.before,notice.after);
+  const counts=diffCounts(lines);
+  return '<div class="verify-fix-applied" role="status"><b>Fix applied: '+esc(notice.title)+'</b>'+
+    '<span>The plan was updated and the script generated again ('+counts.added+' '+(counts.added===1?'line':'lines')+' added, '+
+    counts.removed+' removed). The result below is the new check.</span>'+
+    '<details><summary>View script change</summary>'+diffHtml(lines)+'</details>'+
+    '<div class="verify-ai-actions"><button type="button" class="btn ghost" data-verify-undo>Undo fix</button></div></div>';
+}
+async function diagnoseJourney(index){
+  const box=document.querySelector('[data-journey-ai="'+index+'"]');
+  if(!box||!lastVerify) return;
+  const button=box.querySelector('[data-verify-diagnose]'), out=box.querySelector('.verify-ai-out');
+  if(button.getAttribute('aria-busy')==='true') return;
+  button.setAttribute('aria-busy','true'); button.disabled=true;
+  out.innerHTML='<p class="hint">Reading the failed requests and replies…</p>';
+  try{
+    const result=await requestJson('/api/scripts/'+encodeURIComponent(lastVerify.scriptId)+'/diagnose',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({journey:lastVerify.journeys[index]})});
+    lastVerify.diagnoses[index]=result;
+    out.innerHTML=diagnosisHtml(result,index);
+    button.remove();
+  }catch(e){
+    out.innerHTML='<p class="verify-ai-note">'+esc(e instanceof Error?e.message:String(e))+'</p>';
+    button.disabled=false;
+  }finally{ button.removeAttribute('aria-busy'); }
+}
+async function approveFromVerify(model){
+  const payload={tool:'k6',load_model:model,approved_from:'verify_fix'};
+  if(currentDataFileId) payload.data_file_id=currentDataFileId;
+  if(currentDataFileId||model.data_file) payload.data_row_mode=dataRowMode;
+  if(model.headers&&Object.keys(model.headers).length) payload.headers=model.headers;
+  const j=await requestJson('/api/plan/'+encodeURIComponent(currentPlanId)+'/generate',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  planModel=model; renderPlanForm();
+  showGenerated(j);
+  loadPlans();
+  return j;
+}
+async function applyVerifyFix(index){
+  const result=lastVerify?.diagnoses[index];
+  const out=document.querySelector('[data-journey-ai="'+index+'"] .verify-ai-out');
+  if(!result?.proposal||!out) return;
+  const say=text=>{ const p=document.createElement('p'); p.className='verify-ai-note'; p.textContent=text; out.querySelector('.verify-ai-note')?.remove(); out.append(p); };
+  if(result.script_id!==currentScriptId||_scriptEdited){ say('The script changed since this check. Verify the current version and ask again.'); return; }
+  if(result.plan_id!==currentPlanId){ say('A different test is open now. Open this test and verify it again.'); return; }
+  if(reviewHasUnsavedEdits()){ say('Review has changes that are not approved yet. Approve or undo them in Review first, so they are not lost.'); return; }
+  if(result.weakens.length&&!confirm('This change makes the test less strict:\n\n  '+result.weakens.join('\n  ')+'\n\nApply it anyway?')) return;
+  const buttons=[...out.querySelectorAll('button')]; buttons.forEach(b=>{b.disabled=true;});
+  say('Applying the change and generating the script again…');
+  const before=document.getElementById('scriptOut').textContent||'';
+  const previous=JSON.parse(JSON.stringify(planModel));
+  const previousScriptId=currentScriptId;
+  try{
+    const j=await approveFromVerify(result.proposal.proposed);
+    verifyFixNotice={scriptId:j.script_id,title:result.diagnosis.fix_title||'Plan change',before,after:j.content,previous,previousScriptId};
+    await doPreflight();
+  }catch(e){
+    say('The fix was not applied: '+(e instanceof Error?e.message:String(e)));
+    buttons.forEach(b=>{b.disabled=false;});
+  }
+}
+async function undoVerifyFix(){
+  const notice=verifyFixNotice;
+  if(!notice||notice.scriptId!==currentScriptId) return;
+  if(reviewHasUnsavedEdits()&&!confirm('Review has changes that are not approved yet. Undo the fix anyway?')) return;
+  const el=document.getElementById('preflightResult');
+  try{
+    verifyFixNotice=null;
+    await approveFromVerify(notice.previous);
+    el.className='note info'; el.textContent='Fix undone. The earlier plan is approved again. Verifying…';
+    await doPreflight();
+  }catch(e){ verifyFixNotice=notice; showError('Could not undo the fix: '+(e instanceof Error?e.message:String(e))); }
+}
+function openVerifyFixInReview(index){
+  const result=lastVerify?.diagnoses[index];
+  if(!result) return;
+  goStep(2);
+  const text=result.diagnosis.instruction||result.diagnosis.fix_title||'';
+  if(text) window.dispatchEvent(new CustomEvent('perfagent:review-ask',{detail:text}));
+  document.querySelector('.review-ask')?.scrollIntoView({block:'center'});
+}
+document.addEventListener('click',event=>{
+  const target=event.target instanceof Element?event.target.closest('[data-verify-diagnose],[data-verify-apply],[data-verify-review],[data-verify-undo]'):null;
+  if(!target||!target.closest('#preflightResult')) return;
+  if(target.hasAttribute('data-verify-diagnose')) void diagnoseJourney(Number(target.getAttribute('data-verify-diagnose')));
+  else if(target.hasAttribute('data-verify-apply')) void applyVerifyFix(Number(target.getAttribute('data-verify-apply')));
+  else if(target.hasAttribute('data-verify-review')) openVerifyFixInReview(Number(target.getAttribute('data-verify-review')));
+  else void undoVerifyFix();
+});
+
 /* ---------- pre-flight check ---------- */
 async function doPreflight(){
   const button=document.getElementById('preflightBtn');
@@ -4809,7 +4911,8 @@ async function doPreflight(){
     if(j.mode==='script'){
       const verifiedAt=j.verified_at?new Date(j.verified_at*1000).toLocaleString():'';
       el.className=j.all_ok?'note ok':'note warn';
-      el.innerHTML='<div class="verify-inspector"><strong>'+esc(j.message)+'</strong>'+(verifiedAt?'<p>'+esc(verifiedAt)+'</p>':'')+j.journeys.map(journey=>{
+      lastVerify={scriptId,journeys:j.journeys,diagnoses:{}};
+      el.innerHTML='<div class="verify-inspector">'+verifyFixNoticeHtml(scriptId)+'<strong>'+esc(j.message)+'</strong>'+(verifiedAt?'<p>'+esc(verifiedAt)+'</p>':'')+j.journeys.map((journey,journeyIndex)=>{
         const fixNote=fix=>fix?'<div class="verify-fix"><b>Fix it: '+esc(fix.title)+'</b><span>'+esc(fix.detail)+'</span>'+
           (fix.where?'<span class="verify-fix-where">Where: '+esc(fix.where)+'</span>':'')+'</div>':'';
         // Each check sits under the step it belongs to (check names start with the step name).
@@ -4823,7 +4926,7 @@ async function doPreflight(){
           const took=request.duration_ms!=null?Math.round(request.duration_ms)+' ms':'';
           return '<li class="verify-request '+(request.ok?'ok':'fail')+'"><span class="verify-request-n">'+(index+1)+'</span>'+
             '<span class="verify-request-main"><b>'+esc(request.name||what)+'</b><code>'+esc(what)+'</code></span>'+
-            '<span class="verify-request-status">'+esc(status)+(took?' · '+esc(took):'')+'</span>'+checkList(own)+fixNote(request.fix)+'</li>';
+            '<span class="verify-request-status">'+esc(status)+(took?' · '+esc(took):'')+'</span>'+checkList(own)+fixNote(request.fix)+replyHtml(request.reply)+'</li>';
         });
         const checks=journey.checks.filter((check,ci)=>!used.has(ci));
         return '<details'+(journey.ok?'':' open')+'><summary>'+esc(journeyDisplayName(journey.name))+' · '+
@@ -4831,7 +4934,9 @@ async function doPreflight(){
           (journey.completed?'':'<p>Journey did not complete.</p>')+fixNote(journey.fix)+
           '<ol class="verify-requests">'+requests.join('')+'</ol>'+
           checkList(checks)+
-          '<p class="hint">Reply bodies are not kept. Values from the data file and sign-in stay masked.</p></details>';
+          (journey.ok?'':'<div class="verify-ai" data-journey-ai="'+journeyIndex+'"><button type="button" class="btn ghost" data-verify-diagnose="'+journeyIndex+'">Ask AI why it failed</button>'+
+            '<div class="verify-ai-out" aria-live="polite"></div></div>')+
+          '<p class="hint">Failed replies are shown from their start, with data-file values, secrets and personal data hidden. They are not saved.</p></details>';
       }).join('')+'</div>';
       return;
     }
@@ -6189,7 +6294,7 @@ h116(event){const result=(function(event){this.parentElement.style.display='none
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
 h117(event){const result=(function(event){closeMobNav()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;}};
-export const actions={goStep,renderReleaseReport,setMode,convApi,convRemember,convRecall,initConversation,convLoadHistory,convPick,convOpen,convNew,convDelete,convShowError,convSetBusy,convBubble,convScroll,convRender,convRenderDraft,convSend,convBuild,convOpenPlan,addEndpoint,openBodyEditor,closeBodyEditor,saveBodyEditor,dynamizeBody,toggleGenMenu,closeGenMenus,insertGen,readEndpoints,loadTools,doPlan,showGuardrail,showPlanEval,refreshUsage,showUsage,openSuggestChecks,closeSuggestChecks,runSuggestChecks,checkLabel,applySuggestedChecks,loadSlaProfiles,applySla,saveSla,renderSummary,resetReviewState,renderPlanForm,loadOfProfile,renderLoad,updateLoad,renderConnCount,renderDataCard,uploadData,removeDataFile,fetchPreview,previewRequests,thresholdRow,setRuleMetric,setRuleValue,addScenario,delScenario,addStep,delStep,addThreshold,delThreshold,renderRawFromModel,toggleRaw,esc,doGenerate,attachStoredDataFile,download,setFields,applyIntegrations,showSaved,forgetIntegrations,jkVal,fillIfEmpty,syncJenkinsDefaults,jkAuth,jkCheck,toggleJenkinsSetup,jkSetPill,jenkinsSetup,jenkinsRun,jenkinsPoll,jenkinsDone,renderJenkinsResults,jenkinsStop,setGitExport,loadExportSettings,exportBody,exportReady,secretsNote,exportGit,exportZip,gitSource,gitPost,gitBrowse,renderGitScan,gitImportStart,gitImport,importWholeFramework,gitViewScript,gitUseScript,toggleEditScript,regenScript,currentScriptText,ensureScriptId,runScript,pollRun,stopRun,loadReport,_lineChart,drawTsChart,loadTrend,renderReport,downloadRunLogs,downloadReport,loadTraces,loadAudit,sdFmt,sdVerdict,loadStakeholder,sdDrawTrend,resetDashboardFilters,populateRunComparison,renderRunComparison,rerunReport,loadRuns,openSavedReport,loadPlans,openPlan,importEndpoints,addHeader,readHeaders,loadExistingFile,uploadExisting,doValidate,doPreflight,resetChart,pushChart,drawChart,showView,toggleSidebar,openMobNav,closeMobNav,monLoad,monSave,monAdd,monRemove,monRender,_donut,_bars,projectQuery,projectGitDefaults,projectApi,loadProjects,renderProjectContext,selectProject,editProject,beginFrameworkImport,saveProject,showNewTestForm,startNamedTest,startProjectImport,attachCurrentTest,loadProjectSummary,loadAdminOverview,loadWorkloadProfiles,saveWorkloadProfile,applySavedWorkload,suggestScriptFilename,loadDashboardTests,showError,getSelectedBaseline,selectReportBaseline,clearSelectedBaseline,setTrafficRate,environmentPresets,renderEnvironmentPresets,saveEnvironmentPreset,useEnvironmentPreset,checkReadiness,renderReportDetails};
+export const actions={goStep,renderReleaseReport,setMode,convApi,convRemember,convRecall,initConversation,convLoadHistory,convPick,convOpen,convNew,convDelete,convShowError,convSetBusy,convBubble,convScroll,convRender,convRenderDraft,convSend,convBuild,convOpenPlan,addEndpoint,openBodyEditor,closeBodyEditor,saveBodyEditor,dynamizeBody,toggleGenMenu,closeGenMenus,insertGen,readEndpoints,loadTools,doPlan,showGuardrail,showPlanEval,refreshUsage,showUsage,openSuggestChecks,closeSuggestChecks,runSuggestChecks,checkLabel,applySuggestedChecks,loadSlaProfiles,applySla,saveSla,renderSummary,resetReviewState,renderPlanForm,loadOfProfile,renderLoad,updateLoad,renderConnCount,renderDataCard,uploadData,removeDataFile,fetchPreview,previewRequests,thresholdRow,setRuleMetric,setRuleValue,addScenario,delScenario,addStep,delStep,addThreshold,delThreshold,renderRawFromModel,toggleRaw,esc,doGenerate,attachStoredDataFile,download,setFields,applyIntegrations,showSaved,forgetIntegrations,jkVal,fillIfEmpty,syncJenkinsDefaults,jkAuth,jkCheck,toggleJenkinsSetup,jkSetPill,jenkinsSetup,jenkinsRun,jenkinsPoll,jenkinsDone,renderJenkinsResults,jenkinsStop,setGitExport,loadExportSettings,exportBody,exportReady,secretsNote,exportGit,exportZip,gitSource,gitPost,gitBrowse,renderGitScan,gitImportStart,gitImport,importWholeFramework,gitViewScript,gitUseScript,toggleEditScript,regenScript,currentScriptText,ensureScriptId,runScript,pollRun,stopRun,loadReport,_lineChart,drawTsChart,loadTrend,renderReport,downloadRunLogs,downloadReport,loadTraces,loadAudit,sdFmt,sdVerdict,loadStakeholder,sdDrawTrend,resetDashboardFilters,populateRunComparison,renderRunComparison,rerunReport,loadRuns,openSavedReport,loadPlans,openPlan,importEndpoints,addHeader,readHeaders,loadExistingFile,uploadExisting,doValidate,doPreflight,resetChart,pushChart,drawChart,showView,toggleSidebar,openMobNav,closeMobNav,monLoad,monSave,monAdd,monRemove,monRender,_donut,_bars,projectQuery,projectGitDefaults,projectApi,loadProjects,renderProjectContext,selectProject,editProject,beginFrameworkImport,saveProject,showNewTestForm,startNamedTest,startProjectImport,attachCurrentTest,loadProjectSummary,loadAdminOverview,loadWorkloadProfiles,saveWorkloadProfile,applySavedWorkload,suggestScriptFilename,loadDashboardTests,showError,getSelectedBaseline,selectReportBaseline,clearSelectedBaseline,setTrafficRate,environmentPresets,renderEnvironmentPresets,saveEnvironmentPreset,useEnvironmentPreset,checkReadiness,renderReportDetails,markReviewSaved,diagnoseJourney,applyVerifyFix,undoVerifyFix};
 let initialized=false,workspaceEvents=null;
 const originalBindings=new Map();
 export async function initialize(){
@@ -6235,6 +6340,8 @@ export async function initialize(){
 "gitScan":{configurable:true,get:()=>gitScan,set:value=>{gitScan=value;}},
 "gitViewed":{configurable:true,get:()=>gitViewed,set:value=>{gitViewed=value;}},
 "_scriptEdited":{configurable:true,get:()=>_scriptEdited,set:value=>{_scriptEdited=value;}},
+"verifyFixNotice":{configurable:true,get:()=>verifyFixNotice,set:value=>{verifyFixNotice=value;}},
+"lastVerify":{configurable:true,get:()=>lastVerify,set:value=>{lastVerify=value;}},
 "dashboardRequest":{configurable:true,get:()=>dashboardRequest,set:value=>{dashboardRequest=value;}},
 "dashboardRuns":{configurable:true,get:()=>dashboardRuns,set:value=>{dashboardRuns=value;}},
 "reportContext":{configurable:true,get:()=>reportContext,set:value=>{reportContext=value;}},

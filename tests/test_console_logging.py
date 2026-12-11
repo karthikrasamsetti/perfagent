@@ -44,7 +44,14 @@ def test_logs_on_failure():
 def test_logs_include_status_without_response_body():
     s = render_k6(_model())
     assert "status ${res.status}" in s
-    assert "res.body" not in s
+    # The reply body is read only by the Verify helper, and only Verify calls it
+    # (PerfAgent masks what it prints before showing it). A load run never logs a body.
+    helper, _, rest = s.partition("function perfagentFailedReply(name, res) {")
+    assert "res.body" not in helper
+    body_reads = rest.split("\n}", 1)
+    assert "res.body" not in body_reads[1]
+    calls = [line for line in s.splitlines() if "perfagentFailedReply(" in line and "function" not in line]
+    assert calls and all("__ENV.PERFAGENT_VERIFY === '1'" in line for line in calls)
 
 
 def test_no_log_without_failure_path():

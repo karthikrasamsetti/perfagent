@@ -225,6 +225,19 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         True,
         "`suggestions` (each `id`, `title`, `why`, `instruction`), `guardrail`, `usage`.",
     ),
+    ("POST", "/api/scripts/{script_id}/diagnose"): _e(
+        "Planning",
+        "Diagnose a failed Verify journey",
+        "Send one `journey` as `/api/preflight` returned it. The AI says whether the test, its "
+        "data, the environment or the site itself is at fault, quoting the evidence. When the test "
+        "is wrong and the script was generated from the plan, `proposal` is the plan change (as "
+        "from refine) and `weakens` lists any way it makes the test less strict. Nothing is saved; "
+        "approve the proposed plan through generate to apply it.",
+        "read",
+        True,
+        "`diagnosis` (`kind`, `cause`, `evidence`, `confidence`, `fix_title`, `instruction`, `next_step`), "
+        "`from_plan`, `proposal`, `weakens`, `note`, `guardrail`, `usage`.",
+    ),
     ("GET", "/api/plans/{plan_id}/rule-suggestions"): _e(
         "Planning",
         "Suggest pass rules from earlier runs",
