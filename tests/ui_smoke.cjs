@@ -244,7 +244,7 @@ async function main(){
     by_model:[{provider:'openai',model:'gpt-4o',calls:10,tokens:80000,cost_usd:4.5,price_known:true},{provider:'openrouter',model:'my/model',calls:2,tokens:10000,cost_usd:0,price_known:false}],
     by_project:[{project_id:'project-a',name:'Commerce',calls:9,cost_usd:4},{project_id:null,name:'Not tied to a project',calls:3,cost_usd:.5}],
     top_runs:[{run_id:'saved-a',test:'checkout',calls:2,cost_usd:.4}]};
-  else if(p==='/api/ai-settings')data={problem:'',models:['gemini:gemini-2.5-flash','openai:gpt-4o'],jobs:[{job:'planning',label:'Planning (drafting and refining tests)',model:'openai:gpt-4o',fallback:'gemini:gemini-2.5-flash'},{job:'reports',label:'Reports and questions about runs',model:'openai:gpt-4o',fallback:''}],
+  else if(p==='/api/ai-settings')data={problem:'',guard:{local_only:true,max_input_chars:400000,max_output_chars:200000},models:['gemini:gemini-2.5-flash','openai:gpt-4o'],jobs:[{job:'planning',label:'Planning (drafting and refining tests)',model:'openai:gpt-4o',fallback:'gemini:gemini-2.5-flash'},{job:'reports',label:'Reports and questions about runs',model:'openai:gpt-4o',fallback:''}],
     cache:{enabled:true,ttl_seconds:86400,steps:['narrate'],prompt_caching:true,entries:3,hits:5},
     providers:[{provider:'openai',label:'OpenAI (OPENAI_API_KEY)',used:true,ready:true,missing:'',address:''},{provider:'gemini',label:'Google Gemini (GEMINI_API_KEY)',used:true,ready:false,missing:'GEMINI_API_KEY is not set; the gemini provider needs it (see .env).',address:'https://generativelanguage.googleapis.com/v1beta/openai/'},{provider:'ollama',label:'Ollama on your own server (OLLAMA_BASE_URL)',used:false,ready:true,missing:'',address:'http://localhost:11434/v1'}]};
   else if(p==='/api/ai-settings/test')data={model:'openai:gpt-4o',ok:true,message:'Connected.',latency_ms:840,tokens:12,cost_usd:.0001};
@@ -341,7 +341,11 @@ async function main(){
   else if(p==='/api/runs/saved-a/release-policy'&&req.method==='PUT'){
    savedReleasePolicy=body;
    data={...releaseDecision,status:'needs_evidence',reason:'This run is the approved baseline.'};
-  }else if(p.endsWith('/saved-report'))data={...report,status:'finished',
+  }else if(p==='/api/runs/saved-a/guardrails')data={calls:3,hidden_total:2,hidden:[{kind:'EMAIL',label:'email',count:2}],
+   flagged:[{step:'plan',kind:'ignore_instructions',label:'Asks the AI to ignore its instructions',snippet:'ignore previous instructions'}],
+   blocked_hosts:['collector.evil.example'],refused:[]};
+  else if(p.endsWith('/guardrails'))data={calls:0,hidden_total:0,hidden:[],flagged:[],blocked_hosts:[],refused:[]};
+  else if(p.endsWith('/saved-report'))data={...report,status:'finished',
    ...(p.includes('fixture-home-run')?{run_id:'fixture-home-run',project_id:'project-a'}:{}),
    execution:{...report.execution,environment:'staging',workload_version:'fixture-v1'},
    release_readiness:savedReleasePolicy?{...releaseDecision,status:'needs_evidence',
@@ -1240,7 +1244,7 @@ async function main(){
  await evaluate("showView('admin');document.getElementById('adminToken').value='wrong';loadAdminOverview()");await check('Admin denial visible',"document.getElementById('adminOverview').textContent.includes('Administrator access')");
  if(spaMode){
    await pause(300);
-   await check('AI models list each job with its fallback and the providers that are not ready', "(()=>{const card=document.querySelector('#view-admin .ai-settings');return !!card&&card.textContent.includes('gemini:gemini-2.5-flash')&&card.textContent.includes('In use, not ready')&&card.textContent.includes('GEMINI_API_KEY is not set')&&card.textContent.includes('stored for 1 day')&&card.textContent.includes('3 stored, reused 5 times')&&!card.textContent.includes('sk-')})()");
+   await check('AI models list each job with its fallback and the providers that are not ready', "(()=>{const card=document.querySelector('#view-admin .ai-settings');return !!card&&card.textContent.includes('gemini:gemini-2.5-flash')&&card.textContent.includes('In use, not ready')&&card.textContent.includes('GEMINI_API_KEY is not set')&&card.textContent.includes('stored for 1 day')&&card.textContent.includes('3 stored, reused 5 times')&&!card.textContent.includes('sk-')&&card.textContent.includes('Local AI only is on')&&card.textContent.includes('400,000 characters')})()");
    await evaluate("[...document.querySelectorAll('#view-admin .ai-settings-tests button')].at(-1).click()");await pause(300);
    await check('Testing an AI model reports the connection', "document.querySelector('#view-admin .ai-settings-result.ok')?.textContent==='Connected in 0.8 s'");
    await capture('admin-ai-models');
@@ -1286,6 +1290,9 @@ async function main(){
    await check('Test Library leads with the release decision and keeps the k6 result beside it', "document.querySelector('[data-latest-test-report=saved-a]').closest('tr').querySelector('.project-test-verdict').textContent.includes('Blocked')&&document.querySelector('[data-latest-test-report=saved-a]').closest('tr').querySelector('.project-test-verdict').textContent.includes('k6 pass')");
    await evaluate("document.querySelector('[data-latest-test-report=saved-a]').click()");await pause(200);
    await check('Latest report shortcut opens the saved run', "location.pathname==='/projects/project-a/runs/saved-a' && document.querySelector('#panel5.show')!==null");
+   await pause(300);
+   await check('The report shows what the guardrails hid and blocked', "(()=>{const g=document.getElementById('runGuardrails');return !!g&&g.textContent.includes('2 values (2 emails)')&&g.textContent.includes('collector.evil.example')&&g.querySelector('.run-guard-flags q')?.textContent==='ignore previous instructions'})()");
+   if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.getElementById('runGuardrails').scrollIntoView({block:'start'})");await capture('report-guardrails');await evaluate("window.scrollTo(0,0)");}
    await evaluate("showView('history');const reports=document.querySelector('.project-reports');reports.open=true;[...reports.querySelectorAll('button')].find(button=>button.textContent.includes('Recover interrupted')).click()");
    await pause(160);
    await check('Test Library recovery shows how many interrupted reports it saved', "document.getElementById('projectRunRecoveryStatus').textContent==='1 interrupted run recovered.'");

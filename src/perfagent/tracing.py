@@ -9,6 +9,7 @@ learns its test after the AI call (creating a test) calls ``attribute`` afterwar
 from __future__ import annotations
 
 import contextvars
+import json
 import re
 
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -89,6 +90,7 @@ def record(
     provider: str = "",
     cost_usd: float | None = None,
     saved_usd: float | None = None,
+    guard: dict | None = None,
 ) -> None:
     """Record a trace of one LLM call. Best-effort — never breaks the request."""
     from perfagent.providers.factory import job_for_step
@@ -108,6 +110,7 @@ def record(
                 latency_ms=latency_ms,
                 status=status,
                 redactions=redactions,
+                guard_json=_guard_json(guard),
                 error=error[:500],
                 project_id=subject.get("project_id"),
                 plan_id=subject.get("plan_id"),
@@ -125,6 +128,15 @@ def record(
     _log.info(
         "trace", step=step, model=model, tokens=prompt_tokens + completion_tokens, latency_ms=latency_ms, status=status
     )
+
+
+def _guard_json(guard: dict | None) -> str:
+    """What the guardrails did on one call, kept only when they did something."""
+    if not guard or not (
+        guard.get("hidden") or guard.get("flagged") or guard.get("blocked_hosts") or guard.get("refused")
+    ):
+        return ""
+    return json.dumps(guard, sort_keys=True)[:4000]
 
 
 def attribute(**ids: str | None) -> None:

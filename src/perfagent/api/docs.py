@@ -1025,6 +1025,17 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "read",
         returns="An HTML page.",
     ),
+    ("GET", "/api/runs/{run_id}/guardrails"): _e(
+        "Runs",
+        "Guardrail report",
+        "What the guardrails did on the AI calls for this run and the test it ran: how many "
+        "values of each kind were hidden before the AI saw them, text in imported files or "
+        "pages that tried to give the AI instructions (quoted as data and flagged), hosts "
+        "removed from replies because you had not given them, and calls refused for size. "
+        "Hidden values are never returned, only their counts.",
+        "read",
+        returns="`calls`, `hidden_total`, `hidden`, `flagged`, `blocked_hosts`, `refused`.",
+    ),
     ("GET", "/api/runs/{run_id}/report/download"): _e(
         "Reports & history",
         "Download the report",

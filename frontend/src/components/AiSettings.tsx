@@ -4,7 +4,8 @@ import { ApiError, requestJson } from '../api/client'
 type Job = { job: string, label: string, model: string, fallback: string }
 type Provider = { provider: string, label: string, used: boolean, ready: boolean, missing: string, address: string }
 type Cache = { enabled: boolean, ttl_seconds: number, steps: string[], prompt_caching: boolean, entries: number, hits: number }
-type Settings = { jobs: Job[], models: string[], providers: Provider[], problem: string, cache?: Cache }
+type Guard = { local_only: boolean, max_input_chars: number, max_output_chars: number }
+type Settings = { jobs: Job[], models: string[], providers: Provider[], problem: string, cache?: Cache, guard?: Guard }
 type Result = { model: string, ok: boolean, message: string, latency_ms: number, tokens?: number, cost_usd?: number | null }
 
 const seconds = (ms: number) => (ms / 1000).toFixed(ms < 10_000 ? 1 : 0) + ' s'
@@ -82,6 +83,16 @@ export function AiSettings() {
           <button type="button" className="btn ghost sm" onClick={() => void clearCache()} disabled={!settings.cache.entries}>Clear stored replies</button>
           <span role="status" className="muted">{cleared}</span>
         </div>
+      </>}
+      {settings.guard && <>
+        <h3>Guardrails</h3>
+        <p className="hint ai-settings-guard">
+          {settings.guard.local_only
+            ? 'Local AI only is on: only in-house models at private addresses are used, so no data leaves your network.'
+            : 'Local AI only is off. Turn it on with PERFAGENT_AI_LOCAL_ONLY=true to allow only in-house models.'}
+          {` Each request to the AI may hold up to ${settings.guard.max_input_chars.toLocaleString()} characters and each reply up to ${settings.guard.max_output_chars.toLocaleString()}.`}
+          {' Instructions found in imported files and pages are passed as quoted data, and links to hosts you have not given are removed from replies.'}
+        </p>
       </>}
       <h3>Providers</h3>
       <div className="table-scroll" role="region" aria-label="AI providers" tabIndex={0}>

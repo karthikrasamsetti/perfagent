@@ -222,6 +222,49 @@ class ModelAdapter:
         return result
 
 
+LOCAL_PROVIDERS = ("ollama", "compatible")
+
+
+def is_private_address(url: str) -> bool:
+    """True when every address the URL's host resolves to is loopback or private."""
+    import ipaddress
+    import socket
+    from urllib.parse import urlsplit
+
+    host = (urlsplit(url).hostname or "").strip("[]").lower()
+    if not host:
+        return False
+    if host == "localhost":
+        return True
+    try:
+        addresses = {ipaddress.ip_address(host)}
+    except ValueError:
+        try:
+            addresses = {ipaddress.ip_address(info[4][0].split("%")[0]) for info in socket.getaddrinfo(host, None)}
+        except (OSError, ValueError):
+            return False
+    return bool(addresses) and all(a.is_loopback or a.is_private or a.is_link_local for a in addresses)
+
+
+def local_only_problem(text: str, settings: Settings) -> str | None:
+    """Why a model may not be used in local-AI-only mode, or None when it may."""
+    if not settings.perfagent_ai_local_only:
+        return None
+    provider, _ = parse_model(text)
+    if provider not in LOCAL_PROVIDERS:
+        return (
+            f"{text} sends data outside your network, and local AI only is on "
+            "(PERFAGENT_AI_LOCAL_ONLY). Use an ollama: or compatible: model on an in-house server."
+        )
+    url = settings.ollama_base_url if provider == "ollama" else settings.openai_compatible_base_url
+    if not is_private_address(url or ""):
+        return (
+            f"{text} points at {url or 'no address'}, which is not a private or loopback address, "
+            "and local AI only is on (PERFAGENT_AI_LOCAL_ONLY)."
+        )
+    return None
+
+
 def make_adapter(text: str, settings: Settings) -> ModelAdapter:
     provider, model = parse_model(text)
     return ModelAdapter(
@@ -257,6 +300,9 @@ class RoutedProvider:
 
     def _adapter(self, text: str) -> ModelAdapter:
         if text not in self._adapters:
+            problem = local_only_problem(text, self._settings)
+            if problem:
+                raise AIConfigError(problem)
             self._adapters[text] = self._make(text, self._settings)
         return self._adapters[text]
 

@@ -27,6 +27,7 @@ from perfagent.providers.factory import (
     PROVIDERS,
     AIConfigError,
     _instructor_client,
+    local_only_problem,
     make_adapter,
     models_for,
     parse_model,
@@ -130,7 +131,27 @@ def ai_settings(request: Request) -> dict:
         "prompt_caching": settings.perfagent_ai_prompt_caching,
         **stored,
     }
-    return {"jobs": jobs, "models": sorted(models), "providers": providers, "problem": problem, "cache": cache}
+    if not problem:
+        for text in sorted(models):
+            try:
+                problem = local_only_problem(text, settings) or ""
+            except AIConfigError as exc:
+                problem = str(exc)
+            if problem:
+                break
+    guard = {
+        "local_only": settings.perfagent_ai_local_only,
+        "max_input_chars": settings.perfagent_ai_max_input_chars,
+        "max_output_chars": settings.perfagent_ai_max_output_chars,
+    }
+    return {
+        "jobs": jobs,
+        "models": sorted(models),
+        "providers": providers,
+        "problem": problem,
+        "cache": cache,
+        "guard": guard,
+    }
 
 
 @router.delete("/api/ai-cache", **doc("DELETE", "/api/ai-cache"))
@@ -173,6 +194,9 @@ def test_model(body: TestIn, request: Request) -> dict:
     if model not in models:
         raise HTTPException(422, "Only models set for a job or as a fallback can be tested.")
     try:
+        problem = local_only_problem(model, settings)
+        if problem:
+            raise AIConfigError(problem)
         provider = GuardedProvider(make_adapter(model, settings))
     except AIConfigError as exc:
         return {"model": model, "ok": False, "message": str(exc), "latency_ms": 0}

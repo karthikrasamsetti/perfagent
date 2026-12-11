@@ -142,6 +142,9 @@ from perfagent.logging_config import configure as _configure_logging
 from perfagent.logging_config import get_logger
 from perfagent.observability.correlation import correlate
 from perfagent.plan_summary import (
+    guardrail_summary as _guardrail_summary,
+)
+from perfagent.plan_summary import (
     plan_rationale as _plan_rationale,
 )
 from perfagent.plan_summary import (
@@ -1314,7 +1317,7 @@ def create_plan(request: PlanRequest) -> dict:
         "revision": plan.load_model.guided_post_revision,
         "ai_draft": plan.load_model.model_dump(mode="json") if provider else None,
         "review_sources": review_sources,
-        "guardrail": _summarize_redactions(redaction_counts),
+        "guardrail": _guardrail_summary(provider) if provider else _summarize_redactions(redaction_counts),
         "evaluation": plan_eval,
         "rationale": (
             "AI drafting did not complete. PerfAgent used the requests and workload you supplied. "
@@ -1363,7 +1366,7 @@ def dynamize(req: DynamizeBody) -> dict:
         "body": result.body,
         "changed_fields": result.changed_fields,
         "notes": result.notes,
-        "guardrail": _summarize_redactions(getattr(provider, "last_redaction_counts", {}) or {}),
+        "guardrail": _guardrail_summary(provider),
         "usage": _usage_summary(provider),
     }
 
@@ -1394,7 +1397,7 @@ def suggest_checks(body: SuggestChecksBody) -> dict:
     return {
         "checks": [c.model_dump() for c in result.checks],
         "notes": result.notes,
-        "guardrail": _summarize_redactions(getattr(provider, "last_redaction_counts", {}) or {}),
+        "guardrail": _guardrail_summary(provider),
         "usage": _usage_summary(provider),
     }
 
@@ -3020,6 +3023,24 @@ def run_client_summary(run_id: str, client: str = "") -> HTMLResponse:
     prepared_for = " ".join(client.split())[:80] or project_name or "Your team"
     page = render_client_summary(payload, report_evidence(payload), prepared_for=prepared_for, run_id=run_id)
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/runs/{run_id}/guardrails", **doc("GET", "/api/runs/{run_id}/guardrails"))
+def run_guardrails(run_id: str) -> dict:
+    """What was hidden from the AI and what was blocked, for a run and the test it ran."""
+    from perfagent.guardrails.report import guardrail_report
+
+    run_ids, plan_id = {run_id}, None
+    with get_session() as s:
+        row = _saved_report(s, run_id)
+        if row is not None:
+            plan_id = row.plan_id or None
+            run_ids.add(row.id)
+            try:
+                run_ids.add(str(json.loads(row.report_json or "{}").get("run_id") or run_id))
+            except ValueError:
+                pass
+    return {**guardrail_report(run_ids=sorted(run_ids), plan_id=plan_id), "run_id": run_id}
 
 
 @app.get("/api/metrics", **doc("GET", "/api/metrics"))

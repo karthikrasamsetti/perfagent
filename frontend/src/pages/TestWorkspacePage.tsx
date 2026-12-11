@@ -20,6 +20,7 @@ import { PlanAssistant } from "../components/review/PlanAssistant"
 import { ApprovalBlocked, ReviewFindings, ReviewJourneys } from '../components/review/ReviewJourneys'
 import { SignInHelper } from '../components/review/SignInHelper'
 import { AskAboutRun } from '../components/AskAboutRun'
+import { RunGuardrails } from '../components/RunGuardrails'
 
 export function TestWorkspacePage() {
 const guidedAvailable = document.documentElement.dataset.demo !== 'true' && document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed'
@@ -1336,6 +1337,7 @@ return <>
   </div>
 </section>
 <AskAboutRun reportId={currentReportId} />
+<RunGuardrails reportId={currentReportId} />
 <div className="kpi-grid" id="kpiGrid" aria-label="Run measurements">
   {[
     ['kRequests', 'Requests'], ['kErr', 'Error rate'], ['kRps', 'Throughput'],

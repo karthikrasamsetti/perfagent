@@ -366,8 +366,11 @@ class TraceRow(TenantMixin, Base):
     # A reply served from the AI reply cache: what the original call cost.
     saved_usd: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     latency_ms: Mapped[int] = mapped_column(default=0)
-    status: Mapped[str] = mapped_column(String(20), default="ok")  # ok | cached | error
+    status: Mapped[str] = mapped_column(String(20), default="ok")  # ok | cached | error | blocked
     redactions: Mapped[int] = mapped_column(default=0)
+    # What the guardrails did: values hidden by kind, text flagged as instructions,
+    # hosts removed from the reply and why a call was refused (JSON, empty when nothing).
+    guard_json: Mapped[str] = mapped_column(Text, default="")
     error: Mapped[str] = mapped_column(Text, default="")
 
 
