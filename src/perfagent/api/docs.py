@@ -120,6 +120,24 @@ def _e(tag, summary, description, access="read", uses_ai=False, returns="Success
 
 
 ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
+    ("GET", "/api/ai-costs"): _e(
+        "Reports & history",
+        "AI spend",
+        "What AI calls cost this organization in one month (`month=YYYY-MM`, default this month): the total, calls, tokens and calls whose model has no known price, the monthly AI budget if one is set, the five months before, and the spend per job, model, project and the ten most expensive runs. Costs come from the AI price table.",
+        "read",
+    ),
+    ("GET", "/api/ai-prices"): _e(
+        "Reports & history",
+        "AI prices",
+        "The price table used for AI costs, in US dollars per million input and output tokens: PerfAgent's list prices and this workspace's saved changes. A model with no entry has no price; its cost is shown as unknown.",
+        "read",
+    ),
+    ("PUT", "/api/ai-prices"): _e(
+        "Reports & history",
+        "Save AI prices",
+        "Replace this workspace's saved price entries (`prices`: model name or `provider:model` to `[input, output]` dollars per million tokens). List prices stay underneath. Local workspaces only; in hosted workspaces the operator edits `ai-prices.json`.",
+        "write",
+    ),
     ("GET", "/api/ai-quality"): _e(
         "Reports & history",
         "AI quality",
@@ -249,7 +267,7 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
     ("PUT", "/api/organization/limits"): _e(
         "Organizations",
         "Set organization limits",
-        "Set or clear caps on runs per month, virtual users, requests per second and run length. Runs that would exceed a limit are refused before they start. Owners only.",
+        "Set or clear caps on runs per month, virtual users, requests per second, run length and AI spend per month (whole US dollars). Runs that would exceed a limit are refused before they start, and AI requests are refused once the month's AI spend reaches its cap. Owners only.",
         "write",
     ),
     ("POST", "/api/invitations/accept"): _e(

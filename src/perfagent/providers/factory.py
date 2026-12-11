@@ -211,6 +211,7 @@ class ModelAdapter:
             ],
         )
         self.last_usage = extract_usage(result, self.model)
+        self.last_usage.provider = self.provider
         return result
 
 
@@ -227,6 +228,7 @@ class RoutedProvider:
         self._make = make
         self._adapters: dict[str, ModelAdapter] = {}
         self.model = ""
+        self.provider = ""
         self.last_usage = Usage()
         # Fail on unusable settings now (unknown provider, missing key or package), not
         # halfway through a request: callers treat that ValueError as "no AI configured".
@@ -247,7 +249,7 @@ class RoutedProvider:
         candidates = models_for(job_for_step(tracing.current_step()), self._settings)
         for index, text in enumerate(candidates):
             last = index == len(candidates) - 1
-            self.model = parse_model(text)[1]
+            self.provider, self.model = parse_model(text)
             try:
                 adapter = self._adapter(text)
                 result = adapter.structured(response_model=response_model, system=system, user=user)
@@ -256,6 +258,7 @@ class RoutedProvider:
                     raise
                 tracing.record(
                     step=tracing.current_step(),
+                    provider=self.provider,
                     model=self.model,
                     prompt_tokens=0,
                     completion_tokens=0,

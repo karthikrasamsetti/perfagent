@@ -17,6 +17,10 @@ _WORKSPACE_ROUTES = {
     ("GET", "/api/usage/total"),
     # Evaluation scores hold no project data; AI cost reads the organization-scoped audit table.
     ("GET", "/api/ai-quality"),
+    # AI spend reads the organization-scoped traces; prices hold no customer data and
+    # can only be changed in local workspaces.
+    ("GET", "/api/ai-costs"),
+    ("GET", "/api/ai-prices"),
     ("GET", "/api/run/available"),
     ("GET", "/api/projects"),
     # The sample project's status reads the organization's own plans; the shop probe reads nothing.
@@ -65,6 +69,7 @@ _ORGANIZATION_WIDE = {
     ("GET", "/api/traces"),
     ("GET", "/api/usage/total"),
     ("GET", "/api/ai-quality"),
+    ("GET", "/api/ai-costs"),
     ("GET", "/api/organization/members"),
     ("GET", "/api/organization/usage"),
     ("GET", "/api/organization/export"),

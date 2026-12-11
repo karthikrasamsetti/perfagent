@@ -352,9 +352,17 @@ class TraceRow(TenantMixin, Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
     created_at: Mapped[datetime] = mapped_column(default=_now, index=True)
     step: Mapped[str] = mapped_column(String(40), default="")  # plan | chat | dynamize | narrate
+    job: Mapped[str] = mapped_column(String(20), default="")  # planning | describe | reports | review
+    provider: Mapped[str] = mapped_column(String(30), default="")
     model: Mapped[str] = mapped_column(String(80), default="")
     prompt_tokens: Mapped[int] = mapped_column(default=0)
     completion_tokens: Mapped[int] = mapped_column(default=0)
+    # From the price table; None when the model's price is unknown.
+    cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    # What the call was for, when known.
+    project_id: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
+    plan_id: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
+    run_id: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
     latency_ms: Mapped[int] = mapped_column(default=0)
     status: Mapped[str] = mapped_column(String(20), default="ok")  # ok | error
     redactions: Mapped[int] = mapped_column(default=0)

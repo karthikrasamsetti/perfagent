@@ -19,6 +19,7 @@ import threading
 import time
 from dataclasses import dataclass
 
+from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -239,4 +240,21 @@ class RateLimit:
             if refused:
                 await refusal(*refused)(scope, receive, send)
                 return
+            if "ai" in kinds:
+                problem = await run_in_threadpool(_budget_problem, scope)
+                if problem:
+                    await JSONResponse({"detail": problem}, status_code=403)(scope, receive, send)
+                    return
         await self.app(scope, receive, send)
+
+
+def _budget_problem(scope: Scope) -> str | None:
+    """The monthly AI budget message for this request's organization, if it is used up."""
+    from perfagent.ai_budget import budget_problem
+    from perfagent.tenancy import LOCAL_ORG_ID
+
+    organization = (scope.get("state") or {}).get("organization") or {}
+    try:
+        return budget_problem(organization.get("org_id") or LOCAL_ORG_ID)
+    except Exception:  # noqa: BLE001 - a failed lookup must not block AI use
+        return None

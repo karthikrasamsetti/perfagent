@@ -4,29 +4,13 @@ Each provider records the tokens used by its most recent call in `last_usage`. T
 GuardedProvider passes it through, and the API surfaces it per action (plan, chat,
 dynamize, narrate) and in the audit trail, so users see what each AI step cost.
 
-Pricing is approximate and configurable; it's only for a rough cost estimate, never
-billing. Costs change, so these are ballpark figures per 1M tokens (USD).
+Costs come from the price table in ``perfagent.ai_prices``. A model with no price there
+costs 0 here and is marked ``price_known: false``, so screens can say "price unknown".
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-
-# Rough prices per 1,000,000 tokens (input, output), USD. Update as needed.
-# Only used for a ballpark "~$X" estimate in the UI.
-_PRICES = {
-    # OpenAI
-    "gpt-4o": (2.50, 10.00),
-    "gpt-4o-mini": (0.15, 0.60),
-    "gpt-4.1": (2.00, 8.00),
-    "gpt-4.1-mini": (0.40, 1.60),
-    # Anthropic
-    "claude-sonnet-4": (3.00, 15.00),
-    "claude-3-5-sonnet": (3.00, 15.00),
-    "claude-3-5-haiku": (0.80, 4.00),
-    "claude-3-opus": (15.00, 75.00),
-}
-_DEFAULT_PRICE = (2.00, 8.00)
 
 
 @dataclass
@@ -34,15 +18,23 @@ class Usage:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     model: str = ""
+    provider: str = ""
 
     @property
     def total_tokens(self) -> int:
         return self.prompt_tokens + self.completion_tokens
 
+    @property
+    def price_known(self) -> bool:
+        from perfagent.ai_prices import price_for
+
+        return price_for(self.model, self.provider) is not None
+
     def cost_usd(self) -> float:
-        """Rough cost estimate from the model's price (ballpark only)."""
-        in_price, out_price = _price_for(self.model)
-        return (self.prompt_tokens / 1_000_000) * in_price + (self.completion_tokens / 1_000_000) * out_price
+        """Cost from the price table; 0 when the model's price is unknown."""
+        from perfagent.ai_prices import cost_usd
+
+        return cost_usd(self.prompt_tokens, self.completion_tokens, self.model, self.provider) or 0.0
 
     def summary(self) -> dict:
         return {
@@ -51,15 +43,8 @@ class Usage:
             "total_tokens": self.total_tokens,
             "model": self.model,
             "cost_usd": round(self.cost_usd(), 5),
+            "price_known": self.price_known,
         }
-
-
-def _price_for(model: str) -> tuple[float, float]:
-    m = (model or "").lower()
-    for key, price in _PRICES.items():
-        if key in m:
-            return price
-    return _DEFAULT_PRICE
 
 
 def extract_usage(response, model: str = "") -> Usage:

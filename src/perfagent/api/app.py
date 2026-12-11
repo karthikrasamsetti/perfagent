@@ -60,6 +60,7 @@ from perfagent.api.access import (
     managed_execution_blocked,
     require_local_execution,
 )
+from perfagent.api.ai_costs import router as ai_costs_router
 from perfagent.api.ai_quality import router as ai_quality_router
 from perfagent.api.assist_routes import router as assist_router
 from perfagent.api.azure_pipelines import router as azure_router
@@ -173,6 +174,7 @@ from perfagent.runner.isolated_validation import validate_isolated
 from perfagent.runner.k6_runner import RunCapacityExceeded
 from perfagent.runner.validator import preflight_script, validate_script
 from perfagent.tenancy import OrganizationContext, current_org_id
+from perfagent.tracing import AISubject
 from perfagent.transactions import TransactionsRequest, analyse
 
 app = FastAPI(
@@ -202,6 +204,7 @@ def _saved_kind(model_name: str) -> str:
 
 
 app.add_middleware(OrganizationContext)
+app.add_middleware(AISubject)
 # Inside WorkspaceAccess, so limits apply per signed-in person and organization.
 app.add_middleware(RateLimit)
 app.add_middleware(WorkspaceAccess)
@@ -227,6 +230,7 @@ app.include_router(git_push_router)
 app.include_router(sample_router)
 app.include_router(ai_quality_router)
 app.include_router(test_data_router)
+app.include_router(ai_costs_router)
 _configure_logging()
 _log = get_logger("perfagent.api")
 
@@ -1261,6 +1265,7 @@ def create_plan(request: PlanRequest) -> dict:
                 s.delete(review_draft)
         s.commit()
 
+    tracing.attribute(plan_id=plan.id)
     _u = _usage_summary(provider) if provider else {}
     audit.record(
         "plan.updated" if request.draft_id else "plan.created",
@@ -2644,6 +2649,7 @@ def _build_report(run) -> tuple[dict, str]:
             provider = build_provider()
         except ValueError:
             pass
+    tracing.set_subject(run_id=run.run_id)
     tracing.set_step("narrate")
     delivery = traffic_delivery(run.metadata, run.snapshot, run.samples, run.status) or {}
     narrative = narrate(run.target, {**run.snapshot, "traffic_objective": delivery.get("objective")}, verdict, provider)
@@ -2748,6 +2754,7 @@ def _finish_report(run_id: str) -> dict:
             provider = build_provider()
         except ValueError:
             pass
+    tracing.set_subject(run_id=run.run_id)
     tracing.set_step("narrate")
     delivery = traffic_delivery(run.metadata, run.snapshot, run.samples, run.status) or {}
     narrative = narrate(run.target, {**run.snapshot, "traffic_objective": delivery.get("objective")}, verdict, provider)

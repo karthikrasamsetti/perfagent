@@ -238,6 +238,13 @@ async function main(){
    if(req.method==='POST'){data={...body,workload_id:'profile-one'};profiles[p]=[data];}else data={workloads:profiles[p]||[]};
   }else if(p.endsWith('/project'))data={plan_id:'named-plan',project_id:body.project_id};
   else if(p==='/api/usage/total')data={tokens:820,cost_usd:.002};
+  else if(p==='/api/ai-costs')data={month:'2026-12',cost_usd:4.5,calls:12,tokens:90000,unpriced_calls:2,cap_usd:5,cap_key:'max_ai_cost_usd_per_month',
+    months:[{month:'2026-12',cost_usd:4.5,calls:12},{month:'2026-11',cost_usd:2,calls:6},{month:'2026-10',cost_usd:0,calls:0},{month:'2026-09',cost_usd:0,calls:0},{month:'2026-08',cost_usd:0,calls:0},{month:'2026-07',cost_usd:0,calls:0}],
+    by_job:[{job:'planning',label:'Planning (drafting and refining tests)',calls:8,cost_usd:3.5},{job:'reports',label:'Reports and questions about runs',calls:4,cost_usd:1}],
+    by_model:[{provider:'openai',model:'gpt-4o',calls:10,tokens:80000,cost_usd:4.5,price_known:true},{provider:'openrouter',model:'my/model',calls:2,tokens:10000,cost_usd:0,price_known:false}],
+    by_project:[{project_id:'project-a',name:'Commerce',calls:9,cost_usd:4},{project_id:null,name:'Not tied to a project',calls:3,cost_usd:.5}],
+    top_runs:[{run_id:'saved-a',test:'checkout',calls:2,cost_usd:.4}]};
+  else if(p==='/api/ai-prices')data={as_of:'2026-12',editable:true,prices:[{model:'gpt-4o',input:2.5,output:10,source:'default'},{model:'my-model',input:1,output:2,source:'saved'}]};
   else if(p==='/api/workspace/session')data={managed:false};
   else if(p==='/api/organization/usage')data={period_start:'2026-12-01',deletion_after:null,usage:{runs:4,requests:550,ai_tokens:1200,ai_cost_usd:.02,projects:2,tests:4,members:0},limits:{max_runs_per_month:null,max_virtual_users:null,max_requests_per_second:null,max_run_seconds:null},limit_labels:{max_runs_per_month:'Runs per month',max_virtual_users:'Virtual users in one run',max_requests_per_second:'Requests per second in one run',max_run_seconds:'Length of one run (seconds)'},rate_limits:[{kind:'ai',label:'AI requests',per_minute:30},{kind:'run',label:'Runs and pipeline starts',per_minute:10}]};
   else if(p==='/api/me')data={mode:'local',user:null,organization:{id:'local',slug:'local',name:'Local workspace',role:'owner'},organizations:[{id:'local',slug:'local',name:'Local workspace',role:'owner'}]};
@@ -1613,6 +1620,10 @@ async function main(){
    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowLeft',code:'ArrowLeft',windowsVirtualKeyCode:37});
    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowLeft',code:'ArrowLeft',windowsVirtualKeyCode:37});
    await check('Activity tabs follow keyboard focus and selection', "document.activeElement.id==='activity-tab-audit' && document.activeElement.getAttribute('aria-selected')==='true'");
+   await evaluate("document.getElementById('activity-tab-spend').click()");await pause(300);
+   await check('AI spend shows the month against its budget, by project and model, with unknown prices named', "(()=>{const panel=document.getElementById('activity-panel-spend');return !panel.hidden&&panel.querySelector('.ai-spend-meter.near')!==null&&panel.textContent.includes('Commerce')&&panel.textContent.includes('Not tied to a project')&&panel.textContent.includes('my/model (openrouter) price unknown')&&panel.textContent.includes('2 calls used a model with no price')&&panel.querySelectorAll('.ai-spend-months li').length===6&&panel.querySelector('input[aria-label=\"gpt-4o input price\"]').value==='2.5'})()");
+   await capture('activity-ai-spend');
+   await evaluate("document.getElementById('activity-tab-audit').click()");
    await evaluate("showView('history');window.scrollTo(0,0)");
    await capture('test-library-redesign');
    await evaluate("showView('monitoring');window.scrollTo(0,0)");

@@ -22,7 +22,7 @@ from typing import TypeVar
 
 from pydantic import BaseModel
 
-from perfagent import tracing
+from perfagent import ai_prices, tracing
 from perfagent.guardrails.output import scrub_output_model
 from perfagent.guardrails.redaction import redact, restore
 from perfagent.logging_config import get_logger
@@ -72,6 +72,9 @@ class GuardedProvider:
                 user_sha256=hashlib.sha256(usr_r.text.encode("utf-8")).hexdigest()[:16],
             )
 
+        # The monthly AI budget, when one is set, is checked before anything is sent.
+        _check_budget()
+
         # 2. call the wrapped provider: system prompt as-is, user prompt redacted
         #    (timed + traced for the Traces view)
         _t0 = time.perf_counter()
@@ -86,6 +89,7 @@ class GuardedProvider:
             _latency = int((time.perf_counter() - _t0) * 1000)
             tracing.record(
                 step=tracing.current_step(),
+                provider=getattr(self._inner, "provider", "") or getattr(self._inner, "name", ""),
                 model=getattr(self._inner, "model", ""),
                 prompt_tokens=0,
                 completion_tokens=0,
@@ -104,11 +108,17 @@ class GuardedProvider:
         else:
             self.last_usage = extract_usage(result, getattr(self._inner, "model", ""))
 
+        provider = self.last_usage.provider or getattr(self._inner, "provider", "")
+        model = self.last_usage.model or getattr(self._inner, "model", "")
         tracing.record(
             step=tracing.current_step(),
-            model=self.last_usage.model or getattr(self._inner, "model", ""),
+            provider=provider,
+            model=model,
             prompt_tokens=self.last_usage.prompt_tokens,
             completion_tokens=self.last_usage.completion_tokens,
+            cost_usd=ai_prices.cost_usd(
+                self.last_usage.prompt_tokens, self.last_usage.completion_tokens, model, provider
+            ),
             latency_ms=_latency,
             status=_status,
             redactions=sum(self.last_redaction_counts.values()),
@@ -125,6 +135,17 @@ class GuardedProvider:
         if debug:
             _log.info("guardrail.debug.output_scrubbed", output_modified=scrubbed)
         return result
+
+
+def _check_budget() -> None:
+    from perfagent.ai_budget import AIBudgetReached, check_budget
+
+    try:
+        check_budget()
+    except AIBudgetReached:
+        raise
+    except Exception as exc:  # noqa: BLE001 - a failed lookup must not block AI use
+        _log.warning("ai_budget.check_failed", error=type(exc).__name__)
 
 
 def safe_error(exc: BaseException) -> str:
