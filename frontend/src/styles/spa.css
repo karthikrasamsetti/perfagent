@@ -1179,3 +1179,4 @@ dialog.execution-dialog {
 .ai-settings-result.failed, .ai-settings-state.failed { color: var(--pa-breach-text); }
 .ai-settings-state { font-weight: 600; font-size: 13px; }
 .ai-settings-state.off { color: var(--muted); font-weight: 400; }
+.ai-settings-cache { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; font-size: 13px; }

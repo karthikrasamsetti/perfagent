@@ -3,10 +3,13 @@ import { ApiError, requestJson } from '../api/client'
 
 type Job = { job: string, label: string, model: string, fallback: string }
 type Provider = { provider: string, label: string, used: boolean, ready: boolean, missing: string, address: string }
-type Settings = { jobs: Job[], models: string[], providers: Provider[], problem: string }
+type Cache = { enabled: boolean, ttl_seconds: number, steps: string[], prompt_caching: boolean, entries: number, hits: number }
+type Settings = { jobs: Job[], models: string[], providers: Provider[], problem: string, cache?: Cache }
 type Result = { model: string, ok: boolean, message: string, latency_ms: number, tokens?: number, cost_usd?: number | null }
 
 const seconds = (ms: number) => (ms / 1000).toFixed(ms < 10_000 ? 1 : 0) + ' s'
+const duration = (total: number) => total % 86_400 === 0 ? `${total / 86_400} day${total === 86_400 ? '' : 's'}`
+  : total % 3600 === 0 ? `${total / 3600} hour${total === 3600 ? '' : 's'}` : `${Math.round(total / 60)} minutes`
 
 /** Which AI model does each job, which providers are ready, and a connection test for each model. */
 export function AiSettings() {
@@ -17,6 +20,16 @@ export function AiSettings() {
     requestJson<Settings>('/api/ai-settings').then(setSettings)
       .catch(err => setError(err instanceof ApiError ? err.message : 'AI settings could not be loaded.'))
   }, [])
+  const [cleared, setCleared] = useState('')
+  const clearCache = async () => {
+    try {
+      const { removed } = await requestJson<{ removed: number }>('/api/ai-cache', { method: 'DELETE' })
+      setCleared(removed === 1 ? 'Removed 1 stored reply.' : `Removed ${removed} stored replies.`)
+      setSettings(current => current?.cache ? { ...current, cache: { ...current.cache, entries: 0, hits: 0 } } : current)
+    } catch (err) {
+      setCleared(err instanceof ApiError ? err.message : 'The stored replies could not be removed.')
+    }
+  }
   const test = async (model: string) => {
     setResults(current => ({ ...current, [model]: 'testing' }))
     try {
@@ -58,6 +71,18 @@ export function AiSettings() {
           </li>
         })}
       </ul>
+      {settings.cache && <>
+        <h3>Stored replies</h3>
+        <p className="hint">{settings.cache.enabled
+          ? `Explanations and report answers are stored for ${duration(settings.cache.ttl_seconds)} and reused for the same request, at no cost. Describe, suggestions, drafting and the conversation always ask again.`
+          : 'Off: every request asks the model. Turn on with PERFAGENT_AI_CACHE_ENABLED=true.'}
+          {settings.cache.prompt_caching ? ' Long instructions are also marked for Anthropic’s prompt cache.' : ''}</p>
+        <div className="ai-settings-cache">
+          <span>{settings.cache.entries.toLocaleString()} stored, reused {settings.cache.hits.toLocaleString()} {settings.cache.hits === 1 ? 'time' : 'times'}</span>
+          <button type="button" className="btn ghost sm" onClick={() => void clearCache()} disabled={!settings.cache.entries}>Clear stored replies</button>
+          <span role="status" className="muted">{cleared}</span>
+        </div>
+      </>}
       <h3>Providers</h3>
       <div className="table-scroll" role="region" aria-label="AI providers" tabIndex={0}>
         <table>

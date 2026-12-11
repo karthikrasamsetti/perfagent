@@ -194,10 +194,17 @@ class ModelAdapter:
     model: str
     client: Any
     max_tokens: int = 4096
+    # Mark the system prompt for Anthropic's prompt cache (ignored below its minimum size).
+    prompt_cache: bool = False
 
     def __post_init__(self) -> None:
         self.name = self.provider
         self.last_usage = Usage(model=self.model)
+
+    def _system(self, system: str):
+        if self.prompt_cache:
+            return [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+        return system
 
     def structured(self, *, response_model: type[T], system: str, user: str) -> T:
         result = self.client.chat.completions.create(
@@ -206,7 +213,7 @@ class ModelAdapter:
             response_model=response_model,
             max_retries=2,  # Instructor re-asks the model when the reply does not parse
             messages=[
-                {"role": "system", "content": system},
+                {"role": "system", "content": self._system(system)},
                 {"role": "user", "content": user},
             ],
         )
@@ -217,7 +224,13 @@ class ModelAdapter:
 
 def make_adapter(text: str, settings: Settings) -> ModelAdapter:
     provider, model = parse_model(text)
-    return ModelAdapter(provider, model, _instructor_client(provider, settings), settings.max_tokens)
+    return ModelAdapter(
+        provider,
+        model,
+        _instructor_client(provider, settings),
+        settings.max_tokens,
+        prompt_cache=provider == "anthropic" and settings.perfagent_ai_prompt_caching,
+    )
 
 
 class RoutedProvider:
@@ -237,6 +250,10 @@ class RoutedProvider:
                 self._adapter(text)
         # Shown as the plan's provider, as before ("guarded:openai").
         self.name = parse_model(models_for("planning", settings)[0])[0]
+
+    def cache_identity(self) -> str:
+        """The models that would answer the current step, for the AI reply cache key."""
+        return ",".join(models_for(job_for_step(tracing.current_step()), self._settings))
 
     def _adapter(self, text: str) -> ModelAdapter:
         if text not in self._adapters:

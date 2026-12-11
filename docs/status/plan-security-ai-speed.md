@@ -84,6 +84,8 @@ that need keys or servers.
 - **No new framework dependency:** thin adapters only.
 
 ### P1 — Batch 4: caching
+**Status (2026-12-11):** 4a (AI reply cache, saved on the spend page, Anthropic prompt caching) done in `feat/caching`. 4b (run summaries, parsed file cache, static files) next.
+
 - **AI reply cache** (as above):
   - a time-to-live and an on/off setting;
   - counted in the cost page as "saved".

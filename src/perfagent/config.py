@@ -51,6 +51,13 @@ class Settings(BaseSettings):
     # model fails. "default" in PERFAGENT_AI_FALLBACKS applies to every job.
     perfagent_ai_models: dict[str, str] = Field(default_factory=dict)
     perfagent_ai_fallbacks: dict[str, str] = Field(default_factory=dict)
+    # Reuse a stored reply for the same redacted request (explanations and report answers
+    # only; Describe, suggestions, drafting and the conversation always ask again).
+    perfagent_ai_cache_enabled: bool = True
+    perfagent_ai_cache_ttl_seconds: int = Field(default=86_400, ge=60, le=30 * 86_400)
+    # Mark long system prompts for the provider's prompt cache (Anthropic). OpenAI caches
+    # long prompts by itself.
+    perfagent_ai_prompt_caching: bool = True
 
     openrouter_api_key: SecretStr = Field(default=SecretStr(""))
     gemini_api_key: SecretStr = Field(default=SecretStr(""))

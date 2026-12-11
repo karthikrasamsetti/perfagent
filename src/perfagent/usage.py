@@ -19,10 +19,13 @@ class Usage:
     completion_tokens: int = 0
     model: str = ""
     provider: str = ""
+    # Anthropic prompt cache: tokens written to and read from the cache, not in prompt_tokens.
+    cache_write_tokens: int = 0
+    cache_read_tokens: int = 0
 
     @property
     def total_tokens(self) -> int:
-        return self.prompt_tokens + self.completion_tokens
+        return self.prompt_tokens + self.completion_tokens + self.cache_write_tokens + self.cache_read_tokens
 
     @property
     def price_known(self) -> bool:
@@ -32,9 +35,20 @@ class Usage:
 
     def cost_usd(self) -> float:
         """Cost from the price table; 0 when the model's price is unknown."""
+        return self.priced() or 0.0
+
+    def priced(self) -> float | None:
+        """Cost from the price table, or None when the model's price is unknown."""
         from perfagent.ai_prices import cost_usd
 
-        return cost_usd(self.prompt_tokens, self.completion_tokens, self.model, self.provider) or 0.0
+        return cost_usd(
+            self.prompt_tokens,
+            self.completion_tokens,
+            self.model,
+            self.provider,
+            cache_write_tokens=self.cache_write_tokens,
+            cache_read_tokens=self.cache_read_tokens,
+        )
 
     def summary(self) -> dict:
         return {
@@ -64,6 +78,8 @@ def extract_usage(response, model: str = "") -> Usage:
         c = usage.get("outputTokens", usage.get("completion_tokens", usage.get("output_tokens", 0)))
         return Usage(prompt_tokens=int(p or 0), completion_tokens=int(c or 0), model=model)
 
+    write = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
+    read = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
     # OpenAI style
     p = getattr(usage, "prompt_tokens", None)
     c = getattr(usage, "completion_tokens", None)
@@ -72,4 +88,10 @@ def extract_usage(response, model: str = "") -> Usage:
         p = getattr(usage, "input_tokens", 0)
     if c is None:
         c = getattr(usage, "output_tokens", 0)
-    return Usage(prompt_tokens=int(p or 0), completion_tokens=int(c or 0), model=model)
+    return Usage(
+        prompt_tokens=int(p or 0),
+        completion_tokens=int(c or 0),
+        model=model,
+        cache_write_tokens=write,
+        cache_read_tokens=read,
+    )

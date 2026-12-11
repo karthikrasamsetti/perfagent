@@ -120,8 +120,22 @@ def price_for(model: str, provider: str = "", table: dict | None = None) -> tupl
     return None
 
 
-def cost_usd(prompt_tokens: int, completion_tokens: int, model: str, provider: str = "") -> float | None:
+# Anthropic bills prompt-cache writes at 1.25 times and reads at 0.1 times the input price.
+CACHE_WRITE_FACTOR = 1.25
+CACHE_READ_FACTOR = 0.10
+
+
+def cost_usd(
+    prompt_tokens: int,
+    completion_tokens: int,
+    model: str,
+    provider: str = "",
+    *,
+    cache_write_tokens: int = 0,
+    cache_read_tokens: int = 0,
+) -> float | None:
     price = price_for(model, provider)
     if price is None:
         return None
-    return prompt_tokens / 1_000_000 * price[0] + completion_tokens / 1_000_000 * price[1]
+    inputs = prompt_tokens + cache_write_tokens * CACHE_WRITE_FACTOR + cache_read_tokens * CACHE_READ_FACTOR
+    return inputs / 1_000_000 * price[0] + completion_tokens / 1_000_000 * price[1]
