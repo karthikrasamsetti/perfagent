@@ -122,7 +122,8 @@ def can_provision() -> bool:
 
 
 def _download(url: str, timeout: float) -> bytes:
-    with urllib.request.urlopen(url, timeout=timeout) as resp:  # noqa: S310 (fixed https URL)
+    # Fixed https URL; the download is checksum verified.
+    with urllib.request.urlopen(url, timeout=timeout) as resp:  # noqa: S310  # nosec B310
         data = resp.read(_MAX_DOWNLOAD_BYTES + 1)
     if len(data) > _MAX_DOWNLOAD_BYTES:
         raise K6Unavailable("k6 download is unexpectedly large; refusing it")

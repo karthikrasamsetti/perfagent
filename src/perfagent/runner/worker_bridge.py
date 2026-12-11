@@ -151,8 +151,8 @@ def worker_bridge(broker: ManagedEgress, *, max_clients: int):
     """Return a private socket path and close its broker when the run ends."""
     if max_clients < 1:
         raise ValueError("At least one worker connection is required.")
-    # A short path also fits sockaddr_un on macOS.
-    with tempfile.TemporaryDirectory(prefix="pa-worker-", dir="/tmp") as directory:
+    # A short path also fits sockaddr_un on macOS. The folder name is random and private.
+    with tempfile.TemporaryDirectory(prefix="pa-worker-", dir="/tmp") as directory:  # nosec B108
         path = Path(directory) / "egress.sock"
         with _Server(path, broker, max_clients) as server:
             thread = threading.Thread(

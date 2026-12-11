@@ -35,6 +35,8 @@ that need keys or servers.
 ## Build order
 
 ### P0 — Batch 1: security review (find first, then fix)
+**Status (2026-12-11):** done. Batches 1a to 1d fixed and merged to `develop` (see `docs/security/review-2026-12.md`); finding 10 waits for the secret store work. semgrep was left out for now; bandit covers the Python code.
+
 1. Automatic scans:
    - bandit and semgrep on the Python code;
    - pip-audit and npm audit on the packages;

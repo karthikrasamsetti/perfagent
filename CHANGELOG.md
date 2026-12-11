@@ -38,6 +38,9 @@ Batch 1c (hosted mode):
 - **Organization-wide views** (activity, AI traces, usage, AI quality, members, organization usage and export) are refused to people limited to some projects by `PERFAGENT_PROJECT_GRANTS`.
 - **Invitations:** links carry the token after `#` (`/sign-in#invitation=…`), so it never reaches server or proxy logs; older `?invitation=` links still work. When the gateway sends `X-PerfAgent-Email`, an invitation only works for the address it was sent to; `PERFAGENT_INVITATIONS_REQUIRE_EMAIL=true` refuses invitations without it.
 - **Git in hosted mode** needs `GIT_ALLOWED_HOSTS` and a host with public addresses, and never follows redirects. Every git call allows only https and SSH, and large-file (LFS) downloads are skipped.
+
+Batch 1d (CI):
+- **Security scans in CI:** the release checks now include a *Security scans* job: `pip-audit` on the locked Python dependencies, `npm audit` (high and above) on the frontend, `bandit` (medium and above) on the backend code, and a `gitleaks` scan of the whole Git history (`.gitleaks.toml` skips the fake keys in tests and one guide). Four orjson advisories with no fixed release are ignored until one ships; PerfAgent's own code never imports orjson.
 - **Hosted load** (managed egress) only goes to a public address, so a verified site re-pointed at a private network receives nothing.
 - **Site verification** connects to the exact address it checked (with the site's name for TLS) and reads at most 4 KB.
 - **Security headers:** pages get a Content-Security-Policy (no plugins, no framing, scripts and data only from PerfAgent, forms only to PerfAgent), and https responses get Strict-Transport-Security.
