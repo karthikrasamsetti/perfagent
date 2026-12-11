@@ -25,6 +25,7 @@ from perfagent.contracts.script_files import write_side_files
 from perfagent.data.filenames import safe_runner_data_filename
 from perfagent.runner.k6_binary import K6Unavailable, ensure_k6, k6_ready_or_provisionable
 from perfagent.runner.process_environment import k6_process_environment
+from perfagent.verify_reply import attach_replies, hidden_values
 
 
 def k6_available() -> bool:
@@ -312,6 +313,18 @@ def _attach_session_errors(journeys: list[dict], stderr: str) -> None:
                 row["error"] = errors[row["name"]]
 
 
+def _hidden(data_filename: str, data_content: str, secret: str) -> list[str]:
+    rows: list[dict] = []
+    if data_filename and data_content:
+        try:
+            from perfagent.data import load_data
+
+            rows = load_data(data_filename, data_content).rows
+        except Exception:  # noqa: BLE001 - a data file k6 could read but we cannot parse: hide nothing extra
+            rows = []
+    return hidden_values(rows, [secret])
+
+
 def preflight_script(
     content: str,
     data_filename: str = "",
@@ -361,6 +374,7 @@ def preflight_script(
             )
             journeys = _verification_results(metrics)
             _attach_session_errors(journeys, proc.stderr or "")
+            attach_replies(journeys, proc.stderr or "", _hidden(data_filename, data_content, oauth_client_secret))
     except subprocess.TimeoutExpired:
         return {**result, "message": f"Verification timed out after {int(timeout)} seconds."}
     except (K6Unavailable, OSError, ValueError):

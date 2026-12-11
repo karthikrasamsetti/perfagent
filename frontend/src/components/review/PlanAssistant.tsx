@@ -1,7 +1,10 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { requestJson } from '../../api/client'
 import { editPlan, getReviewState, useReviewState } from '../../workspace/planStore'
 import type { Plan } from '../../workspace/reviewModel'
+
+/** Event (detail: the instruction) that fills the Review assistant from elsewhere. */
+export const REVIEW_ASK_EVENT = 'perfagent:review-ask'
 
 type Proposal = { proposed: Plan, changes: { label: string }[], explanation: string }
 /** Ask PerfAgent to change the plan. `bar`: always open as one line (the Review summary). */
@@ -21,6 +24,19 @@ function ProposalEditor({ id, plan, originalDraft, bar }: { id: string, plan: Pl
   const [original, setOriginal] = useState('')
   const askId = useId()
   const inFlight = useRef(false)   // a double click must not start a second paid AI call
+  const field = useRef<HTMLTextAreaElement>(null)
+  // Verify's "Open in Review" hands over the change the AI suggested, to preview here.
+  useEffect(() => {
+    if (!bar) return
+    const take = (event: Event) => {
+      const text = (event as CustomEvent<string>).detail
+      if (typeof text !== 'string' || !text.trim()) return
+      setInstruction(text.slice(0, 2000)); setProposal(null); setMessage('')
+      requestAnimationFrame(() => field.current?.focus())
+    }
+    window.addEventListener(REVIEW_ASK_EVENT, take)
+    return () => window.removeEventListener(REVIEW_ASK_EVENT, take)
+  }, [bar])
   async function propose() {
     if (inFlight.current) return
     inFlight.current = true
@@ -66,7 +82,7 @@ function ProposalEditor({ id, plan, originalDraft, bar }: { id: string, plan: Pl
   if (bar) return <div className="plan-assistant-bar">
     <form onSubmit={event => { event.preventDefault(); if (instruction.trim() && !busy) void propose() }}>
       <label className="sr-only" htmlFor={askId}>Requested change</label>
-      <textarea id={askId} rows={1} maxLength={2000} value={instruction} onChange={e => setInstruction(e.target.value)}
+      <textarea ref={field} id={askId} rows={1} maxLength={2000} value={instruction} onChange={e => setInstruction(e.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey || !event.shiftKey)) { event.preventDefault(); if (instruction.trim() && !busy) void propose() } }}
         placeholder="For example: run 100 requests per second for 10 minutes, or check order_id after checkout" />
       <button type="submit" className="btn" disabled={busy || !instruction.trim()}>{busy ? 'Preparing…' : 'Preview changes'}</button>

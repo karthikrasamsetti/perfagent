@@ -33,7 +33,7 @@ const releaseComparison={baseline:releaseSeries,candidate:candidateSeries,phases
  endpoints:[{name:'<img src=x onerror=alert(1)>',baseline_ms:100,candidate_ms:120}],
  baseline_metrics:{p95_ms:100,rps:20,error_percent:0},candidate_metrics:{p95_ms:120,rps:21,error_percent:0}};
 let savedReleasePolicy, fixtureRunStarts=0, lastCheck='';
-const profiles={},slaProfiles=[],workspaceDrafts=new Map();let guidedMultipart,guidedName='Guided sample',describeSamples=0,describeSampleFailure=false,lastSuggestChecks=null,lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;let sampleWorkspaceEmpty=false,sampleCalls=0;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],readinessCalls=[],verifyOrder=[],pending=new Map();let sequence=0;
+const profiles={},slaProfiles=[],workspaceDrafts=new Map();let guidedMultipart,guidedName='Guided sample',describeSamples=0,describeSampleFailure=false,lastSuggestChecks=null,lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;let sampleWorkspaceEmpty=false,sampleCalls=0;const verifyFixCalls=[];const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],readinessCalls=[],verifyOrder=[],pending=new Map();let sequence=0;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 let showScriptHistoryFixture=false, lastDescribeRead="";
 let dashboardRequests=0, dashboardDelay=0, homeRunStage=null;
@@ -330,6 +330,12 @@ async function main(){
   else if(p==='/api/scripts/script-bad/readiness')data={checks:[{name:'Load engine',ok:true,detail:'k6 installed'},{name:'Target',ok:true,detail:'http://fixture.test'}],target:'http://fixture.test',
     execution:{generated:false,load_source:'script',duration_seconds:30,peak_users:3,arrival_rate:null,load_description:'Keeps 3 virtual users busy for 30s.'},smoke_supported:false,verification:null};
   else if(p==='/api/scripts/script-a/run'){fixtureRunStarts++;data={run_id:'fixture-live',status:'running'};}
+  else if(p==='/api/preflight'&&body.script_id==='script-fail'){verifyFixCalls.push('preflight:script-fail');data={mode:'script',all_ok:false,message:'Verification failed. Review the request and response check results.',verified_at:1765450000,journeys:[{name:'Buy',completed:true,ok:false,checks:[{name:'Add to cart status ok',ok:false}],requests:[{name:'Products',method:'GET',status:200,ok:true,duration_ms:12},{name:'Add to cart',method:'POST',status:422,ok:false,duration_ms:9,fix:{title:'The site refused the request body',detail:'Compare the body with what the API expects.',where:'Review'},reply:{content_type:'application/json',body:'{\n  "detail": "product_id: Field required"\n}',truncated:false}}]}]};}
+  else if(p==='/api/preflight'&&body.script_id==='script-fixed'){verifyFixCalls.push('preflight:script-fixed');data={mode:'script',all_ok:true,message:'Verification passed for 1 journey.',verified_at:1765450100,journeys:[{name:'Buy',completed:true,ok:true,checks:[],requests:[{name:'Add to cart',method:'POST',status:201,ok:true,duration_ms:9}]}]};}
+  else if(p==='/api/scripts/script-fail/diagnose'){verifyFixCalls.push('diagnose');data={script_id:'script-fail',plan_id:'plan-a',from_plan:true,note:'',weakens:[],
+    diagnosis:{kind:'test',cause:'Adding to the cart needs a product_id, which the test does not send.',evidence:'product_id: Field required',confidence:'high',fix_title:'Send product_id when adding to the cart',instruction:"In step 'Add to cart', add the body field product_id.",next_step:''},
+    proposal:{changes:[{label:'Add to cart: body field product_id added'}],errors:0,explanation:'',proposed:{target_base_url:'https://shop.example.test',load_profile:{stages:[{duration_seconds:10,target_users:1}]},thresholds:[],headers:{},scenarios:[{name:'Buy',steps:[{name:'Add to cart',method:'POST',path:'/carts/items',body:{qty:1,product_id:'p-1'}}]}]}}};}
+  else if(p==='/api/plan/plan-a/generate'&&body.approved_from==='verify_fix'){verifyFixCalls.push('generate:verify_fix');data={script_id:'script-fixed',plan_id:'plan-a',tool:'k6',filename:'loadtest.js',reused:false,review_sources:{},content:'// fixed\nconst body = { qty: 1, product_id: "p-1" };\n'};}
   else if(p==='/api/preflight'){preflightCalls.push({method:req.method,body});verifyOrder.push('preflight');data={all_ok:true,ok:1,total:1,results:[{method:'GET',path:'/products',status:200,ok:true}]};}
   else if(p==='/api/runs/saved-a'){res.statusCode=404;data={detail:'run not found'};}
   else if(p==='/api/runs/fixture-home-run/report')data={...report,run_id:'fixture-home-run'};
@@ -1617,6 +1623,19 @@ async function main(){
    await evaluate("currentPlanId='plan-a';window.dispatchEvent(new Event('perfagent:verify-execution'))");await pause(250);
    await check('Verify states what the run will be judged against', "!!document.querySelector('#panel3 .release-context')&&document.querySelector('#panel3 .release-context').textContent.includes('No baseline yet')");
    await capture('verify-release-context');
+   await evaluate("window.__planBeforeFix=JSON.parse(JSON.stringify(planModel));currentScriptId='script-fail';_scriptEdited=false;document.getElementById('scriptOut').textContent='// before\\nconst body = { qty: 1 };\\n';document.getElementById('preflightBtn').disabled=false;document.getElementById('preflightBtn').click()");
+   await waitFor("!!document.querySelector('#preflightResult [data-verify-diagnose]')");
+   await check('A failed journey shows the masked reply and offers to ask the AI why', "document.querySelector('#preflightResult .verify-reply pre').textContent.includes('product_id: Field required')&&document.querySelector('#preflightResult [data-verify-diagnose]').textContent==='Ask AI why it failed'");
+   await evaluate("document.querySelector('#preflightResult [data-verify-diagnose]').click()");
+   await waitFor("!!document.querySelector('#preflightResult .verify-ai-result')");
+   await check('The AI diagnosis says what kind of problem it is, quotes the evidence and previews the plan change', "(()=>{const r=document.querySelector('#preflightResult .verify-ai-result');return r.dataset.kind==='test'&&r.textContent.includes('The test needs a change')&&r.querySelector('.verify-ai-evidence').textContent.includes('product_id')&&r.querySelector('.verify-ai-changes').textContent.includes('product_id added')&&!!r.querySelector('[data-verify-apply]')})()");
+   if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('#preflightResult .verify-ai-result').scrollIntoView({block:'center'})");await capture('verify-ai-diagnosis');}
+   await evaluate("markReviewSaved();document.querySelector('#preflightResult [data-verify-apply]').click()");
+   await waitFor("!!document.querySelector('#preflightResult .verify-fix-applied')");
+   await check('Applying approves the change from Verify, regenerates the script and verifies again', "currentScriptId==='script-fixed'&&document.querySelector('#preflightResult .verify-fix-applied').textContent.includes('Fix applied: Send product_id')&&document.querySelector('#preflightResult .verify-diff [data-sign=add]')!==null&&document.getElementById('preflightResult').textContent.includes('Verification passed')");
+   checks.push({name:'Verify fix calls diagnose, generate (from Verify) and preflight in order',result:verifyFixCalls.join(',')==='preflight:script-fail,diagnose,generate:verify_fix,preflight:script-fixed'});
+   if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('#preflightResult .verify-fix-applied').scrollIntoView({block:'center'})");await capture('verify-fix-applied');}
+   await evaluate("verifyFixNotice=null;planModel=window.__planBeforeFix;if(planModel)renderPlanForm();currentScriptId='script-a';document.getElementById('preflightResult').style.display='none'");
    await evaluate("currentPlanId=null;window.dispatchEvent(new Event('perfagent:verify-execution'))");await pause(100);
    await capture('verify-redesign');
    await evaluate(`goStep(4);resetChart();pushChart(4,6,72,0);pushChart(8,12,86,0);

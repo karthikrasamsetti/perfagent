@@ -104,6 +104,7 @@ _PROJECT_ROUTES = {
     # Execution is also refused by the handler until an isolated runner exists.
     ("POST", "/api/scripts/{script_id}/run"): ("script_id", "editor"),
     ("POST", "/api/scripts/{script_id}/edit"): ("script_id", "editor"),
+    ("POST", "/api/scripts/{script_id}/diagnose"): ("script_id", "editor"),
     ("POST", "/api/scripts/{script_id}/extract-plan"): ("script_id", "editor"),
     ("POST", "/api/plan/{plan_id}/refine"): ("plan_id", "editor"),
     ("POST", "/api/plans/{plan_id}/improvements"): ("plan_id", "editor"),

@@ -4,7 +4,15 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ## Unreleased (develop)
 
-Nothing yet.
+### Added
+- **Verify explains a failed journey and can fix it:**
+  - Each failed request now shows the start of the site's reply, for example `product_id: Field required`. Data-file values, secrets and personal data are hidden, and the reply is not saved. Load runs never log replies.
+  - **Ask AI why it failed** says whether the test, its data, the environment or the site itself is at fault, and quotes the evidence.
+  - When the test is wrong, the AI previews the plan change that fixes it. **Apply fix and verify again** approves the change, regenerates the script, checks again and shows the script lines that changed. **Undo fix** reverses it, and **Open in Review** puts the suggestion in the plan assistant instead.
+  - A change that would make the test less strict (fewer steps or checks, looser pass rules, no certificate checks) is marked and asked about again.
+  - A broken site never gets a test change.
+  - Activity records the approval as made from Verify.
+  - `POST /api/scripts/{script_id}/diagnose`.
 
 ## 0.5.1 (11 December 2026)
 

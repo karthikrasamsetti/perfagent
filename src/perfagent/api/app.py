@@ -34,6 +34,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 import httpx
@@ -284,6 +285,8 @@ class GenerateBody(BaseModel):
     data_row_mode: str | None = None
     # Optional: global headers to apply to every request (e.g. Authorization).
     headers: dict[str, str] | None = None
+    # Where the approval came from: Review, or a fix accepted on Verify (shown in Activity).
+    approved_from: Literal["review", "verify_fix"] = "review"
 
 
 # ---------- guardrail / usage / rationale summaries ----------
@@ -1652,7 +1655,7 @@ def generate(plan_id: str, body: GenerateBody) -> dict:
             entity="plan",
             entity_id=plan_id,
             target=model.target_base_url,
-            summary="Plan approved by user",
+            summary="Plan approved by user" + (" from a fix on Verify" if body.approved_from == "verify_fix" else ""),
         )
         if not reused:
             audit.record(

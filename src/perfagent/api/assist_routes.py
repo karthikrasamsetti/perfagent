@@ -112,6 +112,12 @@ def refine(plan_id: str, body: RefineBody) -> dict:
     instruction = body.instruction.strip()
     if not instruction:
         raise HTTPException(400, "Describe the change you want, for example “add a check that the order id exists”.")
+    return propose_change(plan_id, base, instruction)
+
+
+def propose_change(plan_id: str, base: LoadModel, instruction: str, provider=None) -> dict:
+    """A plan change made from a plain instruction: by code for a plain load change, else by the
+    AI. Returns the proposal and its changes; saves nothing. Raises HTTPException on refusal."""
     try:
         check_instruction(instruction, base)
         quick = load_change(base, instruction)
@@ -144,7 +150,7 @@ def refine(plan_id: str, body: RefineBody) -> dict:
             "guardrail": summarize_redactions({}),
             "usage": {},
         }
-    provider = _optional_provider()
+    provider = provider or _optional_provider()
     if provider is None:
         raise HTTPException(503, NO_AI)
 
@@ -430,4 +436,85 @@ def explain_validation(body: ValidationExplainBody) -> dict:
         "ai_used": used,
         "guardrail": guardrail_summary(provider),
         "usage": usage_summary(provider),
+    }
+
+
+# ------------------------------------------------------------------ Verify diagnosis
+
+
+class DiagnoseBody(BaseModel):
+    # One journey exactly as /api/preflight returned it (with the masked replies).
+    journey: dict
+
+
+_NOT_FROM_PLAN = (
+    "This script was edited by hand or imported, so PerfAgent cannot change it from the plan. "
+    "Make the change in the script, or open Review and generate it again from the plan."
+)
+
+
+@router.post("/api/scripts/{script_id}/diagnose", **doc("POST", "/api/scripts/{script_id}/diagnose"))
+def diagnose_verify_failure(script_id: str, body: DiagnoseBody) -> dict:
+    """Why a Verify journey failed, and, when the test itself is wrong, the plan change that fixes
+    it. Saves nothing: the change is applied by approving it, like any plan edit."""
+    from perfagent.db.models import ScriptSnapshotRow
+    from perfagent.planner.verify_diagnosis import diagnose, weakening
+
+    if len(json.dumps(body.journey, default=str)) > 200_000:
+        raise HTTPException(413, "This journey result is too large to diagnose.")
+    with get_session() as s:
+        saved = s.get(ScriptSnapshotRow, script_id)
+        script = s.get(ScriptRow, script_id)
+        if saved is None or script is None:
+            raise HTTPException(404, "This script was not found. Verify the current version again.")
+        model = LoadModel.model_validate_json(saved.load_model_json)
+        metadata = json.loads(saved.metadata_json or "{}")
+        plan_id = script.plan_id
+    from_plan = (
+        bool(metadata.get("generated", True))
+        and not metadata.get("script_edited")
+        and (model.scenarios[0].name != "uploaded")
+    )
+    provider = _optional_provider()
+    if provider is None:
+        raise HTTPException(503, "AI is not set up for this workspace. The fixed-rule hints above still apply.")
+    try:
+        result = diagnose(model, body.journey, provider)
+    except Exception as exc:  # noqa: BLE001 - provider/network failures become a plain message
+        _log.warning("verify_diagnosis.failed", script_id=script_id, error=safe_error(exc))
+        raise HTTPException(502, "The AI could not diagnose this failure right now. Try again in a moment.") from exc
+
+    proposal, weakens, note = None, [], ""
+    if result.kind == "test" and result.instruction:
+        if not from_plan:
+            note = _NOT_FROM_PLAN
+        else:
+            try:
+                proposal = propose_change(plan_id, model, result.instruction, provider)
+            except HTTPException as exc:
+                note = f"PerfAgent could not turn this into a plan change: {exc.detail}"
+            if proposal is not None:
+                weakens = weakening(model, LoadModel.model_validate(proposal["proposed"]))
+                if proposal["unchanged"]:
+                    note, proposal = "The AI's change left the plan as it is. Make the change in Review.", None
+    usage = usage_summary(provider)
+    audit.record(
+        "script.verify_diagnosed",
+        entity="script",
+        entity_id=script_id,
+        target=model.target_base_url,
+        summary=f"Verify failure diagnosed as {result.kind}" + (" with a plan change" if proposal else ""),
+        tokens=usage.get("total_tokens", 0),
+        cost_usd=usage.get("cost_usd", 0.0),
+    )
+    return {
+        "script_id": script_id,
+        "plan_id": plan_id,
+        "diagnosis": result.model_dump(),
+        "from_plan": from_plan,
+        "proposal": proposal,
+        "weakens": weakens,
+        "note": note,
+        "guardrail": guardrail_summary(provider),
+        "usage": usage,
     }

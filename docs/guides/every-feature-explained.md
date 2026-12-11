@@ -573,6 +573,13 @@ flowchart LR
 - **Why we have it:** To find broken requests and wrong checks before the big run.
 - **How to find it:** Verify → **Verify test**.
 - **Where it lives in the code:** `src/perfagent/runner/validator.py`, `src/perfagent/preflight.py`, `POST /api/preflight`.
+- **When a journey fails:**
+  - Each failed request shows the start of the site's reply (first 2 KB). Data-file values, secrets and personal data are hidden, and the reply is not saved.
+  - **Ask AI why it failed** says whether the test, its data, the environment or the site itself is at fault, and quotes the evidence.
+  - When the test is wrong, the AI previews the plan change that fixes it. **Apply fix and verify again** approves that change, regenerates the script, checks the journey again, and shows the script lines that changed. **Undo fix** puts the earlier plan back.
+  - A change that removes a step or check, loosens pass rules or turns off certificate checks is marked "makes the test less strict" and asks again before it is applied.
+  - A broken site gets no test change, only what to do next.
+  - Code: `src/perfagent/verify_reply.py`, `src/perfagent/planner/verify_diagnosis.py`, `POST /api/scripts/{script_id}/diagnose`, `frontend/src/workspace/verifyFix.ts`.
 
 ### 46. Smoke test · Works
 - **What it is:** A tiny 10-second run with one user per journey.
