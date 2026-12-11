@@ -15,6 +15,17 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 - **gRPC streams:** a gRPC step has a *Call type*: single call, server stream (one request, many replies), client stream (a list of messages sent in order, one reply) or two-way stream. A stream with many replies can *Stop listening after* a set time (a live feed that never ends; reaching that time counts as passed) and ask for *At least this many replies*; its reply check passes when some reply matches, and values are saved from the last reply. Reply fields use their JSON names (`last_symbol` arrives as `lastSymbol`). A step that listens for a set time has no call time, so it takes no p95/p99 limits. Verify and smoke runs listen for one second at most. A `.proto` file must declare the same call type. Journeys with streams run as async functions; other journeys are unchanged. The practice service has `StreamPrices`, `RecordPrices`, `WatchPrices` and the endless `TickPrices`. Review now also checks `${name}` values in gRPC messages and metadata. `GrpcStep.streaming`, `messages`, `listen_seconds`, `min_replies`.
 
+### Security
+Fixes from the December security review (`docs/security/review-2026-12.md`, batch 1a):
+- **Generated scripts:** values inside `${randomFrom(...)}` are written as escaped JavaScript strings, so text from an imported HAR, Postman or OpenAPI file or from the AI can no longer run as code in the k6 script.
+- **Local workspace:** in local mode PerfAgent answers only at `localhost`, `127.0.0.1` and `::1`, so a web page cannot reach it by re-pointing its own domain at your machine (DNS rebinding). Add other names you use with `PERFAGENT_ALLOWED_HOSTS`.
+- **Data files:** a plan's data-file name must be a plain file name (no folders or `..`) and its format one of csv, tsv, json, jsonl or txt.
+- **What the AI sees:**
+  - More secrets are removed before any text goes to the AI: cookies, password, session and token fields under any name (`user_password`, `newPassword`, `X-Session-Id`, `csrf_token`), escaped JSON in HAR bodies, HAR and Postman name/value headers, short Bearer tokens, AWS, GitHub, Slack, Google and Stripe keys, private key blocks, `user:password@` in URLs, IBANs and international phone numbers.
+  - A HAR pasted into Conversation mode is trimmed to its requests first: response bodies are dropped and header values are hidden except content type and accept. Pasted collections are capped at 5 MB.
+- **AI replies:** hosts in an AI reply are no longer turned into placeholders and swapped for your own host, and URL passwords can never come back in a reply.
+- **AI failures:** logs, traces and the conversation record only the error type and the number of attempts, not the library's error text, which can repeat the prompt.
+
 ### Changed
 - **Release timeline counts tests that did not run:** a test with an approved baseline in an environment, approved before the release's latest run, that has no run for that release is listed as *Not run for this release*, and the release is Needs evidence instead of Ready. `missing` in `GET /api/projects/{id}/release-timeline`.
 

@@ -23,6 +23,7 @@ from perfagent.api import access
 from perfagent.api.docs import doc
 from perfagent.contracts.load_model import LoadModel
 from perfagent.db import PlanRow, ScriptRow, get_session
+from perfagent.guardrails import safe_error
 from perfagent.importers.k6_script import (
     MAX_SCRIPT_CHARS,
     K6ParseError,
@@ -156,7 +157,7 @@ def refine(plan_id: str, body: RefineBody) -> dict:
     except ValidationError as exc:
         raise HTTPException(502, "The AI's proposal was not a valid plan. Try rephrasing the instruction.") from exc
     except Exception as exc:  # noqa: BLE001 - provider/network failures become a plain message
-        _log.warning("refine.failed", plan_id=plan_id, error=f"{type(exc).__name__}: {exc}")
+        _log.warning("refine.failed", plan_id=plan_id, error=safe_error(exc))
         raise HTTPException(502, "The AI could not propose a change right now. Try again in a moment.") from exc
 
     changes = diff_dicts(base, proposed)
@@ -242,7 +243,7 @@ def explain(body: ExplainScriptBody) -> dict:
             user="Extracted facts:\n" + facts[:8000] + "\n\nScript:\n" + body.script[:12000],
         )
     except Exception as exc:  # noqa: BLE001 - the static explanation still stands
-        _log.warning("explain_script.ai_failed", error=f"{type(exc).__name__}: {exc}")
+        _log.warning("explain_script.ai_failed", error=safe_error(exc))
         result["notes"].append(
             "The AI summary is unavailable right now; the explanation above comes from the script itself."
         )
@@ -349,7 +350,7 @@ def explain_validation(body: ValidationExplainBody) -> dict:
             user=build_validation_prompt(unknown, body.load_model),
         )
     except Exception as exc:  # noqa: BLE001 - rule-based items still stand
-        _log.warning("explain_validation.ai_failed", error=f"{type(exc).__name__}: {exc}")
+        _log.warning("explain_validation.ai_failed", error=safe_error(exc))
         return {"items": items, "ai_used": False}
     wanted = {index for index, _ in unknown}
     used = False

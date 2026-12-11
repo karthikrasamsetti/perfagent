@@ -10,18 +10,20 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
-from perfagent.guardrails.redaction import redact
+from perfagent.guardrails.redaction import redact_text
 
 
 def scrub_output_text(text: str) -> tuple[str, bool]:
-    """Redact any sensitive-looking content the model produced.
+    """Remove anything secret-looking the model produced.
 
-    Returns (clean_text, was_modified). Reversible identifiers are NOT restored
-    here — if the model emitted something that looks like a secret, we remove it.
+    Returns (clean_text, was_modified). Only secrets are removed. Hosts and IPs are
+    left as written: turning them into <HOST_n> here would let the later restore
+    step swap a host the model wrote for one of the user's real hosts.
     """
-    result = redact(text)
-    modified = bool(result.counts)
-    return (result.text if modified else text), modified
+    counts: dict[str, int] = {}
+    cleaned = redact_text(text, counts, {}, identifiers=False)
+    modified = bool(counts)
+    return (cleaned if modified else text), modified
 
 
 def scrub_output_model(obj: BaseModel) -> tuple[BaseModel, bool]:

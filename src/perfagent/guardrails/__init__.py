@@ -89,7 +89,7 @@ class GuardedProvider:
                 latency_ms=_latency,
                 status="error",
                 redactions=sum(self.last_redaction_counts.values()),
-                error=f"{type(e).__name__}: {e}",
+                error=safe_error(e),
             )
             raise
         _latency = int((time.perf_counter() - _t0) * 1000)
@@ -111,15 +111,28 @@ class GuardedProvider:
             redactions=sum(self.last_redaction_counts.values()),
         )
 
-        # 3. scrub the output for any leaked sensitive-looking content
+        # 3. restore reversible identifiers (hosts, IPs) so text reads naturally.
+        #    Done before the scrub, and the scrub removes secrets only, so a
+        #    placeholder can only ever map back to what the user actually sent.
+        if self._restore and mapping:
+            result = _restore_model(result, mapping)
+
+        # 4. scrub the output for any leaked secret-looking content
         result, scrubbed = scrub_output_model(result)
         if debug:
             _log.info("guardrail.debug.output_scrubbed", output_modified=scrubbed)
-
-        # 4. optionally restore reversible identifiers so text reads naturally
-        if self._restore and mapping:
-            result = _restore_model(result, mapping)
         return result
+
+
+def safe_error(exc: BaseException) -> str:
+    """A short description of an AI call failure that is safe to log or store.
+
+    The AI libraries put the failed completions (which can echo the prompt) in their
+    error text, so only the error type and the retry count are kept.
+    """
+    name = type(exc).__name__
+    attempts = getattr(exc, "n_attempts", None)
+    return f"{name} after {attempts} attempts" if attempts else name
 
 
 def _merge_counts(a: dict[str, int], b: dict[str, int]) -> dict[str, int]:
@@ -144,4 +157,4 @@ def _restore_model(obj: T, mapping: dict[str, str]) -> T:
     return obj.__class__.model_validate(_walk(data))
 
 
-__all__ = ["GuardedProvider", "redact", "restore"]
+__all__ = ["GuardedProvider", "redact", "restore", "safe_error"]

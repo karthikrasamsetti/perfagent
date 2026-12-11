@@ -18,6 +18,7 @@ The renderer turns each into a k6 JS expression. Deterministic — no LLM.
 
 from __future__ import annotations
 
+import json
 import re
 
 # token name -> k6 JS expression (evaluated fresh each time it's referenced)
@@ -130,7 +131,9 @@ def generator_js(token: str) -> str | None:
             if re.fullmatch(r"-?\d+(\.\d+)?", p):
                 items.append(p)
             else:
-                items.append('"' + p.strip("\"'") + '"')
+                # json.dumps escapes quotes, backslashes and line breaks, so an
+                # item can never close the string and run as script code.
+                items.append(json.dumps(p.strip("\"'")))
         arr = "[" + ", ".join(items) + "]"
         return f"{arr}[Math.floor(Math.random() * {len(items)})]"
     return None

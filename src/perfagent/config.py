@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     # Additional exact browser origins for deployments behind a reverse proxy.
     # Same-origin requests work without configuration. This does not enable CORS.
     perfagent_trusted_browser_origins: list[str] = Field(default_factory=list)
+    # Extra host names the local app answers to (besides localhost, 127.0.0.1 and ::1),
+    # for example a LAN name. Any other Host header is refused in local mode, so a
+    # web page cannot reach the workspace by re-pointing its own name at 127.0.0.1.
+    perfagent_allowed_hosts: list[str] = Field(default_factory=list)
 
     # ---- k6 load engine -------------------------------------------------------
     # k6 is found or downloaded automatically (see runner/k6_binary.py). Set this to

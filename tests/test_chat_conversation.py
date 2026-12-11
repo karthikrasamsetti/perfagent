@@ -259,7 +259,7 @@ def test_llm_failure_is_recovered_inside_the_conversation(temp_db):
     )
     svc = _service(provider)
     v = svc.start("login at https://shop.test")
-    assert v["messages"][-1]["kind"] == "error" and "boom" in v["error"]
+    assert v["messages"][-1]["kind"] == "error" and v["error"] == "RuntimeError"  # never the raw text
     assert v["status"] == "collecting"
     v = svc.send(v["session_id"], "login at https://shop.test")  # just try again
     assert v["status"] == "ready" and v["error"] == ""

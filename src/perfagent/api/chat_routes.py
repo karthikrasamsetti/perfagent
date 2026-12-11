@@ -88,7 +88,8 @@ def _call(fn, *args):
 
 class ChatMessageBody(BaseModel):
     message: str
-    collection_text: str = ""
+    # A pasted collection is trimmed to its requests before use; 5 MB matches uploads.
+    collection_text: str = Field(default="", max_length=5_000_000)
     project_id: str | None = None
     test_name: str = Field(default="", max_length=120)
 
