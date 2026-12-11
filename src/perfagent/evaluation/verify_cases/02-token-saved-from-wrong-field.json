@@ -1,0 +1,98 @@
+{
+  "id": "02-token-saved-from-wrong-field",
+  "description": "Sign-in returns access_token but the plan saves token, so the next call is 401",
+  "plan": {
+    "target_base_url": "https://shop.example.test",
+    "load_profile": {
+      "stages": [
+        {
+          "duration_seconds": 10,
+          "target_users": 1
+        }
+      ]
+    },
+    "thresholds": [
+      {
+        "metric": "error_rate",
+        "op": "<",
+        "value": 0.01
+      }
+    ],
+    "scenarios": [
+      {
+        "name": "Orders",
+        "steps": [
+          {
+            "name": "Sign in",
+            "method": "POST",
+            "path": "/auth/login",
+            "body": {
+              "email": "${email}",
+              "password": "${password}"
+            },
+            "extract": [
+              {
+                "var": "token",
+                "path": "token"
+              }
+            ]
+          },
+          {
+            "name": "My orders",
+            "method": "GET",
+            "path": "/orders",
+            "headers": {
+              "Authorization": "Bearer ${token}"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "journey": {
+    "name": "Orders",
+    "completed": true,
+    "ok": false,
+    "requests": [
+      {
+        "name": "Sign in",
+        "method": "POST",
+        "status": 200,
+        "ok": false,
+        "reply": {
+          "content_type": "application/json",
+          "body": "{\"access_token\":\"‹hidden›\",\"token_type\":\"bearer\",\"expires_in\":900}"
+        },
+        "fix": {
+          "title": "A value was not found in the reply",
+          "detail": "",
+          "where": "Review"
+        }
+      },
+      {
+        "name": "My orders",
+        "method": "GET",
+        "status": 401,
+        "ok": false,
+        "reply": {
+          "content_type": "application/json",
+          "body": "{\"detail\":\"Not authenticated\"}"
+        }
+      }
+    ],
+    "checks": [
+      {
+        "name": "Sign in saved token",
+        "ok": false
+      }
+    ]
+  },
+  "expect": {
+    "kinds": [
+      "test"
+    ],
+    "mentions": [
+      "access_token"
+    ]
+  }
+}

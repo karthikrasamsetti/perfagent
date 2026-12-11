@@ -105,6 +105,15 @@ Every live report already replaces an AI narrative that quotes a figure, an HTTP
 .venv/bin/python -m perfagent.evaluation.run --set report --planner ai   # the AI provider configured in .env
 ```
 
+### Scoring Verify diagnoses
+
+*Ask AI why it failed* (Verify and smoke runs) is scored over eight fixed failures in `src/perfagent/evaluation/verify_cases/`: each case holds a plan and a failed `journey` as `/api/preflight` returns it, or a smoke `run_report` turned into one by `journey_from_run`, and `expect.kinds` (with `expect.mentions` for test problems). Checks: `kind`, `evidence` (at least 60% of the quoted words appear in the failure), `instruction` (a test fix names every expected word) and `not_weakening` (no remove, skip, ignore, loosen or accept-an-error-status). Without AI, a fixed-rules floor reads only the status codes; it gets the kind right but never names the fix.
+
+```bash
+.venv/bin/python -m perfagent.evaluation.run --set verify                # the fixed-rules floor
+.venv/bin/python -m perfagent.evaluation.run --set verify --planner ai   # the AI provider configured in .env
+```
+
 ### Comparing models, cost and the AI judge
 
 Every plan case also checks that the k6 script is written and, when k6 is installed, parses with `k6 inspect` (`script_valid`). It also checks that think time is realistic: each pause is between 0.5 and 30 seconds. `--models` runs a set on each named model, or on every configured model with `all`. Each run is measured for cost, tokens and seconds per case by `evaluation/metering.Meter`; a model with no price is counted, not guessed.

@@ -587,13 +587,15 @@ flowchart LR
   - When the test is wrong, the AI previews the plan change that fixes it. **Apply fix and verify again** approves that change, regenerates the script, checks the journey again, and shows the script lines that changed. **Undo fix** puts the earlier plan back.
   - A change that removes a step or check, loosens pass rules or turns off certificate checks is marked "makes the test less strict" and asks again before it is applied.
   - A broken site gets no test change, only what to do next.
-  - Code: `src/perfagent/verify_reply.py`, `src/perfagent/planner/verify_diagnosis.py`, `POST /api/scripts/{script_id}/diagnose`, `frontend/src/workspace/verifyFix.ts`.
+  - **Edited or imported scripts** cannot be changed from the plan, so the AI proposes exact edits to the script instead, shown as the lines that change. **Save change and verify again** keeps the result as a new script version and checks again; **Undo fix** saves the earlier script back. Each edit must match the script exactly once or it is refused, and an edit that removes a request or check, changes thresholds, accepts an error status or turns off certificate checks is marked "makes the test less strict".
+  - Code: `src/perfagent/verify_reply.py`, `src/perfagent/planner/verify_diagnosis.py`, `src/perfagent/planner/script_fix.py`, `POST /api/scripts/{script_id}/diagnose`, `frontend/src/workspace/verifyFix.ts`.
 
 ### 46. Smoke test · Works
 - **What it is:** A tiny 10-second run with one user per journey.
 - **Why we have it:** A last cheap check that the full script runs end to end.
 - **How to find it:** Verify → **Run smoke test**.
-- **Where it lives in the code:** smoke option of `POST /api/scripts/{id}/run`; `src/perfagent/runner/k6_runner.py`.
+- **When it does not pass:** **Ask AI why it did not pass** reads the run's counts, status codes and failed pass rules (runs keep no replies) and offers the same fixes as a failed Verify journey: a plan change, or script edits for an edited or imported script. A pass rule on speed failing while every request succeeded is treated as the site, not the test.
+- **Where it lives in the code:** smoke option of `POST /api/scripts/{id}/run`; `src/perfagent/runner/k6_runner.py`; `POST /api/scripts/{script_id}/diagnose-run` and `journey_from_run` in `src/perfagent/planner/verify_diagnosis.py`.
 
 ### 47. Local load run (k6) · Works
 - **What it is:** Runs the full test on your computer with k6.
@@ -1006,6 +1008,12 @@ flowchart LR
 - **Why we have it:** AI can make numbers up; this catches it.
 - **How to find it:** Activity → **AI quality** → **Report narratives**; it also runs on every report.
 - **Where it lives in the code:** `src/perfagent/evaluation/report_eval.py`, `src/perfagent/analyzer/narrator.py`.
+
+### 92a. Verify diagnosis check · Works (tested by computer)
+- **What it is:** Eight fixed failures (a missing body field, a token saved from the wrong field, a locked test user, a refused connection, a server crash, a wrong path, a rate-limited machine and a slow smoke run). Each AI answer is scored on the right kind of problem, evidence taken from the failure, a fix that names the right field or path, and a fix that never removes or loosens a check.
+- **Why we have it:** "Ask AI why it failed" changes tests; this shows how often it is right before anyone trusts it.
+- **How to find it:** Activity → **AI quality** → **Verify diagnoses**; `python -m perfagent.evaluation.run --set verify --planner ai`.
+- **Where it lives in the code:** `src/perfagent/evaluation/verify_set.py`, `src/perfagent/evaluation/verify_cases/`.
 
 ### 93. AI provider comparison · Not built
 - **What it is:** Compare OpenAI and Anthropic models on quality, cost and speed for each job.

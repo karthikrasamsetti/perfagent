@@ -57,6 +57,11 @@ def evaluate_with(eval_set: str, provider, cases=None, *, judge=None, workers: i
 
         chosen = cases if cases is not None else load_report_cases()
         data = run_report_set(provider_writer(meter), chosen, name="ai").to_dict()
+    elif eval_set == "verify":
+        from perfagent.evaluation.verify_set import load_verify_cases, provider_diagnoser, run_verify_set
+
+        chosen = cases if cases is not None else load_verify_cases()
+        data = run_verify_set(provider_diagnoser(meter), chosen, name="ai").to_dict()
     else:
         raise ValueError(f"Unknown evaluation set {eval_set!r}")
     usage = meter.snapshot()

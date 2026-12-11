@@ -20,6 +20,11 @@ Notable changes, newest first. Dates are when the work reached `develop`.
   - A broken site never gets a test change.
   - Activity records the approval as made from Verify.
   - `POST /api/scripts/{script_id}/diagnose`.
+- **Verify fixes for edited and imported scripts, and for smoke runs:**
+  - An edited or imported k6 script now gets its fix as exact script edits, shown as the lines that change. **Save change and verify again** keeps it as a new script version and checks again; **Undo fix** saves the earlier script back. Edits that do not match the script exactly once are refused, and an edit that removes a request or check, changes thresholds, accepts an error status or turns off certificate checks is marked as making the test less strict.
+  - A smoke test that does not pass offers **Ask AI why it did not pass**. It reads the run's counts, status codes and failed pass rules and offers the same plan or script fixes. `POST /api/scripts/{script_id}/diagnose-run`.
+  - Script diffs list removed lines before the lines that replace them, and the smoke result is no longer shown twice in the Verify checklist.
+- **Verify diagnoses in the AI evaluation set:** `python -m perfagent.evaluation.run --set verify` scores the diagnosis over eight fixed failures (right kind, grounded evidence, a fix that names the right field and keeps every check), and **AI quality** shows the score.
 
 ## 0.5.1 (11 December 2026)
 

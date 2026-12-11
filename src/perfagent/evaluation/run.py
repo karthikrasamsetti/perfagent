@@ -7,6 +7,7 @@
     python -m perfagent.evaluation.run --set describe     # Describe accuracy (requests, order, values)
     python -m perfagent.evaluation.run --set describe --planner ai
     python -m perfagent.evaluation.run --set report       # report narratives: grounded, verdict, rules named
+    python -m perfagent.evaluation.run --set verify --planner ai  # Verify failures: kind, evidence, the fix
     python -m perfagent.evaluation.run --models all --save            # compare every configured model
     python -m perfagent.evaluation.run --models openai:gpt-4o --judge # plus the AI judge's score
 
@@ -74,11 +75,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--set",
         dest="eval_set",
-        choices=["plan", "describe", "report"],
+        choices=["plan", "describe", "report", "verify"],
         default="plan",
         help=(
             "plan: plan quality (default). describe: Describe accuracy from notes and an API description. "
-            "report: report narratives (every number traces to the run)."
+            "report: report narratives (every number traces to the run). "
+            "verify: why a Verify or smoke run failed (right kind, grounded evidence, a fix that keeps every check)."
         ),
     )
     parser.add_argument("--cases", type=Path, default=None, help="Folder of case JSON files (default: built-in set).")
@@ -119,6 +121,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_describe(args)
     if args.eval_set == "report":
         return _run_report(args)
+    if args.eval_set == "verify":
+        return _run_verify(args)
 
     try:
         cases = load_cases(args.cases)
@@ -251,6 +255,43 @@ def _run_report(args) -> int:
     return 0
 
 
+def _run_verify(args) -> int:
+    from perfagent.evaluation.verify_set import provider_diagnoser, rules_diagnoser, run_verify_set
+
+    cases, problem = _select_cases(args)
+    if cases is None:
+        print(problem, file=sys.stderr)
+        return 2
+    if args.planner == "ai":
+        provider, problem = _build_provider()
+        if provider is None:
+            print(problem, file=sys.stderr)
+            return 2
+        diagnoser = provider_diagnoser(provider)
+    else:
+        diagnoser = rules_diagnoser
+    result = run_verify_set(diagnoser, cases, name=args.planner)
+    return _finish_verify(args, result)
+
+
+def _finish_verify(args, result) -> int:
+    from perfagent.evaluation.verify_set import format_verify_table
+
+    data = result.to_dict()
+    _maybe_save(args, "verify", data)
+    if args.json_path == "-":
+        print(json.dumps(data, indent=2))
+    else:
+        print(format_verify_table(result))
+        if args.json_path:
+            Path(args.json_path).write_text(json.dumps(data, indent=2) + "\n")
+            print(f"Full result written to {args.json_path}")
+    if args.min_score is not None and result.score < args.min_score:
+        print(f"Score {result.score:.0%} is below the minimum {args.min_score:.0%}.", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _select_cases(args):
     """The chosen set's cases, filtered by --case; (cases, None) or (None, message)."""
     try:
@@ -262,6 +303,10 @@ def _select_cases(args):
             from perfagent.evaluation.report_set import load_report_cases
 
             cases = load_report_cases(args.cases)
+        elif args.eval_set == "verify":
+            from perfagent.evaluation.verify_set import load_verify_cases
+
+            cases = load_verify_cases(args.cases)
         else:
             cases = load_cases(args.cases)
     except FileNotFoundError as exc:

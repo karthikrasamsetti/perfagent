@@ -1,0 +1,54 @@
+{
+  "id": "04-connection-refused",
+  "description": "Nothing listens on the target port",
+  "plan": {
+    "target_base_url": "https://shop.example.test",
+    "load_profile": {
+      "stages": [
+        {
+          "duration_seconds": 10,
+          "target_users": 1
+        }
+      ]
+    },
+    "thresholds": [
+      {
+        "metric": "error_rate",
+        "op": "<",
+        "value": 0.01
+      }
+    ],
+    "scenarios": [
+      {
+        "name": "Browse",
+        "steps": [
+          {
+            "name": "Products",
+            "method": "GET",
+            "path": "/products"
+          }
+        ]
+      }
+    ]
+  },
+  "journey": {
+    "name": "Browse",
+    "completed": false,
+    "ok": false,
+    "requests": [
+      {
+        "name": "Products",
+        "method": "GET",
+        "status": null,
+        "ok": false,
+        "error": "dial tcp 10.0.4.12:443: connect: connection refused"
+      }
+    ],
+    "checks": []
+  },
+  "expect": {
+    "kinds": [
+      "environment"
+    ]
+  }
+}

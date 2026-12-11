@@ -950,6 +950,7 @@ return <>
           <div className="verify-check-title"><h3>Smoke test <span className="muted">(optional)</span></h3><span className="verify-check-state" /></div>
           <p className="hint verify-check-detail" />
           <div className="note" id="verifySmokeResult" role="status" style={{display: 'none'}} />
+          <div className="verify-ai verify-smoke-ai" id="verifySmokeAi" hidden />
         </div>
         <div className="verify-check-actions">
           <button className="btn ghost sm" onClick={handlers.h59}>Run smoke test</button>

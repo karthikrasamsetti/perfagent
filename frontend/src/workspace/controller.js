@@ -2703,20 +2703,25 @@ export async function checkCurrentApproval(){
   return revision;
 }
 
-async function ensureScriptId(){
-  if(!currentScriptId) return currentScriptId;
-  const output=document.getElementById('scriptOut');
-  const content=currentScriptText();
-  if(!_scriptEdited && content===output.textContent) return currentScriptId;
-  const j=await gitPost(`/api/scripts/${currentScriptId}/edit`, {content});
-  output.textContent=content;
-  if(scriptEditorSourceId===currentScriptId) scriptEditorSourceId=j.script_id;
+/** Show a script version just saved through /edit as the current one. */
+function showSavedScript(j,content){
+  document.getElementById('scriptOut').textContent=content;
+  const ta=document.getElementById('scriptEdit');
+  if(ta&&scriptEditorSourceId===currentScriptId){ scriptEditorSourceId=j.script_id; ta.value=content; }
   currentScriptId=j.script_id; _scriptEdited=false;
   if(j.script_edited){
     document.getElementById('scriptMeta').textContent='Edited script · Latest version';
     updateVerifyExecution();
     loadScriptHistory();
   }
+}
+async function ensureScriptId(){
+  if(!currentScriptId) return currentScriptId;
+  const output=document.getElementById('scriptOut');
+  const content=currentScriptText();
+  if(!_scriptEdited && content===output.textContent) return currentScriptId;
+  const j=await gitPost(`/api/scripts/${currentScriptId}/edit`, {content});
+  showSavedScript(j,content);
   return currentScriptId;
 }
 
@@ -3098,23 +3103,39 @@ function renderSmokeOutcome(){
   const el=document.getElementById('verifySmokeResult');
   if(!el)return;
   const outcome=currentPlanId?smokeOutcomes.get(currentPlanId):null;
+  renderSmokeAi();
   if(!outcome){el.style.display='none';el.textContent='';return;}
   el.style.display='block';
   el.className='note '+(outcome.passed?'ok':'warn');
   el.textContent=(outcome.passed?'Smoke test passed':'Smoke test did not pass')+': '+outcome.summary+'. Its report is under Runs.';
 }
+/* A smoke run that did not pass can be diagnosed like a failed Verify journey. */
+function renderSmokeAi(){
+  const box=document.getElementById('verifySmokeAi');
+  if(!box)return;
+  const outcome=currentPlanId?smokeOutcomes.get(currentPlanId):null;
+  const show=!!(outcome&&!outcome.passed&&outcome.resultId&&currentScriptId);
+  box.hidden=!show;
+  const shownFor=show?outcome.resultId+'|'+currentScriptId:'';
+  if(box.dataset.shownFor===shownFor)return;
+  box.dataset.shownFor=shownFor;
+  smokeDiagnosis=null;
+  box.innerHTML=show?'<button type="button" class="btn ghost sm" data-verify-diagnose="smoke">Ask AI why it did not pass</button>'+
+    '<div class="verify-ai-out" aria-live="polite"></div>':'';
+}
 function rememberSmoke(j){
   if((j.execution?.mode||j.mode)!=='smoke'||!j.plan_id||j.status!=='finished')return;
   const s=j.snapshot||{};
   const errors=typeof s.error_rate==='number'?(Math.round(s.error_rate*10000)/100)+'% errors':null;
-  const outcome={passed:j.verdict?.overall_passed!==false&&!(s.error_rate>0),
+  const outcome={resultId:j.saved_result_id||j.run_id||null,passed:j.verdict?.overall_passed!==false&&!(s.error_rate>0),
     summary:[s.requests!=null?countLabel(s.requests,'request'):null,errors].filter(Boolean).join(', ')||'finished'};
   smokeOutcomes.set(j.plan_id,outcome);
+  renderSmokeOutcome();
+  // The checklist row then states the outcome itself and hides the separate box.
   if(j.plan_id===currentPlanId&&currentScriptId){
     verifyChecksFor(currentScriptId).smoke={state:outcome.passed?'ready':'fix',detail:(outcome.passed?'Passed: ':'Did not pass: ')+outcome.summary+'. Its report is under Runs.'};
     renderReadinessChecklist();
   }
-  renderSmokeOutcome();
 }
 
 /* Sample runs say so, and offer to run the same test on this computer against the practice shop. */
@@ -4689,6 +4710,7 @@ function scriptHasEdits(){
 export function renderReadinessChecklist(){
   const list=document.querySelector('.verify-checklist');
   if(!list)return;
+  renderSmokeAi();
   const checks=verifyChecksFor(currentScriptId);
   const state=checklistState({...checks,edited:scriptHasEdits()});
   const words={unchecked:'Not checked',checking:'Checking…',ready:'Ready',fix:'Needs a fix'};
@@ -4844,30 +4866,37 @@ export async function updateVerifyExecution(){
 
 /* ---------- Verify: why a journey failed, and its fix ---------- */
 let lastVerify=null;      // {scriptId, journeys, diagnoses: {index: result}}
-let verifyFixNotice=null; // {scriptId, title, before, after, previous, previousScriptId}
+let verifyFixNotice=null; // {kind: 'plan'|'script', scriptId, title, before, after, previous, previousScriptId}
+let smokeDiagnosis=null;  // the AI's answer for the failed smoke run, with its script id
+const diagnosisFor=key=>key==='smoke'?smokeDiagnosis:lastVerify?.diagnoses[key];
 function verifyFixNoticeHtml(scriptId){
   const notice=verifyFixNotice;
   if(!notice||notice.scriptId!==scriptId) return '';
   const lines=scriptDiff(notice.before,notice.after);
   const counts=diffCounts(lines);
   return '<div class="verify-fix-applied" role="status"><b>Fix applied: '+esc(notice.title)+'</b>'+
-    '<span>The plan was updated and the script generated again ('+counts.added+' '+(counts.added===1?'line':'lines')+' added, '+
+    '<span>'+(notice.kind==='script'?'The script change was saved as a new version (':'The plan was updated and the script generated again (')+
+    counts.added+' '+(counts.added===1?'line':'lines')+' added, '+
     counts.removed+' removed). The result below is the new check.</span>'+
     '<details><summary>View script change</summary>'+diffHtml(lines)+'</details>'+
     '<div class="verify-ai-actions"><button type="button" class="btn ghost" data-verify-undo>Undo fix</button></div></div>';
 }
 async function diagnoseJourney(index){
-  const box=document.querySelector('[data-journey-ai="'+index+'"]');
-  if(!box||!lastVerify) return;
+  const smoke=index==='smoke';
+  const box=smoke?document.getElementById('verifySmokeAi'):document.querySelector('[data-journey-ai="'+index+'"]');
+  const outcome=smoke&&currentPlanId?smokeOutcomes.get(currentPlanId):null;
+  if(!box||(smoke?!outcome?.resultId||!currentScriptId:!lastVerify)) return;
   const button=box.querySelector('[data-verify-diagnose]'), out=box.querySelector('.verify-ai-out');
-  if(button.getAttribute('aria-busy')==='true') return;
+  if(!button||button.getAttribute('aria-busy')==='true') return;
   button.setAttribute('aria-busy','true'); button.disabled=true;
-  out.innerHTML='<p class="hint">Reading the failed requests and replies…</p>';
+  out.innerHTML='<p class="hint">'+(smoke?'Reading the smoke run’s failed requests and rules…':'Reading the failed requests and replies…')+'</p>';
   try{
-    const result=await requestJson('/api/scripts/'+encodeURIComponent(lastVerify.scriptId)+'/diagnose',{
-      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({journey:lastVerify.journeys[index]})});
-    lastVerify.diagnoses[index]=result;
-    out.innerHTML=diagnosisHtml(result,index);
+    const scriptId=smoke?currentScriptId:lastVerify.scriptId;
+    const result=await requestJson('/api/scripts/'+encodeURIComponent(scriptId)+(smoke?'/diagnose-run':'/diagnose'),{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(smoke?{result_id:outcome.resultId}:{journey:lastVerify.journeys[index]})});
+    if(smoke)smokeDiagnosis=result; else lastVerify.diagnoses[index]=result;
+    out.innerHTML=diagnosisHtml(result,index,currentScriptText());
     button.remove();
   }catch(e){
     out.innerHTML='<p class="verify-ai-note">'+esc(e instanceof Error?e.message:String(e))+'</p>';
@@ -4887,12 +4916,13 @@ async function approveFromVerify(model){
   return j;
 }
 async function applyVerifyFix(index){
-  const result=lastVerify?.diagnoses[index];
-  const out=document.querySelector('[data-journey-ai="'+index+'"] .verify-ai-out');
-  if(!result?.proposal||!out) return;
+  const result=diagnosisFor(index);
+  const out=document.querySelector((index==='smoke'?'#verifySmokeAi':'[data-journey-ai="'+index+'"]')+' .verify-ai-out');
+  if(!(result?.proposal||result?.script_proposal)||!out) return;
   const say=text=>{ const p=document.createElement('p'); p.className='verify-ai-note'; p.textContent=text; out.querySelector('.verify-ai-note')?.remove(); out.append(p); };
-  if(result.script_id!==currentScriptId||_scriptEdited){ say('The script changed since this check. Verify the current version and ask again.'); return; }
+  if(result.script_id!==currentScriptId||scriptHasEdits()){ say('The script changed since this check. Verify the current version and ask again.'); return; }
   if(result.plan_id!==currentPlanId){ say('A different test is open now. Open this test and verify it again.'); return; }
+  if(result.script_proposal){ await applyScriptFix(result,out,say); return; }
   if(reviewHasUnsavedEdits()){ say('Review has changes that are not approved yet. Approve or undo them in Review first, so they are not lost.'); return; }
   if(result.weakens.length&&!confirm('This change makes the test less strict:\n\n  '+result.weakens.join('\n  ')+'\n\nApply it anyway?')) return;
   const buttons=[...out.querySelectorAll('button')]; buttons.forEach(b=>{b.disabled=true;});
@@ -4902,16 +4932,44 @@ async function applyVerifyFix(index){
   const previousScriptId=currentScriptId;
   try{
     const j=await approveFromVerify(result.proposal.proposed);
-    verifyFixNotice={scriptId:j.script_id,title:result.diagnosis.fix_title||'Plan change',before,after:j.content,previous,previousScriptId};
+    verifyFixNotice={kind:'plan',scriptId:j.script_id,title:result.diagnosis.fix_title||'Plan change',before,after:j.content,previous,previousScriptId};
     await doPreflight();
   }catch(e){
     say('The fix was not applied: '+(e instanceof Error?e.message:String(e)));
     buttons.forEach(b=>{b.disabled=false;});
   }
 }
+/** An edited or imported script: save the AI's script change as a new version, then verify again. */
+async function applyScriptFix(result,out,say){
+  if(result.weakens.length&&!confirm('This change makes the test less strict:\n\n  '+result.weakens.join('\n  ')+'\n\nSave it anyway?')) return;
+  const buttons=[...out.querySelectorAll('button')]; buttons.forEach(b=>{b.disabled=true;});
+  say('Saving the script change…');
+  const before=currentScriptText(), previousScriptId=currentScriptId, content=result.script_proposal.content;
+  try{
+    const j=await gitPost('/api/scripts/'+encodeURIComponent(currentScriptId)+'/edit',{content});
+    showSavedScript(j,content);
+    verifyFixNotice={kind:'script',scriptId:j.script_id,title:result.diagnosis.fix_title||'Script change',before,after:content,previousScriptId};
+    await doPreflight();
+  }catch(e){
+    say('The change was not saved: '+(e instanceof Error?e.message:String(e)));
+    buttons.forEach(b=>{b.disabled=false;});
+  }
+}
 async function undoVerifyFix(){
   const notice=verifyFixNotice;
   if(!notice||notice.scriptId!==currentScriptId) return;
+  if(notice.kind==='script'){
+    const el=document.getElementById('preflightResult');
+    if(scriptHasEdits()&&!confirm('The script has edits that are not saved. Undo the fix anyway?')) return;
+    try{
+      verifyFixNotice=null;
+      const j=await gitPost('/api/scripts/'+encodeURIComponent(currentScriptId)+'/edit',{content:notice.before});
+      showSavedScript(j,notice.before);
+      el.className='note info'; el.textContent='Fix undone. The earlier script is saved again as the latest version. Verifying…';
+      await doPreflight();
+    }catch(e){ verifyFixNotice=notice; showError('Could not undo the fix: '+(e instanceof Error?e.message:String(e))); }
+    return;
+  }
   if(reviewHasUnsavedEdits()&&!confirm('Review has changes that are not approved yet. Undo the fix anyway?')) return;
   const el=document.getElementById('preflightResult');
   try{
@@ -4922,7 +4980,7 @@ async function undoVerifyFix(){
   }catch(e){ verifyFixNotice=notice; showError('Could not undo the fix: '+(e instanceof Error?e.message:String(e))); }
 }
 function openVerifyFixInReview(index){
-  const result=lastVerify?.diagnoses[index];
+  const result=diagnosisFor(index);
   if(!result) return;
   goStep(2);
   const text=result.diagnosis.instruction||result.diagnosis.fix_title||'';
@@ -4931,10 +4989,11 @@ function openVerifyFixInReview(index){
 }
 document.addEventListener('click',event=>{
   const target=event.target instanceof Element?event.target.closest('[data-verify-diagnose],[data-verify-apply],[data-verify-review],[data-verify-undo]'):null;
-  if(!target||!target.closest('#preflightResult')) return;
-  if(target.hasAttribute('data-verify-diagnose')) void diagnoseJourney(Number(target.getAttribute('data-verify-diagnose')));
-  else if(target.hasAttribute('data-verify-apply')) void applyVerifyFix(Number(target.getAttribute('data-verify-apply')));
-  else if(target.hasAttribute('data-verify-review')) openVerifyFixInReview(Number(target.getAttribute('data-verify-review')));
+  if(!target||!target.closest('#preflightResult,#verifySmokeAi')) return;
+  const key=name=>{ const value=target.getAttribute(name); return value==='smoke'?'smoke':Number(value); };
+  if(target.hasAttribute('data-verify-diagnose')) void diagnoseJourney(key('data-verify-diagnose'));
+  else if(target.hasAttribute('data-verify-apply')) void applyVerifyFix(key('data-verify-apply'));
+  else if(target.hasAttribute('data-verify-review')) openVerifyFixInReview(key('data-verify-review'));
   else void undoVerifyFix();
 });
 
@@ -6350,7 +6409,7 @@ h116(event){const result=(function(event){this.parentElement.style.display='none
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
 h117(event){const result=(function(event){closeMobNav()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;}};
-export const actions={goStep,renderReleaseReport,setMode,convApi,convRemember,convRecall,initConversation,convLoadHistory,convPick,convOpen,convNew,convDelete,convShowError,convSetBusy,convBubble,convScroll,convRender,convRenderDraft,convSend,convBuild,convOpenPlan,addEndpoint,openBodyEditor,closeBodyEditor,saveBodyEditor,dynamizeBody,toggleGenMenu,closeGenMenus,insertGen,readEndpoints,loadTools,doPlan,showGuardrail,showPlanEval,refreshUsage,showUsage,openSuggestChecks,closeSuggestChecks,runSuggestChecks,checkLabel,applySuggestedChecks,loadSlaProfiles,applySla,saveSla,renderSummary,resetReviewState,renderPlanForm,loadOfProfile,renderLoad,updateLoad,renderConnCount,renderDataCard,uploadData,removeDataFile,fetchPreview,previewRequests,thresholdRow,setRuleMetric,setRuleValue,addScenario,delScenario,addStep,delStep,addThreshold,delThreshold,renderRawFromModel,toggleRaw,esc,doGenerate,attachStoredDataFile,download,setFields,applyIntegrations,showSaved,forgetIntegrations,jkVal,fillIfEmpty,syncJenkinsDefaults,jkAuth,jkCheck,toggleJenkinsSetup,jkSetPill,jenkinsSetup,jenkinsRun,jenkinsPoll,jenkinsDone,renderJenkinsResults,jenkinsStop,setGitExport,loadExportSettings,exportBody,exportReady,secretsNote,exportGit,exportZip,gitSource,gitPost,gitBrowse,renderGitScan,gitImportStart,gitImport,importWholeFramework,gitViewScript,gitUseScript,toggleEditScript,regenScript,currentScriptText,ensureScriptId,runScript,pollRun,stopRun,loadReport,_lineChart,drawTsChart,loadTrend,renderReport,downloadRunLogs,downloadReport,loadTraces,loadAudit,sdFmt,sdVerdict,loadStakeholder,sdDrawTrend,resetDashboardFilters,populateRunComparison,renderRunComparison,rerunReport,loadRuns,openSavedReport,loadPlans,openPlan,importEndpoints,addHeader,readHeaders,loadExistingFile,uploadExisting,doValidate,doPreflight,resetChart,pushChart,drawChart,showView,toggleSidebar,openMobNav,closeMobNav,monLoad,monSave,monAdd,monRemove,monRender,_donut,_bars,projectQuery,projectGitDefaults,projectApi,loadProjects,renderProjectContext,selectProject,editProject,beginFrameworkImport,saveProject,showNewTestForm,startNamedTest,startProjectImport,attachCurrentTest,loadProjectSummary,loadAdminOverview,loadWorkloadProfiles,saveWorkloadProfile,applySavedWorkload,suggestScriptFilename,loadDashboardTests,showError,getSelectedBaseline,selectReportBaseline,clearSelectedBaseline,setTrafficRate,environmentPresets,renderEnvironmentPresets,saveEnvironmentPreset,useEnvironmentPreset,checkReadiness,renderReportDetails,markReviewSaved,diagnoseJourney,applyVerifyFix,undoVerifyFix};
+export const actions={goStep,renderReleaseReport,setMode,convApi,convRemember,convRecall,initConversation,convLoadHistory,convPick,convOpen,convNew,convDelete,convShowError,convSetBusy,convBubble,convScroll,convRender,convRenderDraft,convSend,convBuild,convOpenPlan,addEndpoint,openBodyEditor,closeBodyEditor,saveBodyEditor,dynamizeBody,toggleGenMenu,closeGenMenus,insertGen,readEndpoints,loadTools,doPlan,showGuardrail,showPlanEval,refreshUsage,showUsage,openSuggestChecks,closeSuggestChecks,runSuggestChecks,checkLabel,applySuggestedChecks,loadSlaProfiles,applySla,saveSla,renderSummary,resetReviewState,renderPlanForm,loadOfProfile,renderLoad,updateLoad,renderConnCount,renderDataCard,uploadData,removeDataFile,fetchPreview,previewRequests,thresholdRow,setRuleMetric,setRuleValue,addScenario,delScenario,addStep,delStep,addThreshold,delThreshold,renderRawFromModel,toggleRaw,esc,doGenerate,attachStoredDataFile,download,setFields,applyIntegrations,showSaved,forgetIntegrations,jkVal,fillIfEmpty,syncJenkinsDefaults,jkAuth,jkCheck,toggleJenkinsSetup,jkSetPill,jenkinsSetup,jenkinsRun,jenkinsPoll,jenkinsDone,renderJenkinsResults,jenkinsStop,setGitExport,loadExportSettings,exportBody,exportReady,secretsNote,exportGit,exportZip,gitSource,gitPost,gitBrowse,renderGitScan,gitImportStart,gitImport,importWholeFramework,gitViewScript,gitUseScript,toggleEditScript,regenScript,currentScriptText,ensureScriptId,runScript,pollRun,stopRun,loadReport,_lineChart,drawTsChart,loadTrend,renderReport,downloadRunLogs,downloadReport,loadTraces,loadAudit,sdFmt,sdVerdict,loadStakeholder,sdDrawTrend,resetDashboardFilters,populateRunComparison,renderRunComparison,rerunReport,loadRuns,openSavedReport,loadPlans,openPlan,importEndpoints,addHeader,readHeaders,loadExistingFile,uploadExisting,doValidate,doPreflight,resetChart,pushChart,drawChart,showView,toggleSidebar,openMobNav,closeMobNav,monLoad,monSave,monAdd,monRemove,monRender,_donut,_bars,projectQuery,projectGitDefaults,projectApi,loadProjects,renderProjectContext,selectProject,editProject,beginFrameworkImport,saveProject,showNewTestForm,startNamedTest,startProjectImport,attachCurrentTest,loadProjectSummary,loadAdminOverview,loadWorkloadProfiles,saveWorkloadProfile,applySavedWorkload,suggestScriptFilename,loadDashboardTests,showError,getSelectedBaseline,selectReportBaseline,clearSelectedBaseline,setTrafficRate,environmentPresets,renderEnvironmentPresets,saveEnvironmentPreset,useEnvironmentPreset,checkReadiness,renderReportDetails,markReviewSaved,diagnoseJourney,applyVerifyFix,undoVerifyFix,rememberSmoke};
 let initialized=false,workspaceEvents=null;
 const originalBindings=new Map();
 export async function initialize(){
@@ -6398,6 +6457,7 @@ export async function initialize(){
 "_scriptEdited":{configurable:true,get:()=>_scriptEdited,set:value=>{_scriptEdited=value;}},
 "verifyFixNotice":{configurable:true,get:()=>verifyFixNotice,set:value=>{verifyFixNotice=value;}},
 "lastVerify":{configurable:true,get:()=>lastVerify,set:value=>{lastVerify=value;}},
+"smokeDiagnosis":{configurable:true,get:()=>smokeDiagnosis,set:value=>{smokeDiagnosis=value;}},
 "dashboardRequest":{configurable:true,get:()=>dashboardRequest,set:value=>{dashboardRequest=value;}},
 "dashboardRuns":{configurable:true,get:()=>dashboardRuns,set:value=>{dashboardRuns=value;}},
 "reportContext":{configurable:true,get:()=>reportContext,set:value=>{reportContext=value;}},
