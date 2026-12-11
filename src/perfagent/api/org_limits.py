@@ -44,6 +44,7 @@ LIMITS = {
     "max_virtual_users": "Virtual users in one run",
     "max_requests_per_second": "Requests per second in one run",
     "max_run_seconds": "Length of one run (seconds)",
+    "max_ai_cost_usd_per_month": "AI spend per month (US dollars)",
 }
 DELETION_DAYS = 7
 
@@ -105,6 +106,7 @@ class LimitsIn(BaseModel):
     max_virtual_users: int | None = Field(default=None, ge=1, le=1_000_000)
     max_requests_per_second: int | None = Field(default=None, ge=1, le=1_000_000)
     max_run_seconds: int | None = Field(default=None, ge=1, le=7 * 24 * 3600)
+    max_ai_cost_usd_per_month: int | None = Field(default=None, ge=1, le=1_000_000)
 
 
 @router.get("/api/organization/usage", **doc("GET", "/api/organization/usage"))

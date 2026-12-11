@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Icon } from '../components/Icon'
 import { handlers } from '../workspace/controller'
 import { AiQuality } from '../components/AiQuality'
+import { AiSpend } from '../components/AiSpend'
 
 const streams = [
   {
@@ -20,8 +21,12 @@ const streams = [
   },
 ] as const
 
-type Tab = (typeof streams)[number]['id'] | 'quality'
-const TABS: { id: Tab, label: string }[] = [...streams.map(stream => ({ id: stream.id, label: stream.label })), { id: 'quality', label: 'AI quality' }]
+type Tab = (typeof streams)[number]['id'] | 'spend' | 'quality'
+const TABS: { id: Tab, label: string }[] = [
+  ...streams.map(stream => ({ id: stream.id, label: stream.label })),
+  { id: 'spend', label: 'AI spend' },
+  { id: 'quality', label: 'AI quality' },
+]
 
 export function ActivityPage() {
   const [selected, setSelected] = useState<Tab>('audit')
@@ -70,6 +75,11 @@ export function ActivityPage() {
             </div>
           </section>
         ))}
+
+        <section className="card activity-stream" id="activity-panel-spend" role="tabpanel"
+          aria-labelledby="activity-tab-spend" hidden={selected !== 'spend'}>
+          {selected === 'spend' && <AiSpend />}
+        </section>
 
         <section className="card activity-stream" id="activity-panel-quality" role="tabpanel"
           aria-labelledby="activity-tab-quality" hidden={selected !== 'quality'}>

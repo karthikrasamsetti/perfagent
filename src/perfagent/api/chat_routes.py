@@ -20,7 +20,7 @@ import threading
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from perfagent import audit
+from perfagent import audit, tracing
 from perfagent.api.docs import doc
 from perfagent.api.projects import require_project
 from perfagent.chat import (
@@ -167,7 +167,11 @@ class ChatBuildBody(BaseModel):
 
 @router.post("/api/chat/sessions/{session_id}/build", **doc("POST", "/api/chat/sessions/{session_id}/build"))
 def build_plan(session_id: str, body: ChatBuildBody | None = None) -> dict:
-    return _project_view(_call(_enabled_service().build, session_id, body.test_intent if body else None))
+    view = _project_view(_call(_enabled_service().build, session_id, body.test_intent if body else None))
+    plan_id = ((view or {}).get("plan") or {}).get("plan_id")
+    if plan_id:
+        tracing.attribute(plan_id=plan_id)
+    return view
 
 
 @router.delete("/api/chat/sessions/{session_id}", **doc("DELETE", "/api/chat/sessions/{session_id}"))

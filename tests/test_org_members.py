@@ -295,6 +295,7 @@ def test_usage_counts_this_month_in_your_organization(hosted):
         "max_virtual_users": None,
         "max_requests_per_second": None,
         "max_run_seconds": None,
+        "max_ai_cost_usd_per_month": None,
     }
 
 

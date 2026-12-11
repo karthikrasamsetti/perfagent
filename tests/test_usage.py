@@ -45,6 +45,7 @@ def test_extract_no_usage_is_safe():
     assert u.total_tokens == 0
 
 
-def test_unknown_model_uses_default_price():
+def test_unknown_model_has_no_price_instead_of_a_guess():
     u = Usage(prompt_tokens=1_000_000, completion_tokens=0, model="some-unknown-model")
-    assert u.cost_usd() > 0  # falls back to default price, not zero
+    assert u.cost_usd() == 0 and u.price_known is False
+    assert u.summary()["price_known"] is False
