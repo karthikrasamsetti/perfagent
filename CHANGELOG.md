@@ -26,6 +26,9 @@ Fixes from the December security review (`docs/security/review-2026-12.md`, batc
 - **AI replies:** hosts in an AI reply are no longer turned into placeholders and swapped for your own host, and URL passwords can never come back in a reply.
 - **AI failures:** logs, traces and the conversation record only the error type and the number of attempts, not the library's error text, which can repeat the prompt.
 
+### Fixed
+- **Test library with an outdated plan:** a plan that an older version saved in a shape the current checks refuse (for example request-rate stages that do not match the target rate) no longer makes the whole test list fail. The list shows it, and opening it says what is wrong (422) instead of a server error. Any saved item that fails the checks now gets that message.
+
 ### Changed
 - **Release timeline counts tests that did not run:** a test with an approved baseline in an environment, approved before the release's latest run, that has no run for that release is listed as *Not run for this release*, and the release is Needs evidence instead of Ready. `missing` in `GET /api/projects/{id}/release-timeline`.
 
