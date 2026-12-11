@@ -20,6 +20,21 @@ from dataclasses import dataclass, field
 
 # ---- detectors -------------------------------------------------------------
 
+# Known credential formats, caught wherever they appear.
+_AWS_KEY_ID = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
+_GITHUB_TOKEN = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})\b")
+_SLACK_TOKEN = re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}\b")
+_GOOGLE_KEY = re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")
+_STRIPE_KEY = re.compile(r"\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{10,}\b")
+_PEM_BLOCK = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)",
+    re.DOTALL,
+)
+# A Bearer credential anywhere, including the short and base64 forms.
+_BEARER = re.compile(r"(?i)\b(bearer\s+)([A-Za-z0-9._~+/=-]{6,})")
+_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b")
+_PHONE = re.compile(r"(?<![\w+])\+\d{1,3}[ .-]?(?:\(?\d{1,4}\)?[ .-]?){2,5}\d{2,4}\b")
+
 _EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b")
 _APIKEY = re.compile(r"\b(?:sk-|pk-|rk-|api[_-]?key[_-]?|bearer\s+)[A-Za-z0-9_\-]{16,}\b", re.IGNORECASE)
@@ -30,7 +45,11 @@ _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _PLACEHOLDER = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
 
 # Any URL — we mask the HOST (reversible) and strip query-string secrets.
-_URL = re.compile(r"\bhttps?://([A-Za-z0-9.\-:]+)(/[^\s\"'<>]*)?", re.IGNORECASE)
+# Optional "user:password@" before the host is caught separately and removed one-way.
+_URL = re.compile(
+    r"\bhttps?://(?:([^\s/@\"'<>]+)@)?([A-Za-z0-9.\-:]+)(/[^\s\"'<>]*)?",
+    re.IGNORECASE,
+)
 
 # Internal hostnames / private IPs that may appear OUTSIDE a URL (bare).
 _INTERNAL_HOST = re.compile(r"\b(?:[a-z0-9-]+\.)+(?:internal|local|corp|intra|svc)\b", re.IGNORECASE)
@@ -53,22 +72,38 @@ _AUTH_HEADER = re.compile(
     r"(?:basic|bearer|token|digest)\s+)([^\s\"',;]+)"
 )
 
-# Inline "secret_key = value" or "secret_key: value" in free text (one-way).
+# Inline "key = value", "key: value" and JSON "key": "value" pairs whose key names a
+# secret (see is_secret_key). Handles plain, quoted and escaped-JSON (\\"key\\":\\"v\\")
+# forms, the last being how HAR files carry request bodies.
 _INLINE_SECRET = re.compile(
-    r'["\']?\b(password|passwd|pwd|secret|token|access_token|refresh_token|api[_-]?key|'
-    r'authorization|client_secret|private_key)\b["\']?'
-    r"(\s*[=:]\s*)"
-    r'("[^"]*"|\'[^\']*\'|[^\s,;&}]+)',
-    re.IGNORECASE,
+    r'(?P<prefix>(?:\\?["\'])?(?P<key>[A-Za-z][A-Za-z0-9_.-]*)(?:\\?["\'])?\s*[=:]\s*)'
+    r'(?P<value>\\"(?:[^"\\]|\\[^"])*\\"|"(?:[^"\\]|\\.)*"|\'[^\']*\'|[^\s,;&}\]"\'\\]+)'
 )
+
+# HAR and Postman items: {"name": "Cookie", "value": "..."} and {"key": "token", "value": "..."}.
+_NAME_VALUE = re.compile(
+    r'(?P<prefix>"(?:name|key)"\s*:\s*"(?P<key>[^"]{1,80})"\s*,\s*"value"\s*:\s*)'
+    r'(?P<value>"(?:[^"\\]|\\.)*")'
+)
+
+# A whole Cookie or Set-Cookie header value, every cookie in it.
+_COOKIE_HEADER = re.compile(r'(?i)(\b(?:set-)?cookie["\']?\s*[:=]\s*)("[^"]*"|\'[^\']*\'|[^\r\n"\']+)')
 
 # Detectors applied after URL handling. (name, pattern, mode)
 _DETECTORS: list[tuple[str, re.Pattern, str]] = [
+    ("PRIVATE_KEY", _PEM_BLOCK, "secret"),
+    ("AWS_KEY", _AWS_KEY_ID, "secret"),
+    ("GITHUB_TOKEN", _GITHUB_TOKEN, "secret"),
+    ("SLACK_TOKEN", _SLACK_TOKEN, "secret"),
+    ("GOOGLE_KEY", _GOOGLE_KEY, "secret"),
+    ("STRIPE_KEY", _STRIPE_KEY, "secret"),
     ("JWT", _JWT, "secret"),
     ("APIKEY", _APIKEY, "secret"),
     ("EMAIL", _EMAIL, "secret"),
     ("SSN", _SSN, "secret"),
     ("CARD", _CARD, "secret"),
+    ("IBAN", _IBAN, "secret"),
+    ("PHONE", _PHONE, "secret"),
     ("HOST", _INTERNAL_HOST, "identifier"),
     ("PRIVATE_IP", _PRIVATE_IP, "identifier"),
 ]
@@ -93,6 +128,78 @@ _SECRET_KEYS = {
 }
 
 
+# Words that make a field name secret wherever they appear in it, so "user_password",
+# "newPassword", "X-Session-Id" and "csrf_token" all count. Split on _ - . and case.
+_SECRET_WORDS = {
+    "password",
+    "passwd",
+    "pwd",
+    "passcode",
+    "passphrase",
+    "secret",
+    "token",
+    "apikey",
+    "authorization",
+    "auth",
+    "cookie",
+    "session",
+    "sessionid",
+    "sessid",
+    "sid",
+    "csrf",
+    "xsrf",
+    "otp",
+    "pin",
+    "cvv",
+    "cvc",
+    "ssn",
+    "credential",
+    "credentials",
+    "signature",
+    "privatekey",
+}
+_SECRET_PAIRS = {("api", "key"), ("private", "key"), ("access", "key"), ("secret", "key"), ("client", "secret")}
+_WORD_SPLIT = re.compile(r"[_\-.\s]+|(?<=[a-z0-9])(?=[A-Z])")
+
+
+# A name ending in one of these describes a secret rather than holding it
+# ("token_url", "session_count", "password_field"), so its value stays.
+_NOT_SECRET_TAILS = {
+    "url",
+    "uri",
+    "path",
+    "endpoint",
+    "type",
+    "name",
+    "count",
+    "ttl",
+    "expiry",
+    "expires",
+    "expiration",
+    "length",
+    "header",
+    "field",
+    "var",
+    "mode",
+    "format",
+    "location",
+    "policy",
+    "rule",
+}
+
+
+def is_secret_key(key: str) -> bool:
+    """True when a field or header name says its value is a secret."""
+    if key.lower() in _SECRET_KEYS:
+        return True
+    words = [w.lower() for w in _WORD_SPLIT.split(key) if w]
+    if len(words) > 1 and words[-1] in _NOT_SECRET_TAILS:
+        return False
+    if any(w in _SECRET_WORDS for w in words):
+        return True
+    return any(pair in _SECRET_PAIRS for pair in zip(words, words[1:], strict=False))
+
+
 @dataclass
 class RedactionResult:
     text: str
@@ -114,7 +221,13 @@ def _luhn_ok(digits: str) -> bool:
     return total % 10 == 0
 
 
-def redact_text(text: str, counts: dict[str, int] | None = None, mapping: dict[str, str] | None = None) -> str:
+def redact_text(
+    text: str,
+    counts: dict[str, int] | None = None,
+    mapping: dict[str, str] | None = None,
+    *,
+    identifiers: bool = True,
+) -> str:
     """Redact a single string. Mutates the shared counts/mapping if provided.
 
     ${field} template placeholders are NOT secrets — they are references filled from
@@ -148,7 +261,33 @@ def redact_text(text: str, counts: dict[str, int] | None = None, mapping: dict[s
         id_index[host] = placeholder
         return placeholder
 
+    def _count(name: str) -> None:
+        counts[name] = counts.get(name, 0) + 1
+
+    def _cookie_repl(m: re.Match) -> str:
+        if "\x00PH" in m.group(2):
+            return m.group(0)
+        _count("COOKIE")
+        return f"{m.group(1)}<COOKIE_REDACTED>"
+
+    text = _COOKIE_HEADER.sub(_cookie_repl, text)
     text = _AUTH_HEADER.sub(r"\1<AUTH_REDACTED>", text)
+
+    def _bearer_repl(m: re.Match) -> str:
+        if m.group(2) == "<AUTH_REDACTED" or m.group(2).startswith("<"):
+            return m.group(0)
+        _count("BEARER")
+        return f"{m.group(1)}<AUTH_REDACTED>"
+
+    text = _BEARER.sub(_bearer_repl, text)
+
+    def _name_value_repl(m: re.Match) -> str:
+        if not is_secret_key(m.group("key")) or "\x00PH" in m.group("value"):
+            return m.group(0)
+        _count("FIELD")
+        return f'{m.group("prefix")}"<FIELD_REDACTED>"'
+
+    text = _NAME_VALUE.sub(_name_value_repl, text)
 
     # 0. Strip secrets inside URL query strings first (one-way).
     def _query_repl(m: re.Match) -> str:
@@ -159,24 +298,43 @@ def redact_text(text: str, counts: dict[str, int] | None = None, mapping: dict[s
 
     # 1. Mask the HOST of every URL (reversible), keep scheme + path.
     def _url_repl(m: re.Match) -> str:
-        host = m.group(1)
-        path = m.group(2) or ""
+        userinfo, host, path = m.group(1), m.group(2), m.group(3) or ""
         counts["URL_HOST"] = counts.get("URL_HOST", 0) + 1
         scheme = m.group(0).split("://", 1)[0]
-        return f"{scheme}://{_host_placeholder(host)}{path}"
+        login = ""
+        if userinfo:
+            # A "user:password@" part is a credential: removed, never restored.
+            _count("URL_USERINFO")
+            login = "<USERINFO_REDACTED>@"
+        return f"{scheme}://{login}{_host_placeholder(host)}{path}"
 
-    text = _URL.sub(_url_repl, text)
+    def _userinfo_only(m: re.Match) -> str:
+        if not m.group(1):
+            return m.group(0)
+        _count("URL_USERINFO")
+        scheme = m.group(0).split("://", 1)[0]
+        return f"{scheme}://<USERINFO_REDACTED>@{m.group(2)}{m.group(3) or ''}"
+
+    text = _URL.sub(_url_repl if identifiers else _userinfo_only, text)
 
     # 2. Inline "secret_key = value" pairs — keep the key, redact the value.
     #    But if the value is a shielded ${placeholder}, leave it alone.
     def _inline_repl(m: re.Match) -> str:
         full = m.group(0)
-        value = m.group(3)
-        if "\x00PH" in value:  # value is a shielded placeholder — not a secret
+        value = m.group("value")
+        if not is_secret_key(m.group("key")):
+            return full
+        if value.lower() in ("basic", "bearer", "token", "digest"):
+            return full  # the scheme word; the credential after it is handled above
+        # A shielded ${placeholder} or a value an earlier rule already removed.
+        if "\x00PH" in value or re.fullmatch(r'\\?["\']?<[A-Z_]+(?:_REDACTED|_\d+)>\\?["\']?', value):
             return full
         counts["INLINE_SECRET"] = counts.get("INLINE_SECRET", 0) + 1
-        prefix = full[: full.rfind(value)]
-        return f"{prefix}<FIELD_REDACTED>"
+        if value.startswith('\\"'):
+            return f'{m.group("prefix")}\\"<FIELD_REDACTED>\\"'
+        if value[:1] in "\"'":
+            return f"{m.group('prefix')}{value[0]}<FIELD_REDACTED>{value[0]}"
+        return f"{m.group('prefix')}<FIELD_REDACTED>"
 
     text = _INLINE_SECRET.sub(_inline_repl, text)
 
@@ -199,6 +357,8 @@ def redact_text(text: str, counts: dict[str, int] | None = None, mapping: dict[s
         return repl
 
     for name, pattern, mode in _DETECTORS:
+        if mode == "identifier" and not identifiers:
+            continue
         text = pattern.sub(_sub(name, mode), text)
 
     # Restore the shielded ${field} placeholders.
@@ -215,12 +375,7 @@ def redact_value(value, counts: dict[str, int], mapping: dict[str, str], key: st
             # A ${field} placeholder value is a template reference, not a secret —
             # leave it untouched even if the key name looks sensitive.
             is_placeholder = isinstance(v, str) and _PLACEHOLDER.fullmatch(v.strip()) is not None
-            if (
-                isinstance(k, str)
-                and k.lower() in _SECRET_KEYS
-                and isinstance(v, (str, int, float))
-                and not is_placeholder
-            ):
+            if isinstance(k, str) and is_secret_key(k) and isinstance(v, (str, int, float)) and not is_placeholder:
                 counts["FIELD"] = counts.get("FIELD", 0) + 1
                 out[k] = "<FIELD_REDACTED>"
             else:

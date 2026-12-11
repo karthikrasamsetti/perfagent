@@ -977,6 +977,7 @@ class Threshold(BaseModel):
 
 
 ROW_MODES = ("random", "sequential", "unique")
+DATA_FORMATS = ("csv", "tsv", "json", "jsonl", "txt")
 
 
 class DataFile(BaseModel):
@@ -991,6 +992,22 @@ class DataFile(BaseModel):
         "possible), 'sequential' (in file order, starting again at the "
         "top) or 'unique' (each row once; the test stops when rows run out).",
     )
+
+    @field_validator("filename")
+    @classmethod
+    def plain_filename(cls, v: str) -> str:
+        # The script opens this name next to itself, so a path such as
+        # "../../.aws/credentials" would read any file on the machine.
+        from perfagent.data.filenames import safe_runner_data_filename
+
+        return safe_runner_data_filename(v)
+
+    @field_validator("source_format")
+    @classmethod
+    def known_source_format(cls, v: str) -> str:
+        if v not in DATA_FORMATS:
+            raise ValueError(f"source_format must be one of {', '.join(DATA_FORMATS)}")
+        return v
 
     @field_validator("row_mode")
     @classmethod

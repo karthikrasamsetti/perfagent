@@ -1,5 +1,7 @@
 """Protect browser writes and set baseline response headers."""
 
+from urllib.parse import urlsplit
+
 from starlette.datastructures import URL, Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -7,6 +9,34 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from perfagent.config import get_settings
 
 _READ_METHODS = {"GET", "HEAD", "OPTIONS"}
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def _host_name(host_header: str) -> str:
+    """The name part of a Host header, lower-cased, without port or IPv6 brackets."""
+    try:
+        name = urlsplit("//" + host_header).hostname
+    except ValueError:
+        return ""
+    return (name or "").rstrip(".").lower()
+
+
+def local_host_allowed(host_header: str | None) -> bool:
+    """In local mode, only answer to loopback names and names the owner configured.
+
+    Without this, a web page could re-point its own domain at 127.0.0.1 (DNS
+    rebinding); the browser would then treat the workspace as that page's origin.
+    """
+    settings = get_settings()
+    if settings.perfagent_access_mode != "local":
+        return True  # hosted mode sits behind the sign-in gateway
+    name = _host_name(host_header or "")
+    if not name:
+        return False
+    allowed = set(_LOOPBACK_HOSTS)
+    allowed.update(h.rstrip(".").lower() for h in settings.perfagent_allowed_hosts)
+    allowed.update(_host_name(urlsplit(o).netloc) for o in settings.perfagent_trusted_browser_origins)
+    return name in allowed
 
 
 class BrowserWriteProtection:
@@ -14,6 +44,22 @@ class BrowserWriteProtection:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        if not local_host_allowed(Headers(scope=scope).get("host")):
+            if scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 1008})
+                return
+            response = JSONResponse(
+                {
+                    "detail": "PerfAgent only answers at localhost or 127.0.0.1. To use another "
+                    "address, add it to PERFAGENT_ALLOWED_HOSTS."
+                },
+                status_code=400,
+            )
+            await response(scope, receive, send)
+            return
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return

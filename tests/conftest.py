@@ -19,6 +19,10 @@ import uuid
 
 import sqlalchemy
 
+# Starlette's test client sends "Host: testserver"; the local app accepts only
+# loopback names and names listed here.
+os.environ.setdefault("PERFAGENT_ALLOWED_HOSTS", '["testserver"]')
+
 _PG_URL = os.environ.get("PERFAGENT_TEST_DATABASE_URL", "").strip()
 _schemas: list[str] = []
 _schema_for: dict[str, str] = {}
