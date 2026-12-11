@@ -14,7 +14,7 @@
 | `ci/` | Jenkins client; CI release gate command | `jenkins.py`, `release_gate.py` |
 | `chat/` | LangGraph conversation that refines a draft into a plan | `graph.py`, `service.py`, `draft.py`, `planning.py` |
 | `guardrails/` | Wraps every AI call: redacts secrets and personal data, scrubs output, records traces | `__init__.py`, `redaction.py`, `output.py` |
-| `providers/` | OpenAI and Anthropic adapters behind one interface | `openai_provider.py`, `anthropic_provider.py`, `base.py` |
+| `providers/` | OpenAI and Anthropic adapters behind one interface (replaced by `factory.py` in 2026-12) | `openai_provider.py`, `anthropic_provider.py`, `base.py` |
 | `evaluation/` | Ten-domain planner evaluation and number-checking of AI narratives | `plan_set.py`, `plan_eval.py`, `report_eval.py`, `run.py` |
 | `db/` | SQLAlchemy models (SQLite or PostgreSQL) and 14 automatic Alembic migrations | `models.py`, `connection.py`, `migrate.py`, `migrations/` |
 | `data/` | Parses uploaded test-data files (CSV, TSV, JSON, JSONL) | `loader.py`, `filenames.py` |
