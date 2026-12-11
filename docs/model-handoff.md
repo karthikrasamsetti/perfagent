@@ -429,7 +429,8 @@ Release 0.5.1 is merged to `master` and tagged `v0.5.1` locally (not pushed).
   - `test_verify_ai_fix` now expects no plan change for an edited script.
   - `verifyFix.test.ts` adds a script-change case.
   - Smoke: 4 new checks for smoke run → AI → script diff → save → re-verify.
-- **Not done:** no live AI run of the verify set yet. Smoke runs keep no reply bodies, so a smoke diagnosis works from counts only.
+- **Live run (2026-12-11, owner):** gpt-4o-2024-11-20 scored 100% (8/8 right kind), about 8.6k tokens in all, 1–3 s per case; saved with `--save`. The set is now too easy to tell models apart. Next cases to add: ambiguous 404 (wrong path or stale id), a 200 with an error body or an HTML sign-in page, a failure one step after a wrong capture, and a check expecting 200 when the site correctly returns 201.
+- Smoke runs keep no reply bodies, so a smoke diagnosis works from counts only.
 
 **Describe: Try one request** (`feat/describe-try-request`):
 - **Backend:**
