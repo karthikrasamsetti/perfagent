@@ -36,7 +36,8 @@ from urllib.parse import urlparse
 
 from .framework import ExportError
 
-_SSH_URL = re.compile(r"^(?:ssh://)?[A-Za-z0-9._-]+@([A-Za-z0-9.-]+)[:/][A-Za-z0-9._/~-]+$")
+# The user part must start with a letter or digit so the URL can never read as a git option.
+_SSH_URL = re.compile(r"^(?:ssh://)?[A-Za-z0-9][A-Za-z0-9._-]*@([A-Za-z0-9][A-Za-z0-9.-]*)[:/][A-Za-z0-9._/~-]+$")
 _BRANCH_OK = re.compile(r"^(?!-)(?!.*\.\.)(?!.*//)[A-Za-z0-9._/-]{1,100}(?<![./])$")
 _TIMEOUT = 180
 _CHECK_TIMEOUT = 60  # access checks run while someone waits on a settings page
@@ -243,16 +244,38 @@ def publish(
     git = _Git(target, work)
     try:
         heads = git("ls-remote", "--heads", target.repo_url, target.branch).stdout.strip()
+        # Links in the repository are checked out as plain files (and stay so for the
+        # later rebase), so writing the export can never follow one out of the clone.
+        no_links = ("--config", "core.symlinks=false")
         if heads:
-            git("clone", "--depth", "1", "--branch", target.branch, "--single-branch", target.repo_url, str(repo))
+            git(
+                "clone",
+                *no_links,
+                "--depth",
+                "1",
+                "--branch",
+                target.branch,
+                "--single-branch",
+                "--",
+                target.repo_url,
+                str(repo),
+            )
         else:
             # Branch doesn't exist yet: start it from the default branch (or an empty repo).
-            git("clone", "--depth", "1", target.repo_url, str(repo))
+            git("clone", *no_links, "--depth", "1", "--", target.repo_url, str(repo))
             git("checkout", "-b", target.branch, cwd=repo)
 
-        files = build(repo)
+        links = _repository_links(git, repo)
+        try:
+            files = build(repo)
+        except (NotADirectoryError, FileExistsError) as e:
+            # A folder the export needs is a link (checked out as a plain file).
+            if links:
+                raise ExportError(_LINK_MESSAGE.format(path=sorted(links)[0])) from e
+            raise
         if not files:
             raise ExportError("nothing to export")
+        _refuse_replacing_links(links, files)
         git("add", "--", *files, cwd=repo)
 
         status = git("status", "--porcelain", cwd=repo).stdout.strip()
@@ -285,6 +308,36 @@ def publish(
         shutil.rmtree(work, ignore_errors=True)
 
 
+_LINK_MESSAGE = (
+    "{path} is a link in the repository; PerfAgent will not write through or replace it. "
+    "Remove the link or choose another framework name."
+)
+
+
+def _repository_links(git: _Git, repo: Path) -> set[str]:
+    """Paths the repository keeps as links (mode 120000)."""
+    links = set()
+    for record in git("ls-files", "-s", "-z", cwd=repo).stdout.split("\0"):
+        meta, _, path = record.partition("\t")
+        if meta.startswith("120000 "):
+            links.add(path)
+    return links
+
+
+def _refuse_replacing_links(links: set[str], files: list[str]) -> None:
+    """Stop when the export would overwrite a path the repository keeps as a link.
+
+    With links checked out as plain files, writing there would quietly turn the
+    repository's link into an ordinary file.
+    """
+    for rel in files:
+        parts = rel.split("/")
+        for depth in range(1, len(parts) + 1):
+            prefix = "/".join(parts[:depth])
+            if prefix in links:
+                raise ExportError(_LINK_MESSAGE.format(path=prefix))
+
+
 @contextmanager
 def cloned_repo(target: GitTarget) -> Iterator[tuple[Path, str]]:
     """Read-only shallow clone of target.branch. Yields (repo_dir, commit_sha) and
@@ -308,6 +361,7 @@ def cloned_repo(target: GitTarget) -> Iterator[tuple[Path, str]]:
             target.branch,
             "--single-branch",
             "--no-tags",
+            "--",
             target.repo_url,
             str(repo),
         )

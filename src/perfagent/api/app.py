@@ -2065,8 +2065,12 @@ def api_validate_script(script_id: str) -> dict:
     return validate_script(content, data_filename=data_filename, data_content=data_content)
 
 
+# Room for a generated script with five embedded .proto files (about 1.7 MB).
+MAX_SCRIPT_BODY_CHARS = 4_000_000
+
+
 class EditScriptBody(BaseModel):
-    content: str
+    content: str = Field(max_length=MAX_SCRIPT_BODY_CHARS)
 
 
 @app.post("/api/scripts/{script_id}/edit", **doc("POST", "/api/scripts/{script_id}/edit"))
@@ -2117,7 +2121,7 @@ class UploadScriptBody(BaseModel):
     project_id: str | None = None
     test_name: str = Field(default="", max_length=120)
     filename: str = ""
-    content: str
+    content: str = Field(max_length=MAX_SCRIPT_BODY_CHARS)
     target_base_url: str = ""
     tool: str = "k6"
 

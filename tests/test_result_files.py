@@ -227,3 +227,12 @@ def test_jmeter_result_attached_to_a_test_is_judged_by_its_pass_rules(setup):
     outcomes = {(c["op"], c["target"]): c["passed"] for c in report["verdict"]["checks"]}
     assert outcomes[("<", 50.0)] is False and outcomes[("<", 0.5)] is True
     assert report["verdict"]["overall_passed"] is False
+
+
+def test_jmeter_xml_with_a_utf16_doctype_is_refused():
+    # A byte search for "<!DOCTYPE" misses UTF-16; the parser must refuse it anyway.
+    from perfagent.importers.results import read_jmeter_xml
+
+    doc = '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE x [<!ENTITY a "b">]><testResults/>'
+    with pytest.raises(ResultFileError, match="DOCTYPE"):
+        read_jmeter_xml(doc.encode("utf-16"))

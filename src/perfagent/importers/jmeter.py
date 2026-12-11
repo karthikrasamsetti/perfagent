@@ -40,19 +40,14 @@ _MAX_SAMPLERS = 500
 
 
 def _parse_xml(content: str) -> ElementTree.Element:
+    # defusedxml refuses DTDs, entities and external references in any encoding.
+    from defusedxml import ElementTree as SafeTree
+    from defusedxml.common import DefusedXmlException
+
     try:
-        from defusedxml import ElementTree as SafeTree  # type: ignore[import-not-found]
-    except ImportError:
-        SafeTree = None
-    if SafeTree is not None:
-        try:
-            return SafeTree.fromstring(content)
-        except Exception as exc:  # defusedxml raises its own errors for DTDs and entities
-            raise ImportError_(f"The JMeter plan could not be read: {exc}") from exc
-    if re.search(r"<!DOCTYPE|<!ENTITY", content, re.IGNORECASE):
-        raise ImportError_("The JMeter plan declares a DOCTYPE or entities, which are not read for safety.")
-    try:
-        return ElementTree.fromstring(content)
+        return SafeTree.fromstring(content, forbid_dtd=True)
+    except DefusedXmlException as exc:
+        raise ImportError_("The JMeter plan declares a DOCTYPE or entities, which are not read for safety.") from exc
     except ElementTree.ParseError as exc:
         raise ImportError_(f"The JMeter plan is not valid XML: {exc}") from exc
 

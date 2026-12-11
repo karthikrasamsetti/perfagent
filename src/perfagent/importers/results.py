@@ -127,10 +127,14 @@ def read_jmeter_csv(raw: bytes) -> list[Request]:
 
 
 def read_jmeter_xml(raw: bytes) -> list[Request]:
-    if b"<!DOCTYPE" in raw[:4096] or b"<!ENTITY" in raw:
-        raise ResultFileError("JMeter XML results with a DOCTYPE are not accepted.")
+    # defusedxml refuses DTDs and entities in any encoding (a byte check misses UTF-16).
+    from defusedxml import ElementTree as SafeTree
+    from defusedxml.common import DefusedXmlException
+
     try:
-        root = ElementTree.fromstring(raw)
+        root = SafeTree.fromstring(raw, forbid_dtd=True)
+    except DefusedXmlException:
+        raise ResultFileError("JMeter XML results with a DOCTYPE are not accepted.") from None
     except ElementTree.ParseError as error:
         raise ResultFileError(f"The JMeter XML could not be read: {error}.") from None
     requests = []

@@ -26,6 +26,13 @@ Fixes from the December security review (`docs/security/review-2026-12.md`, batc
 - **AI replies:** hosts in an AI reply are no longer turned into placeholders and swapped for your own host, and URL passwords can never come back in a reply.
 - **AI failures:** logs, traces and the conversation record only the error type and the number of attempts, not the library's error text, which can repeat the prompt.
 
+Batch 1b:
+- **Saving to Git:** the target repository is cloned with links checked out as plain files, and an export that would write through or replace a link in the repository stops with a clear message, so a repository can no longer make PerfAgent write files outside it. Repository addresses are passed to git after `--`, and an SSH address must start with a letter or digit.
+- **Gatling export:** every value in the simulation (names, paths, bodies, checks, the target address) is a fully escaped Scala string, and a status check that is not a number is left out, so plan text can no longer add Scala code.
+- **JMeter export:** plan text can no longer call JMeter functions such as `${__groovy(...)}`: every `$` in names, paths, bodies and assertion strings is written as `${__char(36)}`, and only PerfAgent's own generators (`${uuid}`, `${randomInt(1,10)}` and similar, with number arguments) become functions. Quotes in attributes are escaped.
+- **XML imports:** JMeter plans and JMeter XML results are read with `defusedxml` (now a dependency), which refuses DOCTYPEs and entities in every encoding.
+- **Script upload and edit** accept up to 4 MB.
+
 ### Fixed
 - **Test library with an outdated plan:** a plan that an older version saved in a shape the current checks refuse (for example request-rate stages that do not match the target rate) no longer makes the whole test list fail. The list shows it, and opening it says what is wrong (422) instead of a server error. Any saved item that fails the checks now gets that message.
 
