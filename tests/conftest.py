@@ -15,6 +15,7 @@ again at the end), so tests stay isolated and can still run in parallel.
 from __future__ import annotations
 
 import os
+import tempfile
 import uuid
 
 import sqlalchemy
@@ -24,6 +25,9 @@ import sqlalchemy
 os.environ.setdefault("PERFAGENT_ALLOWED_HOSTS", '["testserver"]')
 # Many tests call the same routes within a minute; rate limits get their own tests.
 os.environ.setdefault("PERFAGENT_RATE_LIMITS_ENABLED", "false")
+# Second safety net: even code that reaches the real get_engine (say, through an import
+# taken before the fixture below patched it) gets a throw-away file, never the .env database.
+os.environ["DATABASE_URL"] = f"sqlite:///{tempfile.mkdtemp(prefix='perfagent-tests-')}/not-the-env-database.db"
 
 _PG_URL = os.environ.get("PERFAGENT_TEST_DATABASE_URL", "").strip()
 _schemas: list[str] = []

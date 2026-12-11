@@ -14,6 +14,7 @@ from sqlalchemy import case, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
+from perfagent import fastjson
 from perfagent.analyzer.ci_evidence import CiEvidence, Sample
 from perfagent.analyzer.ci_summary import ci_report_narrative, parse_ci_summary
 from perfagent.api import azure_urls
@@ -171,7 +172,7 @@ def mark_ci_interrupted(report, conclusion):
 
 
 def correct_interrupted_ci_row(row, conclusion):
-    payload = json.loads(row.report_json)
+    payload = fastjson.loads(row.report_json)
     if payload.get("status") == "stopped" and row.verdict == "inconclusive":
         return
     mark_ci_interrupted(payload, conclusion)
@@ -530,7 +531,7 @@ async def import_k6_result_artifact(
 def analyze_ci_report(run_id: str):
     with get_session() as session:
         row = session.get(RunResultRow, run_id)
-        report = json.loads(row.report_json) if row and row.report_json else {}
+        report = fastjson.loads(row.report_json) if row and row.report_json else {}
         if report.get("execution", {}).get("source") != "ci_summary":
             raise HTTPException(404, "Imported CI report not found.")
         from perfagent.api.release_policies import release_readiness
@@ -552,7 +553,7 @@ def analyze_ci_report(run_id: str):
         row = session.get(RunResultRow, run_id, with_for_update=True)
         if row is None:
             raise HTTPException(404, "Imported CI report not found.")
-        saved = json.loads(row.report_json)
+        saved = fastjson.loads(row.report_json)
         if saved.get("status") != report.get("status"):
             raise HTTPException(409, "Run status changed. Generate analysis for the updated report.")
         saved.update(narrative=narrative, ci_analysis=True)
@@ -688,7 +689,7 @@ def _release_gate(run_id: str, environment: str, release: str) -> dict:
 
     with get_session() as session:
         row = session.get(RunResultRow, run_id)
-        report = json.loads(row.report_json)
+        report = fastjson.loads(row.report_json)
         decision = release_readiness(session, row, report)
     exit_code = gate_report({**report, "release_readiness": decision}, environment=environment, release=release.strip())
     return {

@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import json
 
+from perfagent import fastjson
+
 MAX_RUNS = 500
 MAX_RELEASES = 30
 _ORDER = {"blocked": 0, "needs_evidence": 1, "ready": 2}
@@ -33,7 +35,12 @@ def build_timeline(session, project_id: str, readiness) -> dict:
     rows = (
         session.query(RunResultRow, PlanRow)
         .join(PlanRow, PlanRow.id == RunResultRow.plan_id)
-        .filter(PlanRow.project_id == project_id)
+        .filter(
+            PlanRow.project_id == project_id,
+            RunResultRow.run_status == "finished",
+            RunResultRow.run_mode == "full",
+            RunResultRow.release_label != "",
+        )
         .order_by(RunResultRow.created_at.desc(), RunResultRow.id.desc())
         .limit(MAX_RUNS)
         .all()
@@ -41,26 +48,22 @@ def build_timeline(session, project_id: str, readiness) -> dict:
     releases: dict[tuple[str, str], dict] = {}
     seen: set[tuple[str, str, str]] = set()
     for row, plan in rows:
-        try:
-            report = json.loads(row.report_json or "{}")
-        except ValueError:
-            continue
-        execution = report.get("execution") or {}
-        if report.get("status", "finished") != "finished" or execution.get("mode", "full") != "full":
-            continue
-        label = (execution.get("release_label") or "").strip()
-        if not label:
-            continue
-        environment = (execution.get("environment") or "Unlabeled").strip()
+        # The summary columns pick the runs; a report is read only for a run that is shown.
+        label = row.release_label
+        environment = row.environment or "Unlabeled"
         key = (label, environment)
         if (label, environment, row.plan_id) in seen:
             continue  # an earlier run of the same test for this release: the latest one decides
+        try:
+            report = fastjson.loads(row.report_json or "{}")
+        except ValueError:
+            continue
         seen.add((label, environment, row.plan_id))
         entry = releases.setdefault(
             key,
             {"release": label, "environment": environment, "date": row.created_at.isoformat(), "tests": []},
         )
-        entry.setdefault("_scope", (execution.get("environment") or "").strip().lower())
+        entry.setdefault("_scope", row.environment.lower())
         entry.setdefault("_latest", row.created_at)
         try:
             status = readiness(session, row, report)["status"]

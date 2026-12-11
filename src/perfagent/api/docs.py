@@ -120,6 +120,15 @@ def _e(tag, summary, description, access="read", uses_ai=False, returns="Success
 
 
 ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
+    ("GET", "/api/timings"): _e(
+        "Organizations",
+        "Request times per route",
+        "For each API route since this server started: requests, average and slowest time, and "
+        "average and most database queries per request. Paths are route templates; no IDs are "
+        "kept. Every API response also carries a `Server-Timing` header. Admins only.",
+        "read",
+        returns="`slow_request_ms`, `routes` (method, route, count, avg_ms, max_ms, avg_queries, max_queries, errors).",
+    ),
     ("DELETE", "/api/ai-cache"): _e(
         "Organizations",
         "Clear the AI reply cache",

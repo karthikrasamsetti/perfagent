@@ -8,7 +8,6 @@ never more than 5%. These are suggestions; Review applies one only when the test
 
 from __future__ import annotations
 
-import json
 import math
 from statistics import median
 
@@ -106,25 +105,22 @@ def suggest_rules(rows: list[dict], current: list[dict]) -> dict:
 
 
 def history_rows(session, plan_id: str) -> list[dict]:
+    """The newest full, finished, non-sample runs of a test (summary columns; no report is read)."""
     from perfagent.db import RunResultRow
 
-    rows = []
-    query = (
-        session.query(RunResultRow)
-        .filter(RunResultRow.plan_id == plan_id)
+    rows = (
+        session.query(RunResultRow.p95_ms, RunResultRow.p99_ms, RunResultRow.error_rate)
+        .filter(
+            RunResultRow.plan_id == plan_id,
+            RunResultRow.run_status == "finished",
+            RunResultRow.run_mode == "full",
+            RunResultRow.is_sample.is_(False),
+        )
         .order_by(RunResultRow.created_at.desc(), RunResultRow.id.desc())
+        .limit(MAX_RUNS)
+        .all()
     )
-    for row in query.yield_per(50):
-        try:
-            report = json.loads(row.report_json or "{}")
-        except ValueError:
-            continue
-        if not usable(report):
-            continue
-        rows.append({"p95_ms": row.p95_ms, "p99_ms": row.p99_ms, "error_rate": row.error_rate})
-        if len(rows) >= MAX_RUNS:
-            break
-    return rows
+    return [{"p95_ms": p95, "p99_ms": p99, "error_rate": error_rate} for p95, p99, error_rate in rows]
 
 
 __all__ = ["MIN_RUNS", "history_rows", "nice_ceiling", "suggest_rules", "usable"]

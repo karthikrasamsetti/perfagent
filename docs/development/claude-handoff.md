@@ -8,7 +8,7 @@ Updated 9 December 2026. For the current state of the work, read [docs/model-han
 
 ## Current work (9 December 2026)
 
-The Describe redesign, the Verify readiness checklist, summary-first Review, the dashboard redesign, the dark theme and the sample project are on `develop`. The 9 December batch (requirements library, test data manager, capacity planner, AI quality and more) is described at the end of [docs/model-handoff.md](../model-handoff.md); the secret store waits on the owner's answers in [secret-store-plan.md](secret-store-plan.md). See [docs/model-handoff.md](../model-handoff.md) and the CHANGELOG for details and next steps.
+The Describe redesign, the Verify readiness checklist, summary-first Review, the dashboard redesign, the dark theme and the sample project are on `develop`. The 9 December batch (requirements library, test data manager, capacity planner, AI quality and more) is described at the end of [docs/model-handoff.md](../model-handoff.md); the secret store waits on the owner's answers in [secret-store-plan.md](secret-store-plan.md). All eight batches of [plan-security-ai-speed.md](../status/plan-security-ai-speed.md) (security fixes, rate limits, AI factory and costs, caching, guardrails, AI evaluation, AI review, app speed) are on `develop`; release 0.5.1 to `master` waits for the owner's go. See [docs/model-handoff.md](../model-handoff.md) and the CHANGELOG for details and next steps.
 
 ## Where to pick up
 

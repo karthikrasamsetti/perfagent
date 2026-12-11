@@ -19,7 +19,7 @@ import json
 
 from fastapi import APIRouter, HTTPException, UploadFile
 
-from perfagent import audit
+from perfagent import audit, fastjson
 from perfagent.api.docs import doc
 from perfagent.data.loader import load_data
 from perfagent.db import DataFileRow, PlanRow, RunResultRow, ScriptRow, get_session
@@ -82,7 +82,7 @@ def _latest_full_iterations(session, plan_ids: list[str]) -> dict[str, dict]:
         if row.plan_id in latest:
             continue
         try:
-            report = json.loads(row.report_json or "{}")
+            report = fastjson.loads(row.report_json or "{}")
         except ValueError:
             continue
         execution = report.get("execution") or {}

@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 
+from perfagent import fastjson
 from perfagent.api.access import require_local_execution
 from perfagent.api.docs import doc
 from perfagent.api.github_actions import LaunchBody, _configuration, dispatch_github_run, github_prelaunch
@@ -173,7 +174,7 @@ def notify_regression(report_id):
         row = session.get(RunResultRow, report_id)
         if not row:
             return
-        decision = release_readiness(session, row, json.loads(row.report_json))
+        decision = release_readiness(session, row, fastjson.loads(row.report_json))
         if decision["status"] != "blocked":
             return
         alert_id = hashlib.sha256(("release-alert:" + report_id).encode()).hexdigest()[:32]

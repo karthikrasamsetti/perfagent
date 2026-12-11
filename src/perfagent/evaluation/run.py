@@ -106,6 +106,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Plan set: also score each plan with the AI judge (fixed guide; costs one extra call per case).",
     )
     parser.add_argument("--judge-model", default="", help="Model for the judge (default: the review job's model).")
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Plan set with --models or --judge: draft this many cases at once (each is its own AI call).",
+    )
     args = parser.parse_args(argv)
     if args.models or args.judge:
         return _run_models(args)
@@ -307,13 +313,15 @@ def _run_models(args) -> int:
         except (AIConfigError, ValueError) as exc:
             print(f"No AI provider is configured: {exc}", file=sys.stderr)
             return 2
-        rows = compare_models(args.eval_set, models, settings, cases, judge=judge)
+        rows = compare_models(args.eval_set, models, settings, cases, judge=judge, workers=args.workers)
     else:
         provider, problem = _build_provider()
         if provider is None:
             print(problem, file=sys.stderr)
             return 2
-        rows = [{"model": "", "result": evaluate_with(args.eval_set, provider, cases, judge=judge)}]
+        rows = [
+            {"model": "", "result": evaluate_with(args.eval_set, provider, cases, judge=judge, workers=args.workers)}
+        ]
 
     if getattr(args, "save", False):
         from perfagent.evaluation.history import history_path, save_result

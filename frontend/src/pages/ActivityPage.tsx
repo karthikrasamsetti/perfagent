@@ -1,8 +1,11 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { handlers } from '../workspace/controller'
-import { AiQuality } from '../components/AiQuality'
-import { AiSpend } from '../components/AiSpend'
+
+// Opened only from their tabs, so they load on demand.
+const AiQuality = lazy(async () => ({ default: (await import('../components/AiQuality')).AiQuality }))
+const AiSpend = lazy(async () => ({ default: (await import('../components/AiSpend')).AiSpend }))
+const loading = <p className="ai-quality-note" role="status">Loading…</p>
 
 const streams = [
   {
@@ -78,12 +81,12 @@ export function ActivityPage() {
 
         <section className="card activity-stream" id="activity-panel-spend" role="tabpanel"
           aria-labelledby="activity-tab-spend" hidden={selected !== 'spend'}>
-          {selected === 'spend' && <AiSpend />}
+          {selected === 'spend' && <Suspense fallback={loading}><AiSpend /></Suspense>}
         </section>
 
         <section className="card activity-stream" id="activity-panel-quality" role="tabpanel"
           aria-labelledby="activity-tab-quality" hidden={selected !== 'quality'}>
-          {selected === 'quality' && <AiQuality />}
+          {selected === 'quality' && <Suspense fallback={loading}><AiQuality /></Suspense>}
         </section>
       </div>
     </section>

@@ -19,6 +19,7 @@ from pathlib import Path
 
 from sqlalchemy import text
 
+from perfagent import fastjson
 from perfagent.analyzer.release import ReleaseBudgets, environment
 from perfagent.api.projects import SAMPLE_KEY_PREFIX, ProjectBody
 from perfagent.api.run_inputs import freeze_script
@@ -199,7 +200,7 @@ def seed_sample_project(session) -> dict:
     session.add(
         ReleasePolicyRow(
             plan_id=plan.id,
-            environment=environment(json.loads(baseline.report_json)),
+            environment=environment(fastjson.loads(baseline.report_json)),
             baseline_id=baseline.id,
             budgets_json=ReleaseBudgets.model_validate(SAMPLE_BUDGETS).model_dump_json(),
             approved_at=(baseline.created_at + timedelta(minutes=30)).replace(tzinfo=None),

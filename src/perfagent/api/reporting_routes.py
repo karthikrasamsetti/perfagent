@@ -23,6 +23,7 @@ from math import isfinite
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import JSON, case, cast, func
 
+from perfagent import fastjson
 from perfagent.analyzer.baseline import compare
 from perfagent.api.docs import doc
 from perfagent.api.release_policies import release_readiness
@@ -100,7 +101,7 @@ _ROLE_FIELDS: dict[Role, set[str]] = {
 
 def _full(r: RunResultRow, session=None) -> dict:
     """Every reportable field of a run result row."""
-    report = json.loads(r.report_json or "{}")
+    report = fastjson.loads(r.report_json or "{}")
     execution = report.get("execution", {})
     return {
         **saved_identity(r, session),
@@ -157,7 +158,7 @@ def _observed_metrics(report: dict, role: Role) -> dict:
 def _latest_regression(latest: RunResultRow | None, role: Role, session) -> dict | None:
     if latest is None:
         return None
-    report = json.loads(latest.report_json or "{}")
+    report = fastjson.loads(latest.report_json or "{}")
     execution = report.get("execution") or {}
     if report.get("status") != "finished" or not report.get("baseline_id") or not execution.get("workload_version"):
         return None
@@ -171,7 +172,7 @@ def _latest_regression(latest: RunResultRow | None, role: Role, session) -> dict
         or baseline.created_at >= latest.created_at
     ):
         return None
-    earlier = json.loads(baseline.report_json or "{}")
+    earlier = fastjson.loads(baseline.report_json or "{}")
     earlier_execution = earlier.get("execution") or {}
     if earlier.get("status") != "finished" or any(
         (execution.get(key) or default) != (earlier_execution.get(key) or default)
@@ -226,7 +227,7 @@ def _overview(query, role: Role, session) -> dict:
     )
     trend = []
     for row in reversed(recent):
-        report = json.loads(row.report_json or "{}")
+        report = fastjson.loads(row.report_json or "{}")
         execution = report.get("execution") or {}
         measured = _observed_metrics(report, role)
         snapshot = report.get("snapshot") or {}
@@ -291,7 +292,7 @@ def _overview(query, role: Role, session) -> dict:
         .all()
     )
     readiness = (
-        release_readiness(session, latest, json.loads(latest.report_json))
+        release_readiness(session, latest, fastjson.loads(latest.report_json))
         if latest and latest.report_json and role != Role.VIEWER
         else None
     )

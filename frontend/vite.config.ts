@@ -30,6 +30,15 @@ export default defineConfig(({ mode }) => {
     outDir: demo ? 'dist-demo' : '../src/perfagent/web/spa',
     emptyOutDir: true,
     sourcemap: false,
+    // React and the router change only on upgrades: their own file stays in the browser's
+    // year-long cache when PerfAgent itself is updated.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'vendor', test: /node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/ }],
+        },
+      },
+    },
   },
   }
 })

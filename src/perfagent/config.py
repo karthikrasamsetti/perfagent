@@ -83,6 +83,9 @@ class Settings(BaseSettings):
     vertex_project_id: str = ""
     vertex_region: str = ""
 
+    # API requests slower than this (milliseconds) are logged as request.slow.
+    perfagent_slow_request_ms: int = Field(default=1000, ge=50)
+
     # Logging level for the structured logs (DEBUG | INFO | WARNING | ERROR).
     log_level: str = Field(default="INFO")
 

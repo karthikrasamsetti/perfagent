@@ -90,7 +90,7 @@ Measured before building the other two, and left out because they would not pay 
 
 | Item | Measurement (local SQLite, sample reports of 43 KB) | Decision |
 | --- | --- | --- |
-| Stored run summaries | 300 runs: run list 28 ms, reporting list 29 ms, release timeline 73 ms. 2,000 runs: 76, 78 and 225 ms. Report page 2 ms. | Not now. Revisit in batch 8 with real report sizes; the release timeline is the first candidate. A shared parsed-report cache would need a deep copy per read, costing about what parsing does. |
+| Stored run summaries | 300 runs: run list 28 ms, reporting list 29 ms, release timeline 73 ms. 2,000 runs: 76, 78 and 225 ms. Report page 2 ms. | Done in batch 8 (summary columns; see app-speed-2026-12.md). A shared parsed-report cache would need a deep copy per read, costing about what parsing does. |
 | Parsed spec and HAR cache | OpenAPI of 219 KB (162 operations): 2 ms. HAR of 4 MB (2,000 requests): 29 ms. | Not needed. |
 
 - **AI reply cache** (as above):
@@ -164,6 +164,13 @@ Live model comparisons need keys, which aren't in `.env` here.
 - **AI steps:** parallel calls where steps are independent; streaming where the user waits.
 - **Frontend:** bundle size, and splitting heavy screens so they load on demand.
 - **Deliverable:** before-and-after numbers in `docs/status/`.
+
+**Status (2026-12-11):** done in `feat/app-speed-8`. Numbers are in [app-speed-2026-12.md](app-speed-2026-12.md). At 2,000 runs, rule suggestions went from 472 ms to 13 ms, the release timeline from 218 ms to 17 ms and the run list from 75 ms to 6 ms; our own API under load went from 8.3 to 40.5 requests per second. The changes:
+- stored run summaries and new indexes (migrations 0023 and 0024);
+- orjson for reading saved reports;
+- request timing (`Server-Timing`, `GET /api/timings`, slow-request log);
+- `--workers` for evaluation sets;
+- a React vendor chunk and lazy *AI quality* and *AI spend* tabs.
 
 ### After these
 - Kafka steps.

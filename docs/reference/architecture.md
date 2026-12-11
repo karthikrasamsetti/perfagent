@@ -189,6 +189,8 @@ and API activation.
 | `check_suggest.py` | AI "suggest checks from a response" — propose assertions from a pasted response. |
 | `importers/endpoints.py` | Import endpoints from OpenAPI/Swagger (JSON+YAML), Postman, HAR. |
 | `guardrails/` | Redaction engine + output scrubbing around every LLM call. |
+| `api/timing.py` | `Server-Timing` header (time and query count) on every API response, slow-request log, per-route totals at `GET /api/timings`. |
+| `fastjson.py` | Fast decoding of saved reports (orjson, falling back to json). |
 | `evaluation/` | Plan-grounding and report-citation checks. |
 | `usage.py` · `tracing.py` | Token-usage extraction + rough cost estimate; per-AI-call traces. |
 | `providers/` | OpenAI / Anthropic behind one interface (Instructor), wrapped by guardrails. |

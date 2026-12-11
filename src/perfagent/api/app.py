@@ -46,7 +46,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from starlette.convertors import Convertor, register_url_convertor
 
-from perfagent import __version__, audit, tracing
+from perfagent import __version__, audit, fastjson, tracing
 from perfagent.analyzer.baseline import compare, metrics_from_snapshot, no_baseline, refresh_baseline_display
 from perfagent.analyzer.capacity import stage_findings
 from perfagent.analyzer.diagnostics import Finding, diagnose
@@ -102,6 +102,8 @@ from perfagent.api.targets import router as targets_router
 from perfagent.api.targets import verified_origins
 from perfagent.api.test_data import router as test_data_router
 from perfagent.api.test_identity import saved_identity
+from perfagent.api.timing import RequestTiming
+from perfagent.api.timing import router as timing_router
 from perfagent.check_suggest import (
     CHECK_SUGGEST_SYSTEM_PROMPT,
     SuggestedChecks,
@@ -213,6 +215,9 @@ app.add_middleware(AISubject)
 app.add_middleware(RateLimit)
 app.add_middleware(WorkspaceAccess)
 app.add_middleware(BrowserWriteProtection)
+# Outermost: times the whole request, including the middleware above.
+app.add_middleware(RequestTiming)
+app.include_router(timing_router)
 app.include_router(export_router)
 app.include_router(git_import_router)
 app.include_router(jenkins_router)
@@ -401,14 +406,12 @@ def list_runs(
         )
         runs = []
         for r in rows:
-            report = json.loads(r.report_json or "{}")
-            execution = report.get("execution", {})
             runs.append(
                 {
                     **saved_identity(r, s),
                     "project_id": owners.get(r.plan_id),
-                    "environment": execution.get("environment"),
-                    "release_label": execution.get("release_label"),
+                    "environment": r.environment,
+                    "release_label": r.release_label,
                     "run_id": r.id,
                     "created_at": r.created_at.isoformat(),
                     "target": r.target_base_url,
@@ -419,8 +422,8 @@ def list_runs(
                     "p95_ms": r.p95_ms,
                     "rps": r.rps,
                     "has_report": bool(r.report_json),
-                    "status": report.get("status", "finished"),
-                    "mode": execution.get("mode", "full"),
+                    "status": r.run_status,
+                    "mode": r.run_mode,
                 }
             )
         if include_active:
@@ -541,7 +544,7 @@ def runs_trend(
         if workload_version:
             rows = []
             for row in q.yield_per(100):
-                execution = json.loads(row.report_json or "{}").get("execution", {})
+                execution = fastjson.loads(row.report_json or "{}").get("execution", {})
                 if execution.get("workload_version") == workload_version and execution.get("mode", "full") == mode:
                     rows.append(row)
                     if len(rows) >= max(1, min(limit, 500)):
@@ -574,7 +577,7 @@ def get_saved_report(result_id: str) -> dict:
                 detail="This saved report was not found. It may have been deleted, or the link is incomplete.",
             )
         try:
-            report = json.loads(r.report_json)
+            report = fastjson.loads(r.report_json)
             report.setdefault("plan_id", r.plan_id)
             plan = s.get(PlanRow, r.plan_id)
             report["project_id"] = plan.project_id if plan else None
@@ -1698,7 +1701,7 @@ def list_plans(project_id: str | None = None) -> dict:
             if run_id and r.id in governed:
                 row = s.get(RunResultRow, run_id)
                 try:
-                    release[run_id] = release_readiness(s, row, json.loads(row.report_json))["status"]
+                    release[run_id] = release_readiness(s, row, fastjson.loads(row.report_json))["status"]
                 except Exception:  # noqa: BLE001 - a corrupt report must not hide the library
                     release[run_id] = None
         return {
@@ -1801,7 +1804,7 @@ def plan_from_imported_result(plan_id: str) -> dict:
         )
         if run is None:
             raise HTTPException(404, "This test has no imported result.")
-        payload = json.loads(run.report_json or "{}")
+        payload = fastjson.loads(run.report_json or "{}")
         name = (json.loads(row.load_model_json).get("test_name") or "Imported result").strip()
         project_id = row.project_id
         begin_name_write(s)
@@ -2388,7 +2391,7 @@ def _latest_smoke(s, plan_id: str, workload_version: str | None) -> dict | None:
     ).scalars()
     for row in rows:
         try:
-            execution = (json.loads(row.report_json or "{}") or {}).get("execution") or {}
+            execution = (fastjson.loads(row.report_json or "{}") or {}).get("execution") or {}
         except ValueError:
             continue
         if execution.get("mode") == "smoke" and execution.get("workload_version") == workload_version:
@@ -2499,7 +2502,7 @@ def run_script(script_id: str, body: RunOptions | None = None) -> dict:
             previous = s.get(RunResultRow, body.baseline_id)
             if previous is None:
                 raise HTTPException(400, "Selected baseline no longer exists.")
-            previous_report = json.loads(previous.report_json or "{}")
+            previous_report = fastjson.loads(previous.report_json or "{}")
             previous_meta = previous_report.get("execution", {})
             if (
                 previous_report.get("status") != "finished"
@@ -2695,7 +2698,7 @@ def _saved_report(session, run_id):
     if row is None:
         # Compatibility with older rows whose IDs differed from their live run IDs.
         for candidate in session.query(RunResultRow).filter(RunResultRow.report_json.contains(run_id)):
-            if json.loads(candidate.report_json).get("run_id") == run_id:
+            if fastjson.loads(candidate.report_json).get("run_id") == run_id:
                 row = candidate
                 break
     return row
@@ -2728,7 +2731,7 @@ def _finish_report(run_id: str) -> dict:
     with get_session() as s:
         existing = _saved_report(s, run_id)
         if existing is not None and existing.report_json:
-            return json.loads(existing.report_json)
+            return fastjson.loads(existing.report_json)
     run = get_run(run_id)
     recovered = run is None
     if recovered:
@@ -2839,10 +2842,10 @@ def _finish_report(run_id: str) -> dict:
                     item
                     for item in candidates
                     if (not previous_id or item.id == previous_id)
-                    and json.loads(item.report_json or "{}").get("status") == "finished"
-                    and json.loads(item.report_json or "{}").get("execution", {}).get("workload_version")
+                    and fastjson.loads(item.report_json or "{}").get("status") == "finished"
+                    and fastjson.loads(item.report_json or "{}").get("execution", {}).get("workload_version")
                     == run.metadata.get("workload_version")
-                    and json.loads(item.report_json or "{}").get("execution", {}).get("mode", "full")
+                    and fastjson.loads(item.report_json or "{}").get("execution", {}).get("mode", "full")
                     == run.metadata.get("mode", "full")
                 ),
                 None,
@@ -2922,7 +2925,7 @@ def _finish_report(run_id: str) -> dict:
                 existing = s.get(RunResultRow, run.run_id)
                 if existing is None:
                     raise
-                return json.loads(existing.report_json)
+                return fastjson.loads(existing.report_json)
             return report_payload
 
     return {
@@ -2954,7 +2957,7 @@ def run_logs_download(run_id: str):
             r = s.get(RunResultRow, run_id)
             if r is not None and r.report_json:
                 try:
-                    lines = json.loads(r.report_json).get("logs", []) or []
+                    lines = fastjson.loads(r.report_json).get("logs", []) or []
                 except Exception:  # noqa: BLE001
                     lines = []
     if not lines:
@@ -2975,7 +2978,7 @@ def run_report_download(run_id: str) -> HTMLResponse:
 
     with get_session() as s:
         row = _saved_report(s, run_id)
-        payload = json.loads(row.report_json) if row is not None else None
+        payload = fastjson.loads(row.report_json) if row is not None else None
         if row is not None:
             payload["release_readiness"] = release_readiness(s, row, payload, comparison_details=True)
     if payload is None:
@@ -3014,7 +3017,7 @@ def run_client_summary(run_id: str, client: str = "") -> HTMLResponse:
 
     with get_session() as s:
         row = _saved_report(s, run_id)
-        payload = json.loads(row.report_json) if row is not None else None
+        payload = fastjson.loads(row.report_json) if row is not None else None
         plan = s.get(PlanRow, payload.get("plan_id")) if payload and payload.get("plan_id") else None
         project = s.get(ProjectRow, plan.project_id) if plan is not None and plan.project_id else None
         project_name = project.name if project is not None else ""
@@ -3037,7 +3040,7 @@ def run_guardrails(run_id: str) -> dict:
             plan_id = row.plan_id or None
             run_ids.add(row.id)
             try:
-                run_ids.add(str(json.loads(row.report_json or "{}").get("run_id") or run_id))
+                run_ids.add(str(fastjson.loads(row.report_json or "{}").get("run_id") or run_id))
             except ValueError:
                 pass
     return {**guardrail_report(run_ids=sorted(run_ids), plan_id=plan_id), "run_id": run_id}
