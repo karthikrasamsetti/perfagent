@@ -38,7 +38,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from instructor.core.exceptions import InstructorRetryException
 from pydantic import BaseModel, Field, ValidationError
@@ -182,6 +182,24 @@ app = FastAPI(
     openapi_tags=TAGS,
     dependencies=[Depends(enforce_project_access)],
 )
+
+
+@app.exception_handler(ValidationError)
+async def _saved_data_invalid(request: Request, exc: ValidationError):
+    """A saved item that no longer passes the current checks: say why, not a 500."""
+    first = exc.errors()[0] if exc.errors() else {}
+    reason = str(first.get("msg", "")).removeprefix("Value error, ") or "it does not pass the current checks"
+    _log.warning("saved_data.invalid", path=request.url.path, model=exc.title, reason=reason)
+    return JSONResponse(
+        status_code=422,
+        content={"detail": f"This saved {_saved_kind(exc.title)} no longer passes PerfAgent's checks: {reason}"},
+    )
+
+
+def _saved_kind(model_name: str) -> str:
+    return "test" if model_name in ("LoadModel", "LoadProfile") else "item"
+
+
 app.add_middleware(OrganizationContext)
 app.add_middleware(WorkspaceAccess)
 app.add_middleware(BrowserWriteProtection)
@@ -1658,9 +1676,7 @@ def list_plans(project_id: str | None = None) -> dict:
                 {
                     "plan_id": r.id,
                     "project_id": r.project_id,
-                    "test_name": LoadModel.model_validate_json(r.load_model_json).test_name
-                    or r.goal
-                    or "Test " + r.id[:8],
+                    "test_name": _stored_test_name(r.load_model_json) or r.goal or "Test " + r.id[:8],
                     "target": r.target_base_url,
                     "goal": r.goal,
                     "created_at": r.created_at.isoformat(),
@@ -1673,6 +1689,19 @@ def list_plans(project_id: str | None = None) -> dict:
                 for r, run_id, verdict in rows
             ]
         }
+
+
+def _stored_test_name(load_model_json: str) -> str:
+    """A saved plan's test name, read without the full checks.
+
+    The library must still list a plan that an older version saved in a shape the
+    current checks refuse; opening that plan explains what is wrong.
+    """
+    try:
+        name = json.loads(load_model_json).get("test_name")
+    except (ValueError, AttributeError):
+        return ""
+    return name if isinstance(name, str) else ""
 
 
 def _plan_script_versions(session, plan) -> list[dict]:
