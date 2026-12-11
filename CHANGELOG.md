@@ -5,6 +5,13 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 ## Unreleased (develop)
 
 ### Added
+- **Try one request shows both sides, and the AI suggests checks, in Quick start and the Manual form:**
+  - After **Try one request**, Quick start shows the request sent (address, headers, body) and the start of the reply with its real values. Secret headers and fields, data-file values and personal data are hidden, and nothing is saved.
+  - The Manual form gets **Try this request** on every request row.
+  - Checks are one click from the reply: the status, or any field.
+  - **Suggest checks with AI** now offers value checks, "more than" checks and "never contains" checks, each with its reason. It no longer offers only "field exists".
+  - Manual rows keep every check you add, and they are saved with Describe drafts.
+  - Trying a request now works for any site you enter, not just one on this computer. GET, POST, PUT, PATCH, HEAD and OPTIONS can be tried; DELETE is sent only in the test. `POST /api/describe/try-request`.
 - **Verify explains a failed journey and can fix it:**
   - Each failed request now shows the start of the site's reply, for example `product_id: Field required`. Data-file values, secrets and personal data are hidden, and the reply is not saved. Load runs never log replies.
   - **Ask AI why it failed** says whether the test, its data, the environment or the site itself is at fault, and quotes the evidence.

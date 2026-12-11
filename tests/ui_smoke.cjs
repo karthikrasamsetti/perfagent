@@ -33,7 +33,7 @@ const releaseComparison={baseline:releaseSeries,candidate:candidateSeries,phases
  endpoints:[{name:'<img src=x onerror=alert(1)>',baseline_ms:100,candidate_ms:120}],
  baseline_metrics:{p95_ms:100,rps:20,error_percent:0},candidate_metrics:{p95_ms:120,rps:21,error_percent:0}};
 let savedReleasePolicy, fixtureRunStarts=0, lastCheck='';
-const profiles={},slaProfiles=[],workspaceDrafts=new Map();let guidedMultipart,guidedName='Guided sample',describeSamples=0,describeSampleFailure=false,lastSuggestChecks=null,lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;let sampleWorkspaceEmpty=false,sampleCalls=0;const verifyFixCalls=[];const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],readinessCalls=[],verifyOrder=[],pending=new Map();let sequence=0;
+const profiles={},slaProfiles=[],workspaceDrafts=new Map();let guidedMultipart,guidedName='Guided sample',describeSamples=0,describeSampleFailure=false,lastSuggestChecks=null,lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;let sampleWorkspaceEmpty=false,sampleCalls=0;const verifyFixCalls=[],tryRequests=[];const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],readinessCalls=[],verifyOrder=[],pending=new Map();let sequence=0;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 let showScriptHistoryFixture=false, lastDescribeRead="";
 let dashboardRequests=0, dashboardDelay=0, homeRunStage=null;
@@ -101,7 +101,16 @@ async function main(){
    let raw='';for await(const chunk of req)raw+=chunk;
    lastSuggestChecks=JSON.parse(raw||'{}');
    res.setHeader('Content-Type','application/json');
-   res.end(JSON.stringify({checks:[{kind:'json_path',path:'id',op:'exists'},{kind:'json_path',path:'status',op:'exists'}],notes:'',guardrail:{}}));
+   res.end(JSON.stringify({checks:[{kind:'json_path',path:'id',op:'exists'},{kind:'json_path',path:'status',op:'eq',value:'confirmed',reason:'An order that is not confirmed did not go through.'}],notes:'',guardrail:{}}));
+   return;
+  }
+  if(pathname==='/api/describe/try-request'&&req.method==='POST'){
+   let raw='';for await(const chunk of req)raw+=chunk;
+   const body=JSON.parse(raw||'{}');tryRequests.push(body);
+   res.setHeader('Content-Type','application/json');
+   res.end(JSON.stringify({status:body.method==='POST'?201:200,elapsed_ms:7,unresolved:[],fields:['id','status'],
+    request:{method:body.method,url:body.target+body.path,headers:{Authorization:'‹hidden›'},body:body.body??null},
+    response:{content_type:'application/json',body:'{\n  "id": 41,\n  "status": "confirmed"\n}',truncated:false,redirect:'',masked:0}}));
    return;
   }
   if(pathname==='/api/projects/project-a/describe/sample'&&req.method==='POST'){
@@ -1669,10 +1678,10 @@ async function main(){
    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowLeft',code:'ArrowLeft',windowsVirtualKeyCode:37});
    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowLeft',code:'ArrowLeft',windowsVirtualKeyCode:37});
    await check('Activity tabs follow keyboard focus and selection', "document.activeElement.id==='activity-tab-audit' && document.activeElement.getAttribute('aria-selected')==='true'");
-   await evaluate("document.getElementById('activity-tab-spend').click()");await pause(300);
+   await evaluate("document.getElementById('activity-tab-spend').click()");await waitFor("!!document.querySelector('#activity-panel-spend input[aria-label=\"gpt-4o input price\"]')");
    await check('AI spend shows the month against its budget, by project and model, with unknown prices named', "(()=>{const panel=document.getElementById('activity-panel-spend');return !panel.hidden&&panel.querySelector('.ai-spend-meter.near')!==null&&panel.textContent.includes('Commerce')&&panel.textContent.includes('Not tied to a project')&&panel.textContent.includes('my/model (openrouter) price unknown')&&panel.textContent.includes('2 calls used a model with no price')&&panel.textContent.includes('Reused stored replies 3 times, saving $1.25')&&panel.querySelectorAll('.ai-spend-months li').length===6&&panel.querySelector('input[aria-label=\"gpt-4o input price\"]').value==='2.5'})()");
    await capture('activity-ai-spend');
-   await evaluate("document.getElementById('activity-tab-quality').click()");await pause(300);
+   await evaluate("document.getElementById('activity-tab-quality').click()");await waitFor("document.querySelectorAll('#activity-panel-quality .ai-quality-models tbody tr').length>0");
    await check('AI quality compares models with cost, speed and the judge, and names a score drop', "(()=>{const panel=document.getElementById('activity-panel-quality');return !panel.hidden&&panel.querySelectorAll('.ai-quality-models tbody tr').length===2&&panel.textContent.includes('ollama:llama3.1')&&panel.textContent.includes('$0.0109')&&panel.textContent.includes('not judged')&&panel.querySelector('.ai-quality-drops').textContent.includes('score 91% to 82%')})()");
    await evaluate("document.getElementById('activity-tab-audit').click()");
    await evaluate("showView('history');window.scrollTo(0,0)");
@@ -1996,6 +2005,17 @@ async function main(){
   await evaluate("setMode('manual')");
   await check('Manual opens one form: the requests list open, the one-request form collapsed below', "document.getElementById('describeAdvanced').open&&document.getElementById('endpoints').offsetWidth>0&&!document.getElementById('describeSingle').open&&!document.querySelector('#modeManual .guided-post').checkVisibility()&&document.querySelector('#panel1 .modeswitch').offsetWidth>0");
   await check('Manual has one Review test plan button and a test name field', "document.getElementById('planBtn').textContent==='Review test plan'&&!!document.getElementById('manualTestName')&&[...document.querySelectorAll('#modeManual button')].filter(b=>b.checkVisibility()&&b.textContent==='Review test plan').length===1");
+  await evaluate("document.getElementById('target').value='http://fixture.test';document.getElementById('endpoints').replaceChildren();addEndpoint('GET','/orders/41','');document.querySelector('#endpoints .draftHeaders').value='{\"Authorization\":\"Bearer t\"}'");
+  await evaluate("document.querySelector('#endpoints [data-try-endpoint]').click()");await pause(100);
+  await check('Manual: Try this request asks first, naming the real server', "document.querySelector('dialog.ds-confirm[open]')?.textContent.includes('real server at fixture.test')");
+  await evaluate("[...document.querySelectorAll('dialog.ds-confirm[open] button')].find(b=>b.textContent.startsWith('Send one request')).click()");
+  await waitFor("!!document.querySelector('dialog.manual-try[open] .try-exchange')");
+  await check('Manual: the dialog shows the request sent (with its header hidden) and the reply', "(()=>{const d=document.querySelector('dialog.manual-try[open]');return d.textContent.includes('GET')&&d.querySelector('.try-exchange-headers').textContent.includes('‹hidden›')&&d.querySelector('[aria-label=\"Reply body\"]').textContent.includes('confirmed')})()");
+  checks.push({name:'Manual: the row sends its path, headers and the site address',result:(()=>{const last=tryRequests[tryRequests.length-1];return last.method==='GET'&&last.path==='/orders/41'&&last.target==='http://fixture.test'&&last.headers.Authorization==='Bearer t'})()});
+  if(process.env.PERFAGENT_SCREENSHOT_DIR)await capture('manual-try-request');
+  await evaluate("(()=>{const d=document.querySelector('dialog.manual-try[open]');[...d.querySelectorAll('.try-check-chip')].find(b=>b.textContent.includes('HTTP status is 200')).click();[...d.querySelectorAll('.try-check-chip')].find(b=>b.textContent.includes('status is in the reply')).click();[...d.querySelectorAll('button')].find(b=>b.textContent==='Done').click()})()");await pause(100);
+  await check('Manual: picked checks land on the row and go into the plan', "(()=>{const row=document.querySelector('#endpoints .endpoint');const [ep]=readEndpoints();return row.querySelector('.draftStatus').value==='200'&&row.querySelector('.endpoint-checks').textContent.includes('status is in the reply')&&ep.assertions.some(a=>a.kind==='json_path'&&a.path==='status')&&ep.assertions.some(a=>a.kind==='status'&&a.value==='200')})()");
+  await evaluate("document.getElementById('endpoints').replaceChildren();addEndpoint()");
   // Describe and Review redesign P2: the two Manual kinds side by side, one Review action, a shared name.
   await check('Manual shows the journey and the one-request kinds side by side, journey chosen', "(()=>{const c=[...document.querySelectorAll('.manual-choice [role=radio]')];return c.length===2&&c[0].getBoundingClientRect().top===c[1].getBoundingClientRect().top&&c[0].getAttribute('aria-checked')==='true'&&!document.getElementById('describeSingle').open})()");
   await evaluate("(()=>{const n=document.getElementById('manualTestName');n.value='Shared name';document.getElementById('target').value='http://fixture.test';document.querySelectorAll('.manual-choice [role=radio]')[1].click()})()");await pause(150);
@@ -2082,13 +2102,22 @@ async function main(){
   await evaluate("document.querySelector('.ds-repeat button').click()");await pause(50);
   await check('Generate it instead switches the value to a generated email', "!document.querySelector('.ds-fields tr.is-warn')&&document.querySelector('select[aria-label=\"Generator for email\"]').value==='randomEmail'");
   await evaluate("[...document.querySelectorAll('.ds-tabs button')].find(b=>b.textContent.startsWith('Checks')).click()");await pause(50);
+  const triesBefore=tryRequests.length;
   await evaluate("[...document.querySelectorAll('.ds-panel-head button')].find(b=>b.textContent==='Try one request').click()");await pause(50);
   await check('Try one request in the panel asks first and says it reaches the real server', "document.querySelector('.ds-panel dialog').open&&document.querySelector('.ds-panel dialog').textContent.includes('real server at shop.fixture.test')");
   await evaluate("document.querySelector('.ds-panel dialog .btnrow button:last-child').click()");await pause(300);
-  await evaluate("document.querySelector('.ds-reply .ds-field-chip').click()");await pause(50);
-  await check('Clicking a field in the reply adds a check', "[...document.querySelectorAll('.ds-check-list li')].some(li=>li.textContent.includes('id exists'))");
+  await check('After Try one request the panel shows the request sent and the reply', "(()=>{const x=document.querySelector('.ds-panel .try-exchange');return !!x&&x.querySelector('[aria-label=\"Request sent\"]').textContent.includes('POST')&&x.querySelector('[aria-label=\"Reply body\"]').textContent.includes('confirmed')&&x.querySelector('.try-exchange-status').textContent.includes('HTTP 201')})()");
+  checks.push({name:'Try one request sends the request once with its body',result:(()=>{const last=tryRequests[tryRequests.length-1];return tryRequests.length===triesBefore+1&&last.confirmed===true&&last.method==='POST'&&last.body?.quantity!==undefined})()});
+  await evaluate("[...document.querySelectorAll('.ds-panel .try-check-chip')].find(b=>b.textContent.includes('id is in the reply')).click()");await pause(50);
+  await check('Clicking a field in the reply adds a check', "[...document.querySelectorAll('.ds-check-list li')].some(li=>li.textContent.includes('id is in the reply'))");
+  await evaluate("[...document.querySelectorAll('.ds-panel .try-exchange button')].find(b=>b.textContent==='Suggest checks with AI').click()");
+  await waitFor("!!document.querySelector('.ds-panel .try-suggestions')");
+  await check('The AI suggests checks with reasons, leaving out the ones already added', "(()=>{const items=[...document.querySelectorAll('.ds-panel .try-suggestions li')];return items.length===1&&items[0].textContent.includes('status is confirmed')&&items[0].textContent.includes('did not go through')})()");
+  if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('.ds-panel .try-exchange').scrollIntoView({block:'start'})");await capture('describe-try-exchange');}
+  await evaluate("document.querySelector('.ds-panel .try-suggestions .try-check-chip').click()");await pause(50);
+  await check('An AI-suggested value check is added to the request', "[...document.querySelectorAll('.ds-check-list li')].some(li=>li.textContent.includes('status is confirmed'))");
   await evaluate("[...document.querySelectorAll('.ds-panel-head button')].find(b=>b.textContent==='Close').click()");await pause(50);
-  checks.push({name:'Closing the panel keeps the request settings',result:await evaluate("document.querySelector('.ds-card[data-card=requests]').textContent.includes('1 check')")});
+  checks.push({name:'Closing the panel keeps the request settings',result:await evaluate("document.querySelector('.ds-card[data-card=requests]').textContent.includes('2 checks')")});
   describeSamples=0;
   lastPlanRequest=null;
   await evaluate("document.getElementById('describeStartReview').click()");await pause(600);

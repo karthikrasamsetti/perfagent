@@ -724,10 +724,23 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "read",
         returns="`target`, `source`, suggested `steps`, `left_out` operations with reasons, and `needs`.",
     ),
+    ("POST", "/api/describe/try-request"): _e(
+        "Planning",
+        "Try one request",
+        "Sends one request (`target`, `method` GET/POST/PUT/PATCH/HEAD/OPTIONS, `path`, `query`, "
+        "`headers`, `body`, optional `data_row` for ${column} values) once, only with "
+        "`confirmed: true`: no redirects, proxies or retries, 10 seconds at most. Returns the request "
+        "as sent and the start of the reply (8 KB), with secret headers and fields, data-file values "
+        "and personal data hidden, plus the reply's JSON `fields` for checks. DELETE is not sent. "
+        "Local workspaces only. Nothing is saved.",
+        "write",
+        returns="`status`, `elapsed_ms`, `request` (`method`, `url`, `headers`, `body`), `response` "
+        "(`content_type`, `body`, `truncated`, `redirect`), `fields`, `unresolved`.",
+    ),
     ("POST", "/api/projects/{project_id}/describe/sample"): _e(
         "Planning",
         "Send one confirmed request",
-        "Sends one request to the configured loopback project target and reports HTTP status and JSON field names.",
+        "Sends one request to the project's site address and reports HTTP status and JSON field names.",
         "run",
         returns="Status, elapsed milliseconds, masked request and response previews, and response field names.",
     ),

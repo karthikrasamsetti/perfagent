@@ -76,6 +76,7 @@ _ROUTES: dict[str, tuple[str, ...]] = {
     "fetch": (
         "/api/explore",
         "/api/preflight",
+        "/api/describe/try-request",
         "/api/request-preview",
         "/api/import-endpoints",
         "/api/projects/{id}/describe/read",

@@ -1,11 +1,10 @@
-"""Optional single-request evidence from the configured local project target."""
+"""Optional single-request evidence from the project's own site address."""
 
 from __future__ import annotations
 
 import json
 import re
 import time
-from ipaddress import ip_address
 from urllib.parse import urlsplit
 
 import httpx
@@ -26,11 +25,11 @@ def sample_request(inputs, request, rows, configured_target: str) -> dict:
     """Send once, without redirects, proxies, DNS, response values or credentials."""
     try:
         origin = _origin(inputs.target)
-        if not ip_address(origin[1]).is_loopback or origin != _origin(configured_target):
+        if not origin[1] or origin != _origin(configured_target):
             raise ValueError
     except (ValueError, TypeError):
         raise ValueError(
-            "Set the Project target to this loopback IP address and port before sending a sample."
+            "A sample goes only to the project's site address. Use that address here, or change it in Project settings."
         ) from None
 
     endpoint = request.endpoints[0]
