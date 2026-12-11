@@ -62,6 +62,7 @@ from perfagent.api.access import (
 )
 from perfagent.api.ai_costs import router as ai_costs_router
 from perfagent.api.ai_quality import router as ai_quality_router
+from perfagent.api.ai_settings import router as ai_settings_router
 from perfagent.api.assist_routes import router as assist_router
 from perfagent.api.azure_pipelines import router as azure_router
 from perfagent.api.browser_security import BrowserWriteProtection
@@ -231,6 +232,7 @@ app.include_router(sample_router)
 app.include_router(ai_quality_router)
 app.include_router(test_data_router)
 app.include_router(ai_costs_router)
+app.include_router(ai_settings_router)
 _configure_logging()
 _log = get_logger("perfagent.api")
 

@@ -70,7 +70,7 @@ that need keys or servers.
 - Settings with safe defaults, and an admin page that shows them.
 
 ### P1 — Batch 3: AI factory and clear costs
-**Status (2026-12-11):** 3a (adapters, model per job, fallback) done in `feat/ai-factory`; 3b (price table, AI spend page, monthly cap) done in `feat/ai-costs`. 3c (settings page with connection tests) next.
+**Status (2026-12-11):** 3a (adapters, model per job, fallback) done in `feat/ai-factory`; 3b (price table, AI spend page, monthly cap) done in `feat/ai-costs`; 3c (AI models card with connection tests on the Administration page) done in `feat/ai-settings`. Not done: live calls to each new provider (no keys here); editing models from the screen (they stay in `.env`).
 
 - **Adapters:**
   - an OpenAI-compatible adapter set by base URL. It covers OpenRouter, Azure OpenAI, Gemini, and in-house servers (Ollama, vLLM, LM Studio).

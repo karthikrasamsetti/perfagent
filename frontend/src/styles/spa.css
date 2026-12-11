@@ -1163,3 +1163,19 @@ dialog.execution-dialog {
 .project-test-data-file ul { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
 .project-test-data-file li { display: grid; gap: 1px; font-size: 13.5px; }
 .project-test-data-file li small { color: var(--muted); }
+
+/* AI models on the Administration page (batch 3c) */
+#view-admin .ai-settings { margin-top: 16px; }
+.ai-settings h3 { margin: 20px 0 4px; font-size: 15px; }
+.ai-settings td small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+.ai-settings .table-scroll { margin-top: 12px; }
+.ai-settings-problem { margin: 8px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--pa-breach-tint); color: var(--pa-breach-text); }
+.ai-settings-tests { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.ai-settings-tests li { display: grid; grid-template-columns: minmax(200px, max-content) auto 1fr; align-items: center; gap: 12px; }
+.ai-settings-tests code { font-size: 13px; }
+@media (max-width: 640px) { .ai-settings-tests li { grid-template-columns: 1fr auto; } .ai-settings-result { grid-column: 1 / -1; } }
+.ai-settings-result { font-size: 13px; }
+.ai-settings-result.ok, .ai-settings-state.ready { color: var(--pa-pass-text); }
+.ai-settings-result.failed, .ai-settings-state.failed { color: var(--pa-breach-text); }
+.ai-settings-state { font-weight: 600; font-size: 13px; }
+.ai-settings-state.off { color: var(--muted); font-weight: 400; }

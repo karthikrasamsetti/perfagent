@@ -120,6 +120,19 @@ def _e(tag, summary, description, access="read", uses_ai=False, returns="Success
 
 
 ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
+    ("GET", "/api/ai-settings"): _e(
+        "Organizations",
+        "AI settings",
+        "The model and fallback for each AI job (planning, describe, reports, review), and every supported provider: whether it is used, whether what it needs is set, and the address it calls. Keys are never returned. Admins only.",
+        "read",
+    ),
+    ("POST", "/api/ai-settings/test"): _e(
+        "Organizations",
+        "Test an AI model",
+        "Send one short request to a model set for a job or as a fallback (`model`, as `provider:model`), through the same guardrails and AI budget as other calls. Answers whether it connected, how long it took, and on failure a plain reason without the provider's error text. Admins only.",
+        "write",
+        uses_ai=True,
+    ),
     ("GET", "/api/ai-costs"): _e(
         "Reports & history",
         "AI spend",
