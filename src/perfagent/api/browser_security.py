@@ -6,9 +6,25 @@ from starlette.datastructures import URL, Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from perfagent.config import get_settings
+from perfagent import config
+
+
+def get_settings():
+    # Looked up on each call, so the current settings always apply.
+    return config.get_settings()
+
 
 _READ_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+# Pages may load scripts, styles, fonts and data only from PerfAgent itself, cannot be
+# framed, and cannot post forms elsewhere. Inline scripts stay allowed because the
+# workspace still uses inline event handlers; removing them allows a stricter policy.
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; "
+    "base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+)
+STRICT_TRANSPORT_SECURITY = "max-age=31536000; includeSubDomains"
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
@@ -70,8 +86,14 @@ class BrowserWriteProtection:
                 response_headers["X-Content-Type-Options"] = "nosniff"
                 response_headers["X-Frame-Options"] = "DENY"
                 response_headers["Referrer-Policy"] = "same-origin"
-                if response_headers.get("content-type", "").startswith("application/json"):
+                content_type = response_headers.get("content-type", "")
+                if content_type.startswith("application/json"):
                     response_headers["Cache-Control"] = "no-store"
+                if content_type.startswith("text/html") and "content-security-policy" not in response_headers:
+                    response_headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
+                # Hosted only: on a local https setup HSTS would stick to every localhost port.
+                if scope.get("scheme") == "https" and get_settings().perfagent_access_mode == "managed":
+                    response_headers["Strict-Transport-Security"] = STRICT_TRANSPORT_SECURITY
             await send(message)
 
         if scope["method"] in _READ_METHODS:

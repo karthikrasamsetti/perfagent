@@ -18,9 +18,12 @@ function write(storage: Storage | undefined, key: string, value: string | null) 
 export const chosenOrganization = () => read(globalThis.localStorage, ORG_KEY)
 export const chooseOrganization = (id: string | null) => write(globalThis.localStorage, ORG_KEY, id)
 
-/** Keep an invitation token from an invitation link until the person is signed in. */
-export function rememberInvitation(search: string) {
-  const token = new URLSearchParams(search).get('invitation')
+/** Keep an invitation token from an invitation link until the person is signed in.
+ *  Links carry it after '#', which browsers never send to servers or proxies; links
+ *  made before that carry it in the query string. */
+export function rememberInvitation(search: string, hash = '') {
+  const token = new URLSearchParams(hash.replace(/^#/, '')).get('invitation')
+    ?? new URLSearchParams(search).get('invitation')
   if (token && /^[A-Za-z0-9_-]{20,200}$/.test(token)) write(globalThis.sessionStorage, INVITE_KEY, token)
 }
 export function takeInvitation(): string | null {

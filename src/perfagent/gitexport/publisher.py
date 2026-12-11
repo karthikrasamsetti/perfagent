@@ -136,6 +136,42 @@ def validate_target(t: GitTarget) -> None:
     allowed = [h.strip().lower() for h in t.allowed_hosts if h.strip()]
     if allowed and (host or "").lower() not in allowed:
         raise ExportError(f"Git host {host!r} is not in the allowed list ({', '.join(allowed)})")
+    if _hosted():
+        # A hosted server must not reach its own network on a member's behalf.
+        if not url.startswith("https://"):
+            raise ExportError("Hosted workspaces use https:// repositories with an access token.")
+        if not allowed:
+            raise ExportError("Git is unavailable until an administrator sets GIT_ALLOWED_HOSTS.")
+        public_address(host or "")
+
+
+def _hosted() -> bool:
+    from perfagent.config import get_settings
+
+    return get_settings().perfagent_access_mode == "managed"
+
+
+# Python counts these as global, but they can route to private IPv4 addresses.
+_TRANSLATED_RANGES = ("64:ff9b::/96", "64:ff9b:1::/48", "2002::/16")
+
+
+def public_address(host: str) -> str:
+    """The first address of a host whose every address is public; raises otherwise."""
+    import ipaddress
+    import socket
+
+    try:
+        infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except OSError as e:
+        raise ExportError(f"Git host {host!r} could not be resolved") from e
+    addresses = [ipaddress.ip_address(info[4][0].split("%", 1)[0]) for info in infos]
+    translated = [ipaddress.ip_network(net) for net in _TRANSLATED_RANGES]
+    for address in addresses:
+        if not address.is_global or any(address in net for net in translated if net.version == address.version):
+            raise ExportError(f"Git host {host!r} resolves to a private or reserved address")
+    if not addresses:
+        raise ExportError(f"Git host {host!r} could not be resolved")
+    return str(addresses[0])
 
 
 def token_username(repo_url: str) -> str:
@@ -175,6 +211,7 @@ def _git_env(t: GitTarget) -> dict[str, str]:
     env.update(
         {
             "GIT_TERMINAL_PROMPT": "0",  # never hang waiting for a password prompt
+            "GIT_LFS_SKIP_SMUDGE": "1",  # never fetch large files from a URL the repository names
             "GCM_INTERACTIVE": "never",
             "GIT_AUTHOR_NAME": t.author_name,
             "GIT_AUTHOR_EMAIL": t.author_email,
@@ -204,7 +241,27 @@ def _git_env(t: GitTarget) -> dict[str, str]:
 class _Git:
     def __init__(self, t: GitTarget, cwd: Path, timeout: int = _TIMEOUT):
         self.t, self.cwd, self.env, self.timeout = t, cwd, _git_env(t), timeout
+        self._pinned = ""
+        if _hosted() and t.repo_url.startswith("https://"):
+            parsed = urlparse(t.repo_url)
+            address = public_address(parsed.hostname or "")
+            literal = f"[{address}]" if ":" in address else address
+            self._pinned = f"{parsed.hostname}:{parsed.port or 443}:{literal}"
         self._hide = [s for s in (t.token, self.env.get("GIT_CONFIG_VALUE_0", "")) if s]
+
+    def _safety(self) -> list[str]:
+        """Options on every git call: only https and SSH (and file:// in tests), and no
+        redirects on a hosted server, where a redirect could point at its own network."""
+        options = ["-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.ssh.allow=always"]
+        if self.t.allow_local:
+            options += ["-c", "protocol.file.allow=always"]
+        if _hosted():
+            options += ["-c", "http.followRedirects=false"]
+            if self._pinned:
+                # git resolves the name on every call; pin it to the address that was
+                # checked so the name cannot be re-pointed at an internal address.
+                options += ["-c", f"http.curloptResolve={self._pinned}"]
+        return options
 
     def _scrub(self, text: str) -> str:
         for s in self._hide:
@@ -214,7 +271,7 @@ class _Git:
     def __call__(self, *args: str, check: bool = True, cwd: Path | None = None) -> subprocess.CompletedProcess:
         try:
             proc = subprocess.run(
-                ["git", *args],
+                ["git", *self._safety(), *args],
                 cwd=cwd or self.cwd,
                 env=self.env,
                 stdin=subprocess.DEVNULL,

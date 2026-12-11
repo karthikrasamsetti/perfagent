@@ -37,7 +37,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
-from fastapi import Depends, FastAPI, Form, HTTPException, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from instructor.core.exceptions import InstructorRetryException
@@ -281,16 +281,14 @@ def health() -> dict:
         _log.error("health.database_unavailable", error=f"{type(e).__name__}: {e}"[:300])
         raise HTTPException(status_code=503, detail="database unavailable") from e
     url = engine.url
-    return {
-        "status": "ok",
-        "database": {
-            "backend": engine.dialect.name,  # 'sqlite' | 'postgresql'
-            "host": url.host or "",
-            "name": url.database or "",
-            "schema_revision": revision,
-            "schema_up_to_date": revision == head_revision(),
-        },
+    database = {
+        "backend": engine.dialect.name,  # 'sqlite' | 'postgresql'
+        "schema_up_to_date": revision == head_revision(),
     }
+    if access.get_settings().perfagent_access_mode == "local":
+        # Where the data lives is for the person running PerfAgent, not hosted members.
+        database.update({"host": url.host or "", "name": url.database or "", "schema_revision": revision})
+    return {"status": "ok", "database": database}
 
 
 # ---------- UI ----------
@@ -340,7 +338,7 @@ def tools() -> dict:
 
 
 @app.get("/api/audit", **doc("GET", "/api/audit"))
-def get_audit(limit: int = 100) -> dict:
+def get_audit(limit: int = Query(100, ge=1, le=500)) -> dict:
     """Return recent audit events for the activity log."""
     return {"events": audit.recent(limit=limit)}
 
@@ -352,13 +350,15 @@ def usage_total() -> dict:
 
 
 @app.get("/api/traces", **doc("GET", "/api/traces"))
-def get_traces(limit: int = 100) -> dict:
+def get_traces(limit: int = Query(100, ge=1, le=500)) -> dict:
     """Recent AI-call traces (step, model, tokens, latency, status) for debugging."""
     return {"traces": tracing.recent(limit=limit)}
 
 
 @app.get("/api/runs", **doc("GET", "/api/runs"))
-def list_runs(limit: int = 50, project_id: str | None = None, include_active: bool = False) -> dict:
+def list_runs(
+    limit: int = Query(50, ge=1, le=500), project_id: str | None = None, include_active: bool = False
+) -> dict:
     """List past runs (with their saved report) — newest first, for the Runs history."""
     with get_session() as s:
         # Read checkpoints first so finalizing a report between queries cannot hide the run.
@@ -502,7 +502,9 @@ def delete_sla(sla_id: str) -> dict:
 
 
 @app.get("/api/runs/trend", **doc("GET", "/api/runs/trend"))
-def runs_trend(plan_id: str = "", limit: int = 10, workload_version: str = "", mode: str = "full") -> dict:
+def runs_trend(
+    plan_id: str = "", limit: int = Query(10, ge=1, le=100), workload_version: str = "", mode: str = "full"
+) -> dict:
     """Return recent runs' key metrics for a plan (oldest->newest) for the trend chart."""
     with get_session() as s:
         q = s.query(RunResultRow)

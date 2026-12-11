@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import threading
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from perfagent import audit
@@ -145,7 +145,7 @@ def start_session(body: ChatMessageBody) -> dict:
 
 
 @router.get("/api/chat/sessions", **doc("GET", "/api/chat/sessions"))
-def list_sessions(limit: int = 20, project_id: str | None = None) -> dict:
+def list_sessions(limit: int = Query(20, ge=1, le=100), project_id: str | None = None) -> dict:
     return {"sessions": _enabled_service().list(limit, project_id)}
 
 
