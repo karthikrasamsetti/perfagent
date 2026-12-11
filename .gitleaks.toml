@@ -1,0 +1,13 @@
+# Secret scan settings for the CI security job (.github/workflows/release-checks.yml).
+# The default gitleaks rules apply everywhere except the files below, which hold
+# made-up keys on purpose: redaction tests and a placeholder in a setup guide.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake keys used by tests and documentation examples"
+paths = [
+  '''^tests/''',
+  '''^frontend/src/.*\.test\.(ts|tsx|js)$''',
+  '''^docs/guides/integrations\.md$''',
+]

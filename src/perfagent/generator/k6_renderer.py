@@ -41,7 +41,8 @@ from perfagent.generator.k6_data import (
     uses_data,
 )
 
-_env = Environment(
+# Renders JavaScript, not HTML; each value is escaped as JS.
+_env = Environment(  # nosec B701
     loader=PackageLoader("perfagent.generator", "templates"),
     undefined=StrictUndefined,
     keep_trailing_newline=True,
