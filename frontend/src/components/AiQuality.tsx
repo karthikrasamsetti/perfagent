@@ -12,7 +12,10 @@ type Cost = {
   days: number, calls: number, tokens: number, cost_usd: number, tests_created: number,
   cost_per_test_usd: number | null, by_step: { action: string, calls: number, tokens: number, cost_usd: number }[],
 }
-type Quality = { sets: SetScore[], cost: Cost, saved_runs: number }
+type Usage = { calls: number, tokens: number, cost_usd: number, unpriced_calls: number, seconds_per_case: number, cost_per_case_usd: number }
+type ModelRow = { set: string, title: string, model: string, at: string, score: number, judge_score: number | null, usage: Usage | null }
+type Drop = { set: string, title: string, model: string, planner: string, measure: string, before: number, now: number, at: string }
+type Quality = { sets: SetScore[], cost: Cost, saved_runs: number, models?: ModelRow[], drops?: Drop[] }
 
 export const percent = (score: number) => Math.round(score * 100) + '%'
 export const money = (usd: number | null) => usd === null ? 'none yet' : '$' + (usd < 1 ? usd.toFixed(4) : usd.toFixed(2))
@@ -36,6 +39,12 @@ export function AiQuality() {
     <header className="section-header activity-section-heading">
       <p className="muted">How well plans, Describe and report narratives score on fixed test cases, and what AI costs.</p>
     </header>
+    {(data.drops ?? []).length > 0 && <div className="note warn ai-quality-drops" role="status">
+      <strong>Scores dropped since the previous run:</strong>
+      <ul>{(data.drops ?? []).map(drop => <li key={drop.set + drop.model + drop.measure}>
+        {drop.title}{drop.model ? ` on ${drop.model}` : drop.planner === 'rules' ? ' without AI' : ''}: {drop.measure} {percent(drop.before)} to {percent(drop.now)} ({when(drop.at)})
+      </li>)}</ul>
+    </div>}
     <div className="ai-quality-sets">
       {data.sets.map(set => {
         const failed = set.latest_ai?.failed ?? set.rules.failed
@@ -59,6 +68,23 @@ export function AiQuality() {
         </article>
       })}
     </div>
+    {(data.models ?? []).length > 0 && <section className="ai-quality-models" aria-labelledby="aiModelsTitle">
+      <h3 id="aiModelsTitle">Models compared</h3>
+      <p className="ai-quality-meta">The latest saved run of each set on each model. The judge scores plans against a fixed guide.</p>
+      <div className="table-scroll" role="region" aria-label="Models compared" tabIndex={0}>
+        <table>
+          <thead><tr><th scope="col">Set</th><th scope="col">Model</th><th scope="col">Score</th><th scope="col">Judge</th>
+            <th scope="col">Cost per case</th><th scope="col">Seconds per case</th><th scope="col">Run</th></tr></thead>
+          <tbody>{(data.models ?? []).map(row => <tr key={row.set + row.model}>
+            <td>{row.title}</td><td>{row.model}</td><td>{percent(row.score)}</td>
+            <td>{row.judge_score === null || row.judge_score === undefined ? 'not judged' : percent(row.judge_score)}</td>
+            <td>{!row.usage ? 'not measured' : row.usage.unpriced_calls && !row.usage.cost_usd ? 'price unknown' : money(row.usage.cost_per_case_usd)}</td>
+            <td>{row.usage ? row.usage.seconds_per_case.toFixed(1) : 'not measured'}</td>
+            <td>{when(row.at)}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </section>}
     <section className="ai-quality-cost" aria-labelledby="aiCostTitle">
       <h3 id="aiCostTitle">AI cost, last {cost.days} days</h3>
       <dl>
@@ -77,7 +103,8 @@ export function AiQuality() {
       </div>}
       <p className="ai-quality-meta">
         To score with AI and keep the result here, run <code>python -m perfagent.evaluation.run --set plan --planner ai --save</code>
-        {data.saved_runs ? ` (${data.saved_runs} saved so far).` : '.'}
+        {data.saved_runs ? ` (${data.saved_runs} saved so far)` : ''}. To compare every configured model, with cost, speed and the judge,
+        run <code>python -m perfagent.evaluation.run --models all --judge --save</code>.
       </p>
     </section>
   </div>

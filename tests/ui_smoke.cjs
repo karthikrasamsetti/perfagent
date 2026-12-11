@@ -238,6 +238,12 @@ async function main(){
    if(req.method==='POST'){data={...body,workload_id:'profile-one'};profiles[p]=[data];}else data={workloads:profiles[p]||[]};
   }else if(p.endsWith('/project'))data={plan_id:'named-plan',project_id:body.project_id};
   else if(p==='/api/usage/total')data={tokens:820,cost_usd:.002};
+  else if(p==='/api/ai-quality')data={saved_runs:4,
+   sets:[{set:'plan',title:'Plan quality',rules:{score:1,cases:11,failed:[]},latest_ai:{at:'2026-12-10T10:00:00Z',score:.82,cases:11,failed:[]},history:[]}],
+   cost:{days:30,calls:0,tokens:0,cost_usd:0,tests_created:0,cost_per_test_usd:null,by_step:[]},
+   models:[{set:'plan',title:'Plan quality',model:'openai:gpt-4o',at:'2026-12-10T10:00:00Z',score:.82,judge_score:.75,usage:{calls:11,tokens:40000,cost_usd:.12,unpriced_calls:0,seconds_per_case:6.4,cost_per_case_usd:.0109}},
+     {set:'plan',title:'Plan quality',model:'ollama:llama3.1',at:'2026-12-10T11:00:00Z',score:.64,judge_score:null,usage:{calls:11,tokens:52000,cost_usd:0,unpriced_calls:0,seconds_per_case:14.2,cost_per_case_usd:0}}],
+   drops:[{set:'plan',title:'Plan quality',model:'openai:gpt-4o',planner:'ai',measure:'score',before:.91,now:.82,at:'2026-12-10T10:00:00Z'}]};
   else if(p==='/api/ai-costs')data={month:'2026-12',cost_usd:4.5,calls:12,tokens:90000,unpriced_calls:2,cached_calls:3,saved_usd:1.25,cap_usd:5,cap_key:'max_ai_cost_usd_per_month',
     months:[{month:'2026-12',cost_usd:4.5,calls:12},{month:'2026-11',cost_usd:2,calls:6},{month:'2026-10',cost_usd:0,calls:0},{month:'2026-09',cost_usd:0,calls:0},{month:'2026-08',cost_usd:0,calls:0},{month:'2026-07',cost_usd:0,calls:0}],
     by_job:[{job:'planning',label:'Planning (drafting and refining tests)',calls:8,cost_usd:3.5},{job:'reports',label:'Reports and questions about runs',calls:4,cost_usd:1}],
@@ -1641,6 +1647,8 @@ async function main(){
    await evaluate("document.getElementById('activity-tab-spend').click()");await pause(300);
    await check('AI spend shows the month against its budget, by project and model, with unknown prices named', "(()=>{const panel=document.getElementById('activity-panel-spend');return !panel.hidden&&panel.querySelector('.ai-spend-meter.near')!==null&&panel.textContent.includes('Commerce')&&panel.textContent.includes('Not tied to a project')&&panel.textContent.includes('my/model (openrouter) price unknown')&&panel.textContent.includes('2 calls used a model with no price')&&panel.textContent.includes('Reused stored replies 3 times, saving $1.25')&&panel.querySelectorAll('.ai-spend-months li').length===6&&panel.querySelector('input[aria-label=\"gpt-4o input price\"]').value==='2.5'})()");
    await capture('activity-ai-spend');
+   await evaluate("document.getElementById('activity-tab-quality').click()");await pause(300);
+   await check('AI quality compares models with cost, speed and the judge, and names a score drop', "(()=>{const panel=document.getElementById('activity-panel-quality');return !panel.hidden&&panel.querySelectorAll('.ai-quality-models tbody tr').length===2&&panel.textContent.includes('ollama:llama3.1')&&panel.textContent.includes('$0.0109')&&panel.textContent.includes('not judged')&&panel.querySelector('.ai-quality-drops').textContent.includes('score 91% to 82%')})()");
    await evaluate("document.getElementById('activity-tab-audit').click()");
    await evaluate("showView('history');window.scrollTo(0,0)");
    await capture('test-library-redesign');

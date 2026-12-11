@@ -105,6 +105,17 @@ Every live report already replaces an AI narrative that quotes a figure, an HTTP
 .venv/bin/python -m perfagent.evaluation.run --set report --planner ai   # the AI provider configured in .env
 ```
 
+### Comparing models, cost and the AI judge
+
+Every plan case also checks that the k6 script is written and, when k6 is installed, parses with `k6 inspect` (`script_valid`). It also checks that think time is realistic: each pause is between 0.5 and 30 seconds. `--models` runs a set on each named model, or on every configured model with `all`. Each run is measured for cost, tokens and seconds per case by `evaluation/metering.Meter`; a model with no price is counted, not guessed.
+
+`--judge` adds the AI judge (`evaluation/judge.py`). It scores only what fixed checks cannot: realistic journeys, clear names, load that fits the goal and meaningful checks, each 0 to 2, against a guide that never changes. One judge model reads every plan: the review job's model, or `--judge-model`. `--save` keeps each run with its model, usage and judge score in `evaluations.jsonl`. *Activity → AI quality* then shows the latest run per model and warns when a score dropped by 5 points or more since the previous run of the same set and model.
+
+```bash
+.venv/bin/python -m perfagent.evaluation.run --models all --judge --save
+.venv/bin/python -m perfagent.evaluation.run --set describe --models openai:gpt-4o,ollama:llama3.1
+```
+
 ## Architecture
 
 The React workspace calls the FastAPI JSON API. `LoadModel` is the shared test specification.
