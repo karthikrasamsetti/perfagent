@@ -600,3 +600,6 @@
 .review-ws-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 12px 0; padding: 12px 16px 16px; border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-card); background: var(--pa-surface-2); }
 .review-ws-limits legend { padding: 0 4px; font-weight: 600; font-size: 13.5px; }
 .review-ws-limits input { font-variant-numeric: tabular-nums; }
+.review-grpc-proto { margin: 8px 0 12px; padding: 12px 16px; border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-card); background: var(--pa-surface-2); }
+.review-grpc-proto p { margin: 0 0 8px; }
+.review-grpc-proto details pre { max-height: 280px; overflow: auto; margin-top: 8px; }

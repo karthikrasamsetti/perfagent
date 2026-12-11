@@ -21,7 +21,7 @@ What comes next, in order. The [feature tracker](feature-tracker.md) is the sing
 | Done (v1) | Browser tests and page speed (R3) | Up to five pages per test opened in Chrome (k6 browser) beside the API load: largest and first paint, first byte, layout shift and failed visits, with page pass rules and a Page speed report section. Local runs only; other sites are blocked. Next: clicks and multi-step browser journeys, sign-in, INP (10 December 2026). |
 | P1 | AI evaluations | Explicit checks, ambiguous rates, missing metrics and unsupported diagnoses have local regression coverage. A live OpenAI rerun scored 88.1% across 11 synthetic cases. Improve response capture when the source field is uncertain or the producer and consumer are split across journeys. |
 | Done (v1) | WebSocket steps (ENG-3, part 1) | WebSocket sessions as journey steps with their own rules and report table (10 December 2026). Next: capturing values from messages and HAR WebSocket import. |
-| Done (v1) | gRPC steps (ENG-3, part 2) | Unary gRPC calls through server reflection as journey steps, with their own rules, report table and Verify rows; practice service on port 8011 (10 December 2026). Next: streaming calls, .proto upload for services without reflection, capturing reply values. |
+| Done (v1) | gRPC steps (ENG-3, part 2) | Unary gRPC calls as journey steps, found through server reflection or an uploaded .proto file, with their own rules, report table, Verify rows and values saved from replies; practice service on port 8011 (10 December 2026). Streams (server, client, two-way, with listening time) added the same day. |
 | P2 | Broader coverage | Distributed runners, live JMeter and Gatling, external notifications and issue-tracker delivery. |
 
 ## Waiting on others

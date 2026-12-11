@@ -9,7 +9,8 @@ type TimelineTest = {
   plan_id: string, test_name: string, run_id: string, verdict: string, release_status: Status,
   p95_ms: number, error_rate: number, rps: number, p95_change: number | null,
 }
-type Release = { release: string, environment: string, date: string, decision: Status, tests: TimelineTest[] }
+type MissingTest = { plan_id: string, test_name: string }
+type Release = { release: string, environment: string, date: string, decision: Status, tests: TimelineTest[], missing?: MissingTest[] }
 
 const DECISION: Record<string, [string, string]> = {
   ready: ['pass', 'Ready'], blocked: ['fail', 'Blocked'], needs_evidence: ['na', 'Needs evidence'],
@@ -51,7 +52,7 @@ export function ReleaseTimeline() {
   return <section className="dashboard-panel release-timeline" aria-labelledby="releaseTimelineTitle">
     <header className="section-header"><div>
       <h3 id="releaseTimelineTitle">Release timeline</h3>
-      <p>Each release label and environment, newest first: its decision and the latest full run of each test.</p>
+      <p>Each release label and environment, newest first: its decision and the latest full run of each test. A test with a baseline that did not run holds the release at Needs evidence.</p>
     </div></header>
     <ol className="release-timeline-list">
       {shown.map(release => {
@@ -73,6 +74,11 @@ export function ReleaseTimeline() {
               </li>
             })}
           </ul>
+          {!!release.missing?.length && <p className="release-timeline-missing">
+            Not run for this release: {release.missing.map((test, index) => <span key={test.plan_id}>{index > 0 && ', '}
+              <Link to={`/projects/${encodeURIComponent(projectId)}/tests/${encodeURIComponent(test.plan_id)}`}>{test.test_name}</Link></span>)}.
+            {' '}{release.missing.length === 1 ? 'This test has' : 'These tests have'} a baseline in {release.environment}, so the release needs {release.missing.length === 1 ? 'its run' : 'their runs'} before it can be Ready.
+          </p>}
         </li>
       })}
     </ol>

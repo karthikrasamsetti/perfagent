@@ -36,7 +36,8 @@ from urllib.parse import urlparse
 
 from .framework import ExportError
 
-_SSH_URL = re.compile(r"^(?:ssh://)?[A-Za-z0-9._-]+@([A-Za-z0-9.-]+)[:/][A-Za-z0-9._/~-]+$")
+# The user part must start with a letter or digit so the URL can never read as a git option.
+_SSH_URL = re.compile(r"^(?:ssh://)?[A-Za-z0-9][A-Za-z0-9._-]*@([A-Za-z0-9][A-Za-z0-9.-]*)[:/][A-Za-z0-9._/~-]+$")
 _BRANCH_OK = re.compile(r"^(?!-)(?!.*\.\.)(?!.*//)[A-Za-z0-9._/-]{1,100}(?<![./])$")
 _TIMEOUT = 180
 _CHECK_TIMEOUT = 60  # access checks run while someone waits on a settings page
@@ -135,6 +136,42 @@ def validate_target(t: GitTarget) -> None:
     allowed = [h.strip().lower() for h in t.allowed_hosts if h.strip()]
     if allowed and (host or "").lower() not in allowed:
         raise ExportError(f"Git host {host!r} is not in the allowed list ({', '.join(allowed)})")
+    if _hosted():
+        # A hosted server must not reach its own network on a member's behalf.
+        if not url.startswith("https://"):
+            raise ExportError("Hosted workspaces use https:// repositories with an access token.")
+        if not allowed:
+            raise ExportError("Git is unavailable until an administrator sets GIT_ALLOWED_HOSTS.")
+        public_address(host or "")
+
+
+def _hosted() -> bool:
+    from perfagent.config import get_settings
+
+    return get_settings().perfagent_access_mode == "managed"
+
+
+# Python counts these as global, but they can route to private IPv4 addresses.
+_TRANSLATED_RANGES = ("64:ff9b::/96", "64:ff9b:1::/48", "2002::/16")
+
+
+def public_address(host: str) -> str:
+    """The first address of a host whose every address is public; raises otherwise."""
+    import ipaddress
+    import socket
+
+    try:
+        infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except OSError as e:
+        raise ExportError(f"Git host {host!r} could not be resolved") from e
+    addresses = [ipaddress.ip_address(info[4][0].split("%", 1)[0]) for info in infos]
+    translated = [ipaddress.ip_network(net) for net in _TRANSLATED_RANGES]
+    for address in addresses:
+        if not address.is_global or any(address in net for net in translated if net.version == address.version):
+            raise ExportError(f"Git host {host!r} resolves to a private or reserved address")
+    if not addresses:
+        raise ExportError(f"Git host {host!r} could not be resolved")
+    return str(addresses[0])
 
 
 def token_username(repo_url: str) -> str:
@@ -174,6 +211,7 @@ def _git_env(t: GitTarget) -> dict[str, str]:
     env.update(
         {
             "GIT_TERMINAL_PROMPT": "0",  # never hang waiting for a password prompt
+            "GIT_LFS_SKIP_SMUDGE": "1",  # never fetch large files from a URL the repository names
             "GCM_INTERACTIVE": "never",
             "GIT_AUTHOR_NAME": t.author_name,
             "GIT_AUTHOR_EMAIL": t.author_email,
@@ -203,7 +241,27 @@ def _git_env(t: GitTarget) -> dict[str, str]:
 class _Git:
     def __init__(self, t: GitTarget, cwd: Path, timeout: int = _TIMEOUT):
         self.t, self.cwd, self.env, self.timeout = t, cwd, _git_env(t), timeout
+        self._pinned = ""
+        if _hosted() and t.repo_url.startswith("https://"):
+            parsed = urlparse(t.repo_url)
+            address = public_address(parsed.hostname or "")
+            literal = f"[{address}]" if ":" in address else address
+            self._pinned = f"{parsed.hostname}:{parsed.port or 443}:{literal}"
         self._hide = [s for s in (t.token, self.env.get("GIT_CONFIG_VALUE_0", "")) if s]
+
+    def _safety(self) -> list[str]:
+        """Options on every git call: only https and SSH (and file:// in tests), and no
+        redirects on a hosted server, where a redirect could point at its own network."""
+        options = ["-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.ssh.allow=always"]
+        if self.t.allow_local:
+            options += ["-c", "protocol.file.allow=always"]
+        if _hosted():
+            options += ["-c", "http.followRedirects=false"]
+            if self._pinned:
+                # git resolves the name on every call; pin it to the address that was
+                # checked so the name cannot be re-pointed at an internal address.
+                options += ["-c", f"http.curloptResolve={self._pinned}"]
+        return options
 
     def _scrub(self, text: str) -> str:
         for s in self._hide:
@@ -213,7 +271,7 @@ class _Git:
     def __call__(self, *args: str, check: bool = True, cwd: Path | None = None) -> subprocess.CompletedProcess:
         try:
             proc = subprocess.run(
-                ["git", *args],
+                ["git", *self._safety(), *args],
                 cwd=cwd or self.cwd,
                 env=self.env,
                 stdin=subprocess.DEVNULL,
@@ -243,16 +301,38 @@ def publish(
     git = _Git(target, work)
     try:
         heads = git("ls-remote", "--heads", target.repo_url, target.branch).stdout.strip()
+        # Links in the repository are checked out as plain files (and stay so for the
+        # later rebase), so writing the export can never follow one out of the clone.
+        no_links = ("--config", "core.symlinks=false")
         if heads:
-            git("clone", "--depth", "1", "--branch", target.branch, "--single-branch", target.repo_url, str(repo))
+            git(
+                "clone",
+                *no_links,
+                "--depth",
+                "1",
+                "--branch",
+                target.branch,
+                "--single-branch",
+                "--",
+                target.repo_url,
+                str(repo),
+            )
         else:
             # Branch doesn't exist yet: start it from the default branch (or an empty repo).
-            git("clone", "--depth", "1", target.repo_url, str(repo))
+            git("clone", *no_links, "--depth", "1", "--", target.repo_url, str(repo))
             git("checkout", "-b", target.branch, cwd=repo)
 
-        files = build(repo)
+        links = _repository_links(git, repo)
+        try:
+            files = build(repo)
+        except (NotADirectoryError, FileExistsError) as e:
+            # A folder the export needs is a link (checked out as a plain file).
+            if links:
+                raise ExportError(_LINK_MESSAGE.format(path=sorted(links)[0])) from e
+            raise
         if not files:
             raise ExportError("nothing to export")
+        _refuse_replacing_links(links, files)
         git("add", "--", *files, cwd=repo)
 
         status = git("status", "--porcelain", cwd=repo).stdout.strip()
@@ -285,6 +365,36 @@ def publish(
         shutil.rmtree(work, ignore_errors=True)
 
 
+_LINK_MESSAGE = (
+    "{path} is a link in the repository; PerfAgent will not write through or replace it. "
+    "Remove the link or choose another framework name."
+)
+
+
+def _repository_links(git: _Git, repo: Path) -> set[str]:
+    """Paths the repository keeps as links (mode 120000)."""
+    links = set()
+    for record in git("ls-files", "-s", "-z", cwd=repo).stdout.split("\0"):
+        meta, _, path = record.partition("\t")
+        if meta.startswith("120000 "):
+            links.add(path)
+    return links
+
+
+def _refuse_replacing_links(links: set[str], files: list[str]) -> None:
+    """Stop when the export would overwrite a path the repository keeps as a link.
+
+    With links checked out as plain files, writing there would quietly turn the
+    repository's link into an ordinary file.
+    """
+    for rel in files:
+        parts = rel.split("/")
+        for depth in range(1, len(parts) + 1):
+            prefix = "/".join(parts[:depth])
+            if prefix in links:
+                raise ExportError(_LINK_MESSAGE.format(path=prefix))
+
+
 @contextmanager
 def cloned_repo(target: GitTarget) -> Iterator[tuple[Path, str]]:
     """Read-only shallow clone of target.branch. Yields (repo_dir, commit_sha) and
@@ -308,6 +418,7 @@ def cloned_repo(target: GitTarget) -> Iterator[tuple[Path, str]]:
             target.branch,
             "--single-branch",
             "--no-tags",
+            "--",
             target.repo_url,
             str(repo),
         )

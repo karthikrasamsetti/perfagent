@@ -27,6 +27,36 @@ def _ident(text: str, fallback: str) -> str:
     return cleaned
 
 
+def _scala(value) -> str:
+    """A Scala string literal: every quote, backslash and control character escaped.
+
+    Plan text (names, paths, bodies, checks) comes from users, imports and the AI,
+    so it must never be able to close the string and add Scala code.
+    """
+    out = []
+    for ch in str(value):
+        if ch == "\\":
+            out.append("\\\\")
+        elif ch == '"':
+            out.append('\\"')
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\t":
+            out.append("\\t")
+        elif ord(ch) < 0x20 or ord(ch) == 0x7F or ch in "\u2028\u2029":
+            out.append(f"\\u{ord(ch):04x}")
+        else:
+            out.append(ch)
+    return '"' + "".join(out) + '"'
+
+
+def _comment(value) -> str:
+    """Text for a // comment: line breaks of every kind become spaces."""
+    return " ".join(str(value).splitlines())
+
+
 def _gen_to_gatling(value: str) -> str:
     """Map our ${...} tokens to Gatling expressions where possible."""
 
@@ -43,32 +73,26 @@ def _gen_to_gatling(value: str) -> str:
 
 
 def _request(step) -> str:
-    name = step.name.replace('"', '\\"')
     method = step.method.value.lower()
-    path = _gen_to_gatling(step.path)
-    lines = [f'    exec(http("{name}")']
-    lines.append(f'      .{method}("{path}")')
+    lines = [f"    exec(http({_scala(step.name)})"]
+    lines.append(f"      .{method}({_scala(_gen_to_gatling(step.path))})")
     if step.body_format == "raw" and step.raw_body:
-        body = _gen_to_gatling(step.raw_body).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
-        content_type = (step.content_type or "text/plain").replace('"', "")
-        lines.append(f'      .header("Content-Type", "{content_type}")')
-        lines.append(f'      .body(StringBody("{body}"))')
+        content_type = step.content_type or "text/plain"
+        lines.append(f'      .header("Content-Type", {_scala(content_type)})')
+        lines.append(f"      .body(StringBody({_scala(_gen_to_gatling(step.raw_body))}))")
     elif step.body:
-        body = _gen_to_gatling(json.dumps(step.body)).replace('"', '\\"')
         lines.append('      .header("Content-Type", "application/json")')
-        lines.append(f'      .body(StringBody("{body}"))')
+        lines.append(f"      .body(StringBody({_scala(_gen_to_gatling(json.dumps(step.body)))}))")
     # checks
     checks = ["status.in(200 to 399)"]
     for a in getattr(step, "assertions", []) or []:
         if a.kind == "status":
-            checks.append(f"status.is({a.value})")
+            if str(a.value).strip().isdigit():
+                checks.append(f"status.is({int(str(a.value).strip())})")
         elif a.kind == "body_contains":
-            needle = a.value.replace('"', '\\"')
-            checks.append(f'substring("{needle}").exists')
+            checks.append(f"substring({_scala(a.value)}).exists")
         elif a.kind == "json_path":
-            jp = "$." + a.path.replace("[", "[").replace("]", "]")
-            val = a.value.replace('"', '\\"')
-            checks.append(f'jsonPath("{jp}").is("{val}")')
+            checks.append(f"jsonPath({_scala('$.' + a.path)}).is({_scala(a.value)})")
     lines.append("      .check(" + ", ".join(checks) + ")")
     lines.append("    )")
     return "\n".join(lines)
@@ -97,7 +121,7 @@ def render_gatling(model: LoadModel, filename: str = "LoadSimulation.scala") -> 
                 chained.append("    ." + b2 if b2.startswith("exec(") else "    " + b2)
             else:
                 chained.append("    " + b2)
-        scn = f'  val {var} = scenario("{sc.name}")\n' + "\n".join(chained)
+        scn = f"  val {var} = scenario({_scala(sc.name)})\n" + "\n".join(chained)
         scenario_defs.append(scn)
         users = max(1, round(peak * frac))
         inject_lines.append(f"    {var}.inject(rampUsers({users}).during({ramp}.seconds))")
@@ -108,15 +132,15 @@ def render_gatling(model: LoadModel, filename: str = "LoadSimulation.scala") -> 
     note = experimental_header("gatling", "//")
     return (
         note
-        + f'''import io.gatling.core.Predef._
+        + f"""import io.gatling.core.Predef._
 import io.gatling.http.Predef._
 import scala.concurrent.duration._
 
-// Auto-generated Gatling simulation. Target: {model.target_base_url}
+// Auto-generated Gatling simulation. Target: {_comment(model.target_base_url)}
 class LoadSimulation extends Simulation {{
 
   val httpProtocol = http
-    .baseUrl("{model.target_base_url}")
+    .baseUrl({_scala(model.target_base_url)})
     .acceptHeader("application/json")
 
 {scenarios}
@@ -126,5 +150,5 @@ class LoadSimulation extends Simulation {{
   ).protocols(httpProtocol)
    .maxDuration({total}.seconds)
 }}
-'''
+"""
     )

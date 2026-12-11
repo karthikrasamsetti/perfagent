@@ -30,8 +30,9 @@ class Settings(BaseSettings):
     llm_provider: str = Field(default="openai")
 
     # API keys (leave blank for whichever provider you are not using).
-    openai_api_key: str = Field(default="")
-    anthropic_api_key: str = Field(default="")
+    # SecretStr keeps the keys out of reprs, logs and tracebacks.
+    openai_api_key: SecretStr = Field(default=SecretStr(""))
+    anthropic_api_key: SecretStr = Field(default=SecretStr(""))
 
     # Model names — override in .env if you want different models.
     openai_model: str = Field(default="gpt-4o-2024-11-20")
@@ -39,6 +40,51 @@ class Settings(BaseSettings):
 
     # Max tokens for the planning response.
     max_tokens: int = Field(default=4096)
+
+    # ---- AI factory: any provider, a model per job, a fallback per job -------------
+    # A model is written "provider:model", for example "openrouter:anthropic/claude-sonnet-4.5",
+    # "gemini:gemini-2.5-flash", "azure:my-deployment", "ollama:llama3.1:8b",
+    # "bedrock:amazon.nova-pro-v1:0". Providers: see perfagent.providers.factory.PROVIDERS.
+    # Default model for every job; empty = LLM_PROVIDER with OPENAI_MODEL or ANTHROPIC_MODEL.
+    perfagent_ai_model: str = ""
+    # Per job (planning, describe, reports, review) and its fallback, tried when the first
+    # model fails. "default" in PERFAGENT_AI_FALLBACKS applies to every job.
+    perfagent_ai_models: dict[str, str] = Field(default_factory=dict)
+    perfagent_ai_fallbacks: dict[str, str] = Field(default_factory=dict)
+    # Reuse a stored reply for the same redacted request (explanations and report answers
+    # only; Describe, suggestions, drafting and the conversation always ask again).
+    perfagent_ai_cache_enabled: bool = True
+    perfagent_ai_cache_ttl_seconds: int = Field(default=86_400, ge=60, le=30 * 86_400)
+    # Mark long system prompts for the provider's prompt cache (Anthropic). OpenAI caches
+    # long prompts by itself.
+    perfagent_ai_prompt_caching: bool = True
+    # Local AI only: refuse every model that is not an in-house server (ollama or
+    # compatible) at a private or loopback address, so no data leaves the network.
+    perfagent_ai_local_only: bool = False
+    # Size caps on each AI call: the prompt sent (system + user, in characters) and the
+    # reply received (as JSON). A call over a cap is refused and shown in the run's
+    # guardrail report.
+    perfagent_ai_max_input_chars: int = Field(default=400_000, ge=1_000)
+    perfagent_ai_max_output_chars: int = Field(default=200_000, ge=1_000)
+
+    openrouter_api_key: SecretStr = Field(default=SecretStr(""))
+    gemini_api_key: SecretStr = Field(default=SecretStr(""))
+    azure_openai_api_key: SecretStr = Field(default=SecretStr(""))
+    azure_openai_endpoint: str = ""
+    azure_openai_api_version: str = "2024-10-21"
+    # In-house servers that speak the OpenAI API. Ollama's default address is below;
+    # vLLM, LM Studio and others use "compatible:" with their own address.
+    ollama_base_url: str = "http://localhost:11434/v1"
+    openai_compatible_base_url: str = ""
+    openai_compatible_api_key: SecretStr = Field(default=SecretStr(""))
+    # AWS Bedrock reads credentials the usual AWS way (environment, profile or role);
+    # it needs boto3 installed. Claude on Vertex needs google-auth.
+    aws_region: str = ""
+    vertex_project_id: str = ""
+    vertex_region: str = ""
+
+    # API requests slower than this (milliseconds) are logged as request.slow.
+    perfagent_slow_request_ms: int = Field(default=1000, ge=50)
 
     # Logging level for the structured logs (DEBUG | INFO | WARNING | ERROR).
     log_level: str = Field(default="INFO")
@@ -65,6 +111,13 @@ class Settings(BaseSettings):
     # Additional exact browser origins for deployments behind a reverse proxy.
     # Same-origin requests work without configuration. This does not enable CORS.
     perfagent_trusted_browser_origins: list[str] = Field(default_factory=list)
+    # Extra host names the local app answers to (besides localhost, 127.0.0.1 and ::1),
+    # for example a LAN name. Any other Host header is refused in local mode, so a
+    # web page cannot reach the workspace by re-pointing its own name at 127.0.0.1.
+    perfagent_allowed_hosts: list[str] = Field(default_factory=list)
+    # Hosted mode: refuse invitations unless the gateway sends the person's verified
+    # email (X-PerfAgent-Email). With the header, an invitation only works for its address.
+    perfagent_invitations_require_email: bool = False
 
     # ---- k6 load engine -------------------------------------------------------
     # k6 is found or downloaded automatically (see runner/k6_binary.py). Set this to
@@ -79,6 +132,12 @@ class Settings(BaseSettings):
     # Per API process. The duration includes k6 script startup and teardown.
     perfagent_max_concurrent_runs: int = Field(default=2, ge=1)
     perfagent_max_run_seconds: int = Field(default=3600, ge=1)
+
+    # Requests per minute for each person (or, in local mode, this workspace), by kind:
+    # ai, fetch, upload, run, invitation, publisher, write. Unset kinds keep their
+    # defaults (see perfagent.api.rate_limits.DEFAULT_LIMITS); 0 turns a kind off.
+    perfagent_rate_limits_enabled: bool = True
+    perfagent_rate_limits: dict[str, int] = Field(default_factory=dict)
 
     # Target-scoped Prometheus or Grafana Prometheus datasource proxy.
     perfagent_prometheus_url: str = Field(default="")

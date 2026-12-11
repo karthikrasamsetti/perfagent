@@ -161,13 +161,15 @@ def _id_capture(var: str, base: str, step: Step, fields: list[str]) -> Extract:
 
 def _producer_for(var: str, earlier: list[Step]) -> Step | None:
     if var.lower() in _TOKEN_VARS:
-        sign_ins = [s for s in earlier if _SIGN_IN.search(s.path.split("?")[0])]
+        sign_ins = [s for s in earlier if s.is_http and _SIGN_IN.search(s.path.split("?")[0])]
         return next((s for s in reversed(sign_ins) if s.method.value == "POST"), sign_ins[-1] if sign_ins else None)
     base = _base_noun(var)
     if not base:
         return None
     forms = _forms(base)
     for step in reversed(earlier):
+        if not step.is_http:
+            continue  # PerfAgent does not guess fields of WebSocket or gRPC replies
         if var in _uses(step):
             continue  # it consumes the value, so it cannot be the source
         if forms & set(_segments(step.path)):

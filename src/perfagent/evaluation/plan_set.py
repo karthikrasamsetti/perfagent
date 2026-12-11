@@ -20,6 +20,11 @@ Expectations a case may list (all optional):
   unique_step_names    no two requests in a journey share a name
   step_order           ["METHOD /path", ...] appear in this order in one journey
   max_scenarios        at most this many journeys (no invented journeys)
+  script_valid         the k6 script renders and, when k6 is installed, passes ``k6 inspect``
+                       (on by default; set false to skip)
+
+Think time must also be realistic: each pause between 0.5 and 30 seconds, minimum not
+above maximum.
 
 The planner under test is any ``Callable[[PlanRequest], LoadModel | PlanArtifact]``. The
 default is the rules-only ``draft_plan_without_ai``; ``provider_planner`` wraps the
@@ -57,7 +62,9 @@ KNOWN_EXPECTATIONS = (
     "unique_step_names",
     "step_order",
     "max_scenarios",
+    "script_valid",
 )
+THINK_MIN_SECONDS, THINK_MAX_SECONDS = 0.5, 30.0
 
 Planner = Callable[[PlanRequest], object]
 
@@ -89,6 +96,8 @@ class CaseResult:
     case: EvalCase
     checks: list[Check] = field(default_factory=list)
     error: str | None = None
+    # The drafted plan, kept for the AI judge; not part of the saved result.
+    model: LoadModel | None = None
 
     @property
     def passed(self) -> int:
@@ -230,9 +239,44 @@ def _check_think_time(model: LoadModel) -> Check:
     if _rate_based(model):
         return Check("think_time", True, "rate-based load sets the pace")
     missing = [sc.name for sc in model.scenarios if sc.think_time.max_seconds <= 0]
-    return Check(
-        "think_time", not missing, "every journey pauses" if not missing else f"no pause in: {', '.join(missing)}"
-    )
+    if missing:
+        return Check("think_time", False, f"no pause in: {', '.join(missing)}")
+    odd = [
+        f"{sc.name} ({sc.think_time.min_seconds:g}–{sc.think_time.max_seconds:g}s)"
+        for sc in model.scenarios
+        if not (THINK_MIN_SECONDS <= sc.think_time.min_seconds <= sc.think_time.max_seconds <= THINK_MAX_SECONDS)
+    ]
+    if odd:
+        return Check(
+            "think_time",
+            False,
+            f"pauses outside {THINK_MIN_SECONDS:g}–{THINK_MAX_SECONDS:g}s: {', '.join(odd)}",
+        )
+    return Check("think_time", True, "every journey pauses for a realistic time")
+
+
+def _check_script(model: LoadModel) -> Check:
+    """The k6 script renders, and parses with ``k6 inspect`` when k6 is already installed.
+
+    k6 is never downloaded for this: without it only rendering is checked.
+    """
+    from perfagent.generator import render
+
+    try:
+        _, content = render(model, "k6")
+    except Exception as exc:  # noqa: BLE001 - a script that cannot be written fails the check
+        return Check("script_valid", False, f"could not write the k6 script: {type(exc).__name__}: {exc}"[:300])
+    from perfagent.runner.k6_binary import find_k6
+
+    if find_k6() is None:
+        return Check("script_valid", True, "k6 script written (k6 not installed, so not parsed)")
+    from perfagent.runner.validator import validate_script
+
+    result = validate_script(content)
+    if result.get("ok"):
+        return Check("script_valid", True, "k6 script written and parsed by k6 inspect")
+    detail = (result.get("detail") or result.get("message") or "").strip().splitlines()
+    return Check("script_valid", False, (detail[-1] if detail else "k6 inspect failed")[:300])
 
 
 def _check_profile(model: LoadModel, request: PlanRequest) -> Check:
@@ -361,6 +405,8 @@ def score_plan(model: LoadModel, case: EvalCase) -> list[Check]:
         checks.append(_check_order(model, list(expect["step_order"])))
     if expect.get("max_scenarios") is not None:
         checks.append(_check_max_scenarios(model, int(expect["max_scenarios"])))
+    if expect.get("script_valid", True):
+        checks.append(_check_script(model))
     return checks
 
 
@@ -392,14 +438,23 @@ def run_case(case: EvalCase, planner: Planner) -> CaseResult:
         model = _as_model(planner(case.request.model_copy(deep=True)))
     except Exception as exc:  # a planner failure is a scored result, not a crash
         return CaseResult(case=case, error=f"{type(exc).__name__}: {exc}"[:300])
-    return CaseResult(case=case, checks=score_plan(model, case))
+    return CaseResult(case=case, checks=score_plan(model, case), model=model)
 
 
 def run_set(
-    planner: Planner = rules_planner, cases: Iterable[EvalCase] | None = None, name: str = "rules"
+    planner: Planner = rules_planner, cases: Iterable[EvalCase] | None = None, name: str = "rules", workers: int = 1
 ) -> SetResult:
+    """Score every case. With ``workers`` > 1 the cases are drafted side by side (each is an
+    independent AI call); results keep the case order."""
     selected = list(cases) if cases is not None else load_cases()
-    return SetResult(planner=name, cases=[run_case(case, planner) for case in selected])
+    if workers <= 1 or len(selected) <= 1:
+        return SetResult(planner=name, cases=[run_case(case, planner) for case in selected])
+    import contextvars
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=min(workers, len(selected)), thread_name_prefix="eval") as pool:
+        futures = [pool.submit(contextvars.copy_context().run, run_case, case, planner) for case in selected]
+        return SetResult(planner=name, cases=[future.result() for future in futures])
 
 
 def format_table(result: SetResult) -> str:

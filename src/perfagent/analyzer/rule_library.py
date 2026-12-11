@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 
+from perfagent import fastjson
 from perfagent.analyzer.verdict import _compare
 
 MAX_PLANS = 2000
@@ -111,7 +112,7 @@ def _latest_full_runs(session, plan_ids: set[str]) -> dict[str, tuple]:
         if row.plan_id in latest:
             continue
         try:
-            report = json.loads(row.report_json or "{}")
+            report = fastjson.loads(row.report_json or "{}")
         except ValueError:
             continue
         execution = report.get("execution") or {}

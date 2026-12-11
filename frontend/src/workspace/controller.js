@@ -398,8 +398,9 @@ function convRenderDraft(v){
   }
   el.innerHTML=h;
   const g=v.guardrail;
-  if(g && g.total>0){ guard.style.display='flex';
-    guard.innerHTML='<span><b>'+g.total+' sensitive value'+(g.total!==1?'s':'')+'</b> masked before the AI saw them ('+esc(g.detail)+')</span>'; }
+  if(g && (g.total>0 || g.warning)){ guard.style.display='flex';
+    guard.innerHTML=(g.total>0?'<span><b>'+g.total+' sensitive value'+(g.total!==1?'s':'')+'</b> masked before the AI saw them ('+esc(g.detail)+')</span>':'')+
+      (g.warning?'<span><b>Check your inputs:</b> '+esc(g.warning)+'.</span>':''); }
   else guard.style.display='none';
   btn.innerHTML = v.plan_current ? 'Open plan in review &rarr;' : (v.plan ? 'Rebuild plan &rarr;' : 'Build plan &rarr;');
 }
@@ -1151,7 +1152,10 @@ export function currentProjectEnvironment(){ return currentProject?.environment|
 
 function showGuardrail(g){
   const b=document.getElementById('guardrailBadge'); b.style.display='inline-flex';
-  if(g&&g.total>0){ b.className='rv-chip ok'; b.textContent=''+g.total+' sensitive value'+(g.total!==1?'s':'')+' hidden from the AI';
+  if(g&&g.warning){ b.className='rv-chip warn';
+    b.textContent=g.flagged?'Instructions found in your inputs were treated as data':'Unverified links removed from the plan';
+    b.title=g.warning.charAt(0).toUpperCase()+g.warning.slice(1)+'.'+(g.total>0?' '+g.total+' sensitive values were also hidden ('+g.detail+').':''); }
+  else if(g&&g.total>0){ b.className='rv-chip ok'; b.textContent=''+g.total+' sensitive value'+(g.total!==1?'s':'')+' hidden from the AI';
     b.title='Redacted before the AI saw them: '+g.detail; }
   else { b.className='rv-chip'; b.textContent='Nothing sensitive in the inputs'; b.title='The guardrail found nothing to redact.'; }
 }
@@ -1167,7 +1171,9 @@ function showPlanEval(e){
 /* ---------- session token usage (top bar) ---------- */
 export async function refreshUsage(){
   try{
-    const j=await (await fetch('/api/usage/total')).json();
+    const r=await fetch('/api/usage/total');
+    if(!r.ok) return; // people limited to some projects cannot see organization-wide usage
+    const j=await r.json();
     const t=document.getElementById('sessionTokens'); const c=document.getElementById('sessionCost');
     if(t) t.textContent=(j.tokens||0).toLocaleString();
     if(c) c.textContent = j.cost_usd ? ('· ~$'+j.cost_usd.toFixed(4)) : '';
@@ -5600,6 +5606,24 @@ function releaseDecisionMarkup(decision,titleId){
 
 }
 
+// One optional limit per measured request, named by its step name (budgets per request).
+function renderRequestBudgetFields(panel,report,saved,disabled){
+  const details=panel.querySelector('#releaseRequestBudgets'), fields=panel.querySelector('#releaseRequestBudgetFields');
+  const names=[...new Set((report.snapshot?.per_endpoint||[])
+    .filter(item=>item.name&&item.requests&&Number(item.p95_ms)>0).map(item=>item.name))]
+    .sort((a,b)=>a.localeCompare(b));
+  fields.replaceChildren(...names.map(name=>{
+    const label=document.createElement('label'), input=document.createElement('input');
+    label.append(name+' p95 increase (%)',input);
+    Object.assign(input,{type:'number',min:'0',max:'1000',step:'any',disabled});
+    input.dataset.request=name;
+    input.value=saved[name]??'';
+    return label;
+  }));
+  details.hidden=!names.length;
+  details.open=Object.keys(saved).length>0;
+}
+
 function renderReleaseReport(report){
   const panel=document.getElementById('reportReleaseReadiness');
   const decision=report.release_readiness;
@@ -5640,10 +5664,15 @@ function renderReleaseReport(report){
     '. Set at least one limit. Saving replaces the current baseline and budgets for this test environment.'+
     (imported&&!hasWorkload?' This summary can use absolute limits. For a regression budget, re-export the workflow and run it again to record its workload identity.':'');
   form.elements.max_p95_regression_percent.disabled=imported&&!hasWorkload;
-  for(const field of form.querySelectorAll('input')) field.value=decision.budgets?.[field.name]??'';
+  form.elements.max_request_p95_regression_percent.disabled=imported&&!hasWorkload;
+  for(const field of form.querySelectorAll('input[name]')) field.value=decision.budgets?.[field.name]??'';
+  renderRequestBudgetFields(panel,report,decision.budgets?.request_p95_regression_percent||{},imported&&!hasWorkload);
   form.onsubmit=async event=>{
     event.preventDefault();
     const budgets=Object.fromEntries([...new FormData(form)].filter(([,value])=>value!=='').map(([key,value])=>[key,Number(value)]));
+    const perRequest=Object.fromEntries([...form.querySelectorAll('input[data-request]')]
+      .filter(field=>!field.disabled&&field.value!=='').map(field=>[field.dataset.request,Number(field.value)]));
+    if(Object.keys(perRequest).length)budgets.request_p95_regression_percent=perRequest;
     if(!Object.keys(budgets).length){status.textContent='Set at least one release budget.';form.querySelector('input').focus();return;}
     button.disabled=true;
     status.textContent='Saving release policy…';

@@ -29,6 +29,7 @@ from perfagent.chat_intent import ChatIntent
 from perfagent.config import Settings, get_settings
 from perfagent.db import ChatSessionRow, get_session
 from perfagent.db.connection import is_postgres, libpq_url
+from perfagent.guardrails.collection import slim_collection
 from perfagent.guardrails.redaction import redact, restore
 from perfagent.logging_config import get_logger
 from perfagent.plan_summary import summarize_redactions
@@ -287,7 +288,7 @@ class ChatService:
             return restore(r.text, r.mapping)
 
         clean = _mask(text)
-        collection = (collection_text or "").strip()[:MAX_COLLECTION_CHARS]
+        collection = slim_collection((collection_text or "").strip())[:MAX_COLLECTION_CHARS]
         collection = _mask(collection) if collection else ""
         return clean, collection, counts
 

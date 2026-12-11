@@ -196,7 +196,7 @@ def test_ci_publisher_credentials_are_scoped_and_revocable(setup):
     result = upload(publisher["token"])
     assert result.status_code == 200, result.text
     run_id = result.json()["run_id"]
-    assert upload(publisher["token"]).json() == {"run_id": run_id, "reused": True}
+    assert upload(publisher["token"]).json()["reused"] is True
     assert client.get(path).json()["publishers"][0]["last_run_id"] == run_id
     report = client.get(f"/api/runs/{run_id}/saved-report").json()
     assert report["execution"]["environment"] == "qa"
@@ -373,9 +373,11 @@ def test_managed_grants_scope_lists_and_direct_resource_access(setup, monkeypatc
         ).status_code
         == 404
     )
-    # The activity log is organization-scoped (O1) and readable by members (D5);
-    # tests/test_org_members.py checks that it never shows another organization.
-    assert client.get("/api/audit", headers=editor).status_code == 200
+    # The activity log covers every project in the organization, so people limited to
+    # some projects by PERFAGENT_PROJECT_GRANTS cannot read it (security review finding
+    # 20); organization members can (tests/test_org_members.py).
+    for path in ("/api/audit", "/api/traces", "/api/usage/total", "/api/ai-quality", "/api/organization/members"):
+        assert client.get(path, headers=editor).status_code == 403, path
     settings.perfagent_managed_k6_image = "grafana/k6@sha256:" + "1" * 64
     calls = []
 

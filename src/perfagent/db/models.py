@@ -22,6 +22,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -279,6 +280,13 @@ class RunResultRow(TenantMixin, Base):
     (baseline / regression). One row per completed run of a plan."""
 
     __tablename__ = "run_results"
+    # Run lists, the dashboard and the release timeline read the newest runs first. Every
+    # query also filters on org_id, so it leads both indexes; otherwise the database picks
+    # the org_id index and sorts every run.
+    __table_args__ = (
+        Index("ix_run_results_org_created", "org_id", "created_at"),
+        Index("ix_run_results_org_plan_created", "org_id", "plan_id", "created_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
     created_at: Mapped[datetime] = mapped_column(default=_now)
@@ -293,6 +301,13 @@ class RunResultRow(TenantMixin, Base):
     avg_ms: Mapped[float] = mapped_column(Float, default=0.0)
     goal: Mapped[str] = mapped_column(Text, default="")  # plan goal, for the history list
     report_json: Mapped[str] = mapped_column(Text, default="")  # full saved report (verdict, diagnosis, narrative...)
+    # Kept in step with report_json on every save (see _summarise_run below), so lists can
+    # filter runs without reading each report.
+    run_status: Mapped[str] = mapped_column(String(20), default="finished", server_default="finished")
+    run_mode: Mapped[str] = mapped_column(String(20), default="full", server_default="full")
+    is_sample: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    release_label: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    environment: Mapped[str] = mapped_column(String(120), default="", server_default="")
 
 
 class ReleasePolicyRow(TenantMixin, Base):
@@ -352,13 +367,47 @@ class TraceRow(TenantMixin, Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
     created_at: Mapped[datetime] = mapped_column(default=_now, index=True)
     step: Mapped[str] = mapped_column(String(40), default="")  # plan | chat | dynamize | narrate
+    job: Mapped[str] = mapped_column(String(20), default="")  # planning | describe | reports | review
+    provider: Mapped[str] = mapped_column(String(30), default="")
     model: Mapped[str] = mapped_column(String(80), default="")
     prompt_tokens: Mapped[int] = mapped_column(default=0)
     completion_tokens: Mapped[int] = mapped_column(default=0)
+    # From the price table; None when the model's price is unknown.
+    cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    # What the call was for, when known.
+    project_id: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None, index=True)
+    plan_id: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None, index=True)
+    run_id: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None, index=True)
+    # A reply served from the AI reply cache: what the original call cost.
+    saved_usd: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     latency_ms: Mapped[int] = mapped_column(default=0)
-    status: Mapped[str] = mapped_column(String(20), default="ok")  # ok | error
+    status: Mapped[str] = mapped_column(String(20), default="ok")  # ok | cached | error | blocked
     redactions: Mapped[int] = mapped_column(default=0)
+    # What the guardrails did: values hidden by kind, text flagged as instructions,
+    # hosts removed from the reply and why a call was refused (JSON, empty when nothing).
+    guard_json: Mapped[str] = mapped_column(Text, default="")
     error: Mapped[str] = mapped_column(Text, default="")
+
+
+class AICacheRow(TenantMixin, Base):
+    """A stored AI reply, reused for the same redacted request until it expires.
+
+    ``key`` hashes the organization, models, reply schema and the redacted prompts, so a
+    reply is only ever served to the organization that paid for it. The reply is stored as
+    the model returned it, before identifiers are restored, so no restored value is kept.
+    """
+
+    __tablename__ = "ai_cache"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+    step: Mapped[str] = mapped_column(String(40), default="")
+    provider: Mapped[str] = mapped_column(String(30), default="")
+    model: Mapped[str] = mapped_column(String(80), default="")
+    reply_json: Mapped[str] = mapped_column(Text)
+    cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    hits: Mapped[int] = mapped_column(default=0)
 
 
 class IntegrationSettingsRow(TenantMixin, Base):
@@ -551,3 +600,35 @@ class RunRecord(TenantMixin, Base):
                 v = v.value
             out[c.name] = v
         return out
+
+
+def run_summary(report_json: str) -> dict:
+    """The summary columns of a saved run, read from its report."""
+    from perfagent import fastjson
+
+    try:
+        report = fastjson.loads(report_json or "{}")
+    except (ValueError, TypeError):
+        report = {}
+    if not isinstance(report, dict):
+        report = {}
+    execution = report.get("execution") or {}
+    return {
+        "run_status": str(report.get("status") or "finished")[:20],
+        "run_mode": str(execution.get("mode") or "full")[:20],
+        "is_sample": bool(execution.get("sample")),
+        "release_label": str(execution.get("release_label") or "").strip()[:120],
+        "environment": str(execution.get("environment") or "").strip()[:120],
+    }
+
+
+@event.listens_for(RunResultRow, "before_insert")
+@event.listens_for(RunResultRow, "before_update")
+def _summarise_run(_mapper, _connection, target: RunResultRow) -> None:
+    from sqlalchemy import inspect as sa_inspect
+
+    state = sa_inspect(target)
+    if state.persistent and not state.attrs.report_json.history.has_changes():
+        return
+    for key, value in run_summary(target.report_json).items():
+        setattr(target, key, value)

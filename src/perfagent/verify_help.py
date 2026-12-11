@@ -155,10 +155,21 @@ def suggest_fixes(journeys: list[dict], model: LoadModel | None = None) -> list[
                 elif kind == "grpc" and ("list services" in error or "reflection" in error.lower()):
                     detail = (
                         "The service did not answer server reflection, so the method could not be found. Turn "
-                        "reflection on in the service (both grpc.reflection.v1 and v1alpha are safest)."
+                        "reflection on in the service (both grpc.reflection.v1 and v1alpha are safest), or add the "
+                        "service's .proto file to the step in Review."
                     )
                 elif kind == "grpc" and ("connection refused" in error or "Unavailable" in error or "dial" in error):
                     detail = "Nothing answered on the gRPC port. Check the port in the step and that the service runs."
+                elif (
+                    kind == "grpc"
+                    and step is not None
+                    and step.grpc.streaming == "none"
+                    and error.lower() in ("status internal", "status unimplemented")
+                ):
+                    detail = (
+                        "The service ended the call with an error and no message. If this method sends a stream of "
+                        "replies or takes a stream of requests, set the step's call type to match."
+                    )
                 elif kind == "grpc" and ("not found" in error.lower() and "method" in error.lower()):
                     detail = "The service has no such method. Check the package, service and method names."
                 else:

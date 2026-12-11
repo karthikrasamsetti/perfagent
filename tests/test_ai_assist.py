@@ -734,3 +734,13 @@ def test_refine_route_changes_load_without_the_ai(api):
     assert data["proposed"]["load_profile"]["stages"][-1]["target_users"] >= 0
     assert data["provider"] == "" and data["changes"] and data["explanation"].startswith("Changed the load")
     assert api.get(f"/api/plans/{plan_id}").json()["load_model"] == before  # nothing saved
+
+
+def test_script_upload_and_edit_refuse_oversized_content(api):
+    from perfagent.api.app import MAX_SCRIPT_BODY_CHARS
+
+    huge = "//" + "x" * MAX_SCRIPT_BODY_CHARS
+    assert (
+        api.post("/api/scripts/upload", json={"content": huge, "target_base_url": "http://svc.test"}).status_code == 422
+    )
+    assert api.post("/api/scripts/any-id/edit", json={"content": huge}).status_code == 422

@@ -18,7 +18,8 @@ import re
 
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
-from perfagent.contracts.load_model import LoadModel, page_key, tag_key
+from perfagent.contracts.load_model import GRPC_STATUSES, LoadModel, page_key, tag_key
+from perfagent.contracts.script_files import embed_lines, proto_filename
 from perfagent.generator.generators import FAKER_HELPERS, UUID_IMPORT, needs_faker, needs_uuid_import
 from perfagent.generator.k6_corr import (
     RESPONSE_SHAPE_HELPER,
@@ -40,7 +41,8 @@ from perfagent.generator.k6_data import (
     uses_data,
 )
 
-_env = Environment(
+# Renders JavaScript, not HTML; each value is escaped as JS.
+_env = Environment(  # nosec B701
     loader=PackageLoader("perfagent.generator", "templates"),
     undefined=StrictUndefined,
     keep_trailing_newline=True,
@@ -538,6 +540,7 @@ def websocket_step_js(step, cap, dynamic, has_headers, has_data, indent: str = "
             f"{json.dumps(e.value)})) {{",
             f"{i}        wsMatched = true;",
             f"{i}        wsReplyTime.add(Date.now() - sentAt, wsTags);",
+            *reply_capture_js(step, "perfagentReply(undefined, data)", i + "        "),
             f"{i}        socket.setTimeout(function () {{ socket.close(); }}, wsHold);",
             f"{i}      }}",
             f"{i}    }});",
@@ -586,6 +589,76 @@ function perfagentGrpcMatch(message, path, value) {
 }"""
 
 
+# A gRPC stream as one awaited call. It resolves with the number of replies, the last reply, whether any
+# reply matched the step's reply check, and the status as a number (stream errors carry plain codes).
+# k6 ends the stream at the timeout; when the step only listens for a while (`listening`), reaching that
+# time is how a live stream is meant to end, so it counts as OK.
+GRPC_STREAM_DECLS = """const GRPC_LISTEN_MAX = __ENV.PERFAGENT_GRPC_LISTEN_MAX_MS ? Number(__ENV.PERFAGENT_GRPC_LISTEN_MAX_MS) : Infinity;
+function perfagentGrpcStream(client, method, messages, params, listening, expect) {
+  return new Promise((resolve) => {
+    const out = { status: 0, message: undefined, count: 0, matched: false, error: '' };
+    let stream;
+    try {
+      stream = new grpc.Stream(client, method, params);
+    } catch (e) {
+      out.status = null;
+      out.error = String(e);
+      resolve(out);
+      return;
+    }
+    stream.on('data', (message) => {
+      out.count += 1;
+      out.message = message;
+      if (expect && perfagentGrpcMatch(message, expect.path, expect.value)) out.matched = true;
+    });
+    stream.on('error', (e) => {
+      const code = e && e.code !== undefined ? Number(e.code) : null;
+      if (listening && code === 4) return;  // DEADLINE_EXCEEDED: the listening time is over
+      out.status = code;
+      out.error = (e && e.message) || String(e);
+    });
+    stream.on('end', () => resolve(out));
+    for (const message of messages) stream.write(message);
+    stream.end();
+  });
+}"""
+
+
+# A WebSocket or gRPC reply wrapped like an HTTP response, so the usual capture code
+# (res.json(path), res.body) can read it.
+REPLY_DECLS = """function perfagentReply(message, text) {
+  return {
+    body: text === undefined ? JSON.stringify(message) : String(text),
+    json(path) {
+      let node = message;
+      if (text !== undefined) {
+        try { node = JSON.parse(text); } catch (e) { return undefined; }
+      }
+      for (const part of path ? String(path).split('.') : []) {
+        if (node === null || node === undefined) return undefined;
+        node = node[part];
+      }
+      return node;
+    },
+  };
+}"""
+
+
+def reply_capture_js(step, reply: str, indent: str) -> list[str]:
+    """Save a WebSocket or gRPC step's captures from `reply` (an expression), like an HTTP step's."""
+    if not step.extract:
+        return []
+    lines = [f"{indent}{{", f"{indent}  const res = {reply};", extract_code(step, indent=indent + "  ")]
+    for capture in step.extract:
+        label = json.dumps(f"{step.name} captured {capture.var}")
+        lines.append(
+            f"{indent}  if (__ENV.PERFAGENT_VERIFY === '1') check(vars.{capture.var}, "
+            f"{{ {label}: (v) => v !== undefined && v !== null && v !== '' }});"
+        )
+    lines.append(f"{indent}}}")
+    return lines
+
+
 def grpc_status_js(status: str) -> str:
     """OK -> grpc.StatusOK, NOT_FOUND -> grpc.StatusNotFound."""
     if status == "OK":
@@ -594,15 +667,24 @@ def grpc_status_js(status: str) -> str:
 
 
 def grpc_client_decls(model: LoadModel) -> str:
-    """One client per gRPC step, made in the init context (so one per user); each connects on first use."""
-    return "\n".join(
-        f"const grpcClient{index} = new grpc.Client();\nlet grpcReady{index} = false;"
-        for index, _ in enumerate(grpc_steps(model))
-    )
+    """One client per gRPC step, made in the init context (so one per user); each connects on first use.
+    A step with a .proto file loads it here (k6 reads files only in the init context)."""
+    lines = []
+    for index, step in enumerate(grpc_steps(model)):
+        lines.append(f"const grpcClient{index} = new grpc.Client();")
+        if step.grpc.proto:
+            lines.append(f"grpcClient{index}.load(null, {json.dumps(proto_filename(step.grpc.proto))});")
+        lines.append(f"let grpcReady{index} = false;")
+    return "\n".join(lines)
+
+
+def proto_files(model: LoadModel) -> dict[str, str]:
+    """The .proto files the plan's gRPC steps load, by file name."""
+    return {proto_filename(step.grpc.proto): step.grpc.proto for step in grpc_steps(model) if step.grpc.proto}
 
 
 def grpc_step_js(step, index: int, cap, has_data, indent: str = "    ") -> str:
-    """One unary gRPC call through server reflection. Reply bodies are never logged."""
+    """One unary gRPC call, found through server reflection or the step's .proto file. Reply bodies are never logged."""
     call = step.grpc
     name = json.dumps(step.name)
     tag_fields = "".join(f", {tag_key(tag)}: '1'" for tag in step.tags)
@@ -620,28 +702,65 @@ def grpc_step_js(step, index: int, cap, has_data, indent: str = "    ") -> str:
         f"{i}  if (!{ready}) {{",
         f"{i}    try {{",
         f"{i}      {client}.connect(perfagentGrpcAddress({call.port or 0}), "
-        f"{{ plaintext: !GRPC_TLS, reflect: true, timeout: {timeout} }});",
+        f"{{ plaintext: !GRPC_TLS, reflect: {'false' if call.proto else 'true'}, timeout: {timeout} }});",
         f"{i}      {ready} = true;",
         f"{i}    }} catch (e) {{",
         f"{i}      grpcError = String(e);",
         f"{i}    }}",
         f"{i}  }}",
-        f"{i}  if ({ready}) {{",
-        f"{i}    try {{",
-        f"{i}      grpcRes = {client}.invoke({json.dumps(step.path.lstrip('/'))}, "
-        f"{body_expr(call.message, cap, has_data)}, {{ {params} }});",
-        f"{i}    }} catch (e) {{",
-        f"{i}      grpcError = String(e);",
-        f"{i}    }}",
-        f"{i}  }}",
-        f"{i}  const grpcChecks = {{ {json.dumps(step.name + ' status ' + call.expect_status)}: "
-        f"(r) => !!r && r.status === {grpc_status_js(call.expect_status)} }};",
     ]
+    method = json.dumps(step.path.lstrip("/"))
+    if call.streaming == "none":
+        lines += [
+            f"{i}  if ({ready}) {{",
+            f"{i}    try {{",
+            f"{i}      grpcRes = {client}.invoke({method}, {body_expr(call.message, cap, has_data)}, {{ {params} }});",
+            f"{i}    }} catch (e) {{",
+            f"{i}      grpcError = String(e);",
+            f"{i}    }}",
+            f"{i}  }}",
+        ]
+    else:
+        sent = call.messages if call.streaming in ("client", "both") else [call.message]
+        messages = "[" + ", ".join(body_expr(message, cap, has_data) for message in sent) + "]"
+        expect = (
+            f"{{ path: {json.dumps(call.expect.path)}, value: {json.dumps(call.expect.value)} }}"
+            if call.expect
+            else "null"
+        )
+        if call.listen_seconds:
+            stream_params = params.replace(
+                f"timeout: {timeout}", f"timeout: `${{Math.min({call.listen_seconds * 1000}, GRPC_LISTEN_MAX)}}ms`"
+            )
+        else:
+            stream_params = params
+        lines += [
+            f"{i}  if ({ready}) {{",
+            f"{i}    grpcRes = await perfagentGrpcStream({client}, {method}, {messages}, {{ {stream_params} }}, "
+            f"{'true' if call.listen_seconds else 'false'}, {expect});",
+            f"{i}    grpcError = grpcRes.error;",
+            f"{i}  }}",
+        ]
+    status = (
+        grpc_status_js(call.expect_status) if call.streaming == "none" else str(GRPC_STATUSES.index(call.expect_status))
+    )
+    lines.append(
+        f"{i}  const grpcChecks = {{ {json.dumps(step.name + ' status ' + call.expect_status)}: "
+        f"(r) => !!r && r.status === {status} }};"
+    )
     if call.expect:
         e = call.expect
+        matched = (
+            "r.matched"
+            if call.streaming != "none"
+            else f"perfagentGrpcMatch(r.message, {json.dumps(e.path)}, {json.dumps(e.value)})"
+        )
+        label = e.label if call.streaming in ("none", "client") else "some " + e.label
+        lines.append(f"{i}  grpcChecks[{json.dumps(step.name + ' ' + label)}] = (r) => !!r && {matched};")
+    if call.min_replies:
         lines.append(
-            f"{i}  grpcChecks[{json.dumps(step.name + ' ' + e.label)}] = (r) => "
-            f"!!r && perfagentGrpcMatch(r.message, {json.dumps(e.path)}, {json.dumps(e.value)});"
+            f"{i}  grpcChecks[{json.dumps(f'{step.name} at least {call.min_replies} replies')}] = "
+            f"(r) => !!r && r.count >= {call.min_replies};"
         )
     lines += [
         f"{i}  const grpcOk = check(grpcRes, grpcChecks, {{ perfagent_endpoint: {name} }});",
@@ -649,6 +768,7 @@ def grpc_step_js(step, index: int, cap, has_data, indent: str = "    ") -> str:
         f"{i}  errorRate.add(!grpcOk, grpcTags);",
         f"{i}  if (!grpcOk) console.error(`[FAIL][VU ${{__VU}}] gRPC {_js_template_safe(step.name)} "
         "status ${grpcRes ? grpcRes.status : 'none'} ${grpcError}`);",
+        *reply_capture_js(step, "perfagentReply(grpcRes ? grpcRes.message : undefined)", i + "  "),
         f"{i}}}",
     ]
     return "\n".join(lines)
@@ -676,14 +796,17 @@ def _scenario_js(
     fn = _func_name(sc.name, si)
     key = scenario_key(sc, si)
     once = sc.setup_steps
-    out = [f"export function {fn}({'data' if once else ''}) {{"]
+    # A gRPC stream is awaited, so its journey is async. k6's group() does not take async functions,
+    # so such a journey runs its steps in an awaited inner function instead (Verify tags it itself).
+    streams = any(step.kind == "grpc" and step.grpc.streaming != "none" for step in sc.steps)
+    out = [f"export {'async ' if streams else ''}function {fn}({'data' if once else ''}) {{"]
     if needs_vars:
         out.append("  let vars = {};")
     if data_on:
         out.append(k6_row_pick(row_mode, si, scenario_count))
     out.append("  const journeyStart = Date.now();")
     out.append("  let thinkMs = 0;")
-    out.append(f"  group({json.dumps(sc.name)}, function () {{")
+    out.append("  await (async function () {" if streams else f"  group({json.dumps(sc.name)}, function () {{")
 
     def emit(index, step, indent="    "):
         repeats = not step.run_once and not step.once_per_user
@@ -751,7 +874,7 @@ def _scenario_js(
         if step.run_once or step.once_per_user:
             continue
         emit(index, step)
-    out.append("  });")
+    out.append("  })();" if streams else "  });")
     out.append(f"  journeyDuration.add(Date.now() - journeyStart - thinkMs, {{ journey: {json.dumps(sc.name)} }});")
     out.append("}")
     return "\n".join(out)
@@ -1110,6 +1233,10 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     if grpc_steps(model):
         decl_parts.append(GRPC_DECLS)
         decl_parts.append(grpc_client_decls(model))
+    if any(step.grpc.streaming != "none" for step in grpc_steps(model)):
+        decl_parts.append(GRPC_STREAM_DECLS)
+    if any(step.extract for step in websocket_steps(model) + grpc_steps(model)):
+        decl_parts.append(REPLY_DECLS)
     header_decls = ("\n".join(decl_parts) + "\n") if decl_parts else ""
     pages = browser_pages(model, {meta["key"] for meta in scenarios_meta})
     if pages:
@@ -1118,7 +1245,7 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         ]
 
     template = _env.get_template("k6.js.j2")
-    return template.render(
+    script = template.render(
         target_base_url=" ".join(model.target_base_url.splitlines()),
         target_js=json.dumps(model.target_base_url),
         filename=" ".join(filename.splitlines()),
@@ -1144,3 +1271,8 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         browser_pages=pages,
         browser_decls=BROWSER_DECLS if pages else "",
     )
+    files = proto_files(model)
+    if not files:
+        return script
+    # The .proto files travel inside the script; runners write them beside it (contracts/script_files.py).
+    return script.rstrip("\n") + "\n\n" + embed_lines(files)

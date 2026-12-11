@@ -41,6 +41,30 @@ def summarize_redactions(counts: dict) -> dict:
     return {"total": total, "detail": ", ".join(parts)}
 
 
+def guardrail_summary(provider) -> dict:
+    """The redaction summary plus what the guardrails flagged or blocked on this request."""
+    summary = summarize_redactions(getattr(provider, "last_redaction_counts", {}) or {})
+    report = getattr(provider, "guard_report", None)
+    try:
+        extra = report() if callable(report) else {}
+    except Exception:  # noqa: BLE001
+        extra = {}
+    flagged = extra.get("flagged") or []
+    hosts = extra.get("blocked_hosts") or []
+    summary["flagged"] = len(flagged)
+    summary["blocked_hosts"] = hosts
+    notes = []
+    if flagged:
+        notes.append(
+            f"{len(flagged)} passage{'s' if len(flagged) != 1 else ''} in your files or pages tried to give the AI "
+            "instructions; they were passed to it as quoted data"
+        )
+    if hosts:
+        notes.append(f"links to hosts you have not given were removed from the reply ({', '.join(hosts[:5])})")
+    summary["warning"] = "; ".join(notes)
+    return summary
+
+
 def duration_text(seconds: int) -> str:
     """45 -> '45s', 90 -> '1m 30s', 3900 -> '1h 5m'."""
     seconds = int(seconds)
@@ -188,6 +212,7 @@ def plan_rationale(model) -> str:
 __all__ = [
     "REDACTION_LABELS",
     "usage_summary",
+    "guardrail_summary",
     "summarize_redactions",
     "plan_rationale",
     "load_text",

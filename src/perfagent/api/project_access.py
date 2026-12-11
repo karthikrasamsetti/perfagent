@@ -17,21 +17,26 @@ _WORKSPACE_ROUTES = {
     ("GET", "/api/usage/total"),
     # Evaluation scores hold no project data; AI cost reads the organization-scoped audit table.
     ("GET", "/api/ai-quality"),
+    # AI spend reads the organization-scoped traces; prices hold no customer data and
+    # can only be changed in local workspaces.
+    ("GET", "/api/ai-costs"),
+    ("GET", "/api/ai-prices"),
+    # AI settings show no keys; both routes need the admin role (api/ai_settings.py).
+    ("GET", "/api/ai-settings"),
+    ("POST", "/api/ai-settings/test"),
+    ("DELETE", "/api/ai-cache"),
+    ("GET", "/api/timings"),
     ("GET", "/api/run/available"),
     ("GET", "/api/projects"),
     # The sample project's status reads the organization's own plans; the shop probe reads nothing.
     ("GET", "/api/sample-project"),
     ("GET", "/api/sample-project/practice-shop"),
-    ("POST", "/api/preflight"),
-    ("POST", "/api/explore"),
     ("POST", "/api/transactions"),
     ("POST", "/api/plan-review"),
     ("POST", "/api/plan-diff"),
     ("POST", "/api/scripts/explain"),
     ("POST", "/api/scripts/extract-plan"),
     ("POST", "/api/validation/explain"),
-    ("POST", "/api/scripts/{script_id}/run"),
-    ("POST", "/api/jenkins/trigger"),
     # Organization routes check membership and role themselves (api/organizations.py).
     ("GET", "/api/me"),
     ("POST", "/api/organizations"),
@@ -50,6 +55,29 @@ _WORKSPACE_ROUTES = {
     ("POST", "/api/organization/targets"),
     ("POST", "/api/organization/targets/{target_id}/verify"),
     ("DELETE", "/api/organization/targets/{target_id}"),
+}
+# Execution routes that name a script, plan or data file in the request body. They stay
+# closed in hosted mode until each one checks the project role of what it names; the
+# allowlist above must never let them through on a workspace-wide grant.
+_EXECUTION_ROUTES = {
+    ("POST", "/api/preflight"),
+    ("POST", "/api/explore"),
+    ("POST", "/api/jenkins/trigger"),
+    ("POST", "/api/jenkins/status"),
+    ("POST", "/api/jenkins/stop"),
+    ("POST", "/api/jenkins/setup-job"),
+}
+# Workspace routes whose answers cover every project in the organization. People limited
+# to some projects by PERFAGENT_PROJECT_GRANTS may not read them.
+_ORGANIZATION_WIDE = {
+    ("GET", "/api/audit"),
+    ("GET", "/api/traces"),
+    ("GET", "/api/usage/total"),
+    ("GET", "/api/ai-quality"),
+    ("GET", "/api/ai-costs"),
+    ("GET", "/api/organization/members"),
+    ("GET", "/api/organization/usage"),
+    ("GET", "/api/organization/export"),
 }
 _QUERY_SCOPED = {
     ("GET", "/api/plans"),
@@ -73,14 +101,19 @@ _PROJECT_ROUTES = {
     ("GET", "/api/scripts/{script_id}/readiness"): ("script_id", "viewer"),
     ("GET", "/api/scripts/{script_id}/download"): ("script_id", "editor"),
     ("POST", "/api/scripts/{script_id}/validate"): ("script_id", "editor"),
+    # Execution is also refused by the handler until an isolated runner exists.
+    ("POST", "/api/scripts/{script_id}/run"): ("script_id", "editor"),
     ("POST", "/api/scripts/{script_id}/edit"): ("script_id", "editor"),
     ("POST", "/api/scripts/{script_id}/extract-plan"): ("script_id", "editor"),
     ("POST", "/api/plan/{plan_id}/refine"): ("plan_id", "editor"),
+    ("POST", "/api/plans/{plan_id}/improvements"): ("plan_id", "editor"),
+    ("POST", "/api/plans/{plan_id}/improvements/ai"): ("plan_id", "editor"),
     ("GET", "/api/runs/{result_id}/saved-report"): ("result_id", "viewer"),
     ("POST", "/api/runs/{result_id}/next-experiment"): ("result_id", "editor"),
     ("POST", "/api/runs/{result_id}/ask"): ("result_id", "viewer"),
     ("GET", "/api/runs/{run_id}/report/download"): ("run_id", "viewer"),
     ("GET", "/api/runs/{run_id}/summary"): ("run_id", "viewer"),
+    ("GET", "/api/runs/{run_id}/guardrails"): ("run_id", "viewer"),
     ("POST", "/api/runs/{run_id}/ci-analysis"): ("run_id", "editor"),
     ("PUT", "/api/runs/{run_id}/release-policy"): ("run_id", "editor"),
     ("GET", "/api/plans/{plan_id}/release-policies"): ("plan_id", "viewer"),
@@ -131,10 +164,21 @@ def enforce_project_access(request: Request) -> None:
         return
     grants = project_grants(request)
     key = (request.method, route)
-    if grants is None or key in _WORKSPACE_ROUTES:
+    if grants is None:
         return
+    if key in _ORGANIZATION_WIDE and not getattr(grants, "whole_organization", False):
+        raise HTTPException(
+            403, "This view covers every project in the organization; your access is limited to some projects."
+        )
+    if key in _WORKSPACE_ROUTES:
+        return
+    if key in _EXECUTION_ROUTES:
+        access.require_local_execution()
+        raise HTTPException(403, access.MANAGED_EXECUTION_DETAIL)
     if key == ("POST", "/api/scripts/{script_id}/validate") and not access.get_settings().perfagent_managed_k6_image:
         access.require_local_execution()
+    if key == ("POST", "/api/scripts/{script_id}/run"):
+        access.require_local_execution()  # then, once runs are hosted, the editor check below
     if key in _QUERY_SCOPED:
         field, role = "project_id", "viewer"
     elif key in _PROJECT_ROUTES:

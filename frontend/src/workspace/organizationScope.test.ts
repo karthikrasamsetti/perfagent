@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { ORG_HEADER, isOwnApi, withOrganization } from './organizationScope'
+import { ORG_HEADER, isOwnApi, rememberInvitation, takeInvitation, withOrganization } from './organizationScope'
 
 const origin = 'https://perf.example.com'
 
@@ -55,4 +55,27 @@ it('leaves other 404 answers alone', async () => {
   const response = await withOrganization(base, origin, () => 'acme', () => { forgotten = true })('/api/plans/x')
   expect(response.status).toBe(404)
   expect(forgotten).toBe(false)
+})
+
+it('keeps an invitation token from the link fragment, or from older query-string links', () => {
+  const store = new Map<string, string>()
+  const fake = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v) },
+    removeItem: (k: string) => { store.delete(k) },
+  }
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
+  Object.defineProperty(globalThis, 'sessionStorage', { value: fake, configurable: true })
+  try {
+    const token = 'a'.repeat(40)
+    rememberInvitation('', '#invitation=' + token)
+    expect(takeInvitation()).toBe(token)
+    rememberInvitation('?invitation=' + 'b'.repeat(40), '')
+    expect(takeInvitation()).toBe('b'.repeat(40))
+    rememberInvitation('', '#invitation=bad token')
+    expect(takeInvitation()).toBe(null)
+  } finally {
+    if (saved) Object.defineProperty(globalThis, 'sessionStorage', saved)
+    else delete (globalThis as { sessionStorage?: unknown }).sessionStorage
+  }
 })

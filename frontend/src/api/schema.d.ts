@@ -32,7 +32,7 @@ export interface paths {
         put?: never;
         /**
          * Save a test to Git
-         * @description Builds a ready-to-run performance framework around the approved k6 test (test, config, CI pipeline file, README) and commits and pushes it to the repository and branch given. The access token is used for this call only and never stored.
+         * @description Builds a ready-to-run performance framework around the approved k6 test (test, config, CI pipeline file, README) and commits and pushes it to the repository and branch given. A one-time `git_token` is used for this call only and never stored; without one, https pushes use the project's saved push access for its own repository. `commit_message` (optional, up to 2000 characters) replaces the default message.
          *
          *     **Access level:** `integrate` — talks to an outside system (Git / Jenkins) with credentials from the call.
          */
@@ -494,7 +494,7 @@ export interface paths {
         };
         /**
          * Read workspace draft
-         * @description Restore a saved local Describe or Review draft without changing its approved plan.
+         * @description Restore a saved Describe, Review or Quick start draft without changing its approved plan.
          *
          *     **Access level:** `read` — only reads stored data.
          */
@@ -675,6 +675,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/release-timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Release timeline
+         * @description One entry per release label and environment, newest first: the release decision (ready, blocked or needs evidence) of the latest full run of each test for that release, its p95, error rate and throughput, and the change in p95 from the previous release of the same test.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["release_timeline_api_projects__project_id__release_timeline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -719,7 +741,13 @@ export interface paths {
          */
         put: operations["update_project_api_projects__project_id__put"];
         post?: never;
-        delete?: never;
+        /**
+         * Delete a project
+         * @description Delete a project with its tests, scripts, runs and reports. Refused while one of its runs is in progress. The activity log keeps a record of the deletion.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        delete: operations["delete_project_api_projects__project_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1737,6 +1765,156 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/git-push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read saved Git push access
+         * @description Whether the project can push to its saved repository without a one-time token: through a saved token, this computer's own Git sign-in, or its GitHub token connection when that token can push. Never returns the token.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["get_push_access_api_projects__project_id__git_push_get"];
+        /**
+         * Save Git push access
+         * @description Checks that an access token (`{"token": ...}`) can push to the project's saved https repository, then stores it encrypted for later pushes from this project. github.com tokens need push permission; other hosts must be in GIT_ALLOWED_HOSTS. The token is never returned. `{"method": "machine"}` instead checks that this computer's own Git sign-in (credential helper or SSH key) can push to the repository, https or SSH, and remembers to use it; no credential is stored. Local mode only.
+         *
+         *     **Access level:** `integrate` — talks to an outside system (Git / Jenkins) with credentials from the call.
+         */
+        put: operations["save_push_access_api_projects__project_id__git_push_put"];
+        post?: never;
+        /**
+         * Remove saved Git push access
+         * @description Forgets the project's saved push access. Pushes then need a one-time token again.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        delete: operations["remove_push_access_api_projects__project_id__git_push_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sample-project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether the sample project was added
+         * @description Whether the current organization already has the sample project, so the app knows whether to offer it.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["sample_project_status_api_sample_project_get"];
+        put?: never;
+        /**
+         * Add the sample project
+         * @description Add a finished example project: a checkout test of the practice shop with a smoke run and full runs for releases 1.3, 1.4 and 1.5 recorded from real runs, and 1.4 approved as the release baseline. Sends no traffic. Adds it once per organization; calling again returns the existing one. Its runs are not counted in usage. Delete it like any other project.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["add_sample_project_api_sample_project_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sample-project/practice-shop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether the practice shop is running
+         * @description Checks only the fixed local address of the practice shop (port 8010) so the sample's test can be run again. In a hosted workspace it reports that the shop is not available.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["practice_shop_status_api_sample_project_practice_shop_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai-quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * AI quality
+         * @description Scores of the plan, Describe and report evaluation sets without AI (computed now), saved evaluation runs with their failed checks (`python -m perfagent.evaluation.run --save`), and AI calls, tokens and estimated cost over the last 30 days, per AI step and per test created.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["ai_quality_api_ai_quality_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/data-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Test data files
+         * @description Every data file a test of this project uses: name, columns, rows and when it was uploaded; the tests that use it, how each hands out rows, whether its newest script has the current rows, and for 'each row once' tests the rows the latest full run needed and the rows left. Values are never returned.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["list_data_files_api_projects__project_id__data_files_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/data-files/{data_file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace a data file's rows
+         * @description Uploads new rows for a data file the project's tests use. The file keeps its name and id; the new file must parse in the same format and keep every column the tests use. Refused when tests in another project use the same file. Verified scripts keep the rows they were made with until the script is generated again.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["refresh_data_file_api_projects__project_id__data_files__data_file_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -1919,6 +2097,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sla/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where pass-rule sets are used
+         * @description For each saved set, the tests whose pass rules include it (all or part) and whether each test's latest finished full run meets the set, judged from the values the run measured. Reads stored data only; no AI.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["sla_usage_api_sla_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sla/{sla_id}": {
         parameters: {
             query?: never;
@@ -1979,6 +2179,28 @@ export interface paths {
         get: operations["get_saved_report_api_runs__result_id__saved_report_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{result_id}/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask about this run
+         * @description Answer a plain question about one saved run (pass rules, speed, errors, load, the previous run) from its report. With AI, an answer that quotes a number not in the run is replaced by the report's own answer. Nothing is saved.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        post: operations["ask_about_run_api_runs__result_id__ask_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2069,6 +2291,28 @@ export interface paths {
          *     **Access level:** `read` — only reads stored data.
          */
         post: operations["describe_import_api_describe_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/describe/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest a journey from notes and the site's API description
+         * @description Reads the tester's notes with an optional API file. Without a file it looks for an API description on the project's own site only (at most four read-only GETs to well-known paths). Picks, orders and wires the requests the notes describe. Sends no test traffic.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        post: operations["describe_read_api_projects__project_id__describe_read_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2218,7 +2462,7 @@ export interface paths {
         put?: never;
         /**
          * Draft a plan from the form
-         * @description The AI drafts a plan (journeys, weights, think times, thresholds) from the target, goal, load size and endpoints given. Code then forces the target, the load shape and sane thresholds. The plan is saved and returned for review.
+         * @description The AI drafts a plan (journeys, weights, think times, thresholds) from the target, goal, load size and endpoints given. Code then forces the target, the load shape and sane thresholds. The plan is saved and returned for review. With `draft_id` (a saved test in the same project) the test is updated in place as a new revision and keeps its name; send `base_revision` to refuse (409) when it changed elsewhere. A re-draft is refused (409) while a run of the test is in progress, and returns 404 when the test is not in this project. Earlier scripts and runs keep the revision they used; the new revision needs approval before it runs.
          *
          *     **Access level:** `write` — creates or changes stored data.
          *
@@ -2403,6 +2647,72 @@ export interface paths {
          *     **Access level:** `read` — only reads stored data.
          */
         get: operations["list_plans_api_plans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plans/{plan_id}/rule-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Suggest pass rules from earlier runs
+         * @description p95, p99 and error-rate limits suggested from this test's last full runs (at least three; smoke, stopped and sample runs are left out), each with the range it is based on and the rule the test has now. Nothing is saved.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["plan_rule_suggestions_api_plans__plan_id__rule_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plans/{plan_id}/plan-from-result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft a test from an imported result
+         * @description For a report-only test that holds an imported k6, JMeter, Gatling or Locust result: creates a new test in the same project whose requests are the result's request names that state a path (GET /api/cart, /login or a full URL), weighted by how often each ran, with the success statuses seen and a load at the measured throughput. Other names are returned in `unmatched` to add in Review. No AI and no traffic.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["plan_from_imported_result_api_plans__plan_id__plan_from_result_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plans/{plan_id}/capacity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Capacity from past runs
+         * @description Every load stage of this test's finished full runs (last 40) that was measured and judged against its whole-test p95 and error-rate rules: load, throughput, p95, error rate and whether it stayed within the rules. Also the highest load proven within the rules, the lowest load that broke them, and whether a lower load failed in another run. Nothing is extrapolated; no AI.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["plan_capacity_api_plans__plan_id__capacity_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2818,6 +3128,11 @@ export interface components {
             /** Token */
             token: string;
         };
+        /** AskRunBody */
+        AskRunBody: {
+            /** Question */
+            question: string;
+        };
         /**
          * Assertion
          * @description A check on a step's response — validates content, not just the status code.
@@ -2892,8 +3207,26 @@ export interface components {
         };
         /** Body_describe_import_api_describe_import_post */
         Body_describe_import_api_describe_import_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
+        };
+        /** Body_describe_read_api_projects__project_id__describe_read_post */
+        Body_describe_read_api_projects__project_id__describe_read_post: {
+            /**
+             * Notes
+             * @default
+             */
+            notes?: string;
+            /**
+             * Url
+             * @default
+             */
+            url?: string;
+            /** File */
+            file?: string | null;
         };
         /** Body_describe_sample_api_projects__project_id__describe_sample_post */
         Body_describe_sample_api_projects__project_id__describe_sample_post: {
@@ -2928,12 +3261,18 @@ export interface components {
         };
         /** Body_guided_post_columns_api_guided_post_columns_post */
         Body_guided_post_columns_api_guided_post_columns_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_import_ci_result_api_projects__project_id__ci_results_post */
         Body_import_ci_result_api_projects__project_id__ci_results_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /** Plan Id */
             plan_id: string;
@@ -2951,12 +3290,18 @@ export interface components {
         };
         /** Body_import_endpoints_api_api_import_endpoints_post */
         Body_import_endpoints_api_api_import_endpoints_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_import_k6_result_artifact_api_projects__project_id__imported_results_post */
         Body_import_k6_result_artifact_api_projects__project_id__imported_results_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Test Name
@@ -2977,7 +3322,10 @@ export interface components {
         };
         /** Body_publish_ci_result_api_ci_publishers__publisher_id__results_post */
         Body_publish_ci_result_api_ci_publishers__publisher_id__results_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /** Release */
             release: string;
@@ -2986,11 +3334,81 @@ export interface components {
              * @default
              */
             pipeline_url?: string;
+            /**
+             * Workload
+             * @default
+             */
+            workload?: string;
+        };
+        /** Body_refresh_data_file_api_projects__project_id__data_files__data_file_id__post */
+        Body_refresh_data_file_api_projects__project_id__data_files__data_file_id__post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
         };
         /** Body_upload_data_api_data_post */
         Body_upload_data_api_data_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
+        };
+        /**
+         * BrowserPage
+         * @description A page on the target that a browser opens and times (largest paint, first paint,
+         *     first byte, layout shift). The path is joined to the target address at run time.
+         */
+        BrowserPage: {
+            /**
+             * Name
+             * @description Short page name, also used in reports and pass rules.
+             */
+            name: string;
+            /**
+             * Path
+             * @description Path on the target, for example /shop.
+             */
+            path: string;
+            /**
+             * Wait For
+             * @description Optional CSS selector to wait for.
+             * @default
+             */
+            wait_for?: string;
+        };
+        /**
+         * BrowserPlan
+         * @description Pages timed in a real browser while the API load runs (k6 browser, local runs only).
+         */
+        BrowserPlan: {
+            /** Pages */
+            pages: components["schemas"]["BrowserPage"][];
+            /**
+             * Vus Per Page
+             * @default 1
+             */
+            vus_per_page?: number;
+            /**
+             * Think Seconds
+             * @default 3
+             */
+            think_seconds?: number;
+            /**
+             * Timeout Seconds
+             * @default 30
+             */
+            timeout_seconds?: number;
+        };
+        /**
+         * ChatBuildBody
+         * @description What the test must prove, picked next to the conversation (optional).
+         */
+        ChatBuildBody: {
+            /** Test Intent */
+            test_intent?: ("release" | "peak" | "breaking_point" | "spike" | "endurance" | "rate_limit" | "smoke") | null;
         };
         /** ChatMessageBody */
         ChatMessageBody: {
@@ -3299,6 +3717,14 @@ export interface components {
              * @default
              */
             description?: string;
+            /** Query Params */
+            query_params?: {
+                [key: string]: string;
+            };
+            /** Headers */
+            headers?: {
+                [key: string]: string;
+            };
         };
         /** ExploreRequest */
         ExploreRequest: {
@@ -3333,6 +3759,11 @@ export interface components {
             headers?: {
                 [key: string]: string;
             };
+            /**
+             * Data File Id
+             * @description Sign in with the first row of this uploaded data file when no account is typed.
+             */
+            data_file_id?: string | null;
         };
         /** ExportBody */
         ExportBody: {
@@ -3410,6 +3841,12 @@ export interface components {
              * @default
              */
             item_field?: string;
+            /**
+             * Inferred
+             * @description True when PerfAgent guessed this capture from names alone, with no sample response or API description to confirm the field. Review asks to confirm it.
+             * @default false
+             */
+            inferred?: boolean;
         };
         /** ExtractPlanBody */
         ExtractPlanBody: {
@@ -3499,6 +3936,78 @@ export interface components {
             branch?: string;
             /** Git Token */
             git_token?: string | null;
+        };
+        /**
+         * GrpcStep
+         * @description A gRPC call. The method is the step's path (/package.Service/Method). k6 finds the
+         *     method through server reflection, or from `proto` (the service's .proto file) when it is set.
+         *     The call goes to the target's host, on `port` if set.
+         *
+         *     streaming: none = one request and one reply; server = one request (`message`), many replies;
+         *     client = many requests (`messages`), one reply; both = many requests and many replies.
+         */
+        GrpcStep: {
+            /**
+             * Streaming
+             * @default none
+             * @enum {string}
+             */
+            streaming?: "none" | "server" | "client" | "both";
+            /**
+             * Message
+             * @description Request message as JSON; may use ${name}.
+             */
+            message?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Messages
+             * @description Messages a client or two-way stream sends, in order.
+             */
+            messages?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Listen Seconds
+             * @description Server or two-way stream: stop listening after this long and count the call as passed.
+             */
+            listen_seconds?: number | null;
+            /**
+             * Min Replies
+             * @description Server or two-way stream: replies needed to pass.
+             */
+            min_replies?: number | null;
+            /**
+             * Metadata
+             * @description gRPC metadata (lowercase keys).
+             */
+            metadata?: {
+                [key: string]: string;
+            };
+            /**
+             * Port
+             * @description gRPC port; empty = the target's port.
+             */
+            port?: number | null;
+            /**
+             * Timeout Seconds
+             * @default 10
+             */
+            timeout_seconds?: number;
+            /**
+             * Expect Status
+             * @default OK
+             * @enum {string}
+             */
+            expect_status?: "OK" | "CANCELLED" | "UNKNOWN" | "INVALID_ARGUMENT" | "DEADLINE_EXCEEDED" | "NOT_FOUND" | "ALREADY_EXISTS" | "PERMISSION_DENIED" | "RESOURCE_EXHAUSTED" | "FAILED_PRECONDITION" | "ABORTED" | "OUT_OF_RANGE" | "UNIMPLEMENTED" | "INTERNAL" | "UNAVAILABLE" | "DATA_LOSS" | "UNAUTHENTICATED";
+            /** @description A reply field that must have a value. */
+            expect?: components["schemas"]["WsExpect"] | null;
+            /**
+             * Proto
+             * @description The service's .proto file (one file, up to 256 KB), for services without server reflection.
+             * @default
+             */
+            proto?: string;
         };
         /** GuidedNotesBody */
         GuidedNotesBody: {
@@ -3606,6 +4115,8 @@ export interface components {
              * @description How long one request may take before it is counted as failed. Defaults to 60 seconds.
              */
             request_timeout_seconds?: number | null;
+            /** @description Optional pages timed in a real browser while the load runs. */
+            browser?: components["schemas"]["BrowserPlan"] | null;
         };
         /** LoadProfile */
         LoadProfile: {
@@ -3743,10 +4254,29 @@ export interface components {
              * @description Several weighted journeys, one per main transaction (POST /api/transactions). Kept exactly; a requests-per-second target is split across them by weight.
              */
             explored_journeys?: components["schemas"]["Scenario"][] | null;
+            /**
+             * Data File Id
+             * @description An uploaded data file (POST /api/data) the plan reads values from.
+             */
+            data_file_id?: string | null;
+            /** Data Row Mode */
+            data_row_mode?: string | null;
+            /**
+             * Draft Id
+             * @description A saved test (plan_id) in the same project to update as a new revision instead of creating a new test. Earlier scripts and runs keep the revision they were made from.
+             */
+            draft_id?: string | null;
+            /**
+             * Base Revision
+             * @description The revision the tester started from (the plan's load_model.guided_post_revision). Refused with 409 when the saved test has moved on since.
+             */
+            base_revision?: string | null;
         };
         /** PlanReviewBody */
         PlanReviewBody: {
             load_model: components["schemas"]["LoadModel"];
+            /** Data Columns */
+            data_columns?: string[];
         };
         /** PolicyInput */
         PolicyInput: {
@@ -3832,6 +4362,12 @@ export interface components {
             min_rps?: number | null;
             /** Max P95 Regression Percent */
             max_p95_regression_percent?: number | null;
+            /** Max Request P95 Regression Percent */
+            max_request_p95_regression_percent?: number | null;
+            /** Request P95 Regression Percent */
+            request_p95_regression_percent?: {
+                [key: string]: number;
+            };
         };
         /** RequestPreviewBody */
         RequestPreviewBody: {
@@ -4138,6 +4674,22 @@ export interface components {
              * @default 1
              */
             repeat?: number;
+            /**
+             * Tags
+             * @description Group names for pass rules that cover several requests, e.g. ['writes'].
+             */
+            tags?: string[];
+            /**
+             * Kind
+             * @description 'websocket' for a WebSocket session, 'grpc' for a gRPC call.
+             * @default http
+             * @enum {string}
+             */
+            kind?: "http" | "websocket" | "grpc";
+            /** @description The WebSocket session, for kind 'websocket'. */
+            ws?: components["schemas"]["WebSocketStep"] | null;
+            /** @description The gRPC call, for kind 'grpc'. */
+            grpc?: components["schemas"]["GrpcStep"] | null;
         };
         /** StopBody */
         StopBody: {
@@ -4221,6 +4773,8 @@ export interface components {
          *     step:    limit the rule to one request (by step name)
          *     journey: limit the rule to one journey (latency rules use the journey's own
          *              duration, excluding think time)
+         *     tag:     limit the rule to every request with this tag
+         *     page:    a browser page; page metrics (PAGE_METRICS) need it and allow nothing else
          *     abort_on_fail: stop the test early once this rule is clearly broken
          */
         Threshold: {
@@ -4248,6 +4802,18 @@ export interface components {
              * @default
              */
             journey?: string;
+            /**
+             * Tag
+             * @description Apply the rule to every request with this tag.
+             * @default
+             */
+            tag?: string;
+            /**
+             * Page
+             * @description Apply the rule to one browser page (page metrics).
+             * @default
+             */
+            page?: string;
             /**
              * Abort On Fail
              * @description Stop the test early when this rule fails.
@@ -4418,6 +4984,32 @@ export interface components {
              */
             interval_seconds?: number;
         };
+        /**
+         * WebSocketStep
+         * @description A WebSocket session: connect to the step's path, send messages, wait for a reply, hold, close.
+         */
+        WebSocketStep: {
+            /** Messages */
+            messages?: components["schemas"]["WsMessage"][];
+            /**
+             * Send Interval Ms
+             * @description Pause between messages.
+             * @default 0
+             */
+            send_interval_ms?: number;
+            expect?: components["schemas"]["WsExpect"] | null;
+            /**
+             * Reply Timeout Seconds
+             * @default 5
+             */
+            reply_timeout_seconds?: number;
+            /**
+             * Hold Seconds
+             * @description How long the connection stays open after the reply (or the last send).
+             * @default 5
+             */
+            hold_seconds?: number;
+        };
         /** WorkflowConnection */
         WorkflowConnection: {
             /** Repository */
@@ -4471,6 +5063,34 @@ export interface components {
         WorkspaceSession: {
             /** Managed */
             managed: boolean;
+        };
+        /**
+         * WsExpect
+         * @description The reply a WebSocket step waits for: text it contains, or a JSON field's value.
+         */
+        WsExpect: {
+            /**
+             * Kind
+             * @default contains
+             * @enum {string}
+             */
+            kind?: "contains" | "json_field";
+            /**
+             * Path
+             * @description JSON field path, e.g. type or data.symbol.
+             * @default
+             */
+            path?: string;
+            /** Value */
+            value: string;
+        };
+        /**
+         * WsMessage
+         * @description One text message a WebSocket step sends; may contain ${name} placeholders.
+         */
+        WsMessage: {
+            /** Text */
+            text: string;
         };
         /** ImportBody */
         perfagent__api__git_import_routes__ImportBody: {
@@ -5155,7 +5775,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ChatBuildBody"] | null;
+            };
+        };
         responses: {
             /** @description The conversation view, including `plan` (ready for review). */
             200: {
@@ -5341,7 +5965,7 @@ export interface operations {
             header?: never;
             path: {
                 project_id: string;
-                stage: "describe" | "review";
+                stage: "describe" | "review" | "quick";
             };
             cookie?: never;
         };
@@ -5375,7 +5999,7 @@ export interface operations {
             header?: never;
             path: {
                 project_id: string;
-                stage: "describe" | "review";
+                stage: "describe" | "review" | "quick";
             };
             cookie?: never;
         };
@@ -5678,6 +6302,37 @@ export interface operations {
             };
         };
     };
+    release_timeline_api_projects__project_id__release_timeline_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_projects_api_projects_get: {
         parameters: {
             query?: never;
@@ -5747,6 +6402,37 @@ export interface operations {
         };
         responses: {
             /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_project_api_projects__project_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `deleted` (project ID), `name`, `tests` (how many tests were removed). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7467,6 +8153,258 @@ export interface operations {
             };
         };
     };
+    get_push_access_api_projects__project_id__git_push_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `repo_url`, `saved`, `checked_at`, `via` (`saved`, `machine`, `github_connection` or null), `push_checked`, `method` (`token`, `machine` or null). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_push_access_api_projects__project_id__git_push_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the same fields as reading saved Git push access. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_push_access_api_projects__project_id__git_push_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the same fields as reading saved Git push access. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sample_project_status_api_sample_project_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `exists`; when it exists also `project_id`, `plan_id` and `latest_run_id`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    add_sample_project_api_sample_project_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `project_id`, `plan_id`, `latest_run_id`, `created` (false when it already existed). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    practice_shop_status_api_sample_project_practice_shop_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `running`, and `url` and `command` to start it; `hosted` in a hosted workspace. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    ai_quality_api_ai_quality_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    list_data_files_api_projects__project_id__data_files_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_data_file_api_projects__project_id__data_files__data_file_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                data_file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_refresh_data_file_api_projects__project_id__data_files__data_file_id__post"];
+            };
+        };
+        responses: {
+            /** @description `file`, `warnings`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_api_health_get: {
         parameters: {
             query?: never;
@@ -7711,6 +8649,28 @@ export interface operations {
             };
         };
     };
+    sla_usage_api_sla_usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `profiles`: `id`, `tests`, `met`, `missed`, `not_run`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     delete_sla_api_sla__sla_id__delete: {
         parameters: {
             query?: never;
@@ -7792,6 +8752,43 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The saved report. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_about_run_api_runs__result_id__ask_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                result_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskRunBody"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7930,6 +8927,43 @@ export interface operations {
         };
         responses: {
             /** @description A target and supported requests. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    describe_read_api_projects__project_id__describe_read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_describe_read_api_projects__project_id__describe_read_post"];
+            };
+        };
+        responses: {
+            /** @description `target`, `source`, suggested `steps`, `left_out` operations with reasons, and `needs`. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8176,7 +9210,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description `plan_id`, `load_model`, `evaluation` (grounding checks), `guardrail` (what was redacted), `rationale` (how the plan applies load, from the plan itself), `assumptions` (list of `text`, `source` you/inferred/default, optional `field`), `findings`, `usage`. */
+            /** @description `plan_id`, `load_model`, `revision` (the test's revision, or null for a first draft), `evaluation` (grounding checks), `guardrail` (what was redacted), `rationale` (how the plan applies load, from the plan itself), `assumptions` (list of `text`, `source` you/inferred/default, optional `field`), `findings`, `usage`. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8457,6 +9491,105 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description `plans`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plan_rule_suggestions_api_plans__plan_id__rule_suggestions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plan_from_imported_result_api_plans__plan_id__plan_from_result_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `plan_id`, `project_id`, `test_name`, `requests`, `unmatched`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plan_capacity_api_plans__plan_id__capacity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
             200: {
                 headers: {
                     [name: string]: unknown;

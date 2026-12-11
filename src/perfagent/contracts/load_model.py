@@ -18,6 +18,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 
 from perfagent.contracts.response_shape import response_shape
+from perfagent.contracts.script_files import MAX_PROTO_FILES, check_proto
 
 
 def _omit_defaults(data, model, defaults: dict) -> dict:
@@ -341,35 +342,90 @@ _GRPC_METHOD = re.compile(r"/[A-Za-z_][\w.]*/[A-Za-z_]\w*")
 _GRPC_META_KEY = re.compile(r"[a-z0-9][a-z0-9_.-]*")
 
 
-class GrpcStep(BaseModel):
-    """A unary gRPC call. The method is the step's path (/package.Service/Method); the server
-    must have reflection turned on. The call goes to the target's host, on `port` if set."""
+GRPC_STREAMING = ("none", "server", "client", "both")
 
+
+class GrpcStep(BaseModel):
+    """A gRPC call. The method is the step's path (/package.Service/Method). k6 finds the
+    method through server reflection, or from `proto` (the service's .proto file) when it is set.
+    The call goes to the target's host, on `port` if set.
+
+    streaming: none = one request and one reply; server = one request (`message`), many replies;
+    client = many requests (`messages`), one reply; both = many requests and many replies."""
+
+    streaming: Literal[GRPC_STREAMING] = "none"  # type: ignore[valid-type]
     message: dict = Field(default_factory=dict, description="Request message as JSON; may use ${name}.")
+    messages: list[dict] = Field(
+        default_factory=list, max_length=50, description="Messages a client or two-way stream sends, in order."
+    )
+    listen_seconds: int | None = Field(
+        default=None,
+        ge=1,
+        le=300,
+        description="Server or two-way stream: stop listening after this long and count the call as passed.",
+    )
+    min_replies: int | None = Field(
+        default=None, ge=1, le=10_000, description="Server or two-way stream: replies needed to pass."
+    )
     metadata: dict[str, str] = Field(default_factory=dict, description="gRPC metadata (lowercase keys).")
     port: int | None = Field(default=None, ge=1, le=65535, description="gRPC port; empty = the target's port.")
     timeout_seconds: int = Field(default=10, ge=1, le=60)
     expect_status: Literal[GRPC_STATUSES] = "OK"  # type: ignore[valid-type]
     expect: WsExpect | None = Field(default=None, description="A reply field that must have a value.")
+    proto: str = Field(
+        default="",
+        description="The service's .proto file (one file, up to 256 KB), for services without server reflection.",
+    )
 
     @model_serializer(mode="wrap")
     def serialize_grpc(self, serialize):
         return _omit_defaults(
             serialize(self),
             self,
-            {"message": {}, "metadata": {}, "port": None, "timeout_seconds": 10, "expect_status": "OK", "expect": None},
+            {
+                "streaming": "none",
+                "message": {},
+                "messages": [],
+                "listen_seconds": None,
+                "min_replies": None,
+                "metadata": {},
+                "port": None,
+                "timeout_seconds": 10,
+                "expect_status": "OK",
+                "expect": None,
+                "proto": "",
+            },
         )
 
     @model_validator(mode="after")
     def check_grpc(self) -> GrpcStep:
-        if len(json.dumps(self.message)) > 65_536:
+        if len(json.dumps(self.message)) > 65_536 or len(json.dumps(self.messages)) > 65_536:
             raise ValueError("A gRPC message can be at most 64 KB.")
+        sends_many = self.streaming in ("client", "both")
+        if sends_many and not self.messages:
+            raise ValueError("A client or two-way stream needs at least one message to send.")
+        if sends_many and self.message:
+            raise ValueError("A client or two-way stream sends its list of messages; leave the single message empty.")
+        if not sends_many and self.messages:
+            raise ValueError("Only a client or two-way stream sends a list of messages; use the single message.")
+        if self.streaming in ("none", "client") and (self.listen_seconds or self.min_replies):
+            raise ValueError("Listening time and reply counts apply to streams with many replies.")
         for key in self.metadata:
             if not _GRPC_META_KEY.fullmatch(key) or key.startswith("grpc-"):
                 raise ValueError(f"gRPC metadata {key!r}: use lowercase names, not starting with grpc- or ':'.")
         if self.expect and self.expect.kind != "json_field":
             raise ValueError("A gRPC reply check compares a reply field with a value.")
         return self
+
+
+def _check_reply_captures(step, label: str) -> None:
+    """A WebSocket or gRPC step saves values from its reply: a JSON field or a text pattern."""
+    for capture in step.extract:
+        if capture.source not in {"json", "regex"}:
+            raise ValueError(
+                f"{label} step {step.name!r} saves {capture.var!r} from a {capture.source}: "
+                "a reply has no headers or cookies, so save a JSON field or a text pattern."
+            )
 
 
 class Step(BaseModel):
@@ -523,7 +579,6 @@ class Step(BaseModel):
             or self.files
             or self.graphql_query
             or self.assertions
-            or self.extract
             or self.wait_until
             or self.run_once
             or self.once_per_user
@@ -533,11 +588,14 @@ class Step(BaseModel):
             or self.body_format != "json"
         ):
             raise ValueError(
-                f"gRPC step {self.name!r} only has a method, a message, metadata and a reply check. "
-                "Remove its body, headers, checks, captures, repeats and run-once settings."
+                f"gRPC step {self.name!r} only has a method, a message, metadata, a reply check and saved values. "
+                "Remove its body, headers, checks, repeats and run-once settings."
             )
+        _check_reply_captures(self, "gRPC")
         if not _GRPC_METHOD.fullmatch(self.path):
             raise ValueError(f"gRPC step {self.name!r}: write the method as package.Service/Method.")
+        if self.grpc.proto:
+            check_proto(self.grpc.proto, self.path, self.name, self.grpc.streaming)
         if _TAG_UNSAFE.search(self.name) or self.name != self.name.strip():
             raise ValueError(
                 f"gRPC step {self.name!r}: the name cannot contain commas or curly braces, or start or end with a space."
@@ -557,7 +615,6 @@ class Step(BaseModel):
             or self.files
             or self.graphql_query
             or self.assertions
-            or self.extract
             or self.wait_until
             or self.run_once
             or self.once_per_user
@@ -566,9 +623,15 @@ class Step(BaseModel):
             or self.body_format != "json"
         ):
             raise ValueError(
-                f"WebSocket step {self.name!r} only has a path, headers, messages and a reply to wait for. "
-                "Remove its body, checks, captures, repeats and run-once settings."
+                f"WebSocket step {self.name!r} only has a path, headers, messages, a reply to wait for "
+                "and values saved from that reply. Remove its body, checks, repeats and run-once settings."
             )
+        if self.extract and not self.ws.expect:
+            raise ValueError(
+                f"WebSocket step {self.name!r} saves a value from its reply: set the reply to wait for, "
+                "so PerfAgent knows which message to read."
+            )
+        _check_reply_captures(self, "WebSocket")
         if self.path.startswith("//") or _PAGE_PATH_BAD.search(self.path):
             raise ValueError(f"WebSocket step {self.name!r} needs a path on the site, such as /ws/prices.")
         if _TAG_UNSAFE.search(self.name) or self.name != self.name.strip():
@@ -914,6 +977,7 @@ class Threshold(BaseModel):
 
 
 ROW_MODES = ("random", "sequential", "unique")
+DATA_FORMATS = ("csv", "tsv", "json", "jsonl", "txt")
 
 
 class DataFile(BaseModel):
@@ -928,6 +992,22 @@ class DataFile(BaseModel):
         "possible), 'sequential' (in file order, starting again at the "
         "top) or 'unique' (each row once; the test stops when rows run out).",
     )
+
+    @field_validator("filename")
+    @classmethod
+    def plain_filename(cls, v: str) -> str:
+        # The script opens this name next to itself, so a path such as
+        # "../../.aws/credentials" would read any file on the machine.
+        from perfagent.data.filenames import safe_runner_data_filename
+
+        return safe_runner_data_filename(v)
+
+    @field_validator("source_format")
+    @classmethod
+    def known_source_format(cls, v: str) -> str:
+        if v not in DATA_FORMATS:
+            raise ValueError(f"source_format must be one of {', '.join(DATA_FORMATS)}")
+        return v
 
     @field_validator("row_mode")
     @classmethod
@@ -1095,6 +1175,16 @@ class LoadModel(BaseModel):
 
     @model_validator(mode="after")
     def validate_grpc_steps(self):
+        protos = {step.grpc.proto for sc in self.scenarios for step in sc.steps if step.grpc and step.grpc.proto}
+        if len(protos) > MAX_PROTO_FILES:
+            raise ValueError(f"A test can use at most {MAX_PROTO_FILES} different .proto files.")
+        listening = {step.name for sc in self.scenarios for step in sc.steps if step.grpc and step.grpc.listen_seconds}
+        for rule in self.thresholds:
+            if rule.step in listening and rule.metric in ("grpc_p95_ms", "grpc_p99_ms"):
+                raise ValueError(
+                    f"{rule.step!r} listens to a stream for a set time, so it has no call time to limit. "
+                    "Limit its failed calls, or ask for a number of replies."
+                )
         return self._validate_protocol_steps("grpc", GRPC_METRICS, "gRPC", "call time or failed calls")
 
     def _validate_protocol_steps(self, kind: str, metrics: tuple[str, ...], label: str, use: str):

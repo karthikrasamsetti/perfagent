@@ -35,6 +35,7 @@ from perfagent.chat.draft import ChatTurn, assess, merge_intent
 from perfagent.chat.planning import build_plan_from_intent
 from perfagent.chat.prompts import CONVERSATION_SYSTEM_PROMPT, build_turn_prompt
 from perfagent.chat_intent import ChatIntent
+from perfagent.guardrails import safe_error
 from perfagent.logging_config import get_logger
 from perfagent.plan_summary import usage_summary
 from perfagent.providers.base import LLMProvider
@@ -118,7 +119,7 @@ def build_chat_graph(
                 )
             except Exception as e:  # noqa: BLE001 — any provider failure is retryable once
                 last = e
-                _log.warning("chat.llm_failed", attempt=attempt, error=f"{type(e).__name__}: {e}")
+                _log.warning("chat.llm_failed", attempt=attempt, error=safe_error(e))
                 if attempt < llm_attempts and retry_delay_seconds > 0:
                     time.sleep(retry_delay_seconds * attempt)
         assert last is not None
@@ -156,7 +157,7 @@ def build_chat_graph(
                         kind="error",
                     )
                 ],
-                "last_error": f"{type(e).__name__}: {e}"[:500],
+                "last_error": safe_error(e),
                 "wants_plan": False,
                 "pending_collection": "",
             }
@@ -251,7 +252,7 @@ def build_chat_graph(
                 test_intent=state.get("purpose"),
             )
         except Exception as e:  # noqa: BLE001
-            _log.warning("chat.build_failed", error=f"{type(e).__name__}: {e}")
+            _log.warning("chat.build_failed", error=safe_error(e))
             return {
                 "messages": [
                     message(
@@ -260,7 +261,7 @@ def build_chat_graph(
                         kind="error",
                     )
                 ],
-                "last_error": f"{type(e).__name__}: {e}"[:500],
+                "last_error": safe_error(e),
                 "wants_plan": False,
             }
 

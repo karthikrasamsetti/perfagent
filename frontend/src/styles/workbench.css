@@ -105,3 +105,18 @@ dialog.execution-dialog { padding: clamp(1rem,3vw,1.8rem); border-radius: 16px; 
 .rules-history li { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start;
   padding: 10px 12px; border: 1px solid var(--pa-rule); border-radius: 8px; background: var(--pa-surface); }
 .rules-history li .hint { margin: 2px 0 0; max-width: 70ch; }
+
+/* Improve this test (batch 7): fixed-rule and AI suggestions, each accepted or rejected. */
+.plan-improvements { display: grid; gap: 12px; margin-top: 16px; padding: 16px; border: 1px solid var(--pa-rule); border-radius: 12px; background: var(--pa-surface); box-shadow: var(--shadow-sm); }
+.plan-improvements-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.plan-improvements-head h3 { margin: 0; font-size: 15px; color: var(--pa-ink); }
+.plan-improvements-head .hint { margin: 4px 0 0; max-width: 72ch; }
+.plan-improvements-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.plan-improvement { display: grid; gap: 6px; padding: 12px 16px; border: 1px solid var(--pa-rule); border-left: 3px solid var(--pa-trace); border-radius: 8px; background: var(--pa-surface-2); }
+.plan-improvement.accepted { border-left-color: var(--pa-pass); }
+.plan-improvement.rejected { border-left-color: var(--pa-rule); }
+.plan-improvement p { margin: 0; }
+.plan-improvement-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--pa-ink); }
+.plan-improvement-why { color: var(--pa-muted); line-height: 1.5; max-width: 78ch; }
+.plan-improvement-changes { margin: 0; padding-left: 20px; font-size: 13px; color: var(--pa-ink); }
+.plan-improvement-done { font-size: 13px; color: var(--pa-muted); }

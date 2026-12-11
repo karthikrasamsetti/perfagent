@@ -381,6 +381,7 @@ flowchart TB
 - **Why we have it:** Live features (prices, chat, notifications) use WebSockets, and they break under load too.
 - **How to find it:** Review → a step → **Kind of step: WebSocket**. Practice with `/ws/prices` on the practice shop.
 - **Where it lives in the code:** `WebSocketStep` in `src/perfagent/contracts/load_model.py`; `websocket_step_js` in `src/perfagent/generator/k6_renderer.py`; `frontend/src/components/review/StepWebSocket.tsx`.
+- **Good to know:** It can **save a value** from the reply it waits for (a JSON field or a text pattern) and pass it to a later step as `${name}`, just like a web request.
 
 ```mermaid
 sequenceDiagram
@@ -398,7 +399,9 @@ sequenceDiagram
 - **Why we have it:** Many internal services and mobile back ends talk gRPC, not plain HTTP.
 - **How to find it:** Review → a step → **Kind of step: gRPC**. Practice service on port 8011 (`uv sync --group grpc`, then start the practice shop with `--grpc-port 8011`).
 - **Where it lives in the code:** `GrpcStep` in `src/perfagent/contracts/load_model.py`; `grpc_step_js` in `src/perfagent/generator/k6_renderer.py`; `src/perfagent/practice_api/grpc_prices.py`; `frontend/src/components/review/StepGrpc.tsx`.
-- **Good to know:** The service must have **server reflection** on; that is how k6 finds the method without a `.proto` file.
+- **Good to know:** k6 finds the method through **server reflection** (the service describes itself). If reflection is off, add the service's **`.proto` file** to the step (Review → the step → **Add .proto file**). One file, up to 256 KB; it may import Google's standard types. To practise, start the practice shop with `--grpc-port 8011 --grpc-no-reflection` and download `http://localhost:8010/practice/prices.proto`.
+- **Saving values:** It can **save a value** from its reply (for example `symbol`) and use it in a later step as `${symbol}`.
+- **Streams:** **Call type** can also be a **server stream** (many replies, like a live price feed), a **client stream** (send a list of messages, get one reply) or a **two-way stream**. For a feed that never ends, set **Stop listening after**; you can also ask for **at least N replies**. Practise with `StreamPrices`, `RecordPrices`, `WatchPrices` and `TickPrices` on the practice service.
 
 ---
 
@@ -682,7 +685,10 @@ p95 (ms)
 ### 59. Release comparison and budget · Works
 - **What it is:** Compares this run with an approved earlier run (the "baseline") and says **Ready**, **Blocked** or **Needs evidence** against the budget you set (for example "p95 may grow by at most 10%").
 - **Why we have it:** "Is this release slower than the last one?" is the question most teams really care about.
-- **How to find it:** Report → release decision block; budgets in project settings.
+- **How to find it:** Report → release decision block → **Set release budgets and approve this run as the baseline**.
+- **Good to know:**
+  - **One baseline per test and environment.** A project with ten tests has ten baselines in staging, and ten more in production. A run is compared only with a baseline that has the same target, tool, mode and script version; after you edit the test, approve a new baseline.
+  - **Budgets per request.** Besides limits for the whole test, you can say "each request's p95 may grow at most 15%", and give named requests their own limit (for example Checkout 5%, Search 20%).
 - **Where it lives in the code:** `src/perfagent/analyzer/release.py`, `src/perfagent/analyzer/baseline.py`, `src/perfagent/api/release_policies.py`; `frontend/src/components/ReleaseContext.tsx`.
 
 ### 60. Downloads (HTML, JSON) · Works
@@ -701,9 +707,9 @@ p95 (ms)
 ### 62. CI release gate · Works (tested by computer)
 - **What it is:** A small command that reads a saved report and ends with "OK" or "fail", so a build pipeline can stop a bad release.
 - **Why we have it:** So a slow release is stopped automatically and doesn't depend on someone remembering to check.
-- **How to find it:** No screen. Command: `python -m perfagent.ci.release_gate report.json`.
-- **Where it lives in the code:** `src/perfagent/ci/release_gate.py`.
-- **What's missing:** None of our own GitHub workflows calls it yet.
+- **How to find it:** In the GitHub workflow PerfAgent saves to Git: the last step, **PerfAgent release gate**, turned on with the variable `PERFAGENT_RESULTS_URL` and the secret `PERFAGENT_RESULTS_TOKEN` (see the Integrations guide). From any other pipeline: send results to a result publisher and read `release.exit_code` from the answer, or run `python -m perfagent.ci.release_gate report.json`.
+- **Where it lives in the code:** `RELEASE_GATE_SCRIPT` in `src/perfagent/gitexport/templates.py`; `_release_gate` in `src/perfagent/api/projects.py`; `src/perfagent/ci/release_gate.py`.
+- **Good to know:** Built into the GitHub, Azure, Jenkins and GitLab files PerfAgent saves to Git. Jenkins runs it on Linux and macOS agents only (Windows agents skip it with a note). Any other CI can run `scripts/release_gate.py` from the saved folder.
 
 ```mermaid
 flowchart LR
@@ -953,7 +959,7 @@ flowchart LR
 - **Where it lives in the code:** See features 117 and 118.
 - **What's missing:**
   - **Kafka** isn't built.
-  - WebSocket and gRPC are version 1: k6 only, and gRPC needs server reflection.
+  - WebSocket and gRPC are version 1: k6 only, gRPC needs server reflection or a `.proto` file, and handles single calls and all three kinds of stream. Both can save values from their replies.
 
 ### 88. Distributed runs · Not built
 - **What it is:** One test spread over several machines or regions.
@@ -1074,7 +1080,7 @@ flowchart LR
 - **Where it lives in the code:** `src/perfagent/analyzer/rule_library.py`; `frontend/src/components/ruleLibraryModel.ts`.
 
 ### 107. Release timeline · Works (tested by computer)
-- **What it is:** Every release's decision (Ready, Blocked or Needs evidence) and its trend, in one view.
+- **What it is:** Every release's decision (Ready, Blocked or Needs evidence) and its trend, in one view. The decision covers the whole project: the worst result of its tests wins, and a test with a baseline that was not run for the release holds it at Needs evidence (shown as *Not run for this release*).
 - **Why we have it:** It shows whether you are getting faster or slower over time.
 - **How to find it:** Dashboard → **Release timeline**.
 - **Where it lives in the code:** `src/perfagent/analyzer/release_timeline.py`; `frontend/src/components/ReleaseTimeline.tsx`.
@@ -1167,7 +1173,7 @@ While checking each feature against the code, these tracker rows turned out to b
 | 102 | PDF executive summary | Not built | One-page summary exists (save as PDF) → **Partly** |
 | 77 | First-visit tour | "text updated 9 Dec 2026" | Describe stop still had the old text; fixed on 10 Dec 2026 |
 | 68 | Integrations | Partly | Correct; note that the "Azure Boards and Jira" card is only a placeholder |
-| 62 | CI release gate | Works (automated) | Correct; no workflow in `.github/` calls it yet |
+| 62 | CI release gate | Works (automated) | Now a step in the generated GitHub workflow (10 Dec 2026) |
 
 ---
 

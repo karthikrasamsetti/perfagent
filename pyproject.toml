@@ -1,6 +1,6 @@
 [project]
 name = "perfagent"
-version = "0.5.0"
+version = "0.5.1"
 description = "AI Performance Testing Agent — k6-first, with web UI (plan -> approve -> generate)"
 readme = "README.md"
 license = { text = "Proprietary" }
@@ -26,6 +26,7 @@ dependencies = [
     "prometheus-client>=0.26.0",
     "cryptography>=44",
     "pyyaml>=6",
+    "defusedxml>=0.7,<1",
 ]
 
 [dependency-groups]

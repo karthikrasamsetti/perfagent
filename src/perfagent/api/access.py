@@ -43,6 +43,9 @@ def require_local_execution() -> None:
 @dataclass(frozen=True)
 class Principal:
     subject: str
+    # Verified email, when the gateway sends X-PerfAgent-Email; used to tie invitations
+    # to the address they were sent to.
+    email: str | None = None
 
 
 def _single_header(headers: Headers, name: str) -> str | None:
@@ -84,6 +87,9 @@ class WorkspaceAccess:
 
         if len(expected) < 32:
             status, detail = 503, "Managed access is not configured."
+        elif len(headers.getlist("x-perfagent-email")) > 1:
+            # Two emails mean a client-supplied one got past the gateway: trust neither.
+            status, detail = 401, "Sign in through the PerfAgent gateway."
         elif not secrets.compare_digest(supplied.encode(), expected.encode()) or not subject:
             status, detail = 401, "Sign in through the PerfAgent gateway."
         elif assurance != "mfa":
@@ -92,11 +98,17 @@ class WorkspaceAccess:
             status, detail, found = await self._membership(scope, headers, subject, allowed)
         if status is None:
             state = scope.setdefault("state", {})
-            state["principal"] = Principal(subject)
+            email = (_single_header(headers, "x-perfagent-email") or "").strip() or None
+            state["principal"] = Principal(subject, email)
             if found.get("org_id"):
                 state["organization"] = found
             # Gateway credentials terminate here and never reach API handlers.
-            gateway_headers = {b"x-perfagent-gateway-secret", b"x-perfagent-subject", b"x-perfagent-assurance"}
+            gateway_headers = {
+                b"x-perfagent-gateway-secret",
+                b"x-perfagent-subject",
+                b"x-perfagent-assurance",
+                b"x-perfagent-email",
+            }
             scope = {
                 **scope,
                 "headers": [(key, value) for key, value in scope["headers"] if key.lower() not in gateway_headers],

@@ -16,8 +16,7 @@ load model changed unit keeps only the comparable runs.
 
 from __future__ import annotations
 
-import json
-
+from perfagent import fastjson
 from perfagent.analyzer.capacity import stage_findings
 
 MAX_RUNS = 40
@@ -75,7 +74,7 @@ def test_capacity(session, plan_id: str) -> dict:
     runs = 0
     for row in rows:
         try:
-            report = json.loads(row.report_json or "{}")
+            report = fastjson.loads(row.report_json or "{}")
         except ValueError:
             continue
         execution = report.get("execution") or {}

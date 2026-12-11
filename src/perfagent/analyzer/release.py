@@ -13,12 +13,25 @@ class ReleaseBudgets(BaseModel):
     max_error_percent: float | None = Field(default=None, ge=0, le=100)
     min_rps: float | None = Field(default=None, gt=0, le=1_000_000)
     max_p95_regression_percent: float | None = Field(default=None, ge=0, le=1000)
+    # Each request's own p95 against the same request in the baseline. The first applies to every
+    # request without its own limit; the second names requests (by step name) with their own limit.
+    max_request_p95_regression_percent: float | None = Field(default=None, ge=0, le=1000)
+    request_p95_regression_percent: dict[str, float] = Field(default_factory=dict, max_length=100)
 
     @model_validator(mode="after")
     def require_budget(self):
-        if all(value is None for value in self.model_dump().values()):
+        for name, limit in self.request_p95_regression_percent.items():
+            if not name.strip() or len(name) > 300:
+                raise ValueError("Name each request budget by its request name (300 characters at most).")
+            if not (isfinite(limit) and 0 <= limit <= 1000):
+                raise ValueError(f"The p95 increase for {name!r} must be between 0 and 1000%.")
+        if all(value is None or value == {} for value in self.model_dump().values()):
             raise ValueError("Add at least one release budget.")
         return self
+
+    @property
+    def compares_requests(self) -> bool:
+        return self.max_request_p95_regression_percent is not None or bool(self.request_p95_regression_percent)
 
 
 def environment(report: dict) -> str:
@@ -40,6 +53,23 @@ def measurements(report: dict) -> dict:
         "error_percent": float(Decimal(str(error)) * 100) if error is not None else None,
         "rps": _measurement(snapshot.get("rps")),
     }
+
+
+def request_p95(report: dict) -> dict[str, float]:
+    """Measured p95 per request name, for requests that ran."""
+    result = {}
+    for item in (report.get("snapshot") or {}).get("per_endpoint") or []:
+        value = _measurement(item.get("p95_ms"))
+        if item.get("name") and item.get("requests") and value is not None:
+            result[item["name"]] = value
+    return result
+
+
+def _change_percent(before, after):
+    if not before or after is None:
+        return None
+    reference = Decimal(str(before))
+    return float((Decimal(str(after)) - reference) / reference * 100)
 
 
 def full_measurement(report: dict) -> bool:
@@ -96,12 +126,29 @@ def evaluate_release(candidate: dict, baseline: dict, budgets: ReleaseBudgets, *
         check("p95 latency", observed.get("p95_ms"), budgets.max_p95_ms, "≤", "ms")
         check("Request error rate", observed.get("error_percent"), budgets.max_error_percent, "≤", "%")
         check("Request throughput", observed.get("rps"), budgets.min_rps, "≥", "req/s")
-        before, after = reference.get("p95_ms"), observed.get("p95_ms")
-        delta = None
-        if before and after is not None:
-            reference_p95 = Decimal(str(before))
-            delta = float((Decimal(str(after)) - reference_p95) / reference_p95 * 100)
+        delta = _change_percent(reference.get("p95_ms"), observed.get("p95_ms"))
         check("p95 change from baseline", delta, budgets.max_p95_regression_percent, "≤", "%")
+        if budgets.compares_requests:
+            after_by_name = request_p95(candidate)
+            before_by_name = request_p95(baseline) if comparable else {}
+            named = budgets.request_p95_regression_percent
+            for name in sorted(named, key=str.casefold):
+                change = _change_percent(before_by_name.get(name), after_by_name.get(name))
+                check("p95 change · " + name, change, named[name], "≤", "%")
+            if budgets.max_request_p95_regression_percent is not None:
+                changes = [
+                    (name, _change_percent(before_by_name.get(name), after))
+                    for name, after in after_by_name.items()
+                    if name not in named
+                ]
+                worst = max((item for item in changes if item[1] is not None), key=lambda item: item[1], default=None)
+                check(
+                    "Largest request p95 change" + (" · " + worst[0] if worst else ""),
+                    worst[1] if worst else None,
+                    budgets.max_request_p95_regression_percent,
+                    "≤",
+                    "%",
+                )
 
     threshold = candidate.get("verdict", {}).get("overall_passed")
     failed = next((rule for rule in rules if rule["passed"] is False), None)

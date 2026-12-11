@@ -71,3 +71,45 @@ def test_browser_security_headers_are_present_on_reads_and_rejected_writes(clien
         assert response.headers["X-Frame-Options"] == "DENY"
         assert response.headers["Referrer-Policy"] == "same-origin"
         assert response.headers["Cache-Control"] == "no-store"
+
+
+@pytest.fixture
+def local_app(monkeypatch):
+    settings = Settings(perfagent_allowed_hosts=["perf.lan"])
+    monkeypatch.setattr(browser_security, "get_settings", lambda: settings)
+    app = FastAPI()
+    app.add_middleware(browser_security.BrowserWriteProtection)
+
+    @app.get("/api/action")
+    def read():
+        return {"accepted": True}
+
+    return app
+
+
+@pytest.mark.parametrize("host", ["localhost:8080", "127.0.0.1:5173", "[::1]:8080", "LOCALHOST", "perf.lan:8080"])
+def test_local_mode_answers_loopback_and_configured_hosts(local_app, host):
+    with TestClient(local_app) as client:
+        assert client.get("/api/action", headers={"Host": host}).status_code == 200
+
+
+@pytest.mark.parametrize("host", ["evil.example:8080", "testserver", "localhost.evil.example", "", "127.0.0.2"])
+def test_local_mode_refuses_other_hosts_against_dns_rebinding(local_app, host):
+    with TestClient(local_app) as client:
+        response = client.get("/api/action", headers={"Host": host})
+    assert response.status_code == 400
+    assert "PERFAGENT_ALLOWED_HOSTS" in response.json()["detail"]
+
+
+def test_managed_mode_leaves_host_checks_to_the_gateway(monkeypatch):
+    settings = Settings(perfagent_access_mode="managed", perfagent_allowed_hosts=[])
+    monkeypatch.setattr(browser_security, "get_settings", lambda: settings)
+    app = FastAPI()
+    app.add_middleware(browser_security.BrowserWriteProtection)
+
+    @app.get("/api/action")
+    def read():
+        return {"accepted": True}
+
+    with TestClient(app) as client:
+        assert client.get("/api/action", headers={"Host": "perfagent.example.com"}).status_code == 200

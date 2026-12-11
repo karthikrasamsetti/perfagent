@@ -21,6 +21,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from perfagent.contracts.script_files import write_side_files
 from perfagent.data.filenames import safe_runner_data_filename
 from perfagent.runner.k6_binary import K6Unavailable, ensure_k6, k6_ready_or_provisionable
 from perfagent.runner.process_environment import k6_process_environment
@@ -63,6 +64,7 @@ def validate_script(content: str, data_filename: str = "", data_content: str = "
     try:
         script_path = Path(tmpdir) / "loadtest.js"
         script_path.write_text(content, encoding="utf-8")
+        write_side_files(tmpdir, content)
         if data_filename and data_content:
             (Path(tmpdir) / safe_runner_data_filename(data_filename)).write_text(data_content, encoding="utf-8")
 
@@ -132,6 +134,7 @@ def _tail(text: str, max_chars: int = 600) -> str:
 
 _VERIFICATION_WRAPPER = """
 import { check, group } from 'k6';
+import exec from 'k6/execution';
 import * as source from './loadtest.js';
 
 const { scenarios, stages, duration, iterations, vus, thresholds, ...settings } = source.options || {};
@@ -150,8 +153,23 @@ export const options = {
 };
 export function setup() { return source.setup?.(); }
 export function teardown(data) { source.teardown?.(data); }
-export default function (data) {
+export default async function (data) {
   for (const [name, scenario] of journeys) {
+    const journey = source[scenario.exec || 'default'];
+    if (journey && journey.constructor && journey.constructor.name === 'AsyncFunction') {
+      // A journey with gRPC streams awaits them; group() cannot, so its samples carry a tag instead.
+      exec.vu.metrics.tags.pa_verify = name;
+      let completed = false;
+      try {
+        await journey(data);
+        completed = true;
+      } catch (_) {
+        // Report this journey as incomplete and continue with the remaining ones.
+      }
+      check(completed, { 'Journey completed': result => result });
+      delete exec.vu.metrics.tags.pa_verify;
+      continue;
+    }
     group('verify__' + name, () => {
       let completed = false;
       try {
@@ -177,6 +195,19 @@ def _shown_name(name: str) -> str:
     return name[:200]
 
 
+def _journey_of(tags: dict) -> tuple[str | None, bool]:
+    """The Verify journey a sample belongs to, and whether it was taken at the journey's top level.
+
+    Journeys run in a `verify__<name>` group, or (with gRPC streams, which group() cannot await)
+    with a `pa_verify` tag and no group."""
+    if tags.get("pa_verify"):
+        return str(tags["pa_verify"]), not tags.get("group")
+    parts = tags.get("group", "").split("::")
+    if len(parts) < 2 or not parts[1].startswith("verify__"):
+        return None, False
+    return parts[1].removeprefix("verify__"), tags["group"] == "::" + parts[1]
+
+
 def _verification_results(metrics_path: Path) -> list[dict]:
     """Read each request's step name, status, time and connection error, and each check result,
     without retaining response bodies or request URLs."""
@@ -197,17 +228,16 @@ def _verification_results(metrics_path: Path) -> list[dict]:
             durations.setdefault(key, []).append(data.get("value"))
         elif sample.get("metric") in ("ws_connecting", "grpc_req_duration"):
             tags = data.get("tags", {})
-            session_times.setdefault((tags.get("group"), tags.get("name")), []).append(data.get("value"))
+            session_times.setdefault((_journey_of(tags)[0], tags.get("name")), []).append(data.get("value"))
     for sample in lines:
         metric = sample.get("metric")
         if sample.get("type") != "Point" or metric not in {"http_reqs", "checks", "ws_session_failed", "grpc_failed"}:
             continue
         data = sample["data"]
         tags = data.get("tags", {})
-        group_name = tags.get("group", "").split("::")[1:2]
-        if not group_name or not group_name[0].startswith("verify__"):
+        name, top_level = _journey_of(tags)
+        if name is None:
             continue
-        name = group_name[0].removeprefix("verify__")
         journey = journeys.setdefault(
             name,
             {
@@ -219,7 +249,7 @@ def _verification_results(metrics_path: Path) -> list[dict]:
         )
         if metric in ("ws_session_failed", "grpc_failed"):
             # One WebSocket session or gRPC call: a numbered row like a request, without a body.
-            times = session_times.get((tags.get("group"), tags.get("name"))) or []
+            times = session_times.get((name, tags.get("name"))) or []
             took = times.pop(0) if times else None
             journey["requests"].append(
                 {
@@ -248,7 +278,7 @@ def _verification_results(metrics_path: Path) -> list[dict]:
             journey["requests"].append(request)
         else:
             check = tags.get("check", "Response check")
-            if check == "Journey completed" and tags["group"] == "::" + group_name[0]:
+            if check == "Journey completed" and top_level:
                 journey["completed"] = bool(data["value"])
             else:
                 journey["checks"].append({"name": check, "ok": bool(data["value"])})
@@ -273,6 +303,8 @@ def _attach_session_errors(journeys: list[dict], stderr: str) -> None:
         match = _SESSION_FAIL.search(line)
         if match:
             detail = match.group(4).replace('\\"', '"').strip()
+            if not detail and match.group(3) != "none":
+                detail = f"status {match.group(3)}"  # gRPC ended with a status and no message
             errors.setdefault(match.group(2), detail[:300])
     for journey in journeys:
         for row in journey.get("requests", []):
@@ -295,6 +327,7 @@ def preflight_script(
         with tempfile.TemporaryDirectory(prefix="perfagent_preflight_") as tmpdir:
             directory = Path(tmpdir)
             (directory / "loadtest.js").write_text(content, encoding="utf-8")
+            write_side_files(directory, content)
             if data_filename and data_content:
                 (directory / safe_runner_data_filename(data_filename)).write_text(data_content, encoding="utf-8")
             entry = directory / "perfagent-preflight.js"

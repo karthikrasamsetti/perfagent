@@ -120,6 +120,52 @@ def _e(tag, summary, description, access="read", uses_ai=False, returns="Success
 
 
 ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
+    ("GET", "/api/timings"): _e(
+        "Organizations",
+        "Request times per route",
+        "For each API route since this server started: requests, average and slowest time, and "
+        "average and most database queries per request. Paths are route templates; no IDs are "
+        "kept. Every API response also carries a `Server-Timing` header. Admins only.",
+        "read",
+        returns="`slow_request_ms`, `routes` (method, route, count, avg_ms, max_ms, avg_queries, max_queries, errors).",
+    ),
+    ("DELETE", "/api/ai-cache"): _e(
+        "Organizations",
+        "Clear the AI reply cache",
+        "Forget this organization's stored AI replies, so the next explanation, report narrative or suggestion asks the model again. Admins only.",
+        "write",
+    ),
+    ("GET", "/api/ai-settings"): _e(
+        "Organizations",
+        "AI settings",
+        "The model and fallback for each AI job (planning, describe, reports, review), and every supported provider: whether it is used, whether what it needs is set, and the address it calls. Keys are never returned. Admins only.",
+        "read",
+    ),
+    ("POST", "/api/ai-settings/test"): _e(
+        "Organizations",
+        "Test an AI model",
+        "Send one short request to a model set for a job or as a fallback (`model`, as `provider:model`), through the same guardrails and AI budget as other calls. Answers whether it connected, how long it took, and on failure a plain reason without the provider's error text. Admins only.",
+        "write",
+        uses_ai=True,
+    ),
+    ("GET", "/api/ai-costs"): _e(
+        "Reports & history",
+        "AI spend",
+        "What AI calls cost this organization in one month (`month=YYYY-MM`, default this month): the total, calls, tokens and calls whose model has no known price, the monthly AI budget if one is set, the five months before, and the spend per job, model, project and the ten most expensive runs. Costs come from the AI price table.",
+        "read",
+    ),
+    ("GET", "/api/ai-prices"): _e(
+        "Reports & history",
+        "AI prices",
+        "The price table used for AI costs, in US dollars per million input and output tokens: PerfAgent's list prices and this workspace's saved changes. A model with no entry has no price; its cost is shown as unknown.",
+        "read",
+    ),
+    ("PUT", "/api/ai-prices"): _e(
+        "Reports & history",
+        "Save AI prices",
+        "Replace this workspace's saved price entries (`prices`: model name or `provider:model` to `[input, output]` dollars per million tokens). List prices stay underneath. Local workspaces only; in hosted workspaces the operator edits `ai-prices.json`.",
+        "write",
+    ),
     ("GET", "/api/ai-quality"): _e(
         "Reports & history",
         "AI quality",
@@ -157,6 +203,27 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Capacity from past runs",
         "Every load stage of this test's finished full runs (last 40) that was measured and judged against its whole-test p95 and error-rate rules: load, throughput, p95, error rate and whether it stayed within the rules. Also the highest load proven within the rules, the lowest load that broke them, and whether a lower load failed in another run. Nothing is extrapolated; no AI.",
         "read",
+    ),
+    ("POST", "/api/plans/{plan_id}/improvements"): _e(
+        "Planning",
+        "Suggest improvements to a plan",
+        "Fixed rules, no AI: sign in once per user instead of every iteration, check the fields a "
+        "step saves, send fresh values in create requests, save an id a journey creates instead of "
+        "using a fixed one, and realistic pauses. Each suggestion has its `changes` and the "
+        "`proposed` plan with only that change; one that would block approval is not offered. "
+        "Send `load_model` to review unsaved edits. Nothing is saved.",
+        "read",
+        returns="`suggestions` (each `id`, `kind`, `title`, `why`, `changes`, `proposed`).",
+    ),
+    ("POST", "/api/plans/{plan_id}/improvements/ai"): _e(
+        "Planning",
+        "Ask AI for improvements to a plan",
+        "Up to five further improvements to how the test is built, each with a title, a reason and "
+        "an `instruction`. Preview an instruction with the refine endpoint before anything changes. "
+        "Nothing is saved.",
+        "read",
+        True,
+        "`suggestions` (each `id`, `title`, `why`, `instruction`), `guardrail`, `usage`.",
     ),
     ("GET", "/api/plans/{plan_id}/rule-suggestions"): _e(
         "Planning",
@@ -249,7 +316,7 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
     ("PUT", "/api/organization/limits"): _e(
         "Organizations",
         "Set organization limits",
-        "Set or clear caps on runs per month, virtual users, requests per second and run length. Runs that would exceed a limit are refused before they start. Owners only.",
+        "Set or clear caps on runs per month, virtual users, requests per second, run length and AI spend per month (whole US dollars). Runs that would exceed a limit are refused before they start, and AI requests are refused once the month's AI spend reaches its cap. Owners only.",
         "write",
     ),
     ("POST", "/api/invitations/accept"): _e(
@@ -987,6 +1054,17 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "it is prepared for; the project name is used otherwise.",
         "read",
         returns="An HTML page.",
+    ),
+    ("GET", "/api/runs/{run_id}/guardrails"): _e(
+        "Runs",
+        "Guardrail report",
+        "What the guardrails did on the AI calls for this run and the test it ran: how many "
+        "values of each kind were hidden before the AI saw them, text in imported files or "
+        "pages that tried to give the AI instructions (quoted as data and flagged), hosts "
+        "removed from replies because you had not given them, and calls refused for size. "
+        "Hidden values are never returned, only their counts.",
+        "read",
+        returns="`calls`, `hidden_total`, `hidden`, `flagged`, `blocked_hosts`, `refused`.",
     ),
     ("GET", "/api/runs/{run_id}/report/download"): _e(
         "Reports & history",

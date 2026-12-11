@@ -71,7 +71,7 @@ def test_ws_step_roundtrip_omits_defaults():
     "extra",
     [
         {"body": {"a": 1}},
-        {"extract": [{"var": "x", "path": "id"}]},
+        {"assertions": [{"kind": "status", "value": "200"}]},
         {"repeat": 2},
         {"run_once": True},
         {"method": "POST"},

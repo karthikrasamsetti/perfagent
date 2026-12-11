@@ -59,7 +59,11 @@ function BrowserShell() {
 
 async function mount() {
   const root = createRoot(document.getElementById('root')!)
-  rememberInvitation(window.location.search)
+  rememberInvitation(window.location.search, window.location.hash)
+  if (/(^#|&)invitation=/.test(window.location.hash)) {
+    // Keep the one-time token out of the address bar and browser history.
+    history.replaceState(null, '', window.location.pathname + window.location.search)
+  }
   const pathname = window.location.pathname.replace(/\/$/, '')
   const sample = pathname === '/demo'
   const tour = sample && tourStep(window.location.search) >= 0

@@ -37,8 +37,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
-from fastapi import Depends, FastAPI, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi import Depends, FastAPI, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from instructor.core.exceptions import InstructorRetryException
 from pydantic import BaseModel, Field, ValidationError
@@ -46,7 +46,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from starlette.convertors import Convertor, register_url_convertor
 
-from perfagent import __version__, audit, tracing
+from perfagent import __version__, audit, fastjson, tracing
 from perfagent.analyzer.baseline import compare, metrics_from_snapshot, no_baseline, refresh_baseline_display
 from perfagent.analyzer.capacity import stage_findings
 from perfagent.analyzer.diagnostics import Finding, diagnose
@@ -60,7 +60,9 @@ from perfagent.api.access import (
     managed_execution_blocked,
     require_local_execution,
 )
+from perfagent.api.ai_costs import router as ai_costs_router
 from perfagent.api.ai_quality import router as ai_quality_router
+from perfagent.api.ai_settings import router as ai_settings_router
 from perfagent.api.assist_routes import router as assist_router
 from perfagent.api.azure_pipelines import router as azure_router
 from perfagent.api.browser_security import BrowserWriteProtection
@@ -81,6 +83,7 @@ from perfagent.api.organizations import router as organizations_router
 from perfagent.api.project_access import enforce_project_access
 from perfagent.api.projects import begin_name_write, check_test_name, is_imported_result_plan, require_project
 from perfagent.api.projects import router as projects_router
+from perfagent.api.rate_limits import RateLimit
 from perfagent.api.release_policies import release_readiness
 from perfagent.api.release_policies import router as release_policy_router
 from perfagent.api.reporting_routes import router as reporting_router
@@ -99,6 +102,8 @@ from perfagent.api.targets import router as targets_router
 from perfagent.api.targets import verified_origins
 from perfagent.api.test_data import router as test_data_router
 from perfagent.api.test_identity import saved_identity
+from perfagent.api.timing import RequestTiming
+from perfagent.api.timing import router as timing_router
 from perfagent.check_suggest import (
     CHECK_SUGGEST_SYSTEM_PROMPT,
     SuggestedChecks,
@@ -139,6 +144,9 @@ from perfagent.logging_config import configure as _configure_logging
 from perfagent.logging_config import get_logger
 from perfagent.observability.correlation import correlate
 from perfagent.plan_summary import (
+    guardrail_summary as _guardrail_summary,
+)
+from perfagent.plan_summary import (
     plan_rationale as _plan_rationale,
 )
 from perfagent.plan_summary import (
@@ -172,6 +180,7 @@ from perfagent.runner.isolated_validation import validate_isolated
 from perfagent.runner.k6_runner import RunCapacityExceeded
 from perfagent.runner.validator import preflight_script, validate_script
 from perfagent.tenancy import OrganizationContext, current_org_id
+from perfagent.tracing import AISubject
 from perfagent.transactions import TransactionsRequest, analyse
 
 app = FastAPI(
@@ -182,9 +191,33 @@ app = FastAPI(
     openapi_tags=TAGS,
     dependencies=[Depends(enforce_project_access)],
 )
+
+
+@app.exception_handler(ValidationError)
+async def _saved_data_invalid(request: Request, exc: ValidationError):
+    """A saved item that no longer passes the current checks: say why, not a 500."""
+    first = exc.errors()[0] if exc.errors() else {}
+    reason = str(first.get("msg", "")).removeprefix("Value error, ") or "it does not pass the current checks"
+    _log.warning("saved_data.invalid", path=request.url.path, model=exc.title, reason=reason)
+    return JSONResponse(
+        status_code=422,
+        content={"detail": f"This saved {_saved_kind(exc.title)} no longer passes PerfAgent's checks: {reason}"},
+    )
+
+
+def _saved_kind(model_name: str) -> str:
+    return "test" if model_name in ("LoadModel", "LoadProfile") else "item"
+
+
 app.add_middleware(OrganizationContext)
+app.add_middleware(AISubject)
+# Inside WorkspaceAccess, so limits apply per signed-in person and organization.
+app.add_middleware(RateLimit)
 app.add_middleware(WorkspaceAccess)
 app.add_middleware(BrowserWriteProtection)
+# Outermost: times the whole request, including the middleware above.
+app.add_middleware(RequestTiming)
+app.include_router(timing_router)
 app.include_router(export_router)
 app.include_router(git_import_router)
 app.include_router(jenkins_router)
@@ -206,6 +239,8 @@ app.include_router(git_push_router)
 app.include_router(sample_router)
 app.include_router(ai_quality_router)
 app.include_router(test_data_router)
+app.include_router(ai_costs_router)
+app.include_router(ai_settings_router)
 _configure_logging()
 _log = get_logger("perfagent.api")
 
@@ -213,7 +248,20 @@ _WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 _SPA_DIR = _WEB_DIR / "spa"
 
 
+# Vite names built files after their content (index-mGVFglg7.js), so a name never changes
+# meaning: browsers may keep them for a year without asking again.
+_HASHED_ASSET = re.compile(r".+-[A-Za-z0-9_-]{8}\.(?:js|css|woff2?|png|jpg|svg)")
+
+
 class _FrontendAssets(StaticFiles):
+    def file_response(self, full_path, stat_result, scope, status_code: int = 200):
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        if _HASHED_ASSET.fullmatch(Path(full_path).name):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     async def check_config(self) -> None:
         if self.directory and not Path(self.directory).is_dir():
             return  # A source checkout without a frontend build still uses /legacy.
@@ -263,27 +311,27 @@ def health() -> dict:
         _log.error("health.database_unavailable", error=f"{type(e).__name__}: {e}"[:300])
         raise HTTPException(status_code=503, detail="database unavailable") from e
     url = engine.url
-    return {
-        "status": "ok",
-        "database": {
-            "backend": engine.dialect.name,  # 'sqlite' | 'postgresql'
-            "host": url.host or "",
-            "name": url.database or "",
-            "schema_revision": revision,
-            "schema_up_to_date": revision == head_revision(),
-        },
+    database = {
+        "backend": engine.dialect.name,  # 'sqlite' | 'postgresql'
+        "schema_up_to_date": revision == head_revision(),
     }
+    if access.get_settings().perfagent_access_mode == "local":
+        # Where the data lives is for the person running PerfAgent, not hosted members.
+        database.update({"host": url.host or "", "name": url.database or "", "schema_revision": revision})
+    return {"status": "ok", "database": database}
 
 
 # ---------- UI ----------
 
 
-def _spa_html() -> str:
+def _spa_html() -> HTMLResponse:
     html = (_SPA_DIR / "index.html").read_text(encoding="utf-8")
     mode = access.get_settings().perfagent_access_mode
-    return html.replace(
+    html = html.replace(
         'name="perfagent-access-mode" content="local"', f'name="perfagent-access-mode" content="{mode}"', 1
     )
+    # The page names this build's hashed files, so browsers must check it on every visit.
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
@@ -322,7 +370,7 @@ def tools() -> dict:
 
 
 @app.get("/api/audit", **doc("GET", "/api/audit"))
-def get_audit(limit: int = 100) -> dict:
+def get_audit(limit: int = Query(100, ge=1, le=500)) -> dict:
     """Return recent audit events for the activity log."""
     return {"events": audit.recent(limit=limit)}
 
@@ -334,13 +382,15 @@ def usage_total() -> dict:
 
 
 @app.get("/api/traces", **doc("GET", "/api/traces"))
-def get_traces(limit: int = 100) -> dict:
+def get_traces(limit: int = Query(100, ge=1, le=500)) -> dict:
     """Recent AI-call traces (step, model, tokens, latency, status) for debugging."""
     return {"traces": tracing.recent(limit=limit)}
 
 
 @app.get("/api/runs", **doc("GET", "/api/runs"))
-def list_runs(limit: int = 50, project_id: str | None = None, include_active: bool = False) -> dict:
+def list_runs(
+    limit: int = Query(50, ge=1, le=500), project_id: str | None = None, include_active: bool = False
+) -> dict:
     """List past runs (with their saved report) — newest first, for the Runs history."""
     with get_session() as s:
         # Read checkpoints first so finalizing a report between queries cannot hide the run.
@@ -356,14 +406,12 @@ def list_runs(limit: int = 50, project_id: str | None = None, include_active: bo
         )
         runs = []
         for r in rows:
-            report = json.loads(r.report_json or "{}")
-            execution = report.get("execution", {})
             runs.append(
                 {
                     **saved_identity(r, s),
                     "project_id": owners.get(r.plan_id),
-                    "environment": execution.get("environment"),
-                    "release_label": execution.get("release_label"),
+                    "environment": r.environment,
+                    "release_label": r.release_label,
                     "run_id": r.id,
                     "created_at": r.created_at.isoformat(),
                     "target": r.target_base_url,
@@ -374,8 +422,8 @@ def list_runs(limit: int = 50, project_id: str | None = None, include_active: bo
                     "p95_ms": r.p95_ms,
                     "rps": r.rps,
                     "has_report": bool(r.report_json),
-                    "status": report.get("status", "finished"),
-                    "mode": execution.get("mode", "full"),
+                    "status": r.run_status,
+                    "mode": r.run_mode,
                 }
             )
         if include_active:
@@ -484,7 +532,9 @@ def delete_sla(sla_id: str) -> dict:
 
 
 @app.get("/api/runs/trend", **doc("GET", "/api/runs/trend"))
-def runs_trend(plan_id: str = "", limit: int = 10, workload_version: str = "", mode: str = "full") -> dict:
+def runs_trend(
+    plan_id: str = "", limit: int = Query(10, ge=1, le=100), workload_version: str = "", mode: str = "full"
+) -> dict:
     """Return recent runs' key metrics for a plan (oldest->newest) for the trend chart."""
     with get_session() as s:
         q = s.query(RunResultRow)
@@ -494,7 +544,7 @@ def runs_trend(plan_id: str = "", limit: int = 10, workload_version: str = "", m
         if workload_version:
             rows = []
             for row in q.yield_per(100):
-                execution = json.loads(row.report_json or "{}").get("execution", {})
+                execution = fastjson.loads(row.report_json or "{}").get("execution", {})
                 if execution.get("workload_version") == workload_version and execution.get("mode", "full") == mode:
                     rows.append(row)
                     if len(rows) >= max(1, min(limit, 500)):
@@ -527,7 +577,7 @@ def get_saved_report(result_id: str) -> dict:
                 detail="This saved report was not found. It may have been deleted, or the link is incomplete.",
             )
         try:
-            report = json.loads(r.report_json)
+            report = fastjson.loads(r.report_json)
             report.setdefault("plan_id", r.plan_id)
             plan = s.get(PlanRow, r.plan_id)
             report["project_id"] = plan.project_id if plan else None
@@ -1238,6 +1288,7 @@ def create_plan(request: PlanRequest) -> dict:
                 s.delete(review_draft)
         s.commit()
 
+    tracing.attribute(plan_id=plan.id)
     _u = _usage_summary(provider) if provider else {}
     audit.record(
         "plan.updated" if request.draft_id else "plan.created",
@@ -1269,7 +1320,7 @@ def create_plan(request: PlanRequest) -> dict:
         "revision": plan.load_model.guided_post_revision,
         "ai_draft": plan.load_model.model_dump(mode="json") if provider else None,
         "review_sources": review_sources,
-        "guardrail": _summarize_redactions(redaction_counts),
+        "guardrail": _guardrail_summary(provider) if provider else _summarize_redactions(redaction_counts),
         "evaluation": plan_eval,
         "rationale": (
             "AI drafting did not complete. PerfAgent used the requests and workload you supplied. "
@@ -1318,7 +1369,7 @@ def dynamize(req: DynamizeBody) -> dict:
         "body": result.body,
         "changed_fields": result.changed_fields,
         "notes": result.notes,
-        "guardrail": _summarize_redactions(getattr(provider, "last_redaction_counts", {}) or {}),
+        "guardrail": _guardrail_summary(provider),
         "usage": _usage_summary(provider),
     }
 
@@ -1349,7 +1400,7 @@ def suggest_checks(body: SuggestChecksBody) -> dict:
     return {
         "checks": [c.model_dump() for c in result.checks],
         "notes": result.notes,
-        "guardrail": _summarize_redactions(getattr(provider, "last_redaction_counts", {}) or {}),
+        "guardrail": _guardrail_summary(provider),
         "usage": _usage_summary(provider),
     }
 
@@ -1650,7 +1701,7 @@ def list_plans(project_id: str | None = None) -> dict:
             if run_id and r.id in governed:
                 row = s.get(RunResultRow, run_id)
                 try:
-                    release[run_id] = release_readiness(s, row, json.loads(row.report_json))["status"]
+                    release[run_id] = release_readiness(s, row, fastjson.loads(row.report_json))["status"]
                 except Exception:  # noqa: BLE001 - a corrupt report must not hide the library
                     release[run_id] = None
         return {
@@ -1658,9 +1709,7 @@ def list_plans(project_id: str | None = None) -> dict:
                 {
                     "plan_id": r.id,
                     "project_id": r.project_id,
-                    "test_name": LoadModel.model_validate_json(r.load_model_json).test_name
-                    or r.goal
-                    or "Test " + r.id[:8],
+                    "test_name": _stored_test_name(r.load_model_json) or r.goal or "Test " + r.id[:8],
                     "target": r.target_base_url,
                     "goal": r.goal,
                     "created_at": r.created_at.isoformat(),
@@ -1673,6 +1722,19 @@ def list_plans(project_id: str | None = None) -> dict:
                 for r, run_id, verdict in rows
             ]
         }
+
+
+def _stored_test_name(load_model_json: str) -> str:
+    """A saved plan's test name, read without the full checks.
+
+    The library must still list a plan that an older version saved in a shape the
+    current checks refuse; opening that plan explains what is wrong.
+    """
+    try:
+        name = json.loads(load_model_json).get("test_name")
+    except (ValueError, AttributeError):
+        return ""
+    return name if isinstance(name, str) else ""
 
 
 def _plan_script_versions(session, plan) -> list[dict]:
@@ -1742,7 +1804,7 @@ def plan_from_imported_result(plan_id: str) -> dict:
         )
         if run is None:
             raise HTTPException(404, "This test has no imported result.")
-        payload = json.loads(run.report_json or "{}")
+        payload = fastjson.loads(run.report_json or "{}")
         name = (json.loads(row.load_model_json).get("test_name") or "Imported result").strip()
         project_id = row.project_id
         begin_name_write(s)
@@ -2036,8 +2098,12 @@ def api_validate_script(script_id: str) -> dict:
     return validate_script(content, data_filename=data_filename, data_content=data_content)
 
 
+# Room for a generated script with five embedded .proto files (about 1.7 MB).
+MAX_SCRIPT_BODY_CHARS = 4_000_000
+
+
 class EditScriptBody(BaseModel):
-    content: str
+    content: str = Field(max_length=MAX_SCRIPT_BODY_CHARS)
 
 
 @app.post("/api/scripts/{script_id}/edit", **doc("POST", "/api/scripts/{script_id}/edit"))
@@ -2088,7 +2154,7 @@ class UploadScriptBody(BaseModel):
     project_id: str | None = None
     test_name: str = Field(default="", max_length=120)
     filename: str = ""
-    content: str
+    content: str = Field(max_length=MAX_SCRIPT_BODY_CHARS)
     target_base_url: str = ""
     tool: str = "k6"
 
@@ -2325,7 +2391,7 @@ def _latest_smoke(s, plan_id: str, workload_version: str | None) -> dict | None:
     ).scalars()
     for row in rows:
         try:
-            execution = (json.loads(row.report_json or "{}") or {}).get("execution") or {}
+            execution = (fastjson.loads(row.report_json or "{}") or {}).get("execution") or {}
         except ValueError:
             continue
         if execution.get("mode") == "smoke" and execution.get("workload_version") == workload_version:
@@ -2436,7 +2502,7 @@ def run_script(script_id: str, body: RunOptions | None = None) -> dict:
             previous = s.get(RunResultRow, body.baseline_id)
             if previous is None:
                 raise HTTPException(400, "Selected baseline no longer exists.")
-            previous_report = json.loads(previous.report_json or "{}")
+            previous_report = fastjson.loads(previous.report_json or "{}")
             previous_meta = previous_report.get("execution", {})
             if (
                 previous_report.get("status") != "finished"
@@ -2606,6 +2672,7 @@ def _build_report(run) -> tuple[dict, str]:
             provider = build_provider()
         except ValueError:
             pass
+    tracing.set_subject(run_id=run.run_id)
     tracing.set_step("narrate")
     delivery = traffic_delivery(run.metadata, run.snapshot, run.samples, run.status) or {}
     narrative = narrate(run.target, {**run.snapshot, "traffic_objective": delivery.get("objective")}, verdict, provider)
@@ -2631,7 +2698,7 @@ def _saved_report(session, run_id):
     if row is None:
         # Compatibility with older rows whose IDs differed from their live run IDs.
         for candidate in session.query(RunResultRow).filter(RunResultRow.report_json.contains(run_id)):
-            if json.loads(candidate.report_json).get("run_id") == run_id:
+            if fastjson.loads(candidate.report_json).get("run_id") == run_id:
                 row = candidate
                 break
     return row
@@ -2664,7 +2731,7 @@ def _finish_report(run_id: str) -> dict:
     with get_session() as s:
         existing = _saved_report(s, run_id)
         if existing is not None and existing.report_json:
-            return json.loads(existing.report_json)
+            return fastjson.loads(existing.report_json)
     run = get_run(run_id)
     recovered = run is None
     if recovered:
@@ -2710,6 +2777,7 @@ def _finish_report(run_id: str) -> dict:
             provider = build_provider()
         except ValueError:
             pass
+    tracing.set_subject(run_id=run.run_id)
     tracing.set_step("narrate")
     delivery = traffic_delivery(run.metadata, run.snapshot, run.samples, run.status) or {}
     narrative = narrate(run.target, {**run.snapshot, "traffic_objective": delivery.get("objective")}, verdict, provider)
@@ -2774,10 +2842,10 @@ def _finish_report(run_id: str) -> dict:
                     item
                     for item in candidates
                     if (not previous_id or item.id == previous_id)
-                    and json.loads(item.report_json or "{}").get("status") == "finished"
-                    and json.loads(item.report_json or "{}").get("execution", {}).get("workload_version")
+                    and fastjson.loads(item.report_json or "{}").get("status") == "finished"
+                    and fastjson.loads(item.report_json or "{}").get("execution", {}).get("workload_version")
                     == run.metadata.get("workload_version")
-                    and json.loads(item.report_json or "{}").get("execution", {}).get("mode", "full")
+                    and fastjson.loads(item.report_json or "{}").get("execution", {}).get("mode", "full")
                     == run.metadata.get("mode", "full")
                 ),
                 None,
@@ -2857,7 +2925,7 @@ def _finish_report(run_id: str) -> dict:
                 existing = s.get(RunResultRow, run.run_id)
                 if existing is None:
                     raise
-                return json.loads(existing.report_json)
+                return fastjson.loads(existing.report_json)
             return report_payload
 
     return {
@@ -2889,7 +2957,7 @@ def run_logs_download(run_id: str):
             r = s.get(RunResultRow, run_id)
             if r is not None and r.report_json:
                 try:
-                    lines = json.loads(r.report_json).get("logs", []) or []
+                    lines = fastjson.loads(r.report_json).get("logs", []) or []
                 except Exception:  # noqa: BLE001
                     lines = []
     if not lines:
@@ -2910,7 +2978,7 @@ def run_report_download(run_id: str) -> HTMLResponse:
 
     with get_session() as s:
         row = _saved_report(s, run_id)
-        payload = json.loads(row.report_json) if row is not None else None
+        payload = fastjson.loads(row.report_json) if row is not None else None
         if row is not None:
             payload["release_readiness"] = release_readiness(s, row, payload, comparison_details=True)
     if payload is None:
@@ -2949,7 +3017,7 @@ def run_client_summary(run_id: str, client: str = "") -> HTMLResponse:
 
     with get_session() as s:
         row = _saved_report(s, run_id)
-        payload = json.loads(row.report_json) if row is not None else None
+        payload = fastjson.loads(row.report_json) if row is not None else None
         plan = s.get(PlanRow, payload.get("plan_id")) if payload and payload.get("plan_id") else None
         project = s.get(ProjectRow, plan.project_id) if plan is not None and plan.project_id else None
         project_name = project.name if project is not None else ""
@@ -2958,6 +3026,24 @@ def run_client_summary(run_id: str, client: str = "") -> HTMLResponse:
     prepared_for = " ".join(client.split())[:80] or project_name or "Your team"
     page = render_client_summary(payload, report_evidence(payload), prepared_for=prepared_for, run_id=run_id)
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/runs/{run_id}/guardrails", **doc("GET", "/api/runs/{run_id}/guardrails"))
+def run_guardrails(run_id: str) -> dict:
+    """What was hidden from the AI and what was blocked, for a run and the test it ran."""
+    from perfagent.guardrails.report import guardrail_report
+
+    run_ids, plan_id = {run_id}, None
+    with get_session() as s:
+        row = _saved_report(s, run_id)
+        if row is not None:
+            plan_id = row.plan_id or None
+            run_ids.add(row.id)
+            try:
+                run_ids.add(str(fastjson.loads(row.report_json or "{}").get("run_id") or run_id))
+            except ValueError:
+                pass
+    return {**guardrail_report(run_ids=sorted(run_ids), plan_id=plan_id), "run_id": run_id}
 
 
 @app.get("/api/metrics", **doc("GET", "/api/metrics"))

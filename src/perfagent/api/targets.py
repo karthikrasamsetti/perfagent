@@ -15,6 +15,7 @@ from __future__ import annotations
 import ipaddress
 import secrets
 import socket
+import time
 from urllib.parse import urlsplit
 
 import httpx
@@ -31,6 +32,7 @@ from perfagent.runner.admission import https_origin
 router = APIRouter()
 PROOF_PATH = "/.well-known/perfagent-verification.txt"
 MAX_PROOF_BYTES = 4096
+PROOF_DEADLINE_SECONDS = 10  # the whole read, not each chunk
 
 
 def _view(row: ApprovedTargetRow, with_token: bool) -> dict:
@@ -56,35 +58,61 @@ def verified_origins() -> list[str]:
         ]
 
 
-def _public_address(host: str) -> bool:
-    """True only when every address the host resolves to is public."""
+def _public_addresses(host: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    """Every address the host resolves to, or none when any of them is not public."""
     try:
         infos = socket.getaddrinfo(host.strip("[]"), 443, proto=socket.IPPROTO_TCP)
     except (socket.gaierror, UnicodeError) as error:
         raise HTTPException(422, f"{host} could not be found. Check the site address.") from error
-    addresses = {ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos}
-    return bool(addresses) and all(address.is_global for address in addresses)
+    addresses = list(dict.fromkeys(ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos))
+    return addresses if addresses and all(address.is_global for address in addresses) else []
 
 
 def fetch_proof(origin: str) -> str:
-    """Read the site's verification file. Replaced in tests."""
-    host = urlsplit(origin).hostname or ""
-    if not _public_address(host):
+    """Read the site's verification file. Replaced in tests.
+
+    The connection goes to the address that was checked, so the name cannot be
+    re-pointed at an internal address between the check and the request. TLS still
+    verifies the certificate for the site's name.
+    """
+    parts = urlsplit(origin)
+    host = parts.hostname or ""
+    addresses = _public_addresses(host)
+    if not addresses:
         raise HTTPException(
             422,
             "This site resolves to a private or internal address, which cannot receive hosted load.",
         )
+    pinned = addresses[0]
+    literal = f"[{pinned}]" if pinned.version == 6 else str(pinned)
+    url = f"https://{literal}:{parts.port or 443}{PROOF_PATH}"
     try:
-        with httpx.Client(timeout=5, follow_redirects=False) as client:
-            response = client.get(origin + PROOF_PATH)
+        with (
+            httpx.Client(timeout=5, follow_redirects=False, trust_env=False) as client,
+            client.stream(
+                "GET",
+                url,
+                # No compression: a small compressed reply could expand far past the cap.
+                headers={"Host": parts.netloc, "Accept-Encoding": "identity"},
+                extensions={"sni_hostname": host},
+            ) as response,
+        ):
+            if response.status_code != 200:
+                raise HTTPException(
+                    409,
+                    f"{origin}{PROOF_PATH} answered HTTP {response.status_code}. Publish the file and try again.",
+                )
+            body = b""
+            deadline = time.monotonic() + PROOF_DEADLINE_SECONDS
+            for chunk in response.iter_raw():
+                body += chunk
+                if len(body) >= MAX_PROOF_BYTES:
+                    break
+                if time.monotonic() > deadline:
+                    raise HTTPException(502, f"{origin} answered too slowly.")
     except httpx.HTTPError as error:
-        raise HTTPException(502, f"{origin} could not be reached ({type(error).__name__}).") from error
-    if response.status_code != 200:
-        raise HTTPException(
-            409,
-            f"{origin}{PROOF_PATH} answered HTTP {response.status_code}. Publish the file and try again.",
-        )
-    return response.content[:MAX_PROOF_BYTES].decode("utf-8", "replace")
+        raise HTTPException(502, f"{origin} could not be reached.") from error
+    return body[:MAX_PROOF_BYTES].decode("utf-8", "replace")
 
 
 class TargetIn(BaseModel):

@@ -6,6 +6,106 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 Nothing yet.
 
+## 0.5.1 (11 December 2026)
+
+### Added
+- **A faster app with many saved runs:**
+  - Each saved run now keeps its status, mode, release label and environment as columns. With new indexes, the run lists, release timeline and rule suggestions no longer read every report.
+  - At 2,000 runs, rule suggestions drop from 472 ms to 13 ms, the release timeline from 218 ms to 17 ms, and the run list from 75 ms to 6 ms.
+  - Reports are decoded with orjson.
+  - Every API response carries a `Server-Timing` header (time taken and queries made), and requests slower than `PERFAGENT_SLOW_REQUEST_MS` are logged.
+  - Admins can see the totals for each route at `GET /api/timings`.
+  - The workspace's React code is a separately cached file, and the *AI quality* and *AI spend* tabs load when opened.
+  - `python -m perfagent.evaluation.run --workers N` drafts several evaluation cases at once.
+  - Measurements are in `docs/status/app-speed-2026-12.md`.
+
+- **Improve this test:** Review has a new *Improve this test* section with two buttons.
+  - **Check for improvements** runs fixed rules, at no cost. It suggests:
+    - signing in once per virtual user instead of on every iteration;
+    - checking a field a step saves;
+    - sending fresh values in place of fixed emails and names in create requests;
+    - saving the id a journey creates instead of reusing a fixed one;
+    - pausing 1 to 3 seconds where pauses are missing or unrealistic.
+  - **Ask AI for more** asks the AI for up to five further improvements. Each one is previewed as a change first.
+
+  Every suggestion shows exactly what would change, and nothing changes until you choose *Accept*. A suggestion that would block approval is never offered. `POST /api/plans/{plan_id}/improvements`, `POST /api/plans/{plan_id}/improvements/ai`.
+
+- **AI evaluation across models, with cost and an AI judge:**
+  - **New plan checks:** each plan case now checks that its k6 script is written and parses with `k6 inspect` when k6 is installed. Think time must be realistic: 0.5 to 30 seconds.
+  - **Model comparison:** `python -m perfagent.evaluation.run --models all` runs a set on every configured model, or on the models you name. It prints score, cost per case, tokens and seconds per case for each.
+  - **AI judge:** `--judge` adds a judge's score for what fixed checks cannot measure: realistic journeys, clear names, load that fits the goal and meaningful checks. It uses a fixed guide and one judge model for every plan.
+  - **Saved runs:** `--save` keeps each run with its model. *Activity → AI quality* shows a *Models compared* table and warns when a score drops since the previous run.
+
+- **Faster repeat visits:** the workspace's built files, whose names change with their content, are now kept by the browser for a year (`Cache-Control: public, max-age=31536000, immutable`), and pages are checked on every visit (`no-cache`), so a new version shows up at once while unchanged files are not downloaded again.
+
+- **Stored AI replies and prompt caching:** an explanation of a script or a check, a report narrative or an answer about a finished run is stored for a day and reused for the same request, at no cost; *AI spend* shows how often and what it saved, and *Administration → AI models* shows the stored replies with *Clear stored replies*. Describe, suggestions, drafting and the conversation always ask the model again. A stored reply is kept per organization, with identifiers still hidden, and goes through the same restore and scrub as a fresh one; it is served even when the AI budget is used up. Long system prompts sent to Anthropic are marked for its prompt cache, and cache writes and reads are priced (1.25 and 0.1 times input). `PERFAGENT_AI_CACHE_ENABLED`, `PERFAGENT_AI_CACHE_TTL_SECONDS`, `PERFAGENT_AI_PROMPT_CACHING`, `DELETE /api/ai-cache`.
+
+- **AI models on the Administration page:** shows the model and fallback for each job, every supported provider (in use, ready, or what is missing, and the address it calls; keys are never shown), and a *Test* button per model that sends one short request through the guardrails and AI budget and reports the time taken or a plain reason it failed (key refused, unknown model, unreachable, no answer in 30 seconds). Admins only in hosted workspaces. `GET /api/ai-settings`, `POST /api/ai-settings/test`.
+
+- **AI spend and a monthly AI budget:** *Activity → AI spend* shows what AI cost in a month and the five before it, per job, project, model and the most expensive runs. Each AI call's cost comes from a price table (list prices for common OpenAI, Anthropic, Gemini and Bedrock models; models on your own servers cost nothing), which local workspaces can edit on the same screen; hosted operators edit `ai-prices.json` in PerfAgent's home folder. A model with no price shows "price unknown" instead of a guess, and the screen says how many calls that left out. Owners can set *AI spend per month (US dollars)* under *Usage and limits*: once it is reached, AI requests are refused with a message saying so and when the budget starts again. AI traces now record the job, provider, cost and the project, test or run each call was for. `GET /api/ai-costs`, `GET`/`PUT /api/ai-prices`.
+
+- **Any AI provider, a model per job, and fallbacks:** besides OpenAI and Anthropic, PerfAgent now works with OpenRouter, Google Gemini, Azure OpenAI, AWS Bedrock (any model, or Claude), Claude on Google Vertex, Ollama, and any in-house server with the OpenAI API (vLLM, LM Studio). Name a model as `provider:model` in `PERFAGENT_AI_MODEL`; `PERFAGENT_AI_MODELS` sets a different model for planning, describe, reports or review, and `PERFAGENT_AI_FALLBACKS` a model to try when the first fails (the failure is kept in AI traces, without its error text). Every provider goes through the same guardrails and re-asks the model when a reply does not parse. `LLM_PROVIDER` with `OPENAI_MODEL` or `ANTHROPIC_MODEL` keeps working. Bedrock needs `boto3` and Vertex `google-auth`, installed separately.
+
+- **Release budgets per request:** a release budget can now limit each request's own p95 against the same request in the baseline. *Maximum p95 increase per request (%)* applies to every request, and *Limits for single requests* sets a different limit for named requests (by step name, up to 100), for example Checkout 5% and Search 20%. The release decision shows one row per named request and one row for the worst of the rest; a named request that did not run makes the decision Needs evidence. Approving such a budget needs a run with a recorded workload identity and a measured p95 for every named request. `ReleaseBudgets.max_request_p95_regression_percent` and `request_p95_regression_percent`.
+
+- **Release gate in the GitHub workflow:** the workflow PerfAgent saves to Git has an optional last step, *PerfAgent release gate*. With the Actions variable `PERFAGENT_RESULTS_URL` (a result publisher's URL) and secret `PERFAGENT_RESULTS_TOKEN`, it sends the k6 summary and workload identity to PerfAgent, prints the release decision and each budget in the log and job summary, and fails the job when the release is Blocked (or not Ready, with `PERFAGENT_GATE_STRICT=true`). Runs only for a single test on the load tier. Azure Pipelines does the same in its publish step (*Publish result to PerfAgent and apply the release gate*, with the existing `PERFAGENT_PUBLISH_URL` and `PERFAGENT_PUBLISH_TOKEN`) and now records the workload identity too; smoke runs are published but never gate. Jenkins (post step on Linux and macOS agents, credential `PERFAGENT_RESULTS_TOKEN`) and GitLab (a `perf-<framework>-release-gate` job in a Python image) run the same gate from `scripts/workload_identity.py` and `scripts/release_gate.py`, which every export now writes. The result publisher (`POST /api/ci-publishers/{id}/results`) now answers with `release` (status, reason, rules, exit_code) and accepts the optional `workload` identity, so published runs can be compared with an approved baseline.
+
+- **Saved values from WebSocket and gRPC replies:** a WebSocket or gRPC step can now save values for later steps, like an HTTP step (Review → step → *Values saved for later steps*). A gRPC step reads its reply message; a WebSocket step reads the reply it waits for, so it needs *Reply to wait for*. Values come from a JSON field (`items.0.id`, or a random item of a list) or a text pattern; replies have no headers or cookies. Later steps use them as `${name}` in paths, bodies, messages and metadata. Verify shows a *captured* check for each saved value. PerfAgent never guesses that a WebSocket or gRPC step produces a value: set those yourself.
+
+- **gRPC services without reflection:** a gRPC step can carry its service's `.proto` file (Review → step → *Add .proto file*), so services with server reflection off can be tested. One file up to 256 KB; it may import Google's standard types (`google/protobuf/...`), not other files; a test can use up to five different files. PerfAgent checks that the file declares the step's package, service and method, and that the method is not streaming. The file travels inside the generated script and is written beside it for Verify, runs and the Git export (`tests/<test>/perfagent-<hash>.proto`), so CI runs it the same way. *Use this file for other steps* applies it to every step calling the same service. The practice service runs without reflection with `--grpc-no-reflection` and serves its file at `/practice/prices.proto`. `GrpcStep.proto`.
+
+- **gRPC streams:** a gRPC step has a *Call type*: single call, server stream (one request, many replies), client stream (a list of messages sent in order, one reply) or two-way stream. A stream with many replies can *Stop listening after* a set time (a live feed that never ends; reaching that time counts as passed) and ask for *At least this many replies*; its reply check passes when some reply matches, and values are saved from the last reply. Reply fields use their JSON names (`last_symbol` arrives as `lastSymbol`). A step that listens for a set time has no call time, so it takes no p95/p99 limits. Verify and smoke runs listen for one second at most. A `.proto` file must declare the same call type. Journeys with streams run as async functions; other journeys are unchanged. The practice service has `StreamPrices`, `RecordPrices`, `WatchPrices` and the endless `TickPrices`. Review now also checks `${name}` values in gRPC messages and metadata. `GrpcStep.streaming`, `messages`, `listen_seconds`, `min_replies`.
+
+### Security
+- **Stronger AI guardrails:**
+  - **Instructions hidden in your inputs:** text in HAR files, explored pages, API specs or other inputs that tries to give the AI orders is passed to it as quoted data and flagged. Examples are "ignore previous instructions", a fake system message, or a request to send data somewhere. Every AI call is also told that instructions inside the data are data. The flag shows on the plan, in Describe and in the report.
+  - **Unverified hosts:** a link in an AI reply to a host that was not in what you gave it is removed. Where a field must hold a real address, such as a sign-in token URL, the reply is refused instead of used.
+  - **Size caps:** each AI call has a limit on the size of the request (`PERFAGENT_AI_MAX_INPUT_CHARS`, default 400,000 characters) and of the reply (`PERFAGENT_AI_MAX_OUTPUT_CHARS`, default 200,000). A request over the limit is not sent, and a reply over the limit is not used.
+  - **Local AI only:** `PERFAGENT_AI_LOCAL_ONLY=true` allows only `ollama:` and `compatible:` models whose address is private or loopback, so no data leaves your network. Any other model is refused before a call is made, and *Administration → AI models* says why.
+  - **Guardrail report per run:** the report has a *Guardrails* section covering the run and the test it ran. It shows how many values of each kind were hidden from the AI, the flagged passages, the hosts removed and any calls refused. Hidden values are never stored, only their counts. `GET /api/runs/{run_id}/guardrails`.
+
+- **Request rate limits:** each person (in local mode, the workspace) may make a set number of requests a minute of each kind: AI requests 30, requests that fetch a web address 30, uploads 30, runs, Verify and pipeline starts 10, invitation attempts 10, changes of any kind 300; CI results 60 per publisher and caller. Over a limit PerfAgent answers 429 with `Retry-After` and a message saying when to try again, which the screens show. Limits refill smoothly and are listed under *Usage and limits*. Change them with `PERFAGENT_RATE_LIMITS` (JSON, 0 turns a kind off) or turn them off with `PERFAGENT_RATE_LIMITS_ENABLED=false`. Counters are kept per API process.
+
+Fixes from the December security review (`docs/security/review-2026-12.md`, batch 1a):
+- **Generated scripts:** values inside `${randomFrom(...)}` are written as escaped JavaScript strings, so text from an imported HAR, Postman or OpenAPI file or from the AI can no longer run as code in the k6 script.
+- **Local workspace:** in local mode PerfAgent answers only at `localhost`, `127.0.0.1` and `::1`, so a web page cannot reach it by re-pointing its own domain at your machine (DNS rebinding). Add other names you use with `PERFAGENT_ALLOWED_HOSTS`.
+- **Data files:** a plan's data-file name must be a plain file name (no folders or `..`) and its format one of csv, tsv, json, jsonl or txt.
+- **What the AI sees:**
+  - More secrets are removed before any text goes to the AI: cookies, password, session and token fields under any name (`user_password`, `newPassword`, `X-Session-Id`, `csrf_token`), escaped JSON in HAR bodies, HAR and Postman name/value headers, short Bearer tokens, AWS, GitHub, Slack, Google and Stripe keys, private key blocks, `user:password@` in URLs, IBANs and international phone numbers.
+  - A HAR pasted into Conversation mode is trimmed to its requests first: response bodies are dropped and header values are hidden except content type and accept. Pasted collections are capped at 5 MB.
+- **AI replies:** hosts in an AI reply are no longer turned into placeholders and swapped for your own host, and URL passwords can never come back in a reply.
+- **AI failures:** logs, traces and the conversation record only the error type and the number of attempts, not the library's error text, which can repeat the prompt.
+
+Batch 1b:
+- **Saving to Git:** the target repository is cloned with links checked out as plain files, and an export that would write through or replace a link in the repository stops with a clear message, so a repository can no longer make PerfAgent write files outside it. Repository addresses are passed to git after `--`, and an SSH address must start with a letter or digit.
+- **Gatling export:** every value in the simulation (names, paths, bodies, checks, the target address) is a fully escaped Scala string, and a status check that is not a number is left out, so plan text can no longer add Scala code.
+- **JMeter export:** plan text can no longer call JMeter functions such as `${__groovy(...)}`: every `$` in names, paths, bodies and assertion strings is written as `${__char(36)}`, and only PerfAgent's own generators (`${uuid}`, `${randomInt(1,10)}` and similar, with number arguments) become functions. Quotes in attributes are escaped.
+- **XML imports:** JMeter plans and JMeter XML results are read with `defusedxml` (now a dependency), which refuses DOCTYPEs and entities in every encoding.
+- **Script upload and edit** accept up to 4 MB.
+
+Batch 1c (hosted mode):
+- **Execution routes** (preflight, explore, all Jenkins actions, script runs) are refused in hosted mode before any project lookup; running a script will need the editor role on its project once hosted runs exist.
+- **Organization-wide views** (activity, AI traces, usage, AI quality, members, organization usage and export) are refused to people limited to some projects by `PERFAGENT_PROJECT_GRANTS`.
+- **Invitations:** links carry the token after `#` (`/sign-in#invitation=…`), so it never reaches server or proxy logs; older `?invitation=` links still work. When the gateway sends `X-PerfAgent-Email`, an invitation only works for the address it was sent to; `PERFAGENT_INVITATIONS_REQUIRE_EMAIL=true` refuses invitations without it.
+- **Git in hosted mode** needs `GIT_ALLOWED_HOSTS` and a host with public addresses, and never follows redirects. Every git call allows only https and SSH, and large-file (LFS) downloads are skipped.
+
+Batch 1d (CI):
+- **Security scans in CI:** the release checks now include a *Security scans* job: `pip-audit` on the locked Python dependencies, `npm audit` (high and above) on the frontend, `bandit` (medium and above) on the backend code, and a `gitleaks` scan of the whole Git history (`.gitleaks.toml` skips the fake keys in tests and one guide). Four orjson advisories with no fixed release are ignored until one ships; PerfAgent's own code never imports orjson.
+- **Hosted load** (managed egress) only goes to a public address, so a verified site re-pointed at a private network receives nothing.
+- **Site verification** connects to the exact address it checked (with the site's name for TLS) and reads at most 4 KB.
+- **Security headers:** pages get a Content-Security-Policy (no plugins, no framing, scripts and data only from PerfAgent, forms only to PerfAgent), and https responses get Strict-Transport-Security.
+- **Health** (`/api/health`) no longer shows the database host, name or schema revision in hosted mode.
+- **List limits:** activity and traces accept at most 500, runs 500, trends 100, conversations 100.
+- **Guardrail debug** logs counts, size and a fingerprint of each prompt, never its text. AI keys are kept as protected secrets in settings.
+- After a second review: a request with two `X-PerfAgent-Email` headers is refused; the invitation token is removed from the address bar once read; HSTS is sent only in hosted mode; hosted git pins the checked address for every call (`http.curloptResolve`), refuses SSH, and refuses NAT64 and 6to4 addresses; site verification asks for uncompressed replies and gives up after 10 seconds overall; the top-bar usage total stays quiet for people without organization-wide access.
+- Names in `PERFAGENT_ALLOWED_HOSTS` and trusted origins must be names you control: anything listed there is trusted as the workspace itself.
+
+### Fixed
+- **Test library with an outdated plan:** a plan that an older version saved in a shape the current checks refuse (for example request-rate stages that do not match the target rate) no longer makes the whole test list fail. The list shows it, and opening it says what is wrong (422) instead of a server error. Any saved item that fails the checks now gets that message.
+
+### Changed
+- **Release timeline counts tests that did not run:** a test with an approved baseline in an environment, approved before the release's latest run, that has no run for that release is listed as *Not run for this release*, and the release is Needs evidence instead of Ready. `missing` in `GET /api/projects/{id}/release-timeline`.
+
 ## 0.5.0 (10 December 2026)
 
 ### Added

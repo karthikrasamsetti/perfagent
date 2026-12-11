@@ -238,8 +238,31 @@ async function main(){
    if(req.method==='POST'){data={...body,workload_id:'profile-one'};profiles[p]=[data];}else data={workloads:profiles[p]||[]};
   }else if(p.endsWith('/project'))data={plan_id:'named-plan',project_id:body.project_id};
   else if(p==='/api/usage/total')data={tokens:820,cost_usd:.002};
+  else if(/^\/api\/plans\/[^/]+\/improvements$/.test(p)&&req.method==='POST'){
+   const proposed=JSON.parse(JSON.stringify(body.load_model||{}));
+   if(proposed.scenarios&&proposed.scenarios[0])proposed.scenarios[0].think_time={min_seconds:1,max_seconds:3};
+   data={suggestions:[{id:'think_time-1',source:'rules',kind:'think_time',title:'Pause 1–3 seconds between requests in “Checkout”',
+     why:'People take a moment between pages.',changes:[{label:'Checkout think time: 1–3 s'}],proposed}]};
+  }
+  else if(p==='/api/ai-quality')data={saved_runs:4,
+   sets:[{set:'plan',title:'Plan quality',rules:{score:1,cases:11,failed:[]},latest_ai:{at:'2026-12-10T10:00:00Z',score:.82,cases:11,failed:[]},history:[]}],
+   cost:{days:30,calls:0,tokens:0,cost_usd:0,tests_created:0,cost_per_test_usd:null,by_step:[]},
+   models:[{set:'plan',title:'Plan quality',model:'openai:gpt-4o',at:'2026-12-10T10:00:00Z',score:.82,judge_score:.75,usage:{calls:11,tokens:40000,cost_usd:.12,unpriced_calls:0,seconds_per_case:6.4,cost_per_case_usd:.0109}},
+     {set:'plan',title:'Plan quality',model:'ollama:llama3.1',at:'2026-12-10T11:00:00Z',score:.64,judge_score:null,usage:{calls:11,tokens:52000,cost_usd:0,unpriced_calls:0,seconds_per_case:14.2,cost_per_case_usd:0}}],
+   drops:[{set:'plan',title:'Plan quality',model:'openai:gpt-4o',planner:'ai',measure:'score',before:.91,now:.82,at:'2026-12-10T10:00:00Z'}]};
+  else if(p==='/api/ai-costs')data={month:'2026-12',cost_usd:4.5,calls:12,tokens:90000,unpriced_calls:2,cached_calls:3,saved_usd:1.25,cap_usd:5,cap_key:'max_ai_cost_usd_per_month',
+    months:[{month:'2026-12',cost_usd:4.5,calls:12},{month:'2026-11',cost_usd:2,calls:6},{month:'2026-10',cost_usd:0,calls:0},{month:'2026-09',cost_usd:0,calls:0},{month:'2026-08',cost_usd:0,calls:0},{month:'2026-07',cost_usd:0,calls:0}],
+    by_job:[{job:'planning',label:'Planning (drafting and refining tests)',calls:8,cost_usd:3.5},{job:'reports',label:'Reports and questions about runs',calls:4,cost_usd:1}],
+    by_model:[{provider:'openai',model:'gpt-4o',calls:10,tokens:80000,cost_usd:4.5,price_known:true},{provider:'openrouter',model:'my/model',calls:2,tokens:10000,cost_usd:0,price_known:false}],
+    by_project:[{project_id:'project-a',name:'Commerce',calls:9,cost_usd:4},{project_id:null,name:'Not tied to a project',calls:3,cost_usd:.5}],
+    top_runs:[{run_id:'saved-a',test:'checkout',calls:2,cost_usd:.4}]};
+  else if(p==='/api/ai-settings')data={problem:'',guard:{local_only:true,max_input_chars:400000,max_output_chars:200000},models:['gemini:gemini-2.5-flash','openai:gpt-4o'],jobs:[{job:'planning',label:'Planning (drafting and refining tests)',model:'openai:gpt-4o',fallback:'gemini:gemini-2.5-flash'},{job:'reports',label:'Reports and questions about runs',model:'openai:gpt-4o',fallback:''}],
+    cache:{enabled:true,ttl_seconds:86400,steps:['narrate'],prompt_caching:true,entries:3,hits:5},
+    providers:[{provider:'openai',label:'OpenAI (OPENAI_API_KEY)',used:true,ready:true,missing:'',address:''},{provider:'gemini',label:'Google Gemini (GEMINI_API_KEY)',used:true,ready:false,missing:'GEMINI_API_KEY is not set; the gemini provider needs it (see .env).',address:'https://generativelanguage.googleapis.com/v1beta/openai/'},{provider:'ollama',label:'Ollama on your own server (OLLAMA_BASE_URL)',used:false,ready:true,missing:'',address:'http://localhost:11434/v1'}]};
+  else if(p==='/api/ai-settings/test')data={model:'openai:gpt-4o',ok:true,message:'Connected.',latency_ms:840,tokens:12,cost_usd:.0001};
+  else if(p==='/api/ai-prices')data={as_of:'2026-12',editable:true,prices:[{model:'gpt-4o',input:2.5,output:10,source:'default'},{model:'my-model',input:1,output:2,source:'saved'}]};
   else if(p==='/api/workspace/session')data={managed:false};
-  else if(p==='/api/organization/usage')data={period_start:'2026-12-01',deletion_after:null,usage:{runs:4,requests:550,ai_tokens:1200,ai_cost_usd:.02,projects:2,tests:4,members:0},limits:{max_runs_per_month:null,max_virtual_users:null,max_requests_per_second:null,max_run_seconds:null},limit_labels:{max_runs_per_month:'Runs per month',max_virtual_users:'Virtual users in one run',max_requests_per_second:'Requests per second in one run',max_run_seconds:'Length of one run (seconds)'}};
+  else if(p==='/api/organization/usage')data={period_start:'2026-12-01',deletion_after:null,usage:{runs:4,requests:550,ai_tokens:1200,ai_cost_usd:.02,projects:2,tests:4,members:0},limits:{max_runs_per_month:null,max_virtual_users:null,max_requests_per_second:null,max_run_seconds:null},limit_labels:{max_runs_per_month:'Runs per month',max_virtual_users:'Virtual users in one run',max_requests_per_second:'Requests per second in one run',max_run_seconds:'Length of one run (seconds)'},rate_limits:[{kind:'ai',label:'AI requests',per_minute:30},{kind:'run',label:'Runs and pipeline starts',per_minute:10}]};
   else if(p==='/api/me')data={mode:'local',user:null,organization:{id:'local',slug:'local',name:'Local workspace',role:'owner'},organizations:[{id:'local',slug:'local',name:'Local workspace',role:'owner'}]};
   else if(p==='/api/health')data={status:'ok',database:{backend:'sqlite',host:'',name:'perfagent.db',schema_revision:'0015_organizations',schema_up_to_date:true}};
   else if(p==='/api/run/available')data={k6:true};
@@ -330,7 +353,11 @@ async function main(){
   else if(p==='/api/runs/saved-a/release-policy'&&req.method==='PUT'){
    savedReleasePolicy=body;
    data={...releaseDecision,status:'needs_evidence',reason:'This run is the approved baseline.'};
-  }else if(p.endsWith('/saved-report'))data={...report,status:'finished',
+  }else if(p==='/api/runs/saved-a/guardrails')data={calls:3,hidden_total:2,hidden:[{kind:'EMAIL',label:'email',count:2}],
+   flagged:[{step:'plan',kind:'ignore_instructions',label:'Asks the AI to ignore its instructions',snippet:'ignore previous instructions'}],
+   blocked_hosts:['collector.evil.example'],refused:[]};
+  else if(p.endsWith('/guardrails'))data={calls:0,hidden_total:0,hidden:[],flagged:[],blocked_hosts:[],refused:[]};
+  else if(p.endsWith('/saved-report'))data={...report,status:'finished',
    ...(p.includes('fixture-home-run')?{run_id:'fixture-home-run',project_id:'project-a'}:{}),
    execution:{...report.execution,environment:'staging',workload_version:'fixture-v1'},
    release_readiness:savedReleasePolicy?{...releaseDecision,status:'needs_evidence',
@@ -685,7 +712,7 @@ async function main(){
    await evaluate("document.querySelector('.workspace-account summary').click()");await pause(150);
    await check('Local account menu offers usage and limits', "[...document.querySelectorAll('.workspace-account-panel button')].some(b=>b.textContent==='Usage and limits')");
    await evaluate("[...document.querySelectorAll('.workspace-account-panel button')].find(b=>b.textContent==='Usage and limits').click()");await pause(500);
-   await check('Usage and limits opens with this month and editable limits, without members', "document.querySelector('.members-dialog').open && document.getElementById('membersTitle').textContent==='Usage and limits' && document.querySelector('.members-usage dl').textContent.includes('550') && document.querySelectorAll('.members-limits input').length===4 && !document.querySelector('.members-dialog .pa-table') && !document.querySelector('.members-invite') && !document.querySelector('.members-sites')");
+   await check('Usage and limits opens with this month and editable limits, without members', "document.querySelector('.members-dialog').open && document.getElementById('membersTitle').textContent==='Usage and limits' && document.querySelector('.members-usage dl').textContent.includes('550') && document.querySelectorAll('.members-limits input').length===4 && !document.querySelector('.members-dialog .pa-table') && !document.querySelector('.members-invite') && !document.querySelector('.members-sites') && document.querySelector('.members-rate-limits').textContent.includes('AI requests30 a minute')");
    await capture('usage-and-limits');
    await evaluate("document.querySelector('.members-dialog').close();document.querySelector('.workspace-account').open=false");await pause(150);
    await check('Workspace Home shows no sample banner and keeps the main actions visible', "!document.querySelector('.home-comparison') && !document.querySelector('.home-lead h2:not(.sr-only)') && document.querySelector('.home-lead.is-compact .btnrow button').textContent.includes('Create a test')");
@@ -1227,6 +1254,13 @@ async function main(){
  await check('Script import is separate',"document.getElementById('modeScript').style.display==='block'&&document.querySelector('#panel1 .modeswitch').style.display==='none'");
  await evaluate("startProjectImport('git')");await check('Git inherits project repository',"document.getElementById('impRepo').value==='https://github.com/org/shop.git'");
  await evaluate("showView('admin');document.getElementById('adminToken').value='wrong';loadAdminOverview()");await check('Admin denial visible',"document.getElementById('adminOverview').textContent.includes('Administrator access')");
+ if(spaMode){
+   await pause(300);
+   await check('AI models list each job with its fallback and the providers that are not ready', "(()=>{const card=document.querySelector('#view-admin .ai-settings');return !!card&&card.textContent.includes('gemini:gemini-2.5-flash')&&card.textContent.includes('In use, not ready')&&card.textContent.includes('GEMINI_API_KEY is not set')&&card.textContent.includes('stored for 1 day')&&card.textContent.includes('3 stored, reused 5 times')&&!card.textContent.includes('sk-')&&card.textContent.includes('Local AI only is on')&&card.textContent.includes('400,000 characters')})()");
+   await evaluate("[...document.querySelectorAll('#view-admin .ai-settings-tests button')].at(-1).click()");await pause(300);
+   await check('Testing an AI model reports the connection', "document.querySelector('#view-admin .ai-settings-result.ok')?.textContent==='Connected in 0.8 s'");
+   await capture('admin-ai-models');
+ }
  await evaluate("document.getElementById('adminToken').value='fixture-admin';loadAdminOverview()");await check('Admin sees other projects',"document.getElementById('adminOverview').textContent.includes('Payments')");
  await evaluate("showView('projects');toggleSidebar()");await check('Collapsed toggle remains inside sidebar',"(()=>{const a=document.querySelector('.sb-toggle').getBoundingClientRect(),b=document.querySelector('.sidebar').getBoundingClientRect();return a.width>0&&a.left>=b.left&&a.right<=b.right})()");
  await send('Page.reload');await pause(500);await check('Sidebar state survives reload',"document.getElementById('sidebar').classList.contains('collapsed')");
@@ -1268,6 +1302,9 @@ async function main(){
    await check('Test Library leads with the release decision and keeps the k6 result beside it', "document.querySelector('[data-latest-test-report=saved-a]').closest('tr').querySelector('.project-test-verdict').textContent.includes('Blocked')&&document.querySelector('[data-latest-test-report=saved-a]').closest('tr').querySelector('.project-test-verdict').textContent.includes('k6 pass')");
    await evaluate("document.querySelector('[data-latest-test-report=saved-a]').click()");await pause(200);
    await check('Latest report shortcut opens the saved run', "location.pathname==='/projects/project-a/runs/saved-a' && document.querySelector('#panel5.show')!==null");
+   await pause(300);
+   await check('The report shows what the guardrails hid and blocked', "(()=>{const g=document.getElementById('runGuardrails');return !!g&&g.textContent.includes('2 values (2 emails)')&&g.textContent.includes('collector.evil.example')&&g.querySelector('.run-guard-flags q')?.textContent==='ignore previous instructions'})()");
+   if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.getElementById('runGuardrails').scrollIntoView({block:'start'})");await capture('report-guardrails');await evaluate("window.scrollTo(0,0)");}
    await evaluate("showView('history');const reports=document.querySelector('.project-reports');reports.open=true;[...reports.querySelectorAll('button')].find(button=>button.textContent.includes('Recover interrupted')).click()");
    await pause(160);
    await check('Test Library recovery shows how many interrupted reports it saved', "document.getElementById('projectRunRecoveryStatus').textContent==='1 interrupted run recovered.'");
@@ -1411,11 +1448,13 @@ async function main(){
  await evaluate(`document.getElementById('reportReleasePolicy').open=true;
    const releaseForm=document.getElementById('releasePolicyForm');
    releaseForm.elements.max_p95_regression_percent.value='15';
+   const requestLimit=releaseForm.querySelector('input[data-request="Search"]');if(requestLimit)requestLimit.value='5';
    releaseForm.querySelector('button').focus();releaseForm.requestSubmit();`);
  await pause(150);
  await check('Saving budgets refreshes the decision and restores focus',
    "document.getElementById('releasePolicyStatus').textContent.includes('Baseline approved')&&document.getElementById('reportReleaseDecision').textContent.includes('Needs evidence')&&document.activeElement===document.querySelector('#releasePolicyForm button')");
  checks.push({name:'Budget uses the selected saved report and numeric input',result:savedReleasePolicy?.budgets.max_p95_regression_percent===15});
+ checks.push({name:'Budget per request is saved by request name',result:savedReleasePolicy?.budgets.request_p95_regression_percent?.Search===5});
  await check('Report summary uses the release explanation and formats measured latency', `(()=>{
    const fixture=${JSON.stringify(report)};
    fixture.saved_result_id=reportContext.savedId;
@@ -1611,6 +1650,12 @@ async function main(){
    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowLeft',code:'ArrowLeft',windowsVirtualKeyCode:37});
    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowLeft',code:'ArrowLeft',windowsVirtualKeyCode:37});
    await check('Activity tabs follow keyboard focus and selection', "document.activeElement.id==='activity-tab-audit' && document.activeElement.getAttribute('aria-selected')==='true'");
+   await evaluate("document.getElementById('activity-tab-spend').click()");await pause(300);
+   await check('AI spend shows the month against its budget, by project and model, with unknown prices named', "(()=>{const panel=document.getElementById('activity-panel-spend');return !panel.hidden&&panel.querySelector('.ai-spend-meter.near')!==null&&panel.textContent.includes('Commerce')&&panel.textContent.includes('Not tied to a project')&&panel.textContent.includes('my/model (openrouter) price unknown')&&panel.textContent.includes('2 calls used a model with no price')&&panel.textContent.includes('Reused stored replies 3 times, saving $1.25')&&panel.querySelectorAll('.ai-spend-months li').length===6&&panel.querySelector('input[aria-label=\"gpt-4o input price\"]').value==='2.5'})()");
+   await capture('activity-ai-spend');
+   await evaluate("document.getElementById('activity-tab-quality').click()");await pause(300);
+   await check('AI quality compares models with cost, speed and the judge, and names a score drop', "(()=>{const panel=document.getElementById('activity-panel-quality');return !panel.hidden&&panel.querySelectorAll('.ai-quality-models tbody tr').length===2&&panel.textContent.includes('ollama:llama3.1')&&panel.textContent.includes('$0.0109')&&panel.textContent.includes('not judged')&&panel.querySelector('.ai-quality-drops').textContent.includes('score 91% to 82%')})()");
+   await evaluate("document.getElementById('activity-tab-audit').click()");
    await evaluate("showView('history');window.scrollTo(0,0)");
    await capture('test-library-redesign');
    await evaluate("showView('monitoring');window.scrollTo(0,0)");
@@ -2044,6 +2089,11 @@ async function main(){
   if(process.env.PERFAGENT_SCREENSHOT_DIR)await capture('review-summary-first');
   await evaluate("document.getElementById('planSummaryToggle').click()");await pause(100);
   await check('Full plan opens the full editor and is remembered', "document.querySelector('.plan-summary').dataset.compact==='false'&&getComputedStyle(document.querySelector('#panel2 .review-layout')).display!=='none'&&localStorage.getItem('perfagent:review-full')==='1'");
+  await evaluate("[...document.querySelectorAll('.plan-improvements button')].find(b=>b.textContent==='Check for improvements').click()");await pause(300);
+  await check('Improve this test lists a rule suggestion with its change, and changes nothing yet', "(()=>{const item=document.querySelector('.plan-improvement');return !!item&&item.textContent.includes('Checkout think time: 1–3 s')&&!item.classList.contains('accepted')})()");
+  await evaluate("[...document.querySelectorAll('.plan-improvement button')].find(b=>b.textContent==='Accept').click()");await pause(200);
+  await check('Accepting a suggestion applies it to the plan', "document.querySelector('.plan-improvement.accepted')!==null&&document.querySelector('.plan-improvement').textContent.includes('Accepted')");
+  if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('.plan-improvements').scrollIntoView({block:'start'})");await capture('review-improvements');}
   await evaluate("goStep(1)");await pause(200);
   await evaluate("window.dispatchEvent(new CustomEvent('perfagent:reset-guided-post',{detail:{name:'Guided sample',target:'https://shop.fixture.test',notes:''}}))");await pause(100);
   await check('A fresh page shows no sample data, only the box and templates', "!document.querySelector('.ds-found')&&document.getElementById('describeStartInput').value===''&&document.querySelectorAll('.ds-templates button').length===3");

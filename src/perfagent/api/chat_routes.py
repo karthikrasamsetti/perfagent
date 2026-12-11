@@ -17,10 +17,10 @@ from __future__ import annotations
 import json
 import threading
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from perfagent import audit
+from perfagent import audit, tracing
 from perfagent.api.docs import doc
 from perfagent.api.projects import require_project
 from perfagent.chat import (
@@ -88,7 +88,8 @@ def _call(fn, *args):
 
 class ChatMessageBody(BaseModel):
     message: str
-    collection_text: str = ""
+    # A pasted collection is trimmed to its requests before use; 5 MB matches uploads.
+    collection_text: str = Field(default="", max_length=5_000_000)
     project_id: str | None = None
     test_name: str = Field(default="", max_length=120)
 
@@ -144,7 +145,7 @@ def start_session(body: ChatMessageBody) -> dict:
 
 
 @router.get("/api/chat/sessions", **doc("GET", "/api/chat/sessions"))
-def list_sessions(limit: int = 20, project_id: str | None = None) -> dict:
+def list_sessions(limit: int = Query(20, ge=1, le=100), project_id: str | None = None) -> dict:
     return {"sessions": _enabled_service().list(limit, project_id)}
 
 
@@ -166,7 +167,11 @@ class ChatBuildBody(BaseModel):
 
 @router.post("/api/chat/sessions/{session_id}/build", **doc("POST", "/api/chat/sessions/{session_id}/build"))
 def build_plan(session_id: str, body: ChatBuildBody | None = None) -> dict:
-    return _project_view(_call(_enabled_service().build, session_id, body.test_intent if body else None))
+    view = _project_view(_call(_enabled_service().build, session_id, body.test_intent if body else None))
+    plan_id = ((view or {}).get("plan") or {}).get("plan_id")
+    if plan_id:
+        tracing.attribute(plan_id=plan_id)
+    return view
 
 
 @router.delete("/api/chat/sessions/{session_id}", **doc("DELETE", "/api/chat/sessions/{session_id}"))

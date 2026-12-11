@@ -21,8 +21,9 @@ def k6_process_environment(
     if oauth_client_secret:
         env["PERF_OAUTH_CLIENT_SECRET"] = oauth_client_secret
     if short_sessions:
-        # Verify and smoke runs close WebSocket connections after one second.
+        # Verify and smoke runs close WebSocket connections and stop listening to gRPC streams after one second.
         env["PERFAGENT_WS_HOLD_MAX_MS"] = "1000"
+        env["PERFAGENT_GRPC_LISTEN_MAX_MS"] = "1000"
     if browser_path:
         # Page speed checks: k6 starts this Chrome without a window.
         env["K6_BROWSER_EXECUTABLE_PATH"] = browser_path

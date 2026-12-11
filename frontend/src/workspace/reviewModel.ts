@@ -22,10 +22,62 @@ export type PlanStep = {
   wait_until?: WaitUntil, repeat?: number, tags?: string[],
   kind?: 'http' | 'websocket' | 'grpc', ws?: WsSettings, grpc?: GrpcSettings,
 }
-/** A unary gRPC call: the method is the step's path (/package.Service/Method), found through server reflection. */
+/** A unary gRPC call: the method is the step's path (/package.Service/Method), found through server reflection or its .proto file. */
 export type GrpcSettings = {
   message?: Record<string, unknown>, metadata?: Record<string, string>, port?: number, timeout_seconds?: number,
-  expect_status?: string, expect?: { kind: 'json_field', path: string, value: string },
+  expect_status?: string, expect?: { kind: 'json_field', path: string, value: string }, proto?: string,
+  streaming?: GrpcStreaming, messages?: Record<string, unknown>[], listen_seconds?: number, min_replies?: number,
+}
+/** none: one request, one reply; server: many replies; client: many requests; both: many of each. */
+export type GrpcStreaming = 'none' | 'server' | 'client' | 'both'
+export const GRPC_CALL_TYPES: [GrpcStreaming, string][] = [
+  ['none', 'Single call'], ['server', 'Server stream (many replies)'], ['client', 'Client stream (many requests)'],
+  ['both', 'Two-way stream'],
+]
+
+/** Change a gRPC call's type, keeping what still applies: the message becomes the first of a list, and back. */
+export function setGrpcStreaming(grpc: GrpcSettings, kind: GrpcStreaming) {
+  const sendsMany = (value?: GrpcStreaming) => value === 'client' || value === 'both'
+  const repliesMany = (value?: GrpcStreaming) => value === 'server' || value === 'both'
+  if (sendsMany(kind) && !sendsMany(grpc.streaming)) {
+    grpc.messages = [grpc.message && Object.keys(grpc.message).length ? grpc.message : {}]
+    delete grpc.message
+  } else if (!sendsMany(kind) && sendsMany(grpc.streaming)) {
+    const first = grpc.messages?.[0]
+    if (first && Object.keys(first).length) grpc.message = first
+    delete grpc.messages
+  }
+  if (!repliesMany(kind)) { delete grpc.listen_seconds; delete grpc.min_replies }
+  if (kind === 'none') delete grpc.streaming
+  else grpc.streaming = kind
+}
+
+/** Parse a JSON list of message objects (a client stream's messages); null if it is not one. */
+export function parseMessageList(text: string): Record<string, unknown>[] | null {
+  try {
+    const value = JSON.parse(text.trim() || '[]')
+    if (!Array.isArray(value) || !value.length || value.length > 50) return null
+    return value.every(item => item && typeof item === 'object' && !Array.isArray(item)) ? value : null
+  } catch {
+    return null
+  }
+}
+
+/** Largest .proto file a gRPC step can carry (the server checks the same limit). */
+export const MAX_PROTO_BYTES = 256 * 1024
+
+/** What a .proto file declares, for a one-line summary: its package and services. */
+export function protoSummary(text: string): { package: string, services: string[] } {
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ')
+  return {
+    package: /\bpackage\s+([A-Za-z_][\w.]*)\s*;/.exec(code)?.[1] || '',
+    services: [...code.matchAll(/\bservice\s+([A-Za-z_]\w*)\s*\{/g)].map(match => match[1]),
+  }
+}
+
+/** The service part of a gRPC method path: /shop.v1.Prices/GetPrice -> shop.v1.Prices. */
+export function grpcService(path: string | undefined): string {
+  return /^\/([A-Za-z_][\w.]*)\/[A-Za-z_]\w*$/.exec(path || '')?.[1] || ''
 }
 /** A WebSocket session step: messages sent after connecting, the reply waited for, how long it stays open. */
 export type WsSettings = {

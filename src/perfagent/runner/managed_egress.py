@@ -55,7 +55,16 @@ class _PinnedConnection(http.client.HTTPSConnection):
 class ManagedEgress:
     """Bound a single run by destination, concurrency, request rate, and deadline."""
 
-    def __init__(self, origin: str, address: str, *, max_rps: int, max_active: int, max_seconds: int):
+    def __init__(
+        self,
+        origin: str,
+        address: str,
+        *,
+        max_rps: int,
+        max_active: int,
+        max_seconds: int,
+        allow_private: bool = False,  # tests against a server on this machine only
+    ):
         parsed = urlsplit(origin)
         if not https_origin(origin) or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
             raise ValueError("An exact HTTPS origin is required.")
@@ -69,6 +78,10 @@ class ManagedEgress:
             or getattr(peer, "scope_id", None) is not None
         ):
             raise ValueError("The pinned destination must be an explicit unicast address.")
+        if not peer.is_global and not allow_private:
+            # A verified name can be re-pointed at loopback or a private network later;
+            # hosted load may only go to a public address.
+            raise ValueError("The pinned destination must be a public address.")
         if min(max_rps, max_active, max_seconds) < 1:
             raise ValueError("Run limits must be positive.")
         self._address = str(peer)

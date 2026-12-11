@@ -1,6 +1,5 @@
 """Manage release policy using saved runs inside the workspace access boundary."""
 
-import json
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Request
@@ -8,6 +7,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
+from perfagent import fastjson
 from perfagent.analyzer.release import (
     ReleaseBudgets,
     compatible,
@@ -15,6 +15,7 @@ from perfagent.analyzer.release import (
     evaluate_release,
     full_measurement,
     measurements,
+    request_p95,
 )
 from perfagent.api.docs import doc
 from perfagent.db import AuditRow, PlanRow, RunResultRow, get_session
@@ -39,7 +40,7 @@ def release_readiness(session, row: RunResultRow, report: dict, *, comparison_de
             "environment": scope,
         }
     baseline = session.get(RunResultRow, policy.baseline_id)
-    reference = json.loads(baseline.report_json or "{}") if baseline and baseline.plan_id == row.plan_id else {}
+    reference = fastjson.loads(baseline.report_json or "{}") if baseline and baseline.plan_id == row.plan_id else {}
     comparable = bool(
         reference
         and baseline.created_at < row.created_at
@@ -133,7 +134,7 @@ def approve_release_policy(run_id: str, body: PolicyInput, request: Request) -> 
         row = session.get(RunResultRow, run_id)
         if row is None or not row.report_json or session.get(PlanRow, row.plan_id) is None:
             raise HTTPException(404, "Saved test run not found.")
-        report = json.loads(row.report_json)
+        report = fastjson.loads(row.report_json)
         if (
             not full_measurement(report)
             or row.verdict != "pass"
@@ -147,6 +148,15 @@ def approve_release_policy(run_id: str, body: PolicyInput, request: Request) -> 
             raise HTTPException(422, "A regression budget needs a run with a recorded workload identity.")
         if body.budgets.max_p95_regression_percent is not None and not measurements(report).get("p95_ms"):
             raise HTTPException(422, "The baseline needs a measured p95 above zero for a percentage comparison.")
+        if body.budgets.compares_requests:
+            if not report["execution"].get("workload_version"):
+                raise HTTPException(422, "A request budget needs a run with a recorded workload identity.")
+            measured = {name for name, value in request_p95(report).items() if value > 0}
+            missing = sorted(set(body.budgets.request_p95_regression_percent) - measured)
+            if missing:
+                raise HTTPException(422, f"This run has no measured p95 for the request {missing[0]!r}.")
+            if not measured:
+                raise HTTPException(422, "The baseline needs requests with a measured p95 for a request budget.")
 
         if len(environment(report)) > 120:
             raise HTTPException(422, "Use an environment label of 120 characters or fewer.")
@@ -191,7 +201,7 @@ def list_release_policies(plan_id: str) -> dict:
         policies = []
         for policy in session.query(ReleasePolicyRow).filter_by(plan_id=plan_id).order_by(ReleasePolicyRow.environment):
             baseline = session.get(RunResultRow, policy.baseline_id)
-            report = json.loads(baseline.report_json or "{}") if baseline else {}
+            report = fastjson.loads(baseline.report_json or "{}") if baseline else {}
             policies.append(
                 {
                     "environment": policy.environment,

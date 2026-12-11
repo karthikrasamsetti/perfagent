@@ -19,7 +19,8 @@ from perfagent.contracts.load_model import LoadModel
 from perfagent.generator.catalog import experimental_header
 from perfagent.generator.k6_data import uses_data
 
-_env = Environment(
+# Renders Python, not HTML; each value is written with repr.
+_env = Environment(  # nosec B701
     loader=PackageLoader("perfagent.generator", "templates"),
     undefined=StrictUndefined,
     keep_trailing_newline=True,

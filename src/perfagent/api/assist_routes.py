@@ -23,6 +23,7 @@ from perfagent.api import access
 from perfagent.api.docs import doc
 from perfagent.contracts.load_model import LoadModel
 from perfagent.db import PlanRow, ScriptRow, get_session
+from perfagent.guardrails import safe_error
 from perfagent.importers.k6_script import (
     MAX_SCRIPT_CHARS,
     K6ParseError,
@@ -31,7 +32,7 @@ from perfagent.importers.k6_script import (
     fidelity_summary,
 )
 from perfagent.logging_config import get_logger
-from perfagent.plan_summary import summarize_redactions, usage_summary
+from perfagent.plan_summary import guardrail_summary, summarize_redactions, usage_summary
 from perfagent.planner.diff import change_counts, diff_dicts
 from perfagent.planner.refine import RefineRejected, check_instruction, load_change, refine_plan
 from perfagent.planner.review import blocking, review_plan
@@ -156,7 +157,7 @@ def refine(plan_id: str, body: RefineBody) -> dict:
     except ValidationError as exc:
         raise HTTPException(502, "The AI's proposal was not a valid plan. Try rephrasing the instruction.") from exc
     except Exception as exc:  # noqa: BLE001 - provider/network failures become a plain message
-        _log.warning("refine.failed", plan_id=plan_id, error=f"{type(exc).__name__}: {exc}")
+        _log.warning("refine.failed", plan_id=plan_id, error=safe_error(exc))
         raise HTTPException(502, "The AI could not propose a change right now. Try again in a moment.") from exc
 
     changes = diff_dicts(base, proposed)
@@ -183,7 +184,71 @@ def refine(plan_id: str, body: RefineBody) -> dict:
         "explanation": explanation or ("No changes were needed." if not changes else ""),
         "notes": notes,
         "provider": getattr(provider, "name", ""),
-        "guardrail": summarize_redactions(getattr(provider, "last_redaction_counts", {}) or {}),
+        "guardrail": guardrail_summary(provider),
+        "usage": usage,
+    }
+
+
+# ------------------------------------------------------------------------- improvements (batch 7)
+
+
+class ImprovementsBody(BaseModel):
+    load_model: LoadModel | None = None
+
+
+def _plan_for_review(plan_id: str, body: ImprovementsBody) -> LoadModel:
+    with get_session() as s:
+        row = s.get(PlanRow, plan_id)
+        if row is None:
+            raise HTTPException(404, "Plan not found.")
+        base = body.load_model or LoadModel.model_validate_json(row.load_model_json)
+        if _is_upload_placeholder(row, base):
+            raise HTTPException(
+                400, "This test is an uploaded script without a plan. Turn the script into a plan first."
+            )
+    return base
+
+
+@router.post("/api/plans/{plan_id}/improvements", **doc("POST", "/api/plans/{plan_id}/improvements"))
+def plan_improvements(plan_id: str, body: ImprovementsBody) -> dict:
+    """Improvements found by fixed rules, each with the plan it would produce. Saves nothing."""
+    from perfagent.planner.improve import rule_suggestions
+
+    base = _plan_for_review(plan_id, body)
+    return {"plan_id": plan_id, "suggestions": rule_suggestions(base)}
+
+
+@router.post("/api/plans/{plan_id}/improvements/ai", **doc("POST", "/api/plans/{plan_id}/improvements/ai"))
+def plan_improvements_ai(plan_id: str, body: ImprovementsBody) -> dict:
+    """Further improvements suggested by the AI, as instructions to preview. Saves nothing."""
+    from perfagent.planner.improve import ai_suggestions, rule_suggestions
+
+    base = _plan_for_review(plan_id, body)
+    provider = _optional_provider()
+    if provider is None:
+        raise HTTPException(503, NO_AI)
+    rules = rule_suggestions(base)
+    try:
+        suggestions = ai_suggestions(base, provider, rules)
+    except Exception as exc:  # noqa: BLE001 - provider/network failures become a plain message
+        _log.warning("improvements.failed", plan_id=plan_id, error=safe_error(exc))
+        raise HTTPException(502, "The AI could not review the plan right now. Try again in a moment.") from exc
+    finally:
+        tracing.set_step("")
+    usage = usage_summary(provider)
+    audit.record(
+        "plan.improvements_suggested",
+        entity="plan",
+        entity_id=plan_id,
+        target=base.target_base_url,
+        summary=f"AI suggested {len(suggestions)} improvement(s)",
+        tokens=usage.get("total_tokens", 0),
+        cost_usd=usage.get("cost_usd", 0.0),
+    )
+    return {
+        "plan_id": plan_id,
+        "suggestions": suggestions,
+        "guardrail": guardrail_summary(provider),
         "usage": usage,
     }
 
@@ -242,7 +307,7 @@ def explain(body: ExplainScriptBody) -> dict:
             user="Extracted facts:\n" + facts[:8000] + "\n\nScript:\n" + body.script[:12000],
         )
     except Exception as exc:  # noqa: BLE001 - the static explanation still stands
-        _log.warning("explain_script.ai_failed", error=f"{type(exc).__name__}: {exc}")
+        _log.warning("explain_script.ai_failed", error=safe_error(exc))
         result["notes"].append(
             "The AI summary is unavailable right now; the explanation above comes from the script itself."
         )
@@ -251,7 +316,7 @@ def explain(body: ExplainScriptBody) -> dict:
         ai_summary=narrative.summary.strip() or None,
         ai_notes=narrative.risks[:4],
         provider=getattr(provider, "name", ""),
-        guardrail=summarize_redactions(getattr(provider, "last_redaction_counts", {}) or {}),
+        guardrail=guardrail_summary(provider),
         usage=usage_summary(provider),
     )
     return result
@@ -349,7 +414,7 @@ def explain_validation(body: ValidationExplainBody) -> dict:
             user=build_validation_prompt(unknown, body.load_model),
         )
     except Exception as exc:  # noqa: BLE001 - rule-based items still stand
-        _log.warning("explain_validation.ai_failed", error=f"{type(exc).__name__}: {exc}")
+        _log.warning("explain_validation.ai_failed", error=safe_error(exc))
         return {"items": items, "ai_used": False}
     wanted = {index for index, _ in unknown}
     used = False
@@ -363,6 +428,6 @@ def explain_validation(body: ValidationExplainBody) -> dict:
     return {
         "items": items,
         "ai_used": used,
-        "guardrail": summarize_redactions(getattr(provider, "last_redaction_counts", {}) or {}),
+        "guardrail": guardrail_summary(provider),
         "usage": usage_summary(provider),
     }

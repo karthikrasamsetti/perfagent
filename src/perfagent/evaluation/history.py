@@ -35,15 +35,21 @@ def failed_checks(result: dict) -> list[dict]:
     return failed[:MAX_FAILED]
 
 
-def save_result(eval_set: str, planner: str, result: dict, *, path: Path | None = None) -> dict:
+def save_result(eval_set: str, planner: str, result: dict, *, path: Path | None = None, model: str = "") -> dict:
     entry = {
         "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "set": eval_set,
         "planner": planner,
+        "model": model,
         "score": result.get("score"),
         "cases": len(result.get("cases", [])),
         "failed": failed_checks(result),
     }
+    if result.get("usage"):
+        entry["usage"] = result["usage"]
+    judge = result.get("judge") or {}
+    if judge.get("score") is not None:
+        entry["judge_score"] = judge["score"]
     target = path or history_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("a", encoding="utf-8") as handle:
@@ -66,4 +72,55 @@ def load_history(*, path: Path | None = None, limit: int = MAX_LINES) -> list[di
     return entries
 
 
-__all__ = ["failed_checks", "history_path", "load_history", "save_result"]
+DROP_THRESHOLD = 0.05
+
+
+def score_drops(history: list[dict], threshold: float = DROP_THRESHOLD) -> list[dict]:
+    """Where the latest run of a set (same planner and model) scored lower than the run before."""
+    latest: dict[tuple, list[dict]] = {}
+    for entry in history:
+        key = (entry["set"], entry.get("planner", ""), entry.get("model", ""))
+        latest.setdefault(key, []).append(entry)
+    drops = []
+    for (eval_set, planner, model), runs in latest.items():
+        if len(runs) < 2:
+            continue
+        before, now = runs[-2], runs[-1]
+        for field_name, label in (("score", "score"), ("judge_score", "judge score")):
+            old, new = before.get(field_name), now.get(field_name)
+            if isinstance(old, int | float) and isinstance(new, int | float) and old - new >= threshold:
+                drops.append(
+                    {
+                        "set": eval_set,
+                        "planner": planner,
+                        "model": model,
+                        "measure": label,
+                        "before": old,
+                        "now": new,
+                        "at": now["at"],
+                        "previous_at": before["at"],
+                    }
+                )
+    return drops
+
+
+def latest_by_model(history: list[dict]) -> list[dict]:
+    """The latest AI run of each set per model, for the model comparison table."""
+    rows: dict[tuple, dict] = {}
+    for entry in history:
+        if entry.get("planner") == "ai":
+            rows[(entry["set"], entry.get("model") or "configured")] = entry
+    return [
+        {
+            "set": eval_set,
+            "model": model,
+            "at": entry["at"],
+            "score": entry["score"],
+            "judge_score": entry.get("judge_score"),
+            "usage": entry.get("usage"),
+        }
+        for (eval_set, model), entry in sorted(rows.items())
+    ]
+
+
+__all__ = ["failed_checks", "history_path", "latest_by_model", "load_history", "save_result", "score_drops"]
