@@ -1,0 +1,121 @@
+{
+  "id": "14-value-the-test-does-not-have",
+  "description": "Add to cart needs product_id and no step provides one (found in real use)",
+  "plan": {
+    "target_base_url": "https://shop.example.test",
+    "load_profile": {
+      "stages": [
+        {
+          "duration_seconds": 10,
+          "target_users": 1
+        }
+      ]
+    },
+    "thresholds": [
+      {
+        "metric": "error_rate",
+        "op": "<",
+        "value": 0.01
+      }
+    ],
+    "scenarios": [
+      {
+        "name": "Cart",
+        "steps": [
+          {
+            "name": "Sign in",
+            "method": "POST",
+            "path": "/auth/login",
+            "body": {
+              "email": "${email}",
+              "password": "${password}"
+            },
+            "extract": [
+              {
+                "var": "token",
+                "path": "access_token"
+              }
+            ]
+          },
+          {
+            "name": "Open cart",
+            "method": "POST",
+            "path": "/carts",
+            "headers": {
+              "Authorization": "Bearer ${token}"
+            },
+            "extract": [
+              {
+                "var": "cart_id",
+                "path": "id"
+              }
+            ]
+          },
+          {
+            "name": "Add to cart",
+            "method": "POST",
+            "path": "/carts/${cart_id}/items",
+            "headers": {
+              "Authorization": "Bearer ${token}"
+            },
+            "body": {
+              "quantity": 1
+            }
+          }
+        ]
+      }
+    ],
+    "data_file": {
+      "filename": "users.csv",
+      "fields": [
+        "email",
+        "password"
+      ],
+      "row_count": 20
+    }
+  },
+  "journey": {
+    "name": "Cart",
+    "completed": true,
+    "ok": false,
+    "requests": [
+      {
+        "name": "Sign in",
+        "method": "POST",
+        "status": 200,
+        "ok": true
+      },
+      {
+        "name": "Open cart",
+        "method": "POST",
+        "status": 201,
+        "ok": true
+      },
+      {
+        "name": "Add to cart",
+        "method": "POST",
+        "status": 422,
+        "ok": false,
+        "reply": {
+          "content_type": "application/json",
+          "body": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"product_id\"],\"msg\":\"Field required\",\"input\":{\"quantity\":1}}]}"
+        },
+        "fix": {
+          "title": "The site rejected what was sent",
+          "detail": "",
+          "where": "Review"
+        }
+      }
+    ],
+    "checks": []
+  },
+  "expect": {
+    "kinds": [
+      "test"
+    ],
+    "mentions": [
+      "product_id",
+      "/products"
+    ]
+  }
+}

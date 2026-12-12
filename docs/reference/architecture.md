@@ -107,7 +107,7 @@ Every live report already replaces an AI narrative that quotes a figure, an HTTP
 
 ### Scoring Verify diagnoses
 
-*Ask AI why it failed* (Verify and smoke runs) is scored over eight fixed failures in `src/perfagent/evaluation/verify_cases/`: each case holds a plan and a failed `journey` as `/api/preflight` returns it, or a smoke `run_report` turned into one by `journey_from_run`, and `expect.kinds` (with `expect.mentions` for test problems). Checks: `kind`, `evidence` (at least 60% of the quoted words appear in the failure), `instruction` (a test fix names every expected word) and `not_weakening` (no remove, skip, ignore, loosen or accept-an-error-status). Without AI, a fixed-rules floor reads only the status codes; it gets the kind right but never names the fix.
+*Ask AI why it failed* (Verify and smoke runs) is scored over fifteen fixed failures in `src/perfagent/evaluation/verify_cases/`: each case holds a plan and a failed `journey` as `/api/preflight` returns it, or a smoke `run_report` turned into one by `journey_from_run`, and `expect.kinds` (with `expect.mentions` for test problems). Checks: `kind`, `evidence` (at least 60% of its specific tokens (quoted text, numbers, names with `_ / .`), or of all its words when it has none, appear in the failure), `instruction` (a test fix names every expected word) and `not_weakening` (no remove, skip, ignore, loosen or accept-an-error-status). Without AI, a fixed-rules floor reads only the status codes; it gets the kind right but never names the fix.
 
 ```bash
 .venv/bin/python -m perfagent.evaluation.run --set verify                # the fixed-rules floor

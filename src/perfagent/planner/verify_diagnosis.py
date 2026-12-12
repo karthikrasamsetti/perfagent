@@ -188,7 +188,7 @@ def _rule(check: dict) -> str:
 _GENERATORS = ("uuid", "randomEmail", "randomInt(1,100)", "randomString(8)", "timestamp", "vu", "iter")
 
 
-def _values(model: LoadModel) -> dict:
+def available_values(model: LoadModel) -> dict:
     saved = sorted({extract.var for s in model.scenarios for step in s.steps for extract in step.extract or []})
     return {
         "saved_from_replies": saved[:60],
@@ -207,7 +207,7 @@ def build_prompt(model: LoadModel, journey: dict) -> str:
         "uses_data_file": bool(model.data_file),
         "shared_headers": sorted(model.headers),
         "signs_in_with_client_credentials": bool(model.auth),
-        "values_the_test_has": _values(model),
+        "values_the_test_has": available_values(model),
     }
     if isinstance(journey.get("run"), dict):
         context["run"] = journey["run"]
@@ -250,14 +250,14 @@ class AiSourcedFix(BaseModel):
     instruction: str = Field(max_length=800)
 
 
-_TOKEN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+VALUE_TOKEN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 
 def unsourced(findings: list[dict], before: list[dict]) -> list[str]:
     """Values the change uses that nothing provides (review's unresolved_value), new in the change."""
 
     def names(rows):
-        return {n for row in rows if row.get("code") == "unresolved_value" for n in _TOKEN.findall(row["message"])}
+        return {n for row in rows if row.get("code") == "unresolved_value" for n in VALUE_TOKEN.findall(row["message"])}
 
     return sorted(names(findings) - names(before))
 
@@ -322,6 +322,8 @@ __all__ = [
     "KINDS",
     "SYSTEM_PROMPT",
     "AiVerifyDiagnosis",
+    "VALUE_TOKEN",
+    "available_values",
     "build_prompt",
     "diagnose",
     "failed_rows",
