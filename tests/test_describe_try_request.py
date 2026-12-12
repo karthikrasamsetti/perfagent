@@ -79,7 +79,8 @@ def test_a_sign_in_shows_both_sides_with_secrets_and_data_values_hidden(site):
     shown = json.dumps(result)
     assert "pa55word!" not in shown and "ada@example.com" not in shown and "tok-123456" not in shown
     assert result["request"]["method"] == "POST" and result["request"]["url"].endswith("/auth/login")
-    assert "user.id" in result["fields"] and "access_token" not in result["fields"]
+    # Secret-named fields are listed by name (for "exists" checks); their values stay hidden.
+    assert {"user.id", "access_token"} <= set(result["fields"])
 
 
 def test_a_read_shows_the_reply_values_with_query_and_secret_headers(site):

@@ -47,17 +47,23 @@ export function checkLabel(check: Check): string {
 
 export const sameCheck = (a: Check, b: Check) => JSON.stringify(toAssertion(a)) === JSON.stringify(toAssertion(b))
 
+/** `items[0].id` or `data["user"].id` as the dotted form checks use: `items.0.id`, `data.user.id`. */
+export function dottedPath(path: string): string {
+  return path.replace(/^\$\.?/, '').replace(/\[(\d+)\]/g, '.$1').replace(/\[["']([\w-]+)["']\]/g, '.$1').replace(/^\./, '')
+}
+
 /** AI suggestions as checks this test can run; anything else (or a duplicate) is dropped. */
 export function suggestionsFrom(raw: { kind: string, op?: string, path?: string, value?: string, reason?: string }[], have: Check[] = []): Suggestion[] {
   const out: Suggestion[] = []
   for (const item of raw) {
     let check: Check | null = null
     const value = String(item.value ?? '').trim()
+    const path = dottedPath(String(item.path ?? ''))
     if (item.kind === 'status' && /^[1-5]\d\d$/.test(value)) check = { kind: 'status', value }
-    else if (item.kind === 'json_path' && item.path && /^[\w.-]{1,160}$/.test(item.path)) {
+    else if (item.kind === 'json_path' && path && /^[\w.-]{1,160}$/.test(path)) {
       const op = item.op === 'eq' || item.op === 'ne' || item.op === 'gt' || item.op === 'lt' ? item.op : 'exists'
-      if (op === 'exists') check = { kind: 'json_path', path: item.path, op }
-      else if ((op === 'gt' || op === 'lt') ? /^-?\d+(\.\d+)?$/.test(value) : value !== '') check = { kind: 'json_path', path: item.path, op, value }
+      if (op === 'exists') check = { kind: 'json_path', path, op }
+      else if ((op === 'gt' || op === 'lt') ? /^-?\d+(\.\d+)?$/.test(value) : value !== '') check = { kind: 'json_path', path, op, value }
     } else if ((item.kind === 'body_contains' || item.kind === 'not_contains') && value && value.length <= 200) check = { kind: item.kind, value }
     if (check && !have.some(c => sameCheck(c, check!)) && !out.some(s => sameCheck(s.check, check!)))
       out.push({ check, reason: String(item.reason ?? '').slice(0, 300) })

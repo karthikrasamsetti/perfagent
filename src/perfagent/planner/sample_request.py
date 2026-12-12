@@ -118,8 +118,13 @@ def _fields(body) -> list[str]:
             continue
         if isinstance(value, dict):
             for key, item in list(value.items())[:30]:
-                if _SAFE_SEGMENT.fullmatch(key) and not _SENSITIVE_SEGMENT.search(key):
-                    pending.append((item, f"{path}.{key}" if path else key, depth + 1))
+                # Names only, never values: a secret-named leaf such as access_token is listed, so
+                # "access_token exists" is one click, but nothing inside a secret-named object is.
+                if not _SAFE_SEGMENT.fullmatch(key):
+                    continue
+                if _SENSITIVE_SEGMENT.search(key) and isinstance(item, dict | list):
+                    continue
+                pending.append((item, f"{path}.{key}" if path else key, depth + 1))
         elif isinstance(value, list) and value:
             pending.append((value[0], f"{path}.0" if path else "0", depth + 1))
         elif path and value is not None and len(path) <= 160:

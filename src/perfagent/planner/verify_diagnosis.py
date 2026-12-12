@@ -19,6 +19,7 @@ as weakening the test, so a broken site is never hidden by "fixing" the test.
 from __future__ import annotations
 
 import json
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -34,7 +35,9 @@ failed checks, a hint from fixed rules, and the start of the reply (secrets and 
 were replaced before you see it). When the context has "run", the failure comes from a short
 smoke run instead: you get counts, status codes and failed pass rules, but no replies. A pass
 rule on response time or error rate failing with every request succeeding is not a "test"
-problem.
+problem. Without replies, never guess which field or value is wrong: when requests failed
+with 4xx, use "low" confidence, leave "instruction" empty and say in "next_step" to verify
+the test to see the reply.
 
 Decide which kind of problem it is:
 - "test": the test sends or checks the wrong thing (missing or misnamed field, wrong path or
@@ -54,6 +57,15 @@ Rules:
 - "instruction" is only for "test": one plain change to the plan, naming the step, the field
   and the new value, e.g. "In step 'Create order', add the body field sku with the value
   ${sku}". Leave it empty for other kinds.
+- A ${name} in the instruction must be one of "values_the_test_has" in the context (values
+  saved by earlier steps, data-file columns, generators such as ${uuid}). A value the test does
+  not have would be sent empty. Generators make new random values: use them only for values
+  that must be new (an email to sign up, an idempotency key), never for an id that must point
+  at something that exists (a product, user, order). For those, either use a literal value
+  the replies or the plan show,
+  or add the step that gets it, e.g. "Before step 'Add to cart', add a step GET /products that
+  saves items.0.id as product_id, and in step 'Add to cart' add the body field product_id with
+  the value ${product_id}".
 - "fix_title" is a short imperative label (under 80 characters).
 - "next_step" tells the tester what to do when there is no plan change (for data,
   environment and app), in one sentence.
@@ -173,6 +185,18 @@ def _rule(check: dict) -> str:
     return f"{check.get('metric', 'rule')}{limit}{measured}"[:200]
 
 
+_GENERATORS = ("uuid", "randomEmail", "randomInt(1,100)", "randomString(8)", "timestamp", "vu", "iter")
+
+
+def _values(model: LoadModel) -> dict:
+    saved = sorted({extract.var for s in model.scenarios for step in s.steps for extract in step.extract or []})
+    return {
+        "saved_from_replies": saved[:60],
+        "data_file_columns": list(model.data_file.fields)[:60] if model.data_file else [],
+        "generators": list(_GENERATORS),
+    }
+
+
 def build_prompt(model: LoadModel, journey: dict) -> str:
     scenario = _scenario(model, str(journey.get("name") or ""))
     steps = scenario.model_dump(mode="json", exclude_none=True) if scenario else {}
@@ -183,6 +207,7 @@ def build_prompt(model: LoadModel, journey: dict) -> str:
         "uses_data_file": bool(model.data_file),
         "shared_headers": sorted(model.headers),
         "signs_in_with_client_credentials": bool(model.auth),
+        "values_the_test_has": _values(model),
     }
     if isinstance(journey.get("run"), dict):
         context["run"] = journey["run"]
@@ -209,6 +234,56 @@ def diagnose(model: LoadModel, journey: dict, provider) -> AiVerifyDiagnosis:
     if result.kind != "test":
         result.instruction = ""  # only the test itself is ever changed
     return result
+
+
+SOURCE_PROMPT = """A fix for a failed performance-test journey needs values the test does not have.
+Rewrite the fix as one instruction that FIRST adds the request that gets an existing value from
+the site, then uses it. Name the new request's method and path (guess it from how the API names
+things, e.g. product_id comes from GET /products), the reply field to save (e.g. items.0.id) and
+the name to save it as, and where the step goes. Example: "Before step 'Add to cart', add a step
+'List products' GET /products that saves items.0.id as product_id; in step 'Add to cart' add the
+body field product_id with the value ${product_id}". Never use a random generator for an id
+that must exist. Keep the rest of the original fix."""
+
+
+class AiSourcedFix(BaseModel):
+    instruction: str = Field(max_length=800)
+
+
+_TOKEN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def unsourced(findings: list[dict], before: list[dict]) -> list[str]:
+    """Values the change uses that nothing provides (review's unresolved_value), new in the change."""
+
+    def names(rows):
+        return {n for row in rows if row.get("code") == "unresolved_value" for n in _TOKEN.findall(row["message"])}
+
+    return sorted(names(findings) - names(before))
+
+
+def sourced_instruction(
+    model: LoadModel, journey: dict, result: AiVerifyDiagnosis, missing: list[str], provider
+) -> str:
+    """Ask once more for the fix, this time getting ``missing`` from the site first."""
+    from perfagent import tracing
+
+    paths = sorted({f"{step.method.value} {step.path}" for s in model.scenarios for step in s.steps})
+    user = (
+        "Original fix:\n"
+        + result.instruction
+        + "\n\nValues it uses that the test does not have: "
+        + ", ".join("${" + name + "}" for name in missing)
+        + "\n\nRequests in the plan now:\n"
+        + "\n".join(paths[:60])
+        + "\n\nWhat failed:\n"
+        + json.dumps(failed_rows(journey), ensure_ascii=False)[:8000]
+    )
+    tracing.set_step("verify_diagnosis")
+    try:
+        return provider.structured(response_model=AiSourcedFix, system=SOURCE_PROMPT, user=user).instruction
+    finally:
+        tracing.set_step("")
 
 
 def _checks(model: LoadModel) -> dict[tuple[str, str], list[str]]:
@@ -251,5 +326,7 @@ __all__ = [
     "diagnose",
     "failed_rows",
     "journey_from_run",
+    "sourced_instruction",
+    "unsourced",
     "weakening",
 ]

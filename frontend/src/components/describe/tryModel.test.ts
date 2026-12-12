@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkLabel, sameCheck, suggestionsFrom, toAssertion } from './tryModel'
+import { checkLabel, dottedPath, sameCheck, suggestionsFrom, toAssertion } from './tryModel'
 
 describe('Try one request checks', () => {
   it('turns each check into the plan form', () => {
@@ -32,5 +32,11 @@ describe('Try one request checks', () => {
       'items.0.id is in the reply', 'total is more than 0', 'Reply never contains “Internal Server Error”'])
     expect(out[0].reason).toBe('each item has an id')
     expect(sameCheck({ kind: 'json_path', path: 'a', op: 'exists' }, { kind: 'json_path', path: 'a', op: 'exists' })).toBe(true)
+  })
+  it('reads bracket paths from the AI as the dotted form checks use', () => {
+    expect(dottedPath('items[0].id')).toBe('items.0.id')
+    expect(dottedPath('$.data["user"].id')).toBe('data.user.id')
+    const got = suggestionsFrom([{ kind: 'json_path', op: 'gt', path: 'items[0].price', value: '0', reason: 'positive' }])
+    expect(got.map(s => s.check)).toEqual([{ kind: 'json_path', path: 'items.0.price', op: 'gt', value: '0' }])
   })
 })

@@ -469,7 +469,7 @@ def _diagnose(script_id: str, journey: dict, *, source: str) -> dict:
     """Why a journey failed and the change that fixes it: a plan change for generated scripts,
     exact script edits for edited or imported ones. Saves nothing."""
     from perfagent.db.models import ScriptSnapshotRow
-    from perfagent.planner.verify_diagnosis import diagnose, weakening
+    from perfagent.planner.verify_diagnosis import diagnose, sourced_instruction, unsourced, weakening
 
     if len(json.dumps(journey, default=str)) > 200_000:
         raise HTTPException(413, _TOO_LARGE)
@@ -505,6 +505,14 @@ def _diagnose(script_id: str, journey: dict, *, source: str) -> dict:
         else:
             try:
                 proposal = propose_change(plan_id, model, result.instruction, provider)
+                # A fix that uses a value nothing provides (${product_id} with no earlier step
+                # saving it) would be blocked in Review: ask once for the step that gets it.
+                missing = unsourced(proposal["findings"], _findings(model)[0]) if proposal["errors"] else []
+                if missing:
+                    instruction = sourced_instruction(model, journey, result, missing, provider)
+                    retry = propose_change(plan_id, model, instruction, provider)
+                    if retry["errors"] < proposal["errors"]:
+                        proposal, result.instruction = retry, instruction
             except HTTPException as exc:
                 note = f"PerfAgent could not turn this into a plan change: {exc.detail}"
             if proposal is not None:
