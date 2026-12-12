@@ -4,6 +4,12 @@
 
 **Picking up after 4 December 2026?** Start with the [short Claude Code handoff](development/claude-handoff.md) for the current status, pending work, and a copy-ready prompt. The notes below retain the earlier project history.
 
+## UI refinement batch 1
+
+`frontend/src/components/Toasts.tsx` owns timed confirmations and exposes `notify` through the controller bridge. The stack follows native modal dialogs so Git results can be read and dismissed while the dialog is open. Save to Git returns a commit URL for recognized GitHub remotes. GitHub reuses its prelaunch check. Azure uses a local, rate-limited recheck endpoint that compares the selected script with file metadata from one Azure Repos revision.
+
+Report layout now uses the release decision in the hero and puts the decision card directly below it. Verify has one primary action. Live run shows the test name and an enabled danger action while the run is active. The next batch covers the notifications bell and status bar live run. [UI refinement plan](status/plan-ui-refinement.md)
+
 ## Current checkout
 
 From 2026-11-30, work happens on `develop` (or short feature branches off it) and is merged into `master` for releases; see [Branches and releases](development/branching.md). `master` and `develop` both start at `f77d5f5`, which includes all of `feat/observability`. Older remote branches are kept for now.
