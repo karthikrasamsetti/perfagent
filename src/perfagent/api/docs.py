@@ -410,6 +410,12 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "List agent pools available to the Azure project, or a hint when the credential cannot read them.",
         "read",
     ),
+    ("POST", "/api/projects/{project_id}/azure-pipelines/{plan_id}/recheck"): _e(
+        "Integrations",
+        "Recheck Azure pipeline files",
+        "Check the exported pipeline, saved script and environment on the selected Azure Repos branch.",
+        "integrate",
+    ),
     ("POST", "/api/projects/{project_id}/azure-pipelines/{plan_id}/dispatch"): _e(
         "Integrations",
         "Queue an Azure performance test",

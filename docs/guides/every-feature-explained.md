@@ -590,6 +590,8 @@ flowchart LR
   - **Edited or imported scripts** cannot be changed from the plan, so the AI proposes exact edits to the script instead, shown as the lines that change. **Save change and verify again** keeps the result as a new script version and checks again; **Undo fix** saves the earlier script back. Each edit must match the script exactly once or it is refused, and an edit that removes a request or check, changes thresholds, accepts an error status or turns off certificate checks is marked "makes the test less strict".
   - Code: `src/perfagent/verify_reply.py`, `src/perfagent/planner/verify_diagnosis.py`, `src/perfagent/planner/script_fix.py`, `POST /api/scripts/{script_id}/diagnose`, `frontend/src/workspace/verifyFix.ts`.
 
+**Start load test** is the primary action. **Check everything** checks readiness without starting load. The live page names the test and highlights **Stop run**.
+
 ### 46. Smoke test · Works
 - **What it is:** A tiny 10-second run with one user per journey.
 - **Why we have it:** A last cheap check that the full script runs end to end.
@@ -643,6 +645,12 @@ flowchart LR
 - **How to find it:** Verify → **Save to Git** (also on each test in the Test Library).
 - **Where it lives in the code:** `src/perfagent/api/export_routes.py`, `src/perfagent/gitexport/`.
 
+Save to Git shows the branch and the committed script path in a message under the header. GitHub commits include **View commit**. If the files are already up to date, the message says so. If sign-in fails, it tells you how to restore push access.
+
+Other actions use the same messages. Approving a plan, saving a draft, saving push access, connecting a runner and starting a run all confirm in place. **Watch** opens a run. Success clears after five seconds and information after six. Hover or focus pauses the timer. Errors stay until dismissed.
+
+In Verify, **Recheck files** checks the files on the selected GitHub ref or Azure Repos branch. It confirms a match or names a missing or different file. Azure Pipelines needs Code read access on its token and a pipeline created from the exported YAML.
+
 ---
 
 ## 10. The report
@@ -664,7 +672,7 @@ flowchart TD
 ```
 
 ### 54. Answer first · Works
-- **What it is:** The top of the report says **Passed** or **Failed** in one line, with the reasons and how much load the site held.
+- **What it is:** The report opens with the release decision and its reason when available. The pass-rule result sits below it, followed by the release decision card.
 - **Why we have it:** Busy people read the first line only, so that line has to carry the answer.
 - **How to find it:** Report → the answer line at the very top.
 - **Where it lives in the code:** `src/perfagent/analyzer/verdict.py` (the judge), `src/perfagent/analyzer/narrator.py` (the sentence), `src/perfagent/analyzer/report_evidence.py`; `frontend/src/workspace/controller.js`.

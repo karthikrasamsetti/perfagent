@@ -4,6 +4,7 @@
  * Window bindings exist only for generated editor rows with legacy DOM handlers.
  * New UI state should use React hooks and the typed API client instead.
  */
+import { notify } from '../components/Toasts'
 import { ApiError, requestJson } from '../api/client'
 import { followWorkspaceUpdates, publishWorkspaceUpdate, subscribeWorkspaceUpdates } from './updates'
 import { plannedLoadArea } from './plannedLoad'
@@ -29,7 +30,7 @@ let dataColumns=[];        // uploaded data file columns
 /* ---------- stepper ---------- */
 export function updateTestFocus(n){
   const historical=n===3&&!document.getElementById('verifyRerunNotice')?.hidden&&reportContext;
-  const title=n===5||historical ? reportContext?.testName : (n===1 ? newTestName : planModel?.test_name || newTestName);
+  const title=n===5||historical ? reportContext?.testName : (n===1 ? newTestName : planModel?.test_name || newTestName || (n===4 ? planModel?.goal : ''));
   document.getElementById('focusTestName').textContent=title || 'Test workspace';
   const target=n===5||historical ? reportContext?.target : n>1 ? planModel?.target_base_url : document.getElementById('modeManual')?.offsetWidth ?
     (document.getElementById('describeSingle')?.open ? document.getElementById('guidedPostTarget')?.value.trim() : document.getElementById('target')?.value.trim()) : '';
@@ -888,6 +889,7 @@ export async function saveWorkspaceDraft(stage,button){
     if(currentProject?.project_id===projectId&&(stage==='describe'||currentPlanId===planId)){
       status.textContent='Draft saved. Restore it when you return.';
       if(stage==='review') markReviewSaved();
+      notify({kind:'success',text:'Saved'});
     }
   }catch(error){status.textContent=error.message;}
   finally{setWorkflowBusy(button,false);}
@@ -1037,6 +1039,7 @@ export async function draftGuidedPost(data){
   if(result.unchanged) goStep(2);
   describeHydratedId=result.plan_id;
   document.getElementById('planMeta').textContent='Describe saved';
+  notify({kind:'success',text:'Saved'});
   showPlanEval(result.evaluation);
   loadPlans();
   document.querySelector('#panel2 .review-heading h2')?.focus();
@@ -1127,6 +1130,7 @@ async function doPlan(explored){
     status.textContent='Draft received · Preparing Review…';
     applyDraftedPlan(j);
     describeHydratedId=j.plan_id;          // Back returns to the Manual form as the tester left it
+    notify({kind:'success',text:'Saved'});
     status.textContent='';
     goStep(2);
     if(moveFocus&&document.activeElement===document.body) document.querySelector('.step.active')?.focus({preventScroll:true});
@@ -1190,6 +1194,7 @@ export async function draftFromDescribe(fields, dataFile=undefined, quickState=u
       body:JSON.stringify({payload:quickState})}).catch(()=>{});
   }
   describeHydratedId=j.plan_id;          // Back returns to Quick start as the tester left it
+  notify({kind:'success',text:'Saved'});
   goStep(2);
   loadPlans();
   return j;
@@ -2171,6 +2176,7 @@ async function doGenerate(){
     showGenerated(j);
     status.textContent='';
     goStep(3);
+    notify({kind:'success',text:'Plan approved. Script ready'});
     if(moveFocus&&document.activeElement===document.body) document.querySelector('.step.active')?.focus({preventScroll:true});
     loadPlans();
   }catch(e){ status.className='statusline err'; status.textContent=e.message; }
@@ -2305,6 +2311,7 @@ async function jenkinsSetup(){
     st.className='statusline ok';
     applyIntegrations(currentPlanId);
     st.textContent=`Job '${j.job}' ${j.action}. It builds ${body.framework}/ci/Jenkinsfile from ${body.branch}.`+(j.warnings.length?' Note: '+j.warnings.join(' '):'');
+    notify({kind:'success',text:'Connected to Jenkins'});
   }catch(e){ st.className='statusline err'; st.textContent='Error: '+e.message; }
 }
 async function jenkinsRun(){
@@ -2474,7 +2481,7 @@ async function exportGit(){
   b.git_token=gitNeedsToken()?token:null;
   const message=document.getElementById('gitMessage').value.trim();
   if(message) b.commit_message=message;
-  st.className='statusline'; st.textContent='Pushing to Git…';
+  st.className='statusline'; st.textContent='Saving to Git…';
   const btn=document.getElementById('gitBtn'); btn.disabled=true;
   try{
     const r=await fetch(`/api/scripts/${currentScriptId}/export/git`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
@@ -2484,9 +2491,17 @@ async function exportGit(){
     document.getElementById('gitToken').value='';
     applyIntegrations(currentPlanId);
     st.className='statusline ok';
-    st.textContent=(j.changed ? `Committed ${j.commit.slice(0,8)} to ${j.branch}: ${j.framework}/tests/${j.test}.` : `No changes — ${j.framework}/tests/${j.test} is already up to date on ${j.branch}.`)
-      + secretsNote(j.required_secrets) + (j.warnings.length ? ' Note: '+j.warnings.join(' ') : '');
-  }catch(e){ st.className='statusline err'; st.textContent='Error: '+e.message; }
+    const path=j.files?.find(file=>file===j.framework+'/tests/'+j.test+'/loadtest.js') || j.framework+'/tests/'+j.test;
+    const text=j.changed ? 'Committed to '+j.branch+': '+path : 'Already up to date in Git';
+    st.textContent=text+'.'+secretsNote(j.required_secrets)+(j.warnings?.length?' Note: '+j.warnings.join(' '):'');
+    const action=j.changed&&/^https?:\/\//i.test(j.commit_url||'')
+      ? {label:'View commit',href:j.commit_url} : undefined;
+    notify({kind:'success',text,action});
+  }catch(e){
+    st.className='statusline err';
+    st.textContent=e.message;
+    showError(e.message);
+  }
   finally{ btn.disabled=false; }
 }
 async function exportZip(){
@@ -2786,6 +2801,7 @@ async function runScript(smoke=false){
   resetChart();
   renderTrafficDelivery('liveTrafficDelivery',null);
   document.getElementById('liveRunScope').textContent=smoke?'Smoke test':'Full workload';
+  document.getElementById('stopBtn').hidden=true;
   document.getElementById('runPill').textContent='Starting';
   document.getElementById('runPill').className='pill ghost';
   for(const id of ['mElapsed','mReqs','mRps','mErr','mP95','mP99','mActiveVus','mIterationRate','mIterations','mDroppedIterations']){
@@ -2806,6 +2822,12 @@ async function runScript(smoke=false){
     currentRunId=j.run_id; document.getElementById('runBtn').disabled=true;
     document.getElementById('stopBtn').disabled=false; document.getElementById('stopBtn').hidden=false; pollTimer=setInterval(pollRun,500);
     publishStep(4);
+    const runId=currentRunId;
+    const path=currentProject&&currentPlanId?projectPath()+'/tests/'+encodeURIComponent(currentPlanId)+'?step=4&run='+encodeURIComponent(runId):null;
+    notify({kind:'success',text:'Run started',action:{label:'Watch',onClick:()=>{
+      if(currentRunId===runId&&pollTimer) goStep(4);
+      else if(path) publishRoute(path);
+    }}});
     publishWorkspaceUpdate({kind:'runs',projectId:currentProject?.project_id});
   }catch(e){
     document.getElementById('runPill').textContent='Start failed';
@@ -3181,6 +3203,51 @@ function renderSampleBanner(j){
     }catch(e){shop.textContent=e.message;}
   };
 }
+function renderReportVerdict(j){
+  const v=j.verdict.overall_passed;
+  const hero=document.getElementById('verdictHero');
+  const decision=j.status==='finished'?j.release_readiness:null;
+  const release=decision?.status;
+  // The release decision answers the stakeholder's question; k6 thresholds are supporting evidence.
+  const summary=j.evidence?.stakeholder_summary;
+  const outcomeLabel=j.status==='stopped'?'Stopped. Partial results':j.status==='error'?'Run error. Partial results':
+    release?'Release '+(releaseStates[release]||'Needs evidence').toLowerCase():
+    v===true?'Passed':v===false?'Failed':'Inconclusive';
+  hero.className='rpt-hero '+(release?({ready:'pass',blocked:'fail'}[release]||'na'):(summary?.tone || (v===false?'fail':v===true?'pass':'na')));
+  document.getElementById('verdictHeadline').textContent=release?outcomeLabel:(summary?.headline || outcomeLabel);
+  const reason=document.getElementById('reportVerdictReason');
+  reason.textContent=decision?.reason||'';
+  reason.hidden=!reason.textContent;
+  const question=document.getElementById('reportQuestion');
+  question.textContent=j.evidence?.question?j.evidence.question.label+' · '+j.evidence.question.question:'';
+  question.hidden=!j.evidence?.question;
+  const answer=document.getElementById('reportAnswer');
+  answer.textContent=j.evidence?.capacity?.answer||'';
+  answer.hidden=Boolean(release)||!answer.textContent;
+  const impact=document.getElementById('reportImpact');
+  impact.replaceChildren(...(summary?.reasons||[]).map(reason=>{
+    const line=document.createElement('li');
+    line.textContent=reason;
+    return line;
+  }));
+  impact.hidden=Boolean(release)||!impact.childElementCount;
+  const followUp=j.evidence?.failure_follow_up;
+  const followUpPanel=document.getElementById('reportFollowUp');
+  if(followUpPanel){
+    followUpPanel.hidden=!followUp;
+    document.getElementById('reportFollowUpEvidence').textContent=followUp
+      ? followUp.endpoint+' · '+followUp.signal+' × '+followUp.count : '';
+    document.getElementById('reportFollowUpAction').textContent=followUp?.action||'';
+  }
+  const n=j.narrative||{};
+  const checks=j.verdict.checks||[];
+  const total=j.evidence?.total_thresholds??checks.length;
+  const passed=j.evidence?.passed_count??checks.filter(check=>check.passed===true).length;
+  const thresholdLine=total?passed+' of '+total+' pass rules met':n.headline||'';
+  document.getElementById('verdictSub').textContent=release?
+    [(v===true?'Pass rules met':v===false?'A pass rule failed':'Pass rules inconclusive'),total?passed+' of '+total+' passed':''].filter(Boolean).join(' · '):thresholdLine;
+}
+
 function renderReport(j){
   rememberSmoke(j);
   renderSampleBanner(j);
@@ -3195,10 +3262,6 @@ function renderReport(j){
   document.getElementById('verifyRerunNotice').hidden=true;
   document.getElementById('rerunNote').textContent=reportContext.scriptId?'Opens Verify with the saved script so you can label the next run.':reportContext.planId?'Older report: opens the saved plan for review before running.':'This report has no saved plan to rerun.';
   try{
-    const v=j.verdict.overall_passed;
-    const hero=document.getElementById('verdictHero');
-    const release=j.status==='finished'?j.release_readiness?.status:null;
-    hero.className='rpt-hero '+(release?{ready:'pass',blocked:'fail'}[release]||'na':v===true?'pass':v===false?'fail':'na');
     // Metrics belong to this report; older reports can have unavailable fields.
     const s=j.snapshot||{}; const lat=s.latency||{};
     const setK=(id,val)=>{const el=document.getElementById(id); if(el) el.textContent=val;};
@@ -3298,42 +3361,8 @@ function renderReport(j){
         }).join('')+'</tbody></table>';
     } else if(cc){ cc.style.display='none'; }
 
-    // The release decision answers the stakeholder's question; k6 thresholds are supporting evidence.
-    const k6Label=v===true?'k6 thresholds met':v===false?'k6 threshold breached':'k6 result inconclusive';
-    const summary=j.evidence?.stakeholder_summary;
-    const outcomeLabel=j.status==='stopped'?'Stopped — partial results':j.status==='error'?'Error — partial results':
-      release?'Release '+(releaseStates[release]||'Needs evidence').toLowerCase():
-      v===true?'k6 PASS — all thresholds met':v===false?'k6 FAIL — a threshold was breached':'Inconclusive — no final verdict';
-    hero.className='rpt-hero '+(summary?.tone || (v===false||release==='blocked'?'fail':v===true?'pass':'na'));
-    document.getElementById('verdictHeadline').textContent=summary?.headline || outcomeLabel;
-    const question=document.getElementById('reportQuestion');
-    question.textContent=j.evidence?.question?j.evidence.question.label+' · '+j.evidence.question.question:'';
-    question.hidden=!j.evidence?.question;
-    const answer=document.getElementById('reportAnswer');
-    answer.textContent=j.evidence?.capacity?.answer||'';
-    answer.hidden=!answer.textContent;
-    const impact=document.getElementById('reportImpact');
-    impact.replaceChildren(...(summary?.reasons||[]).map(reason=>{
-      const line=document.createElement('li');
-      line.textContent=reason;
-      return line;
-    }));
-    impact.hidden=!impact.childElementCount;
-    const followUp=j.evidence?.failure_follow_up;
-    const followUpPanel=document.getElementById('reportFollowUp');
-    if(followUpPanel){
-      followUpPanel.hidden=!followUp;
-      document.getElementById('reportFollowUpEvidence').textContent=followUp
-        ? followUp.endpoint+' · '+followUp.signal+' × '+followUp.count : '';
-      document.getElementById('reportFollowUpAction').textContent=followUp?.action||'';
-    }
+    renderReportVerdict(j);
     const n=j.narrative||{};
-    const checks=j.verdict.checks||[];
-    const total=j.evidence?.total_thresholds??checks.length;
-    const passed=j.evidence?.passed_count??checks.filter(check=>check.passed===true).length;
-    const thresholdLine=total?passed+' of '+total+' k6 thresholds passed':n.headline||'';
-    document.getElementById('verdictSub').textContent=release&&j.status==='finished'?
-      [k6Label,total?passed+' of '+total+' passed':''].filter(Boolean).join(' · '):thresholdLine;
     document.getElementById('reportSummary').textContent=(j.release_readiness?.explanation || n.summary)||'No explanation was recorded for this run.';
     const ciAnalysis=document.getElementById('reportCiAnalysis');
     const ciButton=document.getElementById('reportCiAnalysisButton');
@@ -4748,7 +4777,9 @@ export function renderReadinessChecklist(){
     row.querySelector('.verify-check-state').textContent=item.key==='smoke'&&item.state==='unchecked'?'Not run':words[item.state];
     // The result boxes below keep the detail (logs, per-journey results); the row line never repeats them.
     const box=item.key==='journeys'?document.getElementById('preflightResult'):null;
-    row.querySelector('.verify-check-detail').textContent=box&&box.style.display!=='none'&&item.state!=='checking'?'':item.detail;
+    const detail=item.detail.trim();
+    row.querySelector('.verify-check-detail').textContent=(box&&box.style.display!=='none'&&item.state!=='checking')||
+      /^(?:ready|not checked yet|checking)[.…]*$/i.test(detail)?'':detail;
     if(item.key==='syntax'&&item.state==='ready')document.getElementById('validateResult').style.display='none';
     if(item.key==='smoke')document.getElementById('verifySmokeResult').style.display='none';
     row.querySelectorAll('.verify-fix').forEach(button=>{button.style.display=item.state==='fix'?'':'none';});
@@ -5190,8 +5221,6 @@ function markNavigation(view){
   });
 }
 export function showView(v,comparison=false){
-  // A message shown before this navigation does not follow the user to the next page.
-  if(Date.now()-noticeShownAt>400)document.getElementById('appNotice').style.display='none';
   if(['dashboard','history','runs'].includes(v)&&!currentProject){showError('Open a project first to see its '+{dashboard:'dashboard',history:'tests',runs:'runs'}[v]+'.');v='projects';}
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('show', s.id==='view-'+v));
   window.dispatchEvent(new Event('perfagent:verify-execution'));
@@ -5604,6 +5633,7 @@ async function saveProject(){
     projectRunnerChoices.delete(currentProject.project_id);
     document.getElementById('projectForm').style.display='none';await loadProjects();
     renderProjectContext();
+    if(!editingProjectId)notify({kind:'success',text:'Created '+currentProject.name+'. Start its first test with Create test.'});
     if(configureRunner&&!importAfterProject){
       showView('integrations');
       publishRoute(projectPath()+'/integrations?setup='+encodeURIComponent(runnerChoice));
@@ -5615,7 +5645,6 @@ async function saveProject(){
       // A saved project opens its own Tests page: that is where its first test starts.
       showView('history');
       publishRoute(projectPath()+'/tests');
-      if(!editingProjectId)showInfo('Created '+currentProject.name+'. Start its first test with Create test.');
     }
   }catch(e){status.textContent=e.message;}
 
@@ -5635,17 +5664,13 @@ function showNewTestForm(name=''){
   startNamedTest();
 }
 function showInfo(message){
-  noticeShownAt=Date.now();
-  document.getElementById('appNoticeText').textContent=message;
-  document.getElementById('appNotice').className='note info';
-  document.getElementById('appNotice').style.display='flex';
+  notify({kind:'info',text:message});
 }
 function startNamedTest(){
   document.getElementById('describeDraftStatus').textContent='';
   document.getElementById('verifyRerunNotice').hidden=true;
   if(!currentProject)return;
   const name=document.getElementById('newTestName').value.trim();   // may be empty: Describe suggests one
-  if(document.getElementById('appNoticeText').textContent==='Give this test a name first.') document.getElementById('appNotice').style.display='none';
   if(pollTimer){showError('Wait for the current run to finish before creating another test.');return;}
   convNew();newTestName=name;savedDescribe=null;describeHydratedId=null;currentPlanId=null;currentScriptId=null;planModel=null;currentDataFileId=null;_scriptEdited=false;
   document.getElementById('target').value=currentProject.target_url||'';
@@ -5741,12 +5766,8 @@ async function loadDashboardTests(){
     select.value=selected;
   }catch(e){showError(e.message);}
 }
-let noticeShownAt=0;
 function showError(message){
-  noticeShownAt=Date.now();
-  document.getElementById('appNoticeText').textContent=message;
-  document.getElementById('appNotice').className='note err';
-  document.getElementById('appNotice').style.display='flex';
+  notify({kind:'error',text:message});
 }
 function getSelectedBaseline(){try{return localStorage.getItem('perfagent.baseline')||null;}catch(e){return null;}}
 function selectReportBaseline(){
@@ -5804,7 +5825,7 @@ async function checkReadiness(){
     const x=j.execution;
     const checks=validationFailedFor&&validationFailedFor===currentScriptId?[{name:'Script syntax',ok:false,detail:'Validation failed. Fix the script, then validate it again.'},...j.checks]:j.checks;
     el.className=checks.every(c=>c.ok)?'note ok':'note warn';
-    el.innerHTML='<b>Before you run</b><ul>'+checks.map(c=>'<li>'+esc(c.name)+': '+(c.ok?'Ready':'Review')+' — '+esc(c.detail)+'</li>').join('')+'</ul><p>'+
+    el.innerHTML='<b>Before you run</b><ul>'+checks.map(c=>'<li>'+esc(c.name)+': '+esc(c.detail||(c.ok?'Ready':'Review'))+'</li>').join('')+'</ul><p>'+
       (x.load_source==='script'?esc(scriptLoadSummary(x)):
       (x.generated&&!x.script_edited&&x.executor?esc(x.executor)+' · ':'')+esc(durationLabel(x.duration_seconds))+
       (x.planned_iterations!=null&&!x.script_edited?' max · '+esc(countLabel(x.planned_iterations,'planned iteration')):'')+
@@ -5935,6 +5956,7 @@ function renderReleaseReport(report){
         const saved=await updated.json();
         if(reportContext?.savedId===id){
           renderReleaseReport(saved);
+          renderReportVerdict(saved);
           details.open=true;
           status.textContent='Baseline approved and budgets saved.';
           button.focus();
@@ -6431,11 +6453,9 @@ h114(event){const result=(function(event){closeSuggestChecks()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
 h115(event){const result=(function(event){applySuggestedChecks()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
-h116(event){const result=(function(event){this.parentElement.style.display='none'
-}).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
 h117(event){const result=(function(event){closeMobNav()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;}};
-export const actions={goStep,renderReleaseReport,setMode,convApi,convRemember,convRecall,initConversation,convLoadHistory,convPick,convOpen,convNew,convDelete,convShowError,convSetBusy,convBubble,convScroll,convRender,convRenderDraft,convSend,convBuild,convOpenPlan,addEndpoint,openBodyEditor,closeBodyEditor,saveBodyEditor,dynamizeBody,toggleGenMenu,closeGenMenus,insertGen,readEndpoints,loadTools,doPlan,showGuardrail,showPlanEval,refreshUsage,showUsage,openSuggestChecks,closeSuggestChecks,runSuggestChecks,checkLabel,applySuggestedChecks,loadSlaProfiles,applySla,saveSla,renderSummary,resetReviewState,renderPlanForm,loadOfProfile,renderLoad,updateLoad,renderConnCount,renderDataCard,uploadData,removeDataFile,fetchPreview,previewRequests,thresholdRow,setRuleMetric,setRuleValue,addScenario,delScenario,addStep,delStep,addThreshold,delThreshold,renderRawFromModel,toggleRaw,esc,doGenerate,attachStoredDataFile,download,setFields,applyIntegrations,showSaved,forgetIntegrations,jkVal,fillIfEmpty,syncJenkinsDefaults,jkAuth,jkCheck,toggleJenkinsSetup,jkSetPill,jenkinsSetup,jenkinsRun,jenkinsPoll,jenkinsDone,renderJenkinsResults,jenkinsStop,setGitExport,loadExportSettings,exportBody,exportReady,secretsNote,exportGit,exportZip,gitSource,gitPost,gitBrowse,renderGitScan,gitImportStart,gitImport,importWholeFramework,gitViewScript,gitUseScript,toggleEditScript,regenScript,currentScriptText,ensureScriptId,runScript,pollRun,stopRun,loadReport,_lineChart,drawTsChart,loadTrend,renderReport,downloadRunLogs,downloadReport,loadTraces,loadAudit,sdFmt,sdVerdict,loadStakeholder,sdDrawTrend,resetDashboardFilters,populateRunComparison,renderRunComparison,rerunReport,loadRuns,openSavedReport,loadPlans,openPlan,importEndpoints,addHeader,readHeaders,loadExistingFile,uploadExisting,doValidate,doPreflight,resetChart,pushChart,drawChart,showView,toggleSidebar,openMobNav,closeMobNav,monLoad,monSave,monAdd,monRemove,monRender,_donut,_bars,projectQuery,projectGitDefaults,projectApi,loadProjects,renderProjectContext,selectProject,editProject,beginFrameworkImport,saveProject,showNewTestForm,startNamedTest,startProjectImport,attachCurrentTest,loadProjectSummary,loadAdminOverview,loadWorkloadProfiles,saveWorkloadProfile,applySavedWorkload,suggestScriptFilename,loadDashboardTests,showError,getSelectedBaseline,selectReportBaseline,clearSelectedBaseline,setTrafficRate,environmentPresets,renderEnvironmentPresets,saveEnvironmentPreset,useEnvironmentPreset,checkReadiness,renderReportDetails,markReviewSaved,diagnoseJourney,applyVerifyFix,undoVerifyFix,rememberSmoke};
+export const actions={notify,goStep,renderReleaseReport,setMode,convApi,convRemember,convRecall,initConversation,convLoadHistory,convPick,convOpen,convNew,convDelete,convShowError,convSetBusy,convBubble,convScroll,convRender,convRenderDraft,convSend,convBuild,convOpenPlan,addEndpoint,openBodyEditor,closeBodyEditor,saveBodyEditor,dynamizeBody,toggleGenMenu,closeGenMenus,insertGen,readEndpoints,loadTools,doPlan,showGuardrail,showPlanEval,refreshUsage,showUsage,openSuggestChecks,closeSuggestChecks,runSuggestChecks,checkLabel,applySuggestedChecks,loadSlaProfiles,applySla,saveSla,renderSummary,resetReviewState,renderPlanForm,loadOfProfile,renderLoad,updateLoad,renderConnCount,renderDataCard,uploadData,removeDataFile,fetchPreview,previewRequests,thresholdRow,setRuleMetric,setRuleValue,addScenario,delScenario,addStep,delStep,addThreshold,delThreshold,renderRawFromModel,toggleRaw,esc,doGenerate,attachStoredDataFile,download,setFields,applyIntegrations,showSaved,forgetIntegrations,jkVal,fillIfEmpty,syncJenkinsDefaults,jkAuth,jkCheck,toggleJenkinsSetup,jkSetPill,jenkinsSetup,jenkinsRun,jenkinsPoll,jenkinsDone,renderJenkinsResults,jenkinsStop,setGitExport,loadExportSettings,exportBody,exportReady,secretsNote,exportGit,exportZip,gitSource,gitPost,gitBrowse,renderGitScan,gitImportStart,gitImport,importWholeFramework,gitViewScript,gitUseScript,toggleEditScript,regenScript,currentScriptText,ensureScriptId,runScript,pollRun,stopRun,loadReport,_lineChart,drawTsChart,loadTrend,renderReport,downloadRunLogs,downloadReport,loadTraces,loadAudit,sdFmt,sdVerdict,loadStakeholder,sdDrawTrend,resetDashboardFilters,populateRunComparison,renderRunComparison,rerunReport,loadRuns,openSavedReport,loadPlans,openPlan,importEndpoints,addHeader,readHeaders,loadExistingFile,uploadExisting,doValidate,doPreflight,resetChart,pushChart,drawChart,showView,toggleSidebar,openMobNav,closeMobNav,monLoad,monSave,monAdd,monRemove,monRender,_donut,_bars,projectQuery,projectGitDefaults,projectApi,loadProjects,renderProjectContext,selectProject,editProject,beginFrameworkImport,saveProject,showNewTestForm,startNamedTest,startProjectImport,attachCurrentTest,loadProjectSummary,loadAdminOverview,loadWorkloadProfiles,saveWorkloadProfile,applySavedWorkload,suggestScriptFilename,loadDashboardTests,showError,getSelectedBaseline,selectReportBaseline,clearSelectedBaseline,setTrafficRate,environmentPresets,renderEnvironmentPresets,saveEnvironmentPreset,useEnvironmentPreset,checkReadiness,renderReportDetails,markReviewSaved,diagnoseJourney,applyVerifyFix,undoVerifyFix,rememberSmoke};
 let initialized=false,workspaceEvents=null;
 const originalBindings=new Map();
 export async function initialize(){

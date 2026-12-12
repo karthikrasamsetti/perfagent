@@ -1,3 +1,4 @@
+import { Toasts } from './Toasts'
 import { Icon } from './Icon'
 import { WorkspaceAccount } from './WorkspaceAccount'
 import { GuidedTour } from './GuidedTour'
@@ -22,6 +23,7 @@ export function Topbar() {
         <ThemeToggle />
         <WorkspaceAccount />
       </div>
+      <Toasts />
     </header>
   )
 }

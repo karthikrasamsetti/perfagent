@@ -535,3 +535,60 @@ def test_azure_pool_discovery_and_missing_scope_hint(setup, monkeypatch):
         assert answer.status_code == 200 and answer.json()["items"] == [] and "Agent Pools" in answer.json()["hint"]
     routes["/_apis/distributedtask/queues"] = httpx.Response(500)
     assert client.get(route).status_code == 502
+
+
+@pytest.mark.parametrize(
+    "file_state, expected_message",
+    [
+        ("matched", "Files match. Ready to run"),
+        ("different", "perf/tests/checkout/loadtest.js differs from the saved script"),
+        ("missing", "perf/environments/qa.env is missing"),
+    ],
+)
+def test_azure_recheck_uses_one_commit_and_compares_saved_script(setup, monkeypatch, file_state, expected_message):
+    from perfagent.api import azure_pipelines
+
+    client, engine, *_ = setup
+    repo = "/_apis/git/repositories/fixture-repo"
+    commit, expected = "1" * 40, "2" * 40
+    calls = _azure(
+        client,
+        engine,
+        monkeypatch,
+        {
+            "/_apis/build/definitions/7": {
+                "id": 7,
+                "process": {"yamlFilename": "/perf/ci/azure-pipelines.yml"},
+                "repository": {"id": "fixture-repo", "type": "TfsGit"},
+            },
+            repo + "/refs": {"value": [{"name": "refs/heads/main", "objectId": commit}]},
+        },
+    )
+    call = azure_pipelines._call
+
+    def azure_call(*args, **kwargs):
+        if args[3] != "/items":
+            return call(*args, **kwargs)
+        params = kwargs["params"]
+        calls.append((repo + "/items", params))
+        assert params["versionDescriptor.version"] == commit
+        assert params["versionDescriptor.versionType"] == "commit"
+        if file_state == "missing" and params["path"].endswith("/qa.env"):
+            return call(*args, **kwargs)
+        return {"gitObjectType": "blob", "objectId": "3" * 40 if file_state == "different" else expected}
+
+    monkeypatch.setattr(azure_pipelines, "_call", azure_call)
+
+    def scripts(plan_id, script_id):
+        assert (plan_id, script_id) == ("plan", "selected")
+        return script_id, {expected}
+
+    monkeypatch.setattr(azure_pipelines, "_expected_scripts", scripts)
+    publisher = _publisher(client, "alpha", "plan", provider="azure")
+    root = "/api/projects/alpha/azure-pipelines/"
+    body = {"pipeline": 7, "ref": "main", "test": "checkout", "publisher": publisher["id"], "script_id": "selected"}
+    result = client.post(root + "plan/recheck", json=body)
+    assert result.status_code == 200, result.text
+    assert result.json()["matches"] is (file_state == "matched")
+    assert expected_message in result.json()["detail"]
+    assert client.post(root + "other/recheck", json=body).status_code == 404

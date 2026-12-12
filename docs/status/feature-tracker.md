@@ -4,6 +4,10 @@
 
 **Local** means available in the standalone local workspace. **Verified locally** adds a passing automated or real-k6 check. Hosted and planned features have their own acceptance criteria.
 
+## UI refinement
+
+Batch 1 adds workspace toasts for completed actions, a commit result for Save to Git, and file recheck feedback for GitHub and Azure Repos. Reports lead with the release decision. Verify has one primary action, and Live run shows the test name with an enabled danger action while the run is active. [UI refinement plan](plan-ui-refinement.md)
+
 ## Current capabilities
 
 | SNO | Feature | Current status and how it works | Why it matters | Guide |

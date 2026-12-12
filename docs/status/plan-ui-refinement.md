@@ -1,6 +1,6 @@
 # Plan: UI refinement, success messages and notifications
 
-Status: proposed 12 December 2026. Not started. Waiting for the owner's approval.
+Batch 1 is complete as of 12 December 2026. Batch 2 awaits the owner's go-ahead.
 
 Where this comes from:
 - The owner's request:
@@ -196,7 +196,7 @@ In rough order of value to a tester:
 
 | Batch | Contents | Size | Why first |
 | --- | --- | --- | --- |
-| 1 | N1 toasts + N2 success messages + Phase A items 1, 3, 7, 8 | M | The owner's request; fixes the bugs users hit most |
+| 1 (Done) | N1 toasts + N2 success messages + Phase A items 1, 3, 7, 8 | M | The owner's request; fixes the bugs users hit most |
 | 2 | N3 bell + notifications API + N4 status bar | M | Push and run results become something to check later |
 | 3 | Phase A rest + Phase C formatting | M | Layout bugs, and numbers that read the same everywhere |
 | 4 | Phase B vocabulary | M | Touches copy on many screens, so it goes in one pass |

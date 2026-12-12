@@ -887,7 +887,7 @@ return <>
       <div className="section-header-actions">
         <span className="pill ghost" id="scriptPill" style={{display: 'none'}} />
         <span className="verify-ready-pill" id="verifyReadyPill" data-ready="false" role="status" />
-        <button className="btn sm" type="button" id="checkAllBtn" title="Checks setup and syntax, then sends each journey once. Runs no load." onClick={() => void checkEverything()} ref={initializeDisabled}>Check everything</button>
+        <button className="btn ghost sm" type="button" id="checkAllBtn" title="Checks setup and syntax, then sends each journey once. Runs no load." onClick={() => void checkEverything()} ref={initializeDisabled}>Check everything</button>
         <button className="btn ghost sm" type="button" id="gitOpenBtn" onClick={() => void openGitDialog()} ref={initializeDisabled}><Icon name="git" /> Save to Git</button>
       </div>
     </header>
@@ -1202,23 +1202,23 @@ return <>
     <div className="btnrow">
       <RunLink kind="live" />
       <span className="pill ghost" id="runPill">Idle</span>
-      <button className="btn danger sm" id="stopBtn" onClick={handlers.h73} ref={initializeDisabled}>Stop run</button>
+      <button className="btn danger sm" id="stopBtn" onClick={handlers.h73} ref={initializeDisabled} hidden>Stop run</button>
     </div>
   </header>
   <div className="statusline" id="runStatus" role="status" />
   <div className="run-progress" id="runProgress" role="progressbar" aria-label="Run progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={0} hidden><span /></div>
   <div className="tiles live-primary">
     <div className="tile"><div className="v" id="mElapsed">0s</div><div className="l">Elapsed</div></div>
-    <div className="tile"><div className="v" id="mRps">0</div><div className="l">Requests/s · achieved / target</div></div>
+    <div className="tile"><div className="v" id="mRps">0</div><div className="l">Requests/s</div></div>
     <div className="tile"><div className="v" id="mP95">0 ms</div><div className="l">p95 latency</div></div>
     <div className="tile"><div className="v" id="mErr">0%</div><div className="l">Error rate</div></div>
   </div>
   <div className="tiles live-secondary" aria-label="More measurements">
     <div className="tile"><div className="v" id="mReqs">0</div><div className="l">Requests</div></div>
     <div className="tile"><div className="v" id="mP99">0 ms</div><div className="l">p99 latency</div></div>
-    <div className="tile"><div className="v" id="mActiveVus">—</div><div className="l">Active VUs / planned peak</div></div>
+    <div className="tile"><div className="v" id="mActiveVus">—</div><div className="l">Virtual users / peak</div></div>
     <div className="tile"><div className="v" id="mIterationRate">—</div><div className="l">Iterations/s / target</div></div>
-    <div className="tile" id="mIterationsTile" hidden><div className="v" id="mIterations">—</div><div className="l" id="mIterationsLabel">Iterations completed / planned</div></div>
+    <div className="tile" id="mIterationsTile" hidden><div className="v" id="mIterations">—</div><div className="l" id="mIterationsLabel">Iterations / planned</div></div>
     <div className="tile"><div className="v" id="mDroppedIterations">—</div><div className="l">Dropped iterations</div></div>
   </div>
 <div id="liveTrace" className="live-trace" hidden />
@@ -1303,6 +1303,7 @@ return <>
     <div>
       <p className="report-question" id="reportQuestion" hidden />
       <h2 className="rpt-hero-title" id="verdictHeadline">Waiting for a finished run…</h2>
+      <p className="report-answer" id="reportVerdictReason" hidden />
       <p className="report-answer" id="reportAnswer" hidden />
       <ul id="reportImpact" className="report-impact" hidden />
       <aside id="reportFollowUp" className="note info" hidden><strong>Investigate first</strong><p id="reportFollowUpEvidence" /><p id="reportFollowUpAction" /></aside>
@@ -1328,41 +1329,6 @@ return <>
     </details>
   </div>
 </div>
-<div id="reportTrace" className="report-trace" hidden />
-<section id="reportNextExperiment" className="next-experiment" aria-labelledby="nextExperimentHeading" hidden>
-  <div className="next-experiment-body">
-    <h2 id="nextExperimentHeading">What to test next</h2>
-    <h3 id="nextExperimentTitle" />
-    <p id="nextExperimentWhy" />
-    <p id="nextExperimentSteps" className="next-experiment-steps" />
-  </div>
-  <div className="next-experiment-actions">
-    <button type="button" className="btn" id="nextExperimentCreate" onClick={() => void createNextExperiment()}>Open as a new test</button>
-    <p id="nextExperimentStatus" className="hint" role="status" />
-  </div>
-</section>
-<AskAboutRun reportId={currentReportId} />
-<RunGuardrails reportId={currentReportId} />
-<div className="kpi-grid" id="kpiGrid" aria-label="Run measurements">
-  {[
-    ['kRequests', 'Requests'], ['kErr', 'Error rate'], ['kRps', 'Throughput'],
-    ['kP95', 'p95 latency'], ['kP99', 'p99 latency'], ['kAvg', 'Average latency'],
-  ].map(([id, label]) => (
-    <div className="kpi" key={id}>
-      <div className="kpi-l">{label}</div>
-      <div className="kpi-v" id={id}>—</div>
-      {id === 'kP95' && <div className="report-kpi-limit" id="reportP95Limit" hidden />}
-    </div>
-  ))}
-</div>
-<section id="reportScorecard" className="report-scorecard" aria-labelledby="reportScorecardTitle" hidden>
-  <div className="section-header">
-    <h2 id="reportScorecardTitle">Release requirements</h2>
-    <span className="pill" id="reportScorecardSummary" />
-  </div>
-  <p className="hint">Each statement from the test description is judged only by the checks, pass rules and rate linked to it at approval.</p>
-  <ul className="req-cards" id="reportScorecardCards" />
-</section>
 <section id="reportReleaseReadiness" className="release-panel" aria-labelledby="releaseReadinessTitle" hidden>
   <div id="reportReleaseDecision" />
   <details className="release-howto" id="releaseHowTo">
@@ -1397,6 +1363,41 @@ return <>
       <p id="releasePolicyStatus" role="status" />
     </form>
   </details>
+</section>
+<div id="reportTrace" className="report-trace" hidden />
+<section id="reportNextExperiment" className="next-experiment" aria-labelledby="nextExperimentHeading" hidden>
+  <div className="next-experiment-body">
+    <h2 id="nextExperimentHeading">What to test next</h2>
+    <h3 id="nextExperimentTitle" />
+    <p id="nextExperimentWhy" />
+    <p id="nextExperimentSteps" className="next-experiment-steps" />
+  </div>
+  <div className="next-experiment-actions">
+    <button type="button" className="btn" id="nextExperimentCreate" onClick={() => void createNextExperiment()}>Open as a new test</button>
+    <p id="nextExperimentStatus" className="hint" role="status" />
+  </div>
+</section>
+<AskAboutRun reportId={currentReportId} />
+<RunGuardrails reportId={currentReportId} />
+<div className="kpi-grid" id="kpiGrid" aria-label="Run measurements">
+  {[
+    ['kRequests', 'Requests'], ['kErr', 'Error rate'], ['kRps', 'Throughput'],
+    ['kP95', 'p95 latency'], ['kP99', 'p99 latency'], ['kAvg', 'Average latency'],
+  ].map(([id, label]) => (
+    <div className="kpi" key={id}>
+      <div className="kpi-l">{label}</div>
+      <div className="kpi-v" id={id}>—</div>
+      {id === 'kP95' && <div className="report-kpi-limit" id="reportP95Limit" hidden />}
+    </div>
+  ))}
+</div>
+<section id="reportScorecard" className="report-scorecard" aria-labelledby="reportScorecardTitle" hidden>
+  <div className="section-header">
+    <h2 id="reportScorecardTitle">Release requirements</h2>
+    <span className="pill" id="reportScorecardSummary" />
+  </div>
+  <p className="hint">Each statement from the test description is judged only by the checks, pass rules and rate linked to it at approval.</p>
+  <ul className="req-cards" id="reportScorecardCards" />
 </section>
 <div className="report-body">
 <div id="reportContext" className="report-identity" />

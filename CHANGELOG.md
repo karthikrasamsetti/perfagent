@@ -4,7 +4,11 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ## Unreleased (develop)
 
-Nothing yet.
+### Changed
+
+- Workspace confirmations appear below the header. Success and info messages clear automatically, and errors stay until dismissed. Save to Git shows the branch and file, plus a commit link for GitHub.
+- Recheck files names missing files or script differences in GitHub Actions and in Azure Pipelines backed by Azure Repos.
+- Reports lead with the release decision and reason. Verify has one primary action, and Live run shows the test name and a clear Stop run button.
 
 ## 0.5.2 (12 December 2026)
 
