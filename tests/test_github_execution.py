@@ -400,5 +400,5 @@ def test_prelaunch_blocks_missing_files_stale_script_and_changed_ref(setup, monk
     missing_env = True
     assert "demo/environments/staging.env" in client.post(route, json=payload).json()["detail"]
     missing_env, stale_script = False, True
-    assert "differs" in client.post(route, json=payload).json()["detail"]
+    assert "not this test's current script" in client.post(route, json=payload).json()["detail"]
     assert all(method == "GET" for method, _, _ in requests)

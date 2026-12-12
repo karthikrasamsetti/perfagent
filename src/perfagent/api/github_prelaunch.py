@@ -100,7 +100,9 @@ def inspect_workload(plan_id, config, token, request, *, script_id=None):
         identity = "matched" if blob in expected else "different"
         if identity == "different":
             problems.append(
-                "The committed script differs from the saved k6 script. Export that version or update the mapped path."
+                "The script in the repository is not this test's current script, and GitHub runs the "
+                "repository's copy. Select Save to Git to commit this version, then Recheck files. If the test "
+                "lives at another path, update it under Edit workflow → Advanced workflow details."
             )
     return {
         "repository": repo,
