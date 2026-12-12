@@ -1,3 +1,4 @@
+import { notify } from './Toasts'
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { AzureRun, RegressionSchedule } from './PipelineAutomation'
 import { GitHubWorkflow } from './GitHubWorkflow'
@@ -53,6 +54,7 @@ function RunOptions({ planId }: { planId: string }) {
   const [review, setReview] = useState<CommittedWorkload | null>(null)
   const [reviewError, setReviewError] = useState('')
   const [reviewAttempt, setReviewAttempt] = useState(0)
+  const recheck = useRef(false)
   const scriptId = useSyncExternalStore(subscribe, verifyScriptId)
   const [editWorkflow, setEditWorkflow] = useState(false)
   const githubAvailable = Boolean(configuration || repository)
@@ -90,8 +92,26 @@ function RunOptions({ planId }: { planId: string }) {
     const controller = new AbortController()
     const query = scriptId ? '?script_id=' + encodeURIComponent(scriptId) : ''
     requestJson<CommittedWorkload>(endpoint + '/prelaunch' + query, { signal: controller.signal })
-      .then(result => { if (!controller.signal.aborted) setReview(result) })
-      .catch(error => { if (!controller.signal.aborted) setReviewError(error.message) })
+      .then(result => {
+        if (controller.signal.aborted) return
+        setReview(result)
+        if (recheck.current && dialog.current?.open) {
+          const missing = result.files.find(file => !file.present)
+          const script = result.files.find(file => file.label === 'Script')
+          const matches = result.ready && result.script_identity === 'matched'
+          const text = matches ? 'Files match. Ready to run'
+            : missing ? missing.path + ' is missing. Commit it, then recheck files.'
+            : result.script_identity === 'different' && script ? script.path + ' differs from the saved script. Save to Git, then recheck files.'
+            : result.problems[0] || 'The saved script could not be compared with the Git files.'
+          notify({ kind: matches ? 'success' : 'error', text })
+        }
+      })
+      .catch(error => {
+        if (controller.signal.aborted) return
+        setReviewError(error.message)
+        if (recheck.current && dialog.current?.open) notify({ kind: 'error', text: error.message })
+      })
+      .finally(() => { if (!controller.signal.aborted) recheck.current = false })
     return () => controller.abort()
   }, [destination, configuration, endpoint, editWorkflow, reviewAttempt, scriptId])
 
@@ -101,6 +121,7 @@ function RunOptions({ planId }: { planId: string }) {
       event.preventDefault()
       event.stopImmediatePropagation()
       if (dialog.current?.open) return
+      recheck.current = false
       setReview(null)
       setReviewAttempt(n => n + 1)
       setDestination(preferredProjectRunner())
@@ -164,11 +185,14 @@ function RunOptions({ planId }: { planId: string }) {
       publishWorkspaceUpdate({kind:'runs',projectId:project?.project_id})
       if (result.tracking_id && project) {
         dialog.current?.close()
-        void navigate(`/projects/${project.project_id}/external-runs/${result.tracking_id}`)
+        const path = `/projects/${project.project_id}/external-runs/${result.tracking_id}`
+        notify({ kind: 'success', text: 'Run started', action: { label: 'Watch', onClick: () => void navigate(path) } })
+        void navigate(path)
         return
       }
       setRelease(label)
       setJob(result)
+      notify({ kind: 'success', text: 'Run started', action: { label: 'Watch', onClick: () => document.getElementById('verifyGitHubProgress')?.scrollIntoView() } })
       setStatus('')
       dialog.current?.close()
     } catch (error) { setStatus((error as Error).message) }
@@ -196,7 +220,7 @@ function RunOptions({ planId }: { planId: string }) {
             {azureAvailable && <option value="azure">Azure Pipelines</option>}
           </select>
         </div>}
-        {destination === 'azure' && project ? <AzureRun projectId={project.project_id} planId={planId} /> : destination === 'local' ? (
+        {destination === 'azure' && project ? <AzureRun projectId={project.project_id} planId={planId} scriptId={scriptId} /> : destination === 'local' ? (
           <>
             <p className="hint">Uses the workload and release shown on Verify. k6 runs on the machine hosting PerfAgent.</p>
             {!configuration && access && <p role="status" className="hint">{access}</p>}
@@ -232,7 +256,7 @@ function RunOptions({ planId }: { planId: string }) {
                     : 'GitHub will run the newest commit on the branch. Re-export the framework to pin runs to the reviewed commit.'}</p>
                   {review.problems.map(problem => <p className="note err" key={problem}>{problem}</p>)}
                 </>}
-                <button type="button" className="btn ghost sm" onClick={() => { setReview(null); setReviewAttempt(n => n + 1) }}>Recheck files</button>
+                <button type="button" className="btn ghost sm" onClick={() => { recheck.current = true; setReview(null); setReviewAttempt(n => n + 1) }}>Recheck files</button>
               </section>
               {project && <RegressionSchedule projectId={project.project_id} planId={planId} commit={review?.ready && review.script_identity === 'matched' ? review.commit : undefined} scriptId={scriptId} />}
               <p className="hint">Release label: uses the value entered on Verify.</p>

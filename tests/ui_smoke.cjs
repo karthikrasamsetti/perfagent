@@ -4,6 +4,8 @@ const spaMode=process.env.PERFAGENT_UI_MODE!=='legacy';
 const webRoot=path.resolve('src/perfagent/web/spa');
 const html=fs.readFileSync(spaMode?path.join(webRoot,'index.html'):'src/perfagent/web/index.html');
 const gitExports=[];
+let gitExportOutcome='committed', azureConnected=false, azureRecheckMatches=true;
+const azureRechecks=[];
 const projects=[{project_id:'project-a',name:'Commerce',description:'Shop tests',framework_name:'commerce',repo_url:'https://github.com/org/shop.git',branch:'performance',target_url:'http://fixture.test',environment:'staging',tests:3,last_run:{verdict:'fail',at:'2026-11-30T10:00:00'}},{project_id:'project-b',name:'Payments',description:'Invoice tests',framework_name:'payments',branch:'main',environment:'staging',tests:1}];
 const runs=[
  {run_id:'saved-a',plan_id:'plan-a',project_id:'project-a',created_at:'2026-11-18T10:00:00',target:'https://example.test',verdict:'pass',p95_ms:120,error_rate:.01,requests:100,rps:20,test_name:'Product browsing',script_name:'products.js',mode:'full',endpoint_summary:'GET /products'},
@@ -166,7 +168,13 @@ async function main(){
      :{repo_url:'https://github.com/org/shop.git',saved:true,checked_at:'2026-12-01T10:00:00',via:'saved',method:'token',push_checked:true};
   }else if(/^\/api\/scripts\/[^/]+\/export\/git$/.test(p)&&req.method==='POST'){
    gitExports.push(body);
-   data={framework:'commerce',test:'checkout',repo_url:body.repo_url,branch:body.branch,commit:'abcdef1234567',changed:true,files:[],required_secrets:[],warnings:[]};
+   if(gitExportOutcome==='refused'){
+     res.writeHead(409,{'Content-Type':'application/json'});
+     return res.end(JSON.stringify({detail:'Saved push access no longer works. Replace it in Project settings or enter a one-time token.'}));
+   }
+   data={framework:'commerce',test:'checkout',repo_url:body.repo_url,branch:body.branch,commit:'abcdef1234567',
+     commit_url:'https://github.com/org/shop/commit/abcdef1234567',changed:gitExportOutcome==='committed',
+     files:['commerce/tests/checkout/loadtest.js'],required_secrets:[],warnings:[]};
   }else if(p==='/api/projects/project-a/github-connection'){
    data=savedGitHubToken
      ?{available:false,legacy:false,repository:'org/shop',method:'token',install_url:null}
@@ -185,7 +193,17 @@ async function main(){
   }else if(p==='/api/projects/project-a/github-workflows/plan-a'){
    data={configuration:body};
   }else if(p==='/api/projects/project-a/ci-publishers'){
-   data=req.method==='POST'?{...body,id:'fixture-publisher',token:'fixture-publish-token',last_run_id:null}:{publishers:[]};
+   data=req.method==='POST'?{...body,id:'fixture-publisher',token:'fixture-publish-token',last_run_id:null}
+     :{publishers:azureConnected?[{id:'b'.repeat(32),name:'Azure result',provider:'azure',plan_id:'plan-a',target:'http://fixture.test',environment:'qa'}]:[]};
+  }else if(p==='/api/projects/project-a/azure-pipelines'){
+   data=azureConnected?{organization:'fixture',project:'Perf',pipelines:[{id:7,name:'Perf pipeline'}]}:{};
+  }else if(p==='/api/projects/project-a/azure-pipelines/branches'){
+   data={items:[{name:'main',default:true}]};
+  }else if(p==='/api/projects/project-a/azure-pipelines/pools'){
+   data={items:[{name:'Azure Pipelines',hosted:true}]};
+  }else if(p==='/api/projects/project-a/azure-pipelines/plan-a/recheck'){
+   azureRechecks.push(body);
+   data={matches:azureRecheckMatches,detail:azureRecheckMatches?'Files match. Ready to run':'perf/tests/checkout/loadtest.js differs from the saved script. Save to Git, then recheck files.'};
   }else if(p==='/api/admin/dashboard'){
    if(req.headers['x-perfagent-admin']!=='fixture-admin'){res.statusCode=403;data={detail:'Administrator access requires the configured admin token'};}
    else data={summary:{tests:4,runs:4,requests:550},projects:projects.map(project=>({...project,runs:project.tests,requests:100,pass_rate:100}))};
@@ -782,6 +800,7 @@ async function main(){
  await evaluate("document.querySelector('#view-projects .btn').click();document.getElementById('projectName').value='New app';document.getElementById('projectTarget').value='http://fixture.test';document.querySelector('#projectForm .btn').click()");await pause(200);
  await check('Project created and selected',"currentProject?.project_id==='project-new'");
  await check('A new project opens its Tests page', "location.pathname==='/projects/project-new/tests'&&document.getElementById('view-history').classList.contains('show')");
+ if(spaMode)await check('Creating a project announces the result on its Tests page', "document.querySelector('.workspace-toast [role=status]')?.textContent.startsWith('Created New app')&&!document.getElementById('appNotice')");
  await evaluate("document.querySelector('#activeProject .btn').click();document.getElementById('newTestName').value='Named checkout';document.getElementById('newTestPurpose').value='Verify checkout';document.querySelector('#newTestForm .btn').click()");
  await check('Test is named before planning',"newTestName==='Named checkout'&&document.getElementById('modeScriptBtn').style.display==='none'");
  if(spaMode){
@@ -1198,6 +1217,26 @@ async function main(){
  await check('Editing target opens only its section', "document.querySelectorAll('.review-editor[open]').length===1&&document.getElementById('pfTarget').offsetWidth>0");
  await evaluate("document.querySelector('.review-editor summary').click()");
  await capture('review-plan-redesign');
+ if(spaMode){
+   await evaluate("[...document.querySelectorAll('.workspace-toast button[aria-label]')].forEach(button=>button.click());notify({kind:'success',text:'Created Test shop. Start its first test with Create test.'})");
+   await waitFor("document.querySelector('.workspace-toast [role=status]')?.textContent.startsWith('Created Test shop')");
+   await evaluate("window.scrollTo({top:0,behavior:'instant'})");
+   const toastClearsApprove=`(()=>{
+     const toast=document.querySelector('.workspace-toast').getBoundingClientRect();
+     const header=document.querySelector('.maintop').getBoundingClientRect();
+     return toast.top>=Math.max(0,header.bottom)&&toast.bottom<document.querySelector('.rv-actions').getBoundingClientRect().top;
+   })()`;
+   await check('Created message appears below the header and clears Approve on desktop',toastClearsApprove);
+   await capture('batch-1-toasts-desktop');
+   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+   await check('Created message clears Approve and fits at 390 px',toastClearsApprove+"&&document.querySelector('.toast-stack').getBoundingClientRect().width===390");
+   await capture('batch-1-toasts-390');
+   await evaluate("window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'})");
+   await check('The toast stays visible when Review scrolls without covering Approve',toastClearsApprove);
+   await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+   await pause(5100);
+   await check('Created message clears itself while Review is open', "!document.querySelector('.workspace-toast')&&document.getElementById('panel2').classList.contains('show')");
+ }
  await evaluate(`(()=>{
    const step=planModel.scenarios[0].steps[0];
    window.__savedCriteria=[step.assertions,planModel.success_criteria];
@@ -1435,10 +1474,17 @@ async function main(){
      await evaluate("window.scrollTo(0,0)");
    }
  }
- await check('Report header states the result with a mark and a status band, and labels the load answer', "(()=>{const title=document.getElementById('verdictHeadline');const mark=getComputedStyle(title,'::before').content;const answer=getComputedStyle(document.getElementById('reportAnswer'),'::before').content;return ['\"✕\"','\"✓\"','\"!\"'].includes(mark)&&answer==='\"Under load: \"'&&parseFloat(getComputedStyle(document.querySelector('.report-result .report-header')).borderTopWidth)>=4})()");
+ await check('Report header states the result with a mark and a status band, and labels the load answer', "(()=>{const title=document.getElementById('verdictHeadline');const mark=getComputedStyle(title,'::before').content;const answer=getComputedStyle(document.getElementById('reportAnswer'),'::before').content;return ['\"✕\"','\"✓\"','\"!\"'].includes(mark)&&answer==='\"Under load: \"'&&getComputedStyle(document.querySelector('.report-result .report-header')).borderTopWidth==='3px'})()");
  await check('Report measurements are one ruled strip without boxes', "[...document.querySelectorAll('#kpiGrid .kpi')].every(k=>getComputedStyle(k).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(k).borderTopWidth==='0px')");
  await check('Release decision is a light section, not a dark slab', "!document.querySelector('.release-hero')||getComputedStyle(document.querySelector('.release-hero')).backgroundImage==='none'");
- await check('Report answers the question and shows capacity by stage', "document.getElementById('reportAnswer').textContent.startsWith('The 20 req/s peak stage held')&&!document.getElementById('reportCapacity').hidden&&document.querySelectorAll('#reportCapacity tbody tr').length===3");
+ await check('Report shows capacity by stage', "!document.getElementById('reportCapacity').hidden&&document.querySelectorAll('#reportCapacity tbody tr').length===3");
+ if(spaMode)await check('Release decision supplies the headline and reason above the pass rules', `(()=>{
+   const header=document.querySelector('.report-header');
+   return document.getElementById('verdictHeadline').textContent==='Release blocked'&&
+     document.getElementById('reportVerdictReason').textContent===${JSON.stringify(releaseDecision.reason)}&&
+     document.getElementById('reportAnswer').hidden&&document.getElementById('reportImpact').hidden&&
+     document.getElementById('verdictSub').textContent.includes('Pass rules met')&&header.nextElementSibling.id==='reportReleaseReadiness';
+ })()`);
  if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.getElementById('reportCapacity').scrollIntoView({block:'start'})");await capture('report-capacity');await evaluate("window.scrollTo(0,0)");}
  await check('Report leads with the question and a card per requirement, escaped', "document.getElementById('reportQuestion').textContent==='Peak event · Will we handle the planned peak?'&&!document.getElementById('reportScorecard').hidden&&document.querySelectorAll('#reportScorecardCards > li').length===2&&document.querySelector('#reportScorecardCards .req-card.fail').textContent.includes('Search returns <b>results</b>')&&!document.querySelector('#reportScorecardCards b')&&document.getElementById('reportScorecardSummary').classList.contains('fail')");
  if(spaMode){
@@ -1475,7 +1521,7 @@ async function main(){
    releaseForm.querySelector('button').focus();releaseForm.requestSubmit();`);
  await pause(150);
  await check('Saving budgets refreshes the decision and restores focus',
-   "document.getElementById('releasePolicyStatus').textContent.includes('Baseline approved')&&document.getElementById('reportReleaseDecision').textContent.includes('Needs evidence')&&document.activeElement===document.querySelector('#releasePolicyForm button')");
+   "document.getElementById('releasePolicyStatus').textContent.includes('Baseline approved')&&document.getElementById('reportReleaseDecision').textContent.includes('Needs evidence')&&document.getElementById('verdictHeadline').textContent==='Release needs evidence'&&document.activeElement===document.querySelector('#releasePolicyForm button')");
  checks.push({name:'Budget uses the selected saved report and numeric input',result:savedReleasePolicy?.budgets.max_p95_regression_percent===15});
  checks.push({name:'Budget per request is saved by request name',result:savedReleasePolicy?.budgets.request_p95_regression_percent?.Search===5});
  await check('Report summary uses the release explanation and formats measured latency', `(()=>{
@@ -1483,7 +1529,7 @@ async function main(){
    fixture.saved_result_id=reportContext.savedId;
    try {
      fixture.verdict.checks[0].actual=1.4962999999999995;
-     renderReport({...fixture,release_readiness:{status:'blocked',reason:'A budget was breached.',
+     renderReport({...fixture,status:'finished',release_readiness:{status:'blocked',reason:'A budget was breached.',
        explanation:'The run passed its k6 thresholds. The release is blocked.'}});
      return document.getElementById('reportSummary').textContent.includes('The release is blocked.')&&
        document.getElementById('reportHighlights').textContent.includes('1.4963 ms');
@@ -1635,11 +1681,16 @@ async function main(){
    await evaluate("window.fetch=window.__realFetch");
    await check('Every required check passed: Ready to load, and the launch note says so', "document.getElementById('verifyReadyPill').dataset.ready==='true'&&document.getElementById('verifyReadyPill').textContent==='Ready to load'&&document.getElementById('verifyLaunchNote').textContent==='Every required check passed.'");
    if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('.verify-check')?.closest('section,.card')?.scrollIntoView({block:'start'})");await capture('verify-checklist');await evaluate("window.scrollTo(0,0)");}
+   await check('Verify has one primary action and no repeated Ready details', "document.querySelectorAll('#panel3 .verify-card button.btn:not(.ghost):not(.sec):not(.danger)').length===1&&![...document.querySelectorAll('.verify-check[data-state=ready] .verify-check-detail')].some(el=>el.textContent==='Ready')");
    await check('Verify separates local checks from target traffic', "document.getElementById('validateBtn').closest('.verify-check').getAttribute('aria-labelledby')==='verifyLocalHeading'&&document.getElementById('preflightBtn').closest('.verify-check').getAttribute('aria-labelledby')==='verifyTrafficHeading'&&document.getElementById('runBtn').closest('.verify-launch')!==null");
    await pause(200);
    await evaluate("currentPlanId='plan-a';window.dispatchEvent(new Event('perfagent:verify-execution'))");await pause(250);
    await check('Verify states what the run will be judged against', "!!document.querySelector('#panel3 .release-context')&&document.querySelector('#panel3 .release-context').textContent.includes('No baseline yet')");
    await capture('verify-release-context');
+   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+   await evaluate("window.scrollTo({top:0,behavior:'instant'})");
+   await capture('batch-1-verify-390');
+   await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
    await evaluate("window.__planBeforeFix=JSON.parse(JSON.stringify(planModel));currentScriptId='script-fail';_scriptEdited=false;document.getElementById('scriptOut').textContent='// before\\nconst body = { qty: 1 };\\n';document.getElementById('preflightBtn').disabled=false;document.getElementById('preflightBtn').click()");
    await waitFor("!!document.querySelector('#preflightResult [data-verify-diagnose]')");
    await check('A failed journey shows the masked reply and offers to ask the AI why', "document.querySelector('#preflightResult .verify-reply pre').textContent.includes('product_id: Field required')&&document.querySelector('#preflightResult [data-verify-diagnose]').textContent==='Ask AI why it failed'");
@@ -1761,8 +1812,10 @@ async function main(){
  await evaluate("showView('dashboard');document.getElementById('sdRole').value='viewer';loadStakeholder()");await check('Viewer target filter disabled',"document.getElementById('sdTarget').disabled");await check('Viewer omits unavailable error metrics',"!document.getElementById('sdHead').textContent.includes('Errors')");await check('Mobile dashboard fits','document.documentElement.scrollWidth<=390');
  await evaluate('openMobNav()');await check('Mobile navigation opens',"document.getElementById('sidebar').classList.contains('mobopen')");await evaluate("document.querySelector('[data-view=create]').click()");await check('Mobile navigation closes',"!document.getElementById('sidebar').classList.contains('mobopen')");await check('Projects fit mobile viewport','document.documentElement.scrollWidth<=390');
  if(spaMode){
- await evaluate("showError('Fixture notice');document.querySelector('#appNotice button').click()");
- await check('React event handler keeps element context',"document.getElementById('appNotice').style.display==='none'");
+ await evaluate("showError('Fixture notice')");
+ await waitFor("[...document.querySelectorAll('.workspace-toast [role=alert]')].some(el=>el.textContent==='Fixture notice')");
+ await evaluate("[...document.querySelectorAll('.workspace-toast')].find(el=>el.textContent.includes('Fixture notice')).querySelector('button').click()");
+ await check('Dismiss removes the selected message', "![...document.querySelectorAll('.workspace-toast [role=alert]')].some(el=>el.textContent==='Fixture notice')");
  await evaluate("showView('history')");await pause(100);await evaluate("showView('monitoring')");await pause(100);await evaluate('history.back()');await pause(200);
  await check('Browser Back restores project library',"location.pathname==='/projects/project-a/tests'&&document.getElementById('view-history').classList.contains('show')");
  await evaluate('history.forward()');await pause(200);await check('Browser Forward restores monitoring',"location.pathname==='/monitoring'&&document.getElementById('view-monitoring').classList.contains('show')");
@@ -1888,7 +1941,24 @@ async function main(){
  await evaluate("const m=document.getElementById('gitMessage');m.value='perf: checkout peak for release 2.4';m.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('gitBtn').click()");
  await pause(300);
  checks.push({name:'Save to Git sends the edited commit message and no token',result:gitExports.at(-1)?.commit_message==='perf: checkout peak for release 2.4'&&!gitExports.at(-1)?.git_token});
- await check('Save to Git reports the commit', "document.getElementById('gitStatus').textContent.startsWith('Committed abcdef12')");
+ await check('Save to Git reports the commit in the dialog and as a toast', `(()=>{
+   const inline=document.getElementById('gitStatus');
+   const toast=document.querySelector('#gitDialog .workspace-toast');
+   return inline.textContent.startsWith('Committed to performance: commerce/tests/checkout/loadtest.js')&&
+     getComputedStyle(inline).borderLeftWidth==='3px'&&toast?.querySelector('[role=status]').textContent.startsWith('Committed to')&&
+     toast?.querySelector('a').href==='https://github.com/org/shop/commit/abcdef1234567';
+ })()`);
+ gitExportOutcome='unchanged';
+ await evaluate("document.getElementById('gitBtn').click()");
+ await waitFor("document.getElementById('gitStatus').textContent.startsWith('Already up to date in Git')");
+ await check('An unchanged save gives a clear toast',"[...document.querySelectorAll('.workspace-toast [role=status]')].some(el=>el.textContent==='Already up to date in Git')");
+ gitExportOutcome='refused';
+ await evaluate("document.getElementById('gitBtn').click()");
+ await waitFor("!!document.querySelector('#gitDialog .workspace-toast [role=alert]')");
+ await check('A refused Git sign-in tells the user how to fix it', "document.querySelector('#gitDialog .workspace-toast [role=alert]').textContent.includes('Replace it in Project settings')&&document.getElementById('gitStatus').classList.contains('err')");
+ await evaluate("document.querySelector('#gitDialog .workspace-toast[data-kind=error] button[aria-label]').click()");
+ await check('A persistent error can be dismissed', "!document.querySelector('#gitDialog .workspace-toast [role=alert]')");
+ gitExportOutcome='committed';
  await evaluate("document.getElementById('gitChange').open=true;const r=document.getElementById('gitRepo');r.value='https://github.com/org/other.git';r.dispatchEvent(new Event('input',{bubbles:true}))");
  await check('A different repository asks for a one-time token', "!document.getElementById('gitTokenField').hidden&&document.getElementById('gitAccess').dataset.access==='token'");
  await evaluate("document.getElementById('gitDialog').close()");await pause(100);
@@ -1898,7 +1968,7 @@ async function main(){
  await check('Draft-only test link resumes at Review', "document.querySelector('#panel2.show')!==null && !currentScriptId");
  await evaluate("document.getElementById('pfTestName').value='Draft checkout';document.getElementById('pfTestName').dispatchEvent(new Event('input',{bubbles:true}));[...document.querySelectorAll('#panel2 button')].find(button=>button.textContent==='Save Review draft').click()");
  await pause(150);
- await check('Review draft is acknowledged without generating a script', "document.getElementById('reviewDraftStatus').textContent.startsWith('Draft saved')&&!currentScriptId");
+ await check('Review draft is acknowledged without generating a script', "document.getElementById('reviewDraftStatus').textContent.startsWith('Draft saved')&&!currentScriptId&&[...document.querySelectorAll('.workspace-toast [role=status]')].some(el=>el.textContent==='Saved')");
  await send('Page.reload');await pause(600);
  await evaluate("[...document.querySelectorAll('#panel2 button')].find(button=>button.textContent==='Restore saved draft').click()");
  await pause(150);
@@ -1926,6 +1996,27 @@ async function main(){
  githubConnected=true;
  await send('Page.reload');await pause(600);
  await evaluate("document.getElementById('workspaceRunner').value='github';document.getElementById('workspaceRunner').dispatchEvent(new Event('change',{bubbles:true}));document.getElementById('runBtn').click()");await pause(150);
+ azureConnected=true;
+ await evaluate("window.dispatchEvent(new Event('perfagent:connection-updated'))");
+ await waitFor("!document.querySelector('#workspaceRunner option[value=azure]').disabled");
+ await evaluate("const picker=document.getElementById('executionLocation');picker.value='azure';picker.dispatchEvent(new Event('change',{bubbles:true}))");
+ await waitFor("!!document.querySelector('.execution-dialog select[name=pipeline] option[value=\"7\"]')");
+ await evaluate(`(()=>{
+   const form=document.querySelector('.execution-dialog select[name=pipeline]').form;
+   form.elements.pipeline.value='7';form.elements.pipeline.dispatchEvent(new Event('change',{bubbles:true}));
+   form.elements.test.value='checkout';form.elements.publisher.value='${'b'.repeat(32)}';
+ })()`);
+ await pause(150);
+ const azureRecheck="[...document.querySelectorAll('.execution-dialog button')].find(button=>button.textContent==='Recheck files').click()";
+ await evaluate(azureRecheck);
+ await waitFor("[...document.querySelectorAll('.workspace-toast [role=status]')].some(el=>el.textContent==='Files match. Ready to run')");
+ checks.push({name:'Azure rechecks the selected branch and script without starting load',result:azureRechecks[0]?.pipeline===7&&azureRechecks[0]?.ref==='main'&&azureRechecks[0]?.script_id==='version-latest'});
+ azureRecheckMatches=false;
+ await evaluate(azureRecheck);
+ await waitFor("!!document.querySelector('.workspace-toast [role=alert]')");
+ await check('Azure recheck names the different file',"document.querySelector('.workspace-toast [role=alert]')?.textContent.startsWith('perf/tests/checkout/loadtest.js differs')");
+ await evaluate("(()=>{document.querySelector('.workspace-toast[data-kind=error] button[aria-label]').click();const picker=document.getElementById('executionLocation');picker.value='github';picker.dispatchEvent(new Event('change',{bubbles:true}))})()");
+ azureConnected=false;
  await check('Top bar runner selection preselects the next run', "document.querySelector('.execution-dialog').open&&document.getElementById('executionLocation').value==='github'");
  await check('Run dialog stays centered in the viewport', `(()=>{
    const box=document.querySelector('.execution-dialog').getBoundingClientRect();
@@ -1938,9 +2029,14 @@ async function main(){
  await evaluate("document.getElementById('executionLocation').value='github';document.getElementById('executionLocation').dispatchEvent(new Event('change',{bubbles:true}))");await pause(150);
  await capture('launch-destination');
  await check('Verify checks the selected saved script against the resolved Git commit', "document.querySelector('.github-commit-check').textContent.includes('aaaaaaaaaaaa') && document.querySelector('.github-commit-check').textContent.includes('Matches')");
+ await evaluate("[...document.querySelectorAll('.execution-dialog button')].find(button=>button.textContent==='Recheck files').click()");
+ const matchToast="[...document.querySelectorAll('.workspace-toast [role=status]')].some(el=>el.textContent==='Files match. Ready to run')";
+ await waitFor(matchToast);
+ await check('GitHub recheck confirms the files match',matchToast);
  await check('GitHub execution validates and shows its configured runner', "document.querySelector('.github-execution').textContent.includes('GitHub-hosted Ubuntu')&&document.querySelector('.execution-dialog').textContent.includes('workflow are accessible')");
  await evaluate("Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'})");
  await evaluate("[...document.querySelectorAll('.execution-dialog button')].find(button=>button.textContent==='Start on GitHub Actions').click()");await pause(150);
+ await check('Starting a GitHub run confirms it with a Watch action', "[...document.querySelectorAll('.workspace-toast')].some(toast=>toast.querySelector('[role=status]')?.textContent==='Run started'&&[...toast.querySelectorAll('button')].some(button=>button.textContent==='Watch'))");
  await check('Dispatch opens the durable Run page', "location.pathname.endsWith('/external-runs/github-42') && !!document.querySelector('#view-external-run.show a[href$=\"/42\"]')");
  await send('Page.reload');await pause(500);
  await check('Run page reopens the imported report after reload', "!!document.querySelector('#view-external-run.show a[href$=\"/runs/saved-a\"]')");
@@ -1961,6 +2057,12 @@ async function main(){
 
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/plan-a?step=4&run=fixture-live'});await pause(600);
  await check('Live bookmark reconnects to the existing run', "document.querySelector('#panel4.show')!==null && currentRunId==='fixture-live' && document.getElementById('mReqs').textContent==='632'");
+ await check('Live run names its test and uses the enabled danger button', "document.getElementById('viewTitle').textContent===planModel.test_name&&document.getElementById('stopBtn').matches('.danger:enabled')");
+ await capture('batch-1-live-desktop');
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ await check('Live metrics fit at 390 px', "document.documentElement.scrollWidth<=390&&[...document.querySelectorAll('.live-run-card .tile .v')].every(el=>el.scrollWidth<=el.clientWidth)");
+ await capture('batch-1-live-390');
+ await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
  await check('Live traffic labels the shortfall as provisional and shows first drop evidence', "(()=>{const delivery=document.getElementById('liveTrafficDelivery');return !delivery.hidden&&delivery.textContent.includes('Provisional averages')&&delivery.textContent.includes('0.2 req/s')&&delivery.textContent.includes('First recorded drop at 12 s')&&delivery.textContent.includes('8 active VUs')})()");
  await evaluate(`Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('Permission denied')}}});
    document.querySelector('.live-run-header .run-link button').click()`);

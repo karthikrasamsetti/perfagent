@@ -1,3 +1,4 @@
+import { notify } from './Toasts'
 import { useEffect, useState } from 'react'
 import { requestJson } from '../api/client'
 
@@ -90,6 +91,7 @@ export function ProjectPushAccess({ projectId }: { projectId: string }) {
       setToken('')
       setStatus(method === 'DELETE' ? 'Push access removed.'
         : next.via === 'machine' ? "Saving to Git now uses this computer's Git sign-in." : 'Push access saved.')
+      if (method === 'PUT') notify({ kind: 'success', text: 'Push access saved' })
     } catch (error) {
       setStatus((error as Error).message)
     } finally {

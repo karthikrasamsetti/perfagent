@@ -1,3 +1,4 @@
+import { notify } from '../components/Toasts'
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { api, requestJson, type Project } from '../api/client'
@@ -53,6 +54,15 @@ export function IntegrationsPage() {
     }).catch(() => { if (!controller.signal.aborted) setError('Projects could not be loaded.') })
     return () => controller.abort()
   }, [active])
+
+  useEffect(() => {
+    if (!active || !project) return
+    const query = new URLSearchParams(location.search)
+    if (query.get('connection') !== 'connected') return
+    notify({ kind: 'success', text: 'Connected to GitHub' })
+    query.delete('connection')
+    void navigate({ search: query.toString() }, { replace: true })
+  }, [active, project, location.search, navigate])
 
   return (
     <section className="view" id="view-integrations">
@@ -237,6 +247,7 @@ function GitHubConnection({ project }: { project: Project }) {
         window.dispatchEvent(new Event('perfagent:connection-updated'))
         setRevision(value => value + 1)
         setTokenStatus('GitHub connection saved. Choose GitHub Actions in Verify to run a test.')
+        notify({ kind: 'success', text: 'Connected to GitHub' })
       } else {
         setTokenVerified(true)
         setTokenStatus('Connection successful. Repository and workflow access verified. Save to use this connection.')

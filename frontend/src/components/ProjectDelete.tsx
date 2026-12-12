@@ -1,3 +1,4 @@
+import { notify } from './Toasts'
 import { useEffect, useState } from 'react'
 import { requestJson } from '../api/client'
 import { loadProjects, showView } from '../workspace/controller'
@@ -28,15 +29,7 @@ export function ProjectDelete({ projectId }: { projectId: string }) {
       await requestJson('/api/projects/' + encodeURIComponent(projectId), { method: 'DELETE' })
       await loadProjects()
       showView('projects')
-      const notice = document.getElementById('appNotice'), text = document.getElementById('appNoticeText')
-      if (notice && text) {
-        text.textContent = 'Deleted ' + project.name + '.'
-        notice.className = 'note ok'
-        notice.style.display = 'flex'
-        window.setTimeout(() => {
-          if (notice.classList.contains('ok')) { notice.style.display = 'none'; notice.className = 'note err' }
-        }, 5000)
-      }
+      notify({ kind: 'success', text: 'Deleted ' + project.name + '.' })
     } catch (error) {
       setStatus((error as Error).message)
       setBusy(false)

@@ -60,9 +60,6 @@
   background: var(--pa-surface, #fff); }
 .ds-drop { background: var(--pa-surface-2); }
 .app .intent-card:has(input:checked) { background: var(--pa-trace-tint); }
-/* Report header: the verdict colour as a flat tint, not a fade */
-.report-result .report-header:has(#verdictHero.pass) { background: var(--pa-pass-tint); }
-.report-result .report-header:has(#verdictHero.fail) { background: var(--pa-breach-tint); }
 .report-result .report-trace { background: var(--pa-surface, #fff); }
 /* Skeleton loaders shimmer is motion without meaning: a still placeholder */
 .ui-skeleton { background: #eceff4; animation: none; }
@@ -90,8 +87,92 @@ dialog, .app dialog { box-shadow: var(--pa-elev-3); }
 .app .project-card-mark { background: var(--pa-frame, #11192b); box-shadow: none; }
 .projects-intro, .project-workspace-intro, .guided-review-heading, .test-focus { background: var(--pa-surface, #fff); }
 .report-result .next-experiment { background: var(--pa-trace-tint); }
-.report-header:has(#verdictHero.fail) { background: var(--pa-breach-tint); }
 .app .dashboard-heading { background: var(--pa-frame, #11192b); }
 /* The planned-load shape keeps its gradient (owner preference): deep accent at the peak, fading to the base */
 .review-load-plot { border-bottom: 1px solid var(--pa-load-axis); background: repeating-linear-gradient(to top, transparent 0 24px, var(--pa-load-grid) 24px 25px); }
 .review-load-plot > div { background: linear-gradient(var(--pa-load-top), var(--pa-load-base)); }
+
+/* A bounded stack under the header leaves the bottom actions accessible. */
+:root {
+  --pa-status-rule: 3px;
+  --pa-border-width: 1px;
+  --pa-toast-width: 28rem;
+  --pa-toast-height: 36dvh;
+  --pa-toast-layer: 40;
+}
+.toast-stack {
+  position: fixed;
+  z-index: var(--pa-toast-layer);
+  inset-block-start: var(--pa-header-offset);
+  inset-inline-end: 0;
+  inline-size: min(100%, var(--pa-toast-width));
+  max-block-size: var(--pa-toast-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: var(--pa-space-2);
+  padding: var(--pa-space-2) var(--pa-space-4) var(--pa-space-4);
+  pointer-events: none;
+}
+.toast-stack .workspace-toast {
+  --toast-rule: var(--pa-info);
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--pa-space-2);
+  margin: 0;
+  padding: var(--pa-space-3);
+  background: var(--pa-surface);
+  color: var(--pa-ink);
+  border: var(--pa-border-width) solid var(--pa-rule);
+  border-inline-start: var(--pa-status-rule) solid var(--toast-rule);
+  border-radius: var(--pa-radius-card);
+  box-shadow: var(--pa-elev-3);
+  overflow-wrap: anywhere;
+}
+.workspace-toast[data-kind="success"] { --toast-rule: var(--pa-pass); }
+.workspace-toast[data-kind="error"] { --toast-rule: var(--pa-breach); }
+.workspace-toast a { color: var(--pa-action); }
+.workspace-toast .toast-dismiss {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--pa-space-10);
+  block-size: var(--pa-space-10);
+  padding: 0;
+}
+@media (width < 640px) {
+  .toast-stack { inline-size: 100%; }
+}
+
+#gitStatus:is(.ok, .err) {
+  border-inline-start: var(--pa-status-rule) solid var(--pa-pass);
+  padding-inline-start: var(--pa-space-2);
+}
+#gitStatus.err { border-inline-start-color: var(--pa-breach); }
+
+.report-result .report-header,
+.report-result .report-header:has(#verdictHero:is(.pass, .fail)) {
+  background: var(--pa-surface);
+  border-block-start: var(--pa-status-rule) solid var(--pa-caution);
+  box-shadow: var(--pa-elev-1);
+}
+.report-result .report-header:has(#verdictHero.pass) { border-block-start-color: var(--pa-pass); }
+.report-result .report-header:has(#verdictHero.fail) { border-block-start-color: var(--pa-breach); }
+.report-result #reportVerdictReason::before { content: none; }
+.report-result .report-impact[hidden] { display: none; }
+.report-result .release-panel { box-shadow: var(--pa-elev-1); }
+
+.verify-check[data-state="unchecked"] .verify-check-icon {
+  background: var(--pa-surface);
+  border-color: var(--pa-rule);
+}
+.verify-check-detail:empty { display: none; }
+
+.app .live-run-card .live-secondary .tile { flex-direction: column-reverse; gap: var(--pa-space-1); }
+.app .live-run-card :is(.live-primary, .live-secondary) .tile .v { white-space: nowrap; }
+
+.app .live-run-header .btn.danger:not(:disabled) { box-shadow: var(--pa-elev-1); }
+
+.app .live-run-header #stopBtn[hidden] { display: none; }

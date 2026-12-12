@@ -1,5 +1,4 @@
 import { IntegrationsPage } from '../pages/IntegrationsPage'
-import type { CSSProperties } from 'react'
 import { handlers } from '../workspace/controller'
 import { HomePage } from '../pages/HomePage'
 import { ProjectsPage } from '../pages/ProjectsPage'
@@ -20,14 +19,6 @@ import { useWorkspaceTheme } from '../workspace/theme'
 export function WorkspaceLayout() {
 useWorkspaceTheme()
 return <>
-<div id={"appNotice"} role={"alert"} style={{"display": "none", "position": "fixed", "bottom": "20px", "right": "20px", "maxWidth": "min(480px,90vw)", "zIndex": "4000"} as CSSProperties} className={"note err"}>
-<span id={"appNoticeText"}>
-
-</span>
-<button className={"btn ghost sm"} onClick={handlers.h116} aria-label={"Dismiss message"}>
-{"Dismiss"}
-</button>
-</div>
 <div className={"sb-backdrop"} id={"sbBackdrop"} onClick={handlers.h117}>
 
 </div>
