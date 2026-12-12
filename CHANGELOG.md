@@ -30,7 +30,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
   - The AI no longer adds think time to a plan change nobody asked for.
   - Try one request lists secret-named fields such as `access_token` as one-click "exists" checks; their values stay hidden.
   - AI check suggestions written as `items[0].price` are kept (as `items.0.price`) instead of being dropped, and the AI no longer suggests "never contains error" for words real data can contain.
-- **Verify diagnoses in the AI evaluation set:** `python -m perfagent.evaluation.run --set verify` scores the diagnosis over eight fixed failures (right kind, grounded evidence, a fix that names the right field and keeps every check), and **AI quality** shows the score.
+- **Verify diagnoses in the AI evaluation set:** `python -m perfagent.evaluation.run --set verify` scores the diagnosis over fifteen fixed failures (right kind, grounded evidence, a fix that names the right field and keeps every check), and **AI quality** shows the score.
 
 ## 0.5.1 (11 December 2026)
 

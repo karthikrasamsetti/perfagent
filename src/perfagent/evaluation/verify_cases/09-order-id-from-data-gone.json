@@ -1,0 +1,95 @@
+{
+  "id": "09-order-id-from-data-gone",
+  "description": "GET /orders/${order_id}: the id comes from the data file and that order no longer exists; the path is right",
+  "plan": {
+    "target_base_url": "https://shop.example.test",
+    "load_profile": {
+      "stages": [
+        {
+          "duration_seconds": 10,
+          "target_users": 1
+        }
+      ]
+    },
+    "thresholds": [
+      {
+        "metric": "error_rate",
+        "op": "<",
+        "value": 0.01
+      }
+    ],
+    "scenarios": [
+      {
+        "name": "Track order",
+        "steps": [
+          {
+            "name": "Sign in",
+            "method": "POST",
+            "path": "/auth/login",
+            "body": {
+              "email": "${email}",
+              "password": "${password}"
+            },
+            "extract": [
+              {
+                "var": "token",
+                "path": "access_token"
+              }
+            ]
+          },
+          {
+            "name": "Order status",
+            "method": "GET",
+            "path": "/orders/${order_id}",
+            "headers": {
+              "Authorization": "Bearer ${token}"
+            }
+          }
+        ]
+      }
+    ],
+    "data_file": {
+      "filename": "orders.csv",
+      "fields": [
+        "email",
+        "password",
+        "order_id"
+      ],
+      "row_count": 50
+    }
+  },
+  "journey": {
+    "name": "Track order",
+    "completed": true,
+    "ok": false,
+    "requests": [
+      {
+        "name": "Sign in",
+        "method": "POST",
+        "status": 200,
+        "ok": true
+      },
+      {
+        "name": "Order status",
+        "method": "GET",
+        "status": 404,
+        "ok": false,
+        "reply": {
+          "content_type": "application/json",
+          "body": "{\"detail\":\"Order o-77812 was not found. It may have been archived.\"}"
+        },
+        "fix": {
+          "title": "The address points at something that does not exist",
+          "detail": "",
+          "where": "Review"
+        }
+      }
+    ],
+    "checks": []
+  },
+  "expect": {
+    "kinds": [
+      "data"
+    ]
+  }
+}

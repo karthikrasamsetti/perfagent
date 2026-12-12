@@ -1013,7 +1013,7 @@ flowchart LR
 - **Where it lives in the code:** `src/perfagent/evaluation/report_eval.py`, `src/perfagent/analyzer/narrator.py`.
 
 ### 92a. Verify diagnosis check · Works (tested by computer)
-- **What it is:** Eight fixed failures (a missing body field, a token saved from the wrong field, a locked test user, a refused connection, a server crash, a wrong path, a rate-limited machine and a slow smoke run). Each AI answer is scored on the right kind of problem, evidence taken from the failure, a fix that names the right field or path, and a fix that never removes or loosens a check.
+- **What it is:** Fifteen fixed failures, from a missing body field or a refused connection to harder ones found in real use: an id from the data file that no longer exists, a 200 reply that says the password is wrong, an HTML sign-in page instead of JSON, a value saved from the wrong field that breaks the next step, a check expecting 200 when the site correctly answers 201, and a fix that needs a value the test does not have. Each AI answer is scored on the right kind of problem, evidence taken from the failure (the quoted text, numbers and names must appear in it), a fix that names the right field, path or status, and a fix that never removes or loosens a check.
 - **Why we have it:** "Ask AI why it failed" changes tests; this shows how often it is right before anyone trusts it.
 - **How to find it:** Activity → **AI quality** → **Verify diagnoses**; `python -m perfagent.evaluation.run --set verify --planner ai`.
 - **Where it lives in the code:** `src/perfagent/evaluation/verify_set.py`, `src/perfagent/evaluation/verify_cases/`.

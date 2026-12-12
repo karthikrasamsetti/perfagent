@@ -420,7 +420,11 @@ Release 0.5.1 is merged to `master` and tagged `v0.5.1` locally (not pushed).
     - `rememberSmoke` is exposed in actions, and `smokeDiagnosis` in properties. The outcome keeps `resultId` (= run id).
   - `scriptDiff` lists removed lines before added ones. `rememberSmoke` renders its box before the checklist hides it, so the outcome is no longer shown twice.
   - The verify AI CSS is scoped to `:is(.verify-inspector, .verify-smoke-ai)`.
-- **Evaluation:** `evaluation/verify_set.py` with 8 cases in `verify_cases/`; case 08 is a smoke `run_report`.
+- **Evaluation:** `evaluation/verify_set.py` with 15 cases in `verify_cases/`; case 08 is a smoke `run_report`.
+  - Cases 09–15 (2026-12-12): a stale id from the data file, a 200 with an error body, an HTML sign-in page, a wrong capture that breaks the next step, a 201 vs 200 check, a value the test lacks, and a timeout.
+  - `provider_diagnoser` runs the product's second pass (`sourced_instruction`) when the instruction uses a value missing from `available_values`.
+  - The evidence check scores specific tokens.
+  - Scores: rules floor 82% (80% right kind); gpt-4o 98% before the scorer fix, where the one miss was a correct paraphrase.
   - Checks: kind, evidence (60% of the words appear in the journey), instruction (`expect.mentions`) and not_weakening.
   - `rules_diagnoser` is the floor (91%: right kind, never names the fix).
   - Wired into `run.py --set verify`, `compare.evaluate_with` and `/api/ai-quality` (`SETS["verify"]`).

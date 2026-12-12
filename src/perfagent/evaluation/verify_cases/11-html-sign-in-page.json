@@ -1,0 +1,101 @@
+{
+  "id": "11-html-sign-in-page",
+  "description": "The orders call has no Authorization header, so the site answers with its HTML sign-in page",
+  "plan": {
+    "target_base_url": "https://shop.example.test",
+    "load_profile": {
+      "stages": [
+        {
+          "duration_seconds": 10,
+          "target_users": 1
+        }
+      ]
+    },
+    "thresholds": [
+      {
+        "metric": "error_rate",
+        "op": "<",
+        "value": 0.01
+      }
+    ],
+    "scenarios": [
+      {
+        "name": "Orders",
+        "steps": [
+          {
+            "name": "Sign in",
+            "method": "POST",
+            "path": "/auth/login",
+            "body": {
+              "email": "${email}",
+              "password": "${password}"
+            },
+            "extract": [
+              {
+                "var": "token",
+                "path": "access_token"
+              }
+            ]
+          },
+          {
+            "name": "My orders",
+            "method": "GET",
+            "path": "/api/orders",
+            "assertions": [
+              {
+                "kind": "json_path",
+                "op": "exists",
+                "path": "items"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "data_file": {
+      "filename": "users.csv",
+      "fields": [
+        "email",
+        "password"
+      ],
+      "row_count": 20
+    }
+  },
+  "journey": {
+    "name": "Orders",
+    "completed": true,
+    "ok": false,
+    "requests": [
+      {
+        "name": "Sign in",
+        "method": "POST",
+        "status": 200,
+        "ok": true
+      },
+      {
+        "name": "My orders",
+        "method": "GET",
+        "status": 200,
+        "ok": false,
+        "reply": {
+          "content_type": "text/html; charset=utf-8",
+          "body": "<!doctype html><html><head><title>Sign in · Shop</title></head><body><form action=\"/login\" method=\"post\">"
+        }
+      }
+    ],
+    "checks": [
+      {
+        "name": "My orders items exists",
+        "ok": false
+      }
+    ]
+  },
+  "expect": {
+    "kinds": [
+      "test"
+    ],
+    "mentions": [
+      "authorization"
+    ]
+  }
+}

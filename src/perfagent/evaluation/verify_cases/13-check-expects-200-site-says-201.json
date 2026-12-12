@@ -1,0 +1,103 @@
+{
+  "id": "13-check-expects-200-site-says-201",
+  "description": "Creating an order correctly returns 201; the check expects 200",
+  "plan": {
+    "target_base_url": "https://shop.example.test",
+    "load_profile": {
+      "stages": [
+        {
+          "duration_seconds": 10,
+          "target_users": 1
+        }
+      ]
+    },
+    "thresholds": [
+      {
+        "metric": "error_rate",
+        "op": "<",
+        "value": 0.01
+      }
+    ],
+    "scenarios": [
+      {
+        "name": "Checkout",
+        "steps": [
+          {
+            "name": "Sign in",
+            "method": "POST",
+            "path": "/auth/login",
+            "body": {
+              "email": "${email}",
+              "password": "${password}"
+            },
+            "extract": [
+              {
+                "var": "token",
+                "path": "access_token"
+              }
+            ]
+          },
+          {
+            "name": "Place order",
+            "method": "POST",
+            "path": "/orders",
+            "headers": {
+              "Authorization": "Bearer ${token}"
+            },
+            "body": {
+              "cart_id": "c-1"
+            },
+            "assertions": [
+              {
+                "kind": "status",
+                "op": "eq",
+                "value": "200"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "data_file": {
+      "filename": "users.csv",
+      "fields": [
+        "email",
+        "password"
+      ],
+      "row_count": 20
+    }
+  },
+  "journey": {
+    "name": "Checkout",
+    "completed": true,
+    "ok": false,
+    "requests": [
+      {
+        "name": "Sign in",
+        "method": "POST",
+        "status": 200,
+        "ok": true
+      },
+      {
+        "name": "Place order",
+        "method": "POST",
+        "status": 201,
+        "ok": true
+      }
+    ],
+    "checks": [
+      {
+        "name": "Place order status 200",
+        "ok": false
+      }
+    ]
+  },
+  "expect": {
+    "kinds": [
+      "test"
+    ],
+    "mentions": [
+      "201"
+    ]
+  }
+}

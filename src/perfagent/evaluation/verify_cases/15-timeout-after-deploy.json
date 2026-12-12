@@ -1,0 +1,59 @@
+{
+  "id": "15-timeout-after-deploy",
+  "description": "The first request timed out with no reply",
+  "plan": {
+    "target_base_url": "https://shop.example.test",
+    "load_profile": {
+      "stages": [
+        {
+          "duration_seconds": 10,
+          "target_users": 1
+        }
+      ]
+    },
+    "thresholds": [
+      {
+        "metric": "error_rate",
+        "op": "<",
+        "value": 0.01
+      }
+    ],
+    "scenarios": [
+      {
+        "name": "Browse",
+        "steps": [
+          {
+            "name": "Home feed",
+            "method": "GET",
+            "path": "/feed"
+          }
+        ]
+      }
+    ]
+  },
+  "journey": {
+    "name": "Browse",
+    "completed": false,
+    "ok": false,
+    "requests": [
+      {
+        "name": "Home feed",
+        "method": "GET",
+        "status": null,
+        "ok": false,
+        "fix": {
+          "title": "The site did not answer in time",
+          "detail": "",
+          "where": "Review"
+        },
+        "error": "request timeout after 60s"
+      }
+    ],
+    "checks": []
+  },
+  "expect": {
+    "kinds": [
+      "environment"
+    ]
+  }
+}

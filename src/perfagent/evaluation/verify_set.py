@@ -23,7 +23,15 @@ from pathlib import Path
 
 from perfagent.contracts.load_model import LoadModel
 from perfagent.evaluation.plan_eval import Check
-from perfagent.planner.verify_diagnosis import AiVerifyDiagnosis, diagnose, journey_from_run
+from perfagent.generator.generators import is_generator
+from perfagent.planner.verify_diagnosis import (
+    VALUE_TOKEN,
+    AiVerifyDiagnosis,
+    available_values,
+    diagnose,
+    journey_from_run,
+    sourced_instruction,
+)
 
 CASES_DIR = Path(__file__).with_name("verify_cases")
 Diagnoser = Callable[[LoadModel, dict], AiVerifyDiagnosis]
@@ -112,8 +120,18 @@ def load_verify_cases(directory: Path | str | None = None) -> list[VerifyCase]:
     return cases
 
 
+_QUOTED = re.compile(r"[\"'“‘]([^\"'”’]{2,80})[\"'”’]")
+
+
+def _specific(evidence: str) -> list[str]:
+    """The checkable part of the evidence: quoted text, numbers and names with _ / . or digits."""
+    quoted = [w for q in _QUOTED.findall(evidence) for w in _WORD.findall(q)]
+    marked = [w for w in _WORD.findall(evidence) if re.search(r"[\d_/.$]", w)]
+    return [w.lower().strip(".") for w in quoted + marked if w.strip(".")]
+
+
 def _evidence_grounded(evidence: str, journey: dict) -> tuple[bool, str]:
-    words = [w.lower() for w in _WORD.findall(evidence)]
+    words = _specific(evidence) or [w.lower() for w in _WORD.findall(evidence)]
     if not words:
         return True, "no evidence quoted"
     seen = json.dumps(journey, ensure_ascii=False).lower()
@@ -169,7 +187,21 @@ def rules_diagnoser(model: LoadModel, journey: dict) -> AiVerifyDiagnosis:
 
 
 def provider_diagnoser(provider) -> Diagnoser:
-    return lambda model, journey: diagnose(model, journey, provider)
+    """The diagnosis as the product makes it, including the second pass that asks for the
+    request providing a value the fix uses but the test does not have."""
+
+    def run(model: LoadModel, journey: dict) -> AiVerifyDiagnosis:
+        result = diagnose(model, journey, provider)
+        known = available_values(model)
+        have = set(known["saved_from_replies"]) | set(known["data_file_columns"])
+        missing = sorted(
+            name for name in VALUE_TOKEN.findall(result.instruction) if name not in have and not is_generator(name)
+        )
+        if result.kind == "test" and missing:
+            result.instruction = sourced_instruction(model, journey, result, missing, provider)
+        return result
+
+    return run
 
 
 def run_verify_set(diagnoser: Diagnoser, cases: list[VerifyCase], *, name: str = "rules") -> VerifySetResult:
