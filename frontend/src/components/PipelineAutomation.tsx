@@ -120,7 +120,7 @@ export function AzureRun({projectId,planId,scriptId}: {projectId:string;planId:s
     try {
       const result=await requestJson<{tracking_id:string}>(root+'/azure-pipelines/'+planId+'/dispatch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...values,pipeline:Number(values.pipeline)})})
       const path = '/projects/'+projectId+'/external-runs/'+result.tracking_id
-      notify({ kind: 'success', text: 'Run started', action: { label: 'Watch', onClick: () => void navigate(path) } })
+      notify({ kind: 'success', text: 'Run started' })   // the run page opens next
       void navigate(path)
     } catch(error){setMessage((error as Error).message)} finally{setBusy(false)}
   }

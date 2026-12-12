@@ -161,6 +161,7 @@ dialog, .app dialog { box-shadow: var(--pa-elev-3); }
 .report-result .report-header:has(#verdictHero.pass) { border-block-start-color: var(--pa-pass); }
 .report-result .report-header:has(#verdictHero.fail) { border-block-start-color: var(--pa-breach); }
 .report-result #reportVerdictReason::before { content: none; }
+.report-result #reportVerdictReason.report-answer-quiet { font-size: 14px; font-weight: 400; color: var(--pa-muted); }
 .report-result .report-impact[hidden] { display: none; }
 .report-result .release-panel { box-shadow: var(--pa-elev-1); }
 

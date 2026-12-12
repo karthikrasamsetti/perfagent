@@ -1484,7 +1484,8 @@ async function main(){
      document.getElementById('reportVerdictReason').textContent===${JSON.stringify(releaseDecision.reason)}&&
      document.getElementById('reportAnswer').hidden&&document.getElementById('reportImpact').hidden&&
      document.getElementById('verdictSub').textContent.includes('Pass rules met')&&header.nextElementSibling.id==='reportReleaseReadiness'&&
-     getComputedStyle(header.nextElementSibling).borderTopWidth==='3px';
+     getComputedStyle(header.nextElementSibling).borderTopWidth==='3px'&&
+     !document.querySelector('#reportReleaseDecision .release-headline');
  })()`);
  if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.getElementById('reportCapacity').scrollIntoView({block:'start'})");await capture('report-capacity');await evaluate("window.scrollTo(0,0)");}
  await check('Report leads with the question and a card per requirement, escaped', "document.getElementById('reportQuestion').textContent==='Peak event · Will we handle the planned peak?'&&!document.getElementById('reportScorecard').hidden&&document.querySelectorAll('#reportScorecardCards > li').length===2&&document.querySelector('#reportScorecardCards .req-card.fail').textContent.includes('Search returns <b>results</b>')&&!document.querySelector('#reportScorecardCards b')&&document.getElementById('reportScorecardSummary').classList.contains('fail')");
@@ -1522,7 +1523,10 @@ async function main(){
    releaseForm.querySelector('button').focus();releaseForm.requestSubmit();`);
  await pause(150);
  await check('Saving budgets refreshes the decision and restores focus',
-   "document.getElementById('releasePolicyStatus').textContent.includes('Baseline approved')&&document.getElementById('reportReleaseDecision').textContent.includes('Needs evidence')&&document.getElementById('verdictHeadline').textContent==='Release needs evidence'&&document.activeElement===document.querySelector('#releasePolicyForm button')");
+   "document.getElementById('releasePolicyStatus').textContent.includes('Baseline approved')&&document.getElementById('reportReleaseDecision').textContent.includes('Needs evidence')&&document.activeElement===document.querySelector('#releasePolicyForm button')");
+ await check('Without a release decision the header leads with the run result', "document.getElementById('verdictHeadline').textContent!=='Release needs evidence'");
+ await check('Without a release decision the header says why in one quiet line', "document.getElementById('reportVerdictReason').textContent==='No release decision yet. This run is the approved baseline.'&&document.getElementById('reportVerdictReason').classList.contains('report-answer-quiet')");
+ await check('Without a release decision the card keeps its own reason', "!!document.querySelector('#reportReleaseDecision .release-headline')");
  checks.push({name:'Budget uses the selected saved report and numeric input',result:savedReleasePolicy?.budgets.max_p95_regression_percent===15});
  checks.push({name:'Budget per request is saved by request name',result:savedReleasePolicy?.budgets.request_p95_regression_percent?.Search===5});
  await check('Report summary uses the release explanation and formats measured latency', `(()=>{
@@ -2037,7 +2041,7 @@ async function main(){
  await check('GitHub execution validates and shows its configured runner', "document.querySelector('.github-execution').textContent.includes('GitHub-hosted Ubuntu')&&document.querySelector('.execution-dialog').textContent.includes('workflow are accessible')");
  await evaluate("Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'})");
  await evaluate("[...document.querySelectorAll('.execution-dialog button')].find(button=>button.textContent==='Start on GitHub Actions').click()");await pause(150);
- await check('Starting a GitHub run confirms it with a Watch action', "[...document.querySelectorAll('.workspace-toast')].some(toast=>toast.querySelector('[role=status]')?.textContent==='Run started'&&[...toast.querySelectorAll('button')].some(button=>button.textContent==='Watch'))");
+ await check('Starting a GitHub run confirms it without a redundant Watch action', "[...document.querySelectorAll('.workspace-toast')].some(toast=>toast.querySelector('[role=status]')?.textContent==='Run started'&&![...toast.querySelectorAll('button')].some(button=>button.textContent==='Watch'))");
  await check('Dispatch opens the durable Run page', "location.pathname.endsWith('/external-runs/github-42') && !!document.querySelector('#view-external-run.show a[href$=\"/42\"]')");
  await send('Page.reload');await pause(500);
  await check('Run page reopens the imported report after reload', "!!document.querySelector('#view-external-run.show a[href$=\"/runs/saved-a\"]')");

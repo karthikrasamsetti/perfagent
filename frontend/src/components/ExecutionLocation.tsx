@@ -186,7 +186,7 @@ function RunOptions({ planId }: { planId: string }) {
       if (result.tracking_id && project) {
         dialog.current?.close()
         const path = `/projects/${project.project_id}/external-runs/${result.tracking_id}`
-        notify({ kind: 'success', text: 'Run started', action: { label: 'Watch', onClick: () => void navigate(path) } })
+        notify({ kind: 'success', text: 'Run started' })   // the run page opens next
         void navigate(path)
         return
       }

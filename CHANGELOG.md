@@ -8,7 +8,8 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 - Workspace confirmations appear below the header. Success and info messages clear automatically, and errors stay until dismissed. Save to Git shows the branch and file, plus a commit link for GitHub.
 - Recheck files names missing files or script differences in GitHub Actions and in Azure Pipelines backed by Azure Repos.
-- Reports lead with the release decision and reason. Verify has one primary action, and Live run shows the test name and a clear Stop run button.
+- Reports lead with the release decision and its reason when the run is Ready or Blocked; the decision card below no longer repeats that reason. A run with no release decision yet still leads with its own result (Passed, Failed or the summary headline), its capacity answer and reasons, with one quiet line saying why there is no decision. Verify has one primary action, and Live run shows the test name and a clear Stop run button.
+- The same message shown twice restarts the toast already on screen instead of adding a copy. Errors from before a page change close when you move to another page. "Saved" appears only after Save draft, not on every move from Describe to Review, and "Run started" has no Watch button when the run page is already opening.
 
 ## 0.5.2 (12 December 2026)
 

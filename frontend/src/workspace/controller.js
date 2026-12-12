@@ -4,7 +4,7 @@
  * Window bindings exist only for generated editor rows with legacy DOM handlers.
  * New UI state should use React hooks and the typed API client instead.
  */
-import { notify } from '../components/Toasts'
+import { dismissStaleErrors, notify } from '../components/Toasts'
 import { ApiError, requestJson } from '../api/client'
 import { followWorkspaceUpdates, publishWorkspaceUpdate, subscribeWorkspaceUpdates } from './updates'
 import { plannedLoadArea } from './plannedLoad'
@@ -1039,7 +1039,6 @@ export async function draftGuidedPost(data){
   if(result.unchanged) goStep(2);
   describeHydratedId=result.plan_id;
   document.getElementById('planMeta').textContent='Describe saved';
-  notify({kind:'success',text:'Saved'});
   showPlanEval(result.evaluation);
   loadPlans();
   document.querySelector('#panel2 .review-heading h2')?.focus();
@@ -1130,7 +1129,6 @@ async function doPlan(explored){
     status.textContent='Draft received · Preparing Review…';
     applyDraftedPlan(j);
     describeHydratedId=j.plan_id;          // Back returns to the Manual form as the tester left it
-    notify({kind:'success',text:'Saved'});
     status.textContent='';
     goStep(2);
     if(moveFocus&&document.activeElement===document.body) document.querySelector('.step.active')?.focus({preventScroll:true});
@@ -1194,7 +1192,6 @@ export async function draftFromDescribe(fields, dataFile=undefined, quickState=u
       body:JSON.stringify({payload:quickState})}).catch(()=>{});
   }
   describeHydratedId=j.plan_id;          // Back returns to Quick start as the tester left it
-  notify({kind:'success',text:'Saved'});
   goStep(2);
   loadPlans();
   return j;
@@ -2822,12 +2819,7 @@ async function runScript(smoke=false){
     currentRunId=j.run_id; document.getElementById('runBtn').disabled=true;
     document.getElementById('stopBtn').disabled=false; document.getElementById('stopBtn').hidden=false; pollTimer=setInterval(pollRun,500);
     publishStep(4);
-    const runId=currentRunId;
-    const path=currentProject&&currentPlanId?projectPath()+'/tests/'+encodeURIComponent(currentPlanId)+'?step=4&run='+encodeURIComponent(runId):null;
-    notify({kind:'success',text:'Run started',action:{label:'Watch',onClick:()=>{
-      if(currentRunId===runId&&pollTimer) goStep(4);
-      else if(path) publishRoute(path);
-    }}});
+    notify({kind:'success',text:'Run started'});   // the live run is already on screen
     publishWorkspaceUpdate({kind:'runs',projectId:currentProject?.project_id});
   }catch(e){
     document.getElementById('runPill').textContent='Start failed';
@@ -3207,16 +3199,17 @@ function renderReportVerdict(j){
   const v=j.verdict.overall_passed;
   const hero=document.getElementById('verdictHero');
   const decision=j.status==='finished'?j.release_readiness:null;
-  const release=decision?.status;
-  // The release decision answers the stakeholder's question; k6 thresholds are supporting evidence.
+  // A release decision leads only when there is one. Most runs have no budgets yet: they lead with their own result.
+  const release=['ready','blocked'].includes(decision?.status)?decision.status:null;
   const summary=j.evidence?.stakeholder_summary;
   const outcomeLabel=j.status==='stopped'?'Stopped. Partial results':j.status==='error'?'Run error. Partial results':
-    release?'Release '+(releaseStates[release]||'Needs evidence').toLowerCase():
+    release?'Release '+releaseStates[release].toLowerCase():
     v===true?'Passed':v===false?'Failed':'Inconclusive';
-  hero.className='rpt-hero '+(release?({ready:'pass',blocked:'fail'}[release]||'na'):(summary?.tone || (v===false?'fail':v===true?'pass':'na')));
+  hero.className='rpt-hero '+(release?{ready:'pass',blocked:'fail'}[release]:(summary?.tone || (v===false?'fail':v===true?'pass':'na')));
   document.getElementById('verdictHeadline').textContent=release?outcomeLabel:(summary?.headline || outcomeLabel);
   const reason=document.getElementById('reportVerdictReason');
-  reason.textContent=decision?.reason||'';
+  reason.textContent=release?decision.reason||'':decision?.status==='needs_evidence'&&j.status==='finished'?'No release decision yet. '+(decision.reason||''):'';
+  reason.classList.toggle('report-answer-quiet',!release);
   reason.hidden=!reason.textContent;
   const question=document.getElementById('reportQuestion');
   question.textContent=j.evidence?.question?j.evidence.question.label+' · '+j.evidence.question.question:'';
@@ -5221,6 +5214,8 @@ function markNavigation(view){
   });
 }
 export function showView(v,comparison=false){
+  // An error shown before this navigation does not follow the user to the next page.
+  dismissStaleErrors();
   if(['dashboard','history','runs'].includes(v)&&!currentProject){showError('Open a project first to see its '+{dashboard:'dashboard',history:'tests',runs:'runs'}[v]+'.');v='projects';}
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('show', s.id==='view-'+v));
   window.dispatchEvent(new Event('perfagent:verify-execution'));
@@ -5841,7 +5836,7 @@ function releaseNumber(value,unit){
   return Number.isFinite(value)?Math.round(value*100)/100+' '+unit:'Unavailable';
 }
 
-function releaseDecisionMarkup(decision,titleId){
+function releaseDecisionMarkup(decision,titleId,{reason=true}={}){
   const state=releaseStates[decision.status]||releaseStates.needs_evidence;
   const resultClass=decision.status==='ready'?'pass':decision.status==='blocked'?'fail':'ghost';
   const rules=(decision.rules||[]).map(rule=>`<tr><th scope="row">${esc(rule.name)}</th>
@@ -5859,7 +5854,7 @@ function releaseDecisionMarkup(decision,titleId){
   const endpoint=decision.largest_endpoint_increase;
   return `<div class="release-hero">
     <div class="release-heading"><h2 id="${titleId}">Release decision</h2><span class="pill ${resultClass}">${state}</span></div>
-    <p class="release-headline">${esc(decision.reason)}</p>
+    ${reason?`<p class="release-headline">${esc(decision.reason)}</p>`:''}
     </div>
     ${p95||endpoint?`<dl class="release-evidence">
       ${p95?`<div><dt>Overall p95</dt><dd>${esc(releaseNumber(p95.candidate_ms,'ms'))}</dd>
@@ -5897,7 +5892,9 @@ function renderReleaseReport(report){
   panel.hidden=!decision;
   panel.dataset.state=decision?.status||'';
   if(!decision){renderReleaseComparison(document.getElementById('reportReleaseComparison'),{});return;}
-  panel.querySelector('#reportReleaseDecision').innerHTML=releaseDecisionMarkup(decision,'releaseReadinessTitle');
+  // The report header already states a ready or blocked decision's reason; the card does not repeat it.
+  panel.querySelector('#reportReleaseDecision').innerHTML=releaseDecisionMarkup(decision,'releaseReadinessTitle',
+    {reason:!(report.status==='finished'&&['ready','blocked'].includes(decision.status))});
   const details=panel.querySelector('#reportReleasePolicy'), form=panel.querySelector('form');
   const status=panel.querySelector('#releasePolicyStatus'), button=form.querySelector('button');
   const id=reportContext.savedId;

@@ -10,6 +10,8 @@
 
 Report layout now uses the release decision in the hero and puts the decision card directly below it. Verify has one primary action. Live run shows the test name and an enabled danger action while the run is active. The next batch covers the notifications bell and status bar live run. [UI refinement plan](status/plan-ui-refinement.md)
 
+Batch 1 review fixes (branch `ui/batch-1-fixes`): the release decision leads the report hero only for `ready` or `blocked`; `needs_evidence` (every run without budgets) keeps the run's own headline, capacity answer and reasons, plus a quiet "No release decision yet. <reason>" line. `releaseDecisionMarkup(decision, titleId, {reason})` hides the card's repeated reason in the report. Toasts de-duplicate by kind and text, and `dismissStaleErrors()` runs in `showView`. The "Saved" toast stays only in `saveWorkspaceDraft`; redundant Watch actions removed. Checks: Vitest 153, smoke 537.
+
 ## Current checkout
 
 From 2026-11-30, work happens on `develop` (or short feature branches off it) and is merged into `master` for releases; see [Branches and releases](development/branching.md). `master` and `develop` both start at `f77d5f5`, which includes all of `feat/observability`. Older remote branches are kept for now.
