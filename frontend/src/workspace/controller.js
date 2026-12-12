@@ -3120,14 +3120,39 @@ function renderSmokeAi(){
   if(box.dataset.shownFor===shownFor)return;
   box.dataset.shownFor=shownFor;
   smokeDiagnosis=null;
-  box.innerHTML=show?'<button type="button" class="btn ghost sm" data-verify-diagnose="smoke">Ask AI why it did not pass</button>'+
+  // A run keeps no replies: when requests failed, Verify once (one user, replies kept) and ask
+  // about that journey. When only a speed rule failed, the run's own numbers are the evidence.
+  box.innerHTML=show?'<button type="button" class="btn ghost sm" data-verify-diagnose="smoke">'+
+    (outcome.failedRequests?'Verify and ask AI why':'Ask AI why it did not pass')+'</button>'+
+    (outcome.failedRequests?'<p class="hint">A smoke run keeps no replies, so this sends each journey once more with one user to see them.</p>':'')+
     '<div class="verify-ai-out" aria-live="polite"></div>':'';
+}
+/** Smoke requests failed: verify once to get the replies, then diagnose the first failed journey. */
+async function verifyThenDiagnose(box){
+  const button=box.querySelector('[data-verify-diagnose]'), out=box.querySelector('.verify-ai-out');
+  button.disabled=true; button.setAttribute('aria-busy','true');
+  out.innerHTML='<p class="hint">Verifying each journey once to see the replies…</p>';
+  try{
+    await doPreflight();
+    const ask=document.querySelector('#preflightResult [data-verify-diagnose]');
+    if(!ask){
+      const passed=lastVerify&&lastVerify.journeys.every(journey=>journey.ok);
+      out.innerHTML='<p class="verify-ai-note">'+(passed
+        ?'Every journey passed when verified once, so the smoke failure came from repeating it (for example data used up, or a limit). Open the run under Runs for its numbers.'
+        :'Verify could not run. See the result under “Each journey works”.')+'</p>';
+      return;
+    }
+    out.innerHTML='<p class="verify-ai-note">Verified again: the reply and the AI’s answer are under “Each journey works”.</p>';
+    ask.closest('details')?.setAttribute('open','');
+    ask.scrollIntoView({block:'center'});
+    await diagnoseJourney(Number(ask.getAttribute('data-verify-diagnose')));
+  }finally{ button.disabled=false; button.removeAttribute('aria-busy'); }
 }
 function rememberSmoke(j){
   if((j.execution?.mode||j.mode)!=='smoke'||!j.plan_id||j.status!=='finished')return;
   const s=j.snapshot||{};
   const errors=typeof s.error_rate==='number'?(Math.round(s.error_rate*10000)/100)+'% errors':null;
-  const outcome={resultId:j.saved_result_id||j.run_id||null,passed:j.verdict?.overall_passed!==false&&!(s.error_rate>0),
+  const outcome={resultId:j.saved_result_id||j.run_id||null,failedRequests:s.error_rate>0,passed:j.verdict?.overall_passed!==false&&!(s.error_rate>0),
     summary:[s.requests!=null?countLabel(s.requests,'request'):null,errors].filter(Boolean).join(', ')||'finished'};
   smokeOutcomes.set(j.plan_id,outcome);
   renderSmokeOutcome();
@@ -4886,6 +4911,7 @@ async function diagnoseJourney(index){
   const box=smoke?document.getElementById('verifySmokeAi'):document.querySelector('[data-journey-ai="'+index+'"]');
   const outcome=smoke&&currentPlanId?smokeOutcomes.get(currentPlanId):null;
   if(!box||(smoke?!outcome?.resultId||!currentScriptId:!lastVerify)) return;
+  if(smoke&&outcome.failedRequests) return verifyThenDiagnose(box);
   const button=box.querySelector('[data-verify-diagnose]'), out=box.querySelector('.verify-ai-out');
   if(!button||button.getAttribute('aria-busy')==='true') return;
   button.setAttribute('aria-busy','true'); button.disabled=true;

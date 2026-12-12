@@ -432,6 +432,22 @@ Release 0.5.1 is merged to `master` and tagged `v0.5.1` locally (not pushed).
 - **Live run (2026-12-11, owner):** gpt-4o-2024-11-20 scored 100% (8/8 right kind), about 8.6k tokens in all, 1–3 s per case; saved with `--save`. The set is now too easy to tell models apart. Next cases to add: ambiguous 404 (wrong path or stale id), a 200 with an error body or an HTML sign-in page, a failure one step after a wrong capture, and a check expecting 200 when the site correctly returns 201.
 - Smoke runs keep no reply bodies, so a smoke diagnosis works from counts only.
 
+**Real use against the practice shop (2026-12-12, `fix/describe-real-use`, scratch server on a temp SQLite database, gpt-4o):**
+- **Describe try:** GET /products and POST /auth/login worked; token and password were hidden.
+  - `sample_request._fields` now lists secret-named leaf fields (names only) and still skips secret-named objects.
+  - `tryModel.dottedPath` turns the AI's `items[0].x` into `items.0.x` (these were dropped before).
+  - `check_suggest` prompt: dotted paths only, and no `not_contains` on common words.
+- **Verify (planted bug: add to cart without product_id):**
+  - `verify_help.suggest_fixes` now uses the connection hint only when there is no status. k6 sets `error_code` 1400–1599 on every 4xx/5xx, so real failures were labelled "did not answer".
+  - The diagnosis context has `values_the_test_has`.
+  - When a proposal's new review errors are `unresolved_value`, `_diagnose` calls `sourced_instruction` (one extra AI call) and refines again. In the real run this added `GET /products` saving `items.0.id`; after applying, Verify passed all 4 requests.
+  - `apply_refine_controls` keeps step think time unless the instruction mentions think, pause, wait, delay or sleep.
+  - The refine AI occasionally returns an invalid plan 3 times (InstructorRetryException). The diagnosis then shows with a "try again" note.
+- **Smoke:**
+  - Edited and imported scripts cannot run smoke tests, so smoke fixes are always plan changes.
+  - Without replies, the AI guessed `cart_id` wrongly. Now `outcome.failedRequests` (error_rate > 0) shows **Verify and ask AI why** (`verifyThenDiagnose`: doPreflight, then diagnose the first failed journey). The run-based `diagnose-run` is kept for rule-only failures.
+  - The prompt says not to guess fields without replies.
+
 **Describe: Try one request** (`feat/describe-try-request`):
 - **Backend:**
   - `try_request.py` and `POST /api/describe/try-request` (local only; `fetch` rate-limit kind; audited as `api.sampled`). It takes `target`, `method` (no DELETE), `path`, `query`, `headers`, `body` and `data_row`.

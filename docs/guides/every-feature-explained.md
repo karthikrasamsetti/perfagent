@@ -594,7 +594,10 @@ flowchart LR
 - **What it is:** A tiny 10-second run with one user per journey.
 - **Why we have it:** A last cheap check that the full script runs end to end.
 - **How to find it:** Verify → **Run smoke test**.
-- **When it does not pass:** **Ask AI why it did not pass** reads the run's counts, status codes and failed pass rules (runs keep no replies) and offers the same fixes as a failed Verify journey: a plan change, or script edits for an edited or imported script. A pass rule on speed failing while every request succeeded is treated as the site, not the test.
+- **When it does not pass:** a smoke run keeps no replies, so:
+  - When requests failed, **Verify and ask AI why** verifies each journey once (one user, replies kept) and asks the AI about the failed journey, with the same plan fix as a failed Verify.
+  - When every request succeeded and only a pass rule (for example speed) failed, **Ask AI why it did not pass** reads the run's numbers and failed rules. That is treated as the site, not the test.
+  - Smoke tests run only generated scripts, so their fixes are always plan changes.
 - **Where it lives in the code:** smoke option of `POST /api/scripts/{id}/run`; `src/perfagent/runner/k6_runner.py`; `POST /api/scripts/{script_id}/diagnose-run` and `journey_from_run` in `src/perfagent/planner/verify_diagnosis.py`.
 
 ### 47. Local load run (k6) · Works

@@ -170,6 +170,14 @@ def apply_refine_controls(base: LoadModel, proposed: LoadModel, instruction: str
                 if (step.method, step.path) in before:
                     step.headers = dict(before[(step.method, step.path)])
 
+    if not re.search(r"\bthink|\bpause|\bwait|\bdelay|\bsleep", asked):
+        # Think time is changed on purpose only: the AI otherwise "adds realistic pauses".
+        paused = {(step.method, step.path): step.think_time for scenario in base.scenarios for step in scenario.steps}
+        for scenario in model.scenarios:
+            for step in scenario.steps:
+                if (step.method, step.path) in paused:
+                    step.think_time = paused[(step.method, step.path)]
+
     if _host(model.target_base_url) != _host(base.target_base_url):
         notes.append(f"The AI tried to change the target to {model.target_base_url}; kept {base.target_base_url}.")
         model.target_base_url = base.target_base_url

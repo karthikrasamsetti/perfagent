@@ -557,7 +557,8 @@ def test_describe_sample_sends_once_and_reports_only_response_shape(client, monk
     result = client.post(endpoint, data={"confirmed": True, "design": json.dumps(design)})
     assert result.status_code == 200, result.text
     assert len(calls) == 1 and result.json()["status"] == 201
-    assert result.json()["response_fields"] == ["id"] and "private" not in result.text
+    # Field names only (a secret-named field is listed for an "exists" check); no values.
+    assert result.json()["response_fields"] == ["id", "token"] and "private" not in result.text
     assert result.json()["request_preview"] == {"method": "POST", "path": "/orders", "body": {"branch": "[masked]"}}
     assert result.json()["response_preview"] == {"id": "[masked]"}
     assert "example" not in result.text and "token" not in result.text

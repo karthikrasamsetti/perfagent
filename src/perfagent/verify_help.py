@@ -182,7 +182,9 @@ def suggest_fixes(journeys: list[dict], model: LoadModel | None = None) -> list[
                     detail + (f" k6 said: {error}" if error else ""),
                 )
                 continue
-            if request.get("status") == 0 or request.get("error_code"):
+            # k6 also gives HTTP 4xx/5xx replies an error code (1400-1599), so a reply with a
+            # status is judged by its status; only no status at all is a connection problem.
+            if not request.get("status"):
                 request["fix"] = _connection(str(request.get("error_code") or ""), str(request.get("error") or ""))
             else:
                 request["fix"] = _status(int(request.get("status") or 0), step, model, earlier_failed)

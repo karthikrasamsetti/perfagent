@@ -83,6 +83,14 @@ def test_common_statuses_have_plain_fixes():
     assert titles[403] == "Signed in, but not allowed"
 
 
+def test_a_reply_with_a_k6_error_code_is_judged_by_its_status():
+    # Real k6 gives 4xx/5xx replies an error code (1400-1599): the site did answer.
+    assert fixes(journey(("Add to cart", 422, {"error_code": "1422", "error": ""}))) == [
+        "The site rejected what was sent"
+    ]
+    assert fixes(journey(("Add to cart", 503, {"error_code": "1503", "error": ""}))) == ["The site failed on its side"]
+
+
 def test_journey_level_fixes_for_failed_checks_and_unfinished_journeys():
     checked = journey(("Sign in", 200, {}), checks=[("token exists", False)])
     suggest_fixes([checked], MODEL)
