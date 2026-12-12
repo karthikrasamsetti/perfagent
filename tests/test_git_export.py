@@ -349,8 +349,25 @@ def test_api_export_git(api, bare_repo):
     assert r.status_code == 200, r.text
     j = r.json()
     assert j["changed"] and j["framework"] == "shop-perf" and j["test"] == "browse"
+    assert j["commit_url"] is None
     assert j["required_secrets"] == ["PERF_HEADER_AUTHORIZATION"]
     assert "shop-perf/tests/browse/loadtest.js" in _remote_files(bare_repo)
+
+
+@pytest.mark.parametrize(
+    "repo, expected",
+    [
+        ("https://github.com/org/shop.git", "https://github.com/org/shop/commit/"),
+        ("git@github.com:org/shop.git", "https://github.com/org/shop/commit/"),
+        ("https://user:secret@github.com/org/shop.git", None),
+        ("file:///tmp/repo.git", None),
+    ],
+)
+def test_export_commit_link_only_uses_supported_public_url_shapes(repo, expected):
+    from perfagent.api.export_routes import _commit_url
+
+    sha = "a" * 40
+    assert _commit_url(repo, sha) == (expected + sha if expected else None)
 
 
 def test_api_export_zip(api):

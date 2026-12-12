@@ -66,6 +66,7 @@ _EXECUTION_ROUTES = {
     ("POST", "/api/jenkins/status"),
     ("POST", "/api/jenkins/stop"),
     ("POST", "/api/jenkins/setup-job"),
+    ("POST", "/api/projects/{project_id}/azure-pipelines/{plan_id}/recheck"),
 }
 # Workspace routes whose answers cover every project in the organization. People limited
 # to some projects by PERFAGENT_PROJECT_GRANTS may not read them.

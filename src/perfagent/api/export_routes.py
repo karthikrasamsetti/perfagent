@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import tempfile
 import unicodedata
 import zipfile
@@ -257,11 +258,25 @@ def export_git(script_id: str, body: ExportBody) -> dict:
         "repo_url": pub.repo_url,
         "branch": pub.branch,
         "commit": pub.commit,
+        "commit_url": _commit_url(pub.repo_url, pub.commit) if pub.changed else None,
         "changed": pub.changed,
         "files": res.files,
         "required_secrets": res.required_secrets,
         "warnings": res.warnings,
     }
+
+
+def _commit_url(repo_url: str, commit: str | None) -> str | None:
+    """Build links for known remote URLs without copying credentials into the response."""
+    github = re.fullmatch(
+        r"(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)"
+        r"([\w.-]+/[\w.-]+?)(?:\.git)?/?",
+        repo_url,
+        re.ASCII | re.IGNORECASE,
+    )
+    if github and commit and re.fullmatch(r"[0-9a-f]{40}", commit):
+        return f"https://github.com/{github[1]}/commit/{commit}"
+    return None
 
 
 @router.post("/api/scripts/{script_id}/export/zip", **doc("POST", "/api/scripts/{script_id}/export/zip"))

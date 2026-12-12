@@ -16,6 +16,7 @@ from perfagent.api import azure_urls
 from perfagent.api.access import require_local_execution
 from perfagent.api.docs import doc
 from perfagent.api.github_connection import _credential_key
+from perfagent.api.github_prelaunch import _expected_scripts
 from perfagent.api.projects import begin_name_write, correct_interrupted_ci_row
 from perfagent.api.provider_errors import UpstreamError, rate_limited, retry_after
 from perfagent.db import PlanRow, RunResultRow, get_session
@@ -46,12 +47,19 @@ class AzureConnection(BaseModel):
         return self
 
 
-class AzureLaunch(BaseModel):
+class AzureWorkload(BaseModel):
     pipeline: int = Field(gt=0, le=2147483647)
     ref: str = Field(pattern=r"^[\w-][\w./-]{0,199}$")
     test: str = Field(pattern=r"^[\w-][\w.-]{0,119}$")
-    pool: str = Field(min_length=1, max_length=120)
     publisher: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
+class AzureLaunch(AzureWorkload):
+    pool: str = Field(min_length=1, max_length=120)
+
+
+class AzureFileCheck(AzureWorkload):
+    script_id: str | None = Field(default=None, max_length=128)
 
 
 def _project(session, project_id, lock=False):
@@ -90,9 +98,10 @@ def _call(connection, token, method, path, body=None, *, area="/_apis/pipelines"
         return result
     except httpx.HTTPStatusError as error:
         code = error.response.status_code
+        access = "Code read access" if area.startswith("/_apis/git/") else "Build permissions"
         raise UpstreamError(
             502,
-            f"Azure returned HTTP {code}. Check the project, pipeline and Build permissions.",
+            f"Azure returned HTTP {code}. Check the project, pipeline and token {access}.",
             upstream=429 if rate_limited(error.response) else code,
             retry_after=retry_after(error.response),
         ) from error
@@ -228,14 +237,12 @@ def azure_pools(project_id: str):
     return {"items": items[:DISCOVERY_LIMIT]}
 
 
-@router.post(PATH + "/{plan_id}/dispatch", **doc("POST", PATH + "/{plan_id}/dispatch"))
-def launch_azure(project_id: str, plan_id: str, body: AzureLaunch):
-    from perfagent.api.external_runs import record_dispatch, update_run
-
+def _validate_workload(body: AzureWorkload) -> None:
     if body.test.casefold() == "all" or ".." in body.test or ".." in body.ref or body.ref.endswith("/"):
         raise HTTPException(422, "Select one committed test folder and a valid branch.")
-    connection = _saved(project_id)
-    token = _token(connection)
+
+
+def _workload_mapping(project_id: str, plan_id: str, body: AzureWorkload) -> dict:
     with get_session() as session:
         plan = session.get(PlanRow, plan_id)
         publisher = session.get(CiPublisherRow, body.publisher)
@@ -246,6 +253,79 @@ def launch_azure(project_id: str, plan_id: str, body: AzureLaunch):
             raise HTTPException(409, "Choose an Azure result publisher for this test.")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", mapping["environment"]) or ".." in mapping["environment"]:
         raise HTTPException(422, "The publisher environment must match a committed environment filename.")
+    return mapping
+
+
+@router.post(PATH + "/{plan_id}/recheck", **doc("POST", PATH + "/{plan_id}/recheck"))
+def recheck_azure_files(project_id: str, plan_id: str, body: AzureFileCheck):
+    _validate_workload(body)
+    connection = _saved(project_id)
+    token = _token(connection)
+    mapping = _workload_mapping(project_id, plan_id, body)
+    definition = _call(connection, token, "GET", f"/{body.pipeline}", area="/_apis/build/definitions")
+    if definition.get("id") != body.pipeline:
+        raise HTTPException(409, "Verify the selected pipeline in Azure.")
+    repository = definition.get("repository") or {}
+    repo_id = repository.get("id")
+    if repository.get("type") != "TfsGit" or not isinstance(repo_id, str) or not re.fullmatch(r"[\w-]{1,64}", repo_id):
+        raise HTTPException(
+            409, "This pipeline uses a repository outside Azure Repos. Check its files in the Git host."
+        )
+    pipeline_file = str((definition.get("process") or {}).get("yamlFilename") or "").lstrip("/")
+    framework = re.fullmatch(r"([a-zA-Z0-9_-]+)/ci/azure-pipelines\.ya?ml", pipeline_file)
+    if not framework:
+        raise HTTPException(409, "Choose a pipeline that uses the Azure pipeline file exported by Save to Git.")
+    area = f"/_apis/git/repositories/{repo_id}"
+    ref = body.ref.removeprefix("refs/heads/")
+    refs = _call(connection, token, "GET", "/refs", area=area, params={"filter": "heads/" + ref})
+    commit = next(
+        (entry.get("objectId") for entry in refs.get("value", []) if entry.get("name") == "refs/heads/" + ref), None
+    )
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise HTTPException(
+            409, "The selected branch could not be read. Check the branch and grant the Azure token Code read access."
+        )
+    _, expected = _expected_scripts(plan_id, body.script_id)
+    if not expected:
+        raise HTTPException(409, "Approve the plan to generate a script, then save it to Git.")
+    script_path = f"{framework[1]}/tests/{body.test}/loadtest.js"
+    paths = (pipeline_file, script_path, f"{framework[1]}/environments/{mapping['environment']}.env")
+    for path in paths:
+        try:
+            item = _call(
+                connection,
+                token,
+                "GET",
+                "/items",
+                area=area,
+                params={
+                    "path": "/" + path,
+                    "versionDescriptor.version": commit,
+                    "versionDescriptor.versionType": "commit",
+                },
+            )
+        except UpstreamError as error:
+            if error.upstream == 404:
+                return {"matches": False, "detail": f"{path} is missing. Commit it, then recheck files."}
+            raise
+        if item.get("gitObjectType") != "blob":
+            return {"matches": False, "detail": f"{path} is not a file. Check the pipeline and test folder."}
+        if path == script_path and item.get("objectId") not in expected:
+            return {
+                "matches": False,
+                "detail": f"{path} differs from the saved script. Save to Git, then recheck files.",
+            }
+    return {"matches": True, "detail": "Files match. Ready to run"}
+
+
+@router.post(PATH + "/{plan_id}/dispatch", **doc("POST", PATH + "/{plan_id}/dispatch"))
+def launch_azure(project_id: str, plan_id: str, body: AzureLaunch):
+    from perfagent.api.external_runs import record_dispatch, update_run
+
+    _validate_workload(body)
+    connection = _saved(project_id)
+    token = _token(connection)
+    mapping = _workload_mapping(project_id, plan_id, body)
     pipeline = _call(connection, token, "GET", f"/{body.pipeline}")
     if pipeline.get("id") != body.pipeline:
         raise HTTPException(409, "Verify the selected pipeline in Azure.")
