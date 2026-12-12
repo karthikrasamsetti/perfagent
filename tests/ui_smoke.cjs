@@ -1483,7 +1483,8 @@ async function main(){
    return document.getElementById('verdictHeadline').textContent==='Release blocked'&&
      document.getElementById('reportVerdictReason').textContent===${JSON.stringify(releaseDecision.reason)}&&
      document.getElementById('reportAnswer').hidden&&document.getElementById('reportImpact').hidden&&
-     document.getElementById('verdictSub').textContent.includes('Pass rules met')&&header.nextElementSibling.id==='reportReleaseReadiness';
+     document.getElementById('verdictSub').textContent.includes('Pass rules met')&&header.nextElementSibling.id==='reportReleaseReadiness'&&
+     getComputedStyle(header.nextElementSibling).borderTopWidth==='3px';
  })()`);
  if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.getElementById('reportCapacity').scrollIntoView({block:'start'})");await capture('report-capacity');await evaluate("window.scrollTo(0,0)");}
  await check('Report leads with the question and a card per requirement, escaped', "document.getElementById('reportQuestion').textContent==='Peak event · Will we handle the planned peak?'&&!document.getElementById('reportScorecard').hidden&&document.querySelectorAll('#reportScorecardCards > li').length===2&&document.querySelector('#reportScorecardCards .req-card.fail').textContent.includes('Search returns <b>results</b>')&&!document.querySelector('#reportScorecardCards b')&&document.getElementById('reportScorecardSummary').classList.contains('fail')");

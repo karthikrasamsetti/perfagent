@@ -78,7 +78,7 @@ body { background: var(--pa-surface-2); }
 .report-result .report-trace .pa-trace { background: var(--pa-surface); border: 1px solid var(--pa-rule); border-radius: 12px; padding: 16px 20px 16px; box-shadow: var(--pa-elev-1); }
 .report-result > #kpiGrid { background: var(--pa-surface-2); }
 .report-result > #kpiGrid .kpi-v { font-size: 28px; font-family: var(--pa-font-condensed); }
-.report-result .release-panel { box-shadow: var(--pa-elev-2); border-top: 4px solid var(--release-accent, var(--pa-rule)); }
+.report-result .release-panel { box-shadow: var(--pa-elev-2); border-top: var(--pa-status-rule) solid var(--release-accent, var(--pa-rule)); }
 
 /* ---------- Live run: readings on a raised strip ---------- */
 .app .live-run-card .live-primary { background: var(--pa-surface-2); border: 1px solid var(--pa-rule); border-radius: 12px; padding: 0 16px; box-shadow: var(--pa-elev-1); }
