@@ -2333,10 +2333,16 @@ async function main(){
  checks.push({name:'Add the sample project sends one request',result:sampleCalls===1});
  await check('The sample project card is marked Sample', "[...document.querySelectorAll('#projectCards .project-card')].some(card=>card.querySelector('h3')?.textContent.startsWith('Sample shop')&&card.querySelector('.project-card-badge')?.textContent==='Sample')");
  await check('Projects hides the sample line once the sample is there', "document.getElementById('projectsSampleNote').hidden");
- if(checks.some(c=>c.result!==true)||errors.length)process.exitCode=1;console.log(JSON.stringify({mode:(spaMode?'React SPA':'Legacy fallback')+', real Edge, fixture APIs, no performance load',checks,errors},null,2));
+ if(checks.some(c=>c.result!==true)||errors.length)process.exitCode=1;annotate(checks.filter(c=>c.result!==true).map(c=>'Check failed: '+c.name).concat(errors.map(e=>'Page error: '+e)));console.log(JSON.stringify({mode:(spaMode?'React SPA':'Legacy fallback')+', real Edge, fixture APIs, no performance load',checks,errors},null,2));
 }
 // Whole-run ceiling: a normal run takes a few minutes.
 const runLimit=Number(process.env.PERFAGENT_UI_RUN_TIMEOUT_MS||20*60*1000);
-const runTimer=setTimeout(()=>{console.error('Browser checks did not finish in '+Math.round(runLimit/60000)+' min. Last check: '+(lastCheck||'none yet'));try{if(browser)browser.kill()}catch{}process.exit(1);},runLimit);
+/* On GitHub Actions, name each failure as an annotation: annotations are visible without
+ * signing in, unlike the job log, so a failed run says which check failed. */
+function annotate(lines){
+  if(!process.env.GITHUB_ACTIONS)return;
+  for(const line of lines.slice(0,20))console.log('::error title=Browser smoke::'+String(line).replace(/%/g,'%25').replace(/\r/g,'%0D').replace(/\n/g,'%0A').slice(0,900));
+}
+const runTimer=setTimeout(()=>{console.error('Browser checks did not finish in '+Math.round(runLimit/60000)+' min. Last check: '+(lastCheck||'none yet'));annotate(['Did not finish. Last check: '+(lastCheck||'none yet')]);try{if(browser)browser.kill()}catch{}process.exit(1);},runLimit);
 runTimer.unref();
-main().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{if(ws&&ws.readyState===1){ws.send(JSON.stringify({id:++sequence,method:'Browser.close'}));await pause(150);ws.close();}if(browser)browser.kill();if(server)server.close();});
+main().catch(e=>{console.error(e);annotate(['Stopped at "'+(lastCheck||'start')+'": '+String(e&&e.message||e)]);process.exitCode=1;}).finally(async()=>{if(ws&&ws.readyState===1){ws.send(JSON.stringify({id:++sequence,method:'Browser.close'}));await pause(150);ws.close();}if(browser)browser.kill();if(server)server.close();});
