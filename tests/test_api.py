@@ -561,7 +561,7 @@ def test_describe_sample_sends_once_and_reports_only_response_shape(client, monk
     assert result.json()["response_fields"] == ["id", "token"] and "private" not in result.text
     assert result.json()["request_preview"] == {"method": "POST", "path": "/orders", "body": {"branch": "[masked]"}}
     assert result.json()["response_preview"] == {"id": "[masked]"}
-    assert "example" not in result.text and "token" not in result.text
+    assert "example" not in result.text and "private-token" not in result.text
 
 
 def test_describe_corrects_get_to_post_on_same_test(client):
