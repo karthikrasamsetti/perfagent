@@ -4,7 +4,7 @@ import { Icon } from './Icon'
 
 type ToastAction = { label: string } & ({ href: string } | { onClick: () => void })
 type Notice = { kind: 'success' | 'info' | 'error'; text: string; action?: ToastAction }
-type Toast = Notice & { id: number }
+type Toast = Notice & { id: number; shown: number }
 type PauseReason = 'pointer' | 'focus'
 
 const duration = { success: 5000, info: 6000, error: 0 }
@@ -46,16 +46,35 @@ export function createToastStore() {
       return () => { listeners.delete(listener) }
     },
     notify(notice: Notice) {
+      // The same message again restarts the one already showing instead of stacking a copy.
+      const same = toasts.find(toast => toast.kind === notice.kind && toast.text === notice.text)
+      if (same) {
+        stop(same.id)
+        if (duration[notice.kind]) {
+          timers.set(same.id, { remaining: duration[notice.kind], started: 0, paused: new Set() })
+          start(same.id)
+        }
+        publish(toasts.map(toast => toast.id === same.id ? { ...toast, ...notice, shown: Date.now() } : toast))
+        return same.id
+      }
       const id = ++nextId
       if (toasts.length === 3) stop(toasts[0].id)
       if (duration[notice.kind]) {
         timers.set(id, { remaining: duration[notice.kind], started: 0, paused: new Set() })
         start(id)
       }
-      publish([...toasts.slice(-2), { ...notice, id }])
+      publish([...toasts.slice(-2), { ...notice, id, shown: Date.now() }])
       return id
     },
     dismiss,
+    /** A page change closes errors shown before it; an error raised by the navigation itself stays. */
+    dismissStaleErrors(age = 400) {
+      const now = Date.now()
+      const stale = toasts.filter(toast => toast.kind === 'error' && now - toast.shown > age)
+      if (!stale.length) return
+      stale.forEach(toast => stop(toast.id))
+      publish(toasts.filter(toast => !stale.includes(toast)))
+    },
     pause(id: number, reason: PauseReason, paused: boolean) {
       const timer = timers.get(id)
       if (!timer) return
@@ -72,6 +91,7 @@ export function createToastStore() {
 
 const store = createToastStore()
 export const notify = store.notify
+export const dismissStaleErrors = store.dismissStaleErrors
 
 export function Toasts() {
   const toasts = useSyncExternalStore(store.subscribe, store.snapshot)
