@@ -1,0 +1,103 @@
+{
+  "id": "10-200-with-error-body",
+  "description": "Sign-in answers 200 with ok:false: the data file's password is wrong",
+  "plan": {
+    "target_base_url": "https://shop.example.test",
+    "load_profile": {
+      "stages": [
+        {
+          "duration_seconds": 10,
+          "target_users": 1
+        }
+      ]
+    },
+    "thresholds": [
+      {
+        "metric": "error_rate",
+        "op": "<",
+        "value": 0.01
+      }
+    ],
+    "scenarios": [
+      {
+        "name": "Profile",
+        "steps": [
+          {
+            "name": "Sign in",
+            "method": "POST",
+            "path": "/auth/login",
+            "body": {
+              "email": "${email}",
+              "password": "${password}"
+            },
+            "extract": [
+              {
+                "var": "token",
+                "path": "access_token"
+              }
+            ]
+          },
+          {
+            "name": "Profile",
+            "method": "GET",
+            "path": "/me",
+            "headers": {
+              "Authorization": "Bearer ${token}"
+            }
+          }
+        ]
+      }
+    ],
+    "data_file": {
+      "filename": "users.csv",
+      "fields": [
+        "email",
+        "password"
+      ],
+      "row_count": 20
+    }
+  },
+  "journey": {
+    "name": "Profile",
+    "completed": true,
+    "ok": false,
+    "requests": [
+      {
+        "name": "Sign in",
+        "method": "POST",
+        "status": 200,
+        "ok": false,
+        "reply": {
+          "content_type": "application/json",
+          "body": "{\"ok\": false, \"error\": \"Invalid email or password\"}"
+        },
+        "fix": {
+          "title": "A value was not found in the reply",
+          "detail": "",
+          "where": "Review"
+        }
+      },
+      {
+        "name": "Profile",
+        "method": "GET",
+        "status": 401,
+        "ok": false,
+        "reply": {
+          "content_type": "application/json",
+          "body": "{\"detail\":\"Not authenticated\"}"
+        }
+      }
+    ],
+    "checks": [
+      {
+        "name": "Sign in saved token",
+        "ok": false
+      }
+    ]
+  },
+  "expect": {
+    "kinds": [
+      "data"
+    ]
+  }
+}

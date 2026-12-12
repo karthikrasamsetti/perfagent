@@ -3,7 +3,9 @@ export type Source =
   | { kind: 'keep' } | { kind: 'data', column: string }
   | { kind: 'gen', gen: Gen, a?: string, b?: string } | { kind: 'resp', name: string }
 export type Gen = 'randomEmail' | 'uuid' | 'randomInt' | 'randomString' | 'timestamp' | 'sequential' | 'randomFrom'
-export type Check = { kind: 'status', value: string } | { kind: 'json_path', path: string, op: 'exists' }
+export type Check = { kind: 'status', value: string }
+  | { kind: 'json_path', path: string, op: 'exists' | 'eq' | 'ne' | 'gt' | 'lt', value?: string }
+  | { kind: 'body_contains' | 'not_contains', value: string }
 export type DataFile = { data_file_id: string, filename: string, fields: string[], row_count: number, sample_rows: Record<string, unknown>[], mode: string }
 export type Step = { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body: string,
   sources: Record<string, Source>, checks: Check[], headers: [string, string][], why: Record<string, string>,
@@ -61,6 +63,12 @@ export function sourceToken(source: Source): string | null {
     return '${' + source.gen + '}'
   }
   return null
+}
+
+/** The body for Try one request: generated and data-file values become tokens the server fills;
+ *  values from earlier replies keep their example value (they only exist during the test). */
+export function tryBody(step: Step): Record<string, unknown> | null {
+  return bodyWithSources({ ...step, sources: Object.fromEntries(Object.entries(step.sources).filter(([, source]) => source.kind !== 'resp')) })
 }
 
 /** The step with PerfAgent's suggestion filled in for every field the tester did not set. */

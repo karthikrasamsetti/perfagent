@@ -34,6 +34,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 import httpx
@@ -284,6 +285,8 @@ class GenerateBody(BaseModel):
     data_row_mode: str | None = None
     # Optional: global headers to apply to every request (e.g. Authorization).
     headers: dict[str, str] | None = None
+    # Where the approval came from: Review, or a fix accepted on Verify (shown in Activity).
+    approved_from: Literal["review", "verify_fix"] = "review"
 
 
 # ---------- guardrail / usage / rationale summaries ----------
@@ -918,6 +921,39 @@ async def describe_sample(
         entity="project",
         entity_id=project_id,
         summary=f"One {inputs.method} sample returned HTTP {result['status']}",
+    )
+    return result
+
+
+@app.post("/api/describe/try-request", **doc("POST", "/api/describe/try-request"))
+async def describe_try_request(body: dict) -> dict:
+    """Send one request once, after the tester confirms, and show the request and reply, masked."""
+    from starlette.concurrency import run_in_threadpool
+
+    from perfagent.try_request import TryRequestBody, try_request
+
+    require_local_execution()
+    try:
+        request = TryRequestBody.model_validate(body)
+    except ValidationError as error:
+        first = error.errors(include_input=False)[0]
+        raise HTTPException(422, str(first["msg"]).removeprefix("Value error, ")) from None
+    try:
+        result = await run_in_threadpool(try_request, request)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    except httpx.TimeoutException:
+        raise HTTPException(504, "The site did not answer within 10 seconds.") from None
+    except httpx.HTTPError as error:
+        raise HTTPException(
+            502, f"The request could not reach {urlsplit(request.target).netloc} ({type(error).__name__})."
+        ) from None
+    audit.record(
+        "api.sampled",
+        entity="request",
+        entity_id=request.method + " " + request.path[:200],
+        target=request.target,
+        summary=f"One {request.method} try returned HTTP {result['status']}",
     )
     return result
 
@@ -1652,7 +1688,7 @@ def generate(plan_id: str, body: GenerateBody) -> dict:
             entity="plan",
             entity_id=plan_id,
             target=model.target_base_url,
-            summary="Plan approved by user",
+            summary="Plan approved by user" + (" from a fix on Verify" if body.approved_from == "verify_fix" else ""),
         )
         if not reused:
             audit.record(

@@ -1,0 +1,72 @@
+{
+  "id": "08-smoke-slow-but-correct",
+  "description": "Smoke run: every request succeeded, but the p95 rule failed",
+  "plan": {
+    "target_base_url": "https://shop.example.test",
+    "load_profile": {
+      "stages": [
+        {
+          "duration_seconds": 10,
+          "target_users": 1
+        }
+      ]
+    },
+    "thresholds": [
+      {
+        "metric": "p95_ms",
+        "op": "<",
+        "value": 300
+      }
+    ],
+    "scenarios": [
+      {
+        "name": "Browse",
+        "steps": [
+          {
+            "name": "Products",
+            "method": "GET",
+            "path": "/products"
+          }
+        ]
+      }
+    ]
+  },
+  "run_report": {
+    "status": "finished",
+    "snapshot": {
+      "requests": 40,
+      "error_rate": 0.0,
+      "per_endpoint": [
+        {
+          "name": "Products",
+          "requests": 40,
+          "failed": 0,
+          "checks_failed": 0,
+          "status_codes": {
+            "200": 40
+          },
+          "p95_ms": 1840.5
+        }
+      ],
+      "checks": []
+    },
+    "verdict": {
+      "overall_passed": false,
+      "checks": [
+        {
+          "metric": "p95_ms",
+          "op": "<",
+          "target": 300,
+          "actual": 1840.5,
+          "passed": false
+        }
+      ]
+    }
+  },
+  "expect": {
+    "kinds": [
+      "app",
+      "environment"
+    ]
+  }
+}

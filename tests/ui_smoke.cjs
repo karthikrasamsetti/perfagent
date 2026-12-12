@@ -33,7 +33,7 @@ const releaseComparison={baseline:releaseSeries,candidate:candidateSeries,phases
  endpoints:[{name:'<img src=x onerror=alert(1)>',baseline_ms:100,candidate_ms:120}],
  baseline_metrics:{p95_ms:100,rps:20,error_percent:0},candidate_metrics:{p95_ms:120,rps:21,error_percent:0}};
 let savedReleasePolicy, fixtureRunStarts=0, lastCheck='';
-const profiles={},slaProfiles=[],workspaceDrafts=new Map();let guidedMultipart,guidedName='Guided sample',describeSamples=0,describeSampleFailure=false,lastSuggestChecks=null,lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;let sampleWorkspaceEmpty=false,sampleCalls=0;const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],readinessCalls=[],verifyOrder=[],pending=new Map();let sequence=0;
+const profiles={},slaProfiles=[],workspaceDrafts=new Map();let guidedMultipart,guidedName='Guided sample',describeSamples=0,describeSampleFailure=false,lastSuggestChecks=null,lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;let sampleWorkspaceEmpty=false,sampleCalls=0;const verifyFixCalls=[],tryRequests=[];const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],readinessCalls=[],verifyOrder=[],pending=new Map();let sequence=0;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 let showScriptHistoryFixture=false, lastDescribeRead="";
 let dashboardRequests=0, dashboardDelay=0, homeRunStage=null;
@@ -101,7 +101,16 @@ async function main(){
    let raw='';for await(const chunk of req)raw+=chunk;
    lastSuggestChecks=JSON.parse(raw||'{}');
    res.setHeader('Content-Type','application/json');
-   res.end(JSON.stringify({checks:[{kind:'json_path',path:'id',op:'exists'},{kind:'json_path',path:'status',op:'exists'}],notes:'',guardrail:{}}));
+   res.end(JSON.stringify({checks:[{kind:'json_path',path:'id',op:'exists'},{kind:'json_path',path:'status',op:'eq',value:'confirmed',reason:'An order that is not confirmed did not go through.'}],notes:'',guardrail:{}}));
+   return;
+  }
+  if(pathname==='/api/describe/try-request'&&req.method==='POST'){
+   let raw='';for await(const chunk of req)raw+=chunk;
+   const body=JSON.parse(raw||'{}');tryRequests.push(body);
+   res.setHeader('Content-Type','application/json');
+   res.end(JSON.stringify({status:body.method==='POST'?201:200,elapsed_ms:7,unresolved:[],fields:['id','status'],
+    request:{method:body.method,url:body.target+body.path,headers:{Authorization:'‹hidden›'},body:body.body??null},
+    response:{content_type:'application/json',body:'{\n  "id": 41,\n  "status": "confirmed"\n}',truncated:false,redirect:'',masked:0}}));
    return;
   }
   if(pathname==='/api/projects/project-a/describe/sample'&&req.method==='POST'){
@@ -330,6 +339,20 @@ async function main(){
   else if(p==='/api/scripts/script-bad/readiness')data={checks:[{name:'Load engine',ok:true,detail:'k6 installed'},{name:'Target',ok:true,detail:'http://fixture.test'}],target:'http://fixture.test',
     execution:{generated:false,load_source:'script',duration_seconds:30,peak_users:3,arrival_rate:null,load_description:'Keeps 3 virtual users busy for 30s.'},smoke_supported:false,verification:null};
   else if(p==='/api/scripts/script-a/run'){fixtureRunStarts++;data={run_id:'fixture-live',status:'running'};}
+  else if(p==='/api/preflight'&&body.script_id==='script-fail'){verifyFixCalls.push('preflight:script-fail');data={mode:'script',all_ok:false,message:'Verification failed. Review the request and response check results.',verified_at:1765450000,journeys:[{name:'Buy',completed:true,ok:false,checks:[{name:'Add to cart status ok',ok:false}],requests:[{name:'Products',method:'GET',status:200,ok:true,duration_ms:12},{name:'Add to cart',method:'POST',status:422,ok:false,duration_ms:9,fix:{title:'The site refused the request body',detail:'Compare the body with what the API expects.',where:'Review'},reply:{content_type:'application/json',body:'{\n  "detail": "product_id: Field required"\n}',truncated:false}}]}]};}
+  else if(p==='/api/preflight'&&body.script_id==='script-fixed'){verifyFixCalls.push('preflight:script-fixed');data={mode:'script',all_ok:true,message:'Verification passed for 1 journey.',verified_at:1765450100,journeys:[{name:'Buy',completed:true,ok:true,checks:[],requests:[{name:'Add to cart',method:'POST',status:201,ok:true,duration_ms:9}]}]};}
+  else if(p==='/api/preflight'&&body.script_id==='script-edited'){verifyFixCalls.push('preflight:script-edited');data={mode:'script',all_ok:false,message:'Verification failed. Review the request and response check results.',verified_at:1765450150,journeys:[{name:'Buy',completed:true,ok:false,checks:[{name:'Add to cart status ok',ok:false}],requests:[{name:'Add to cart',method:'POST',status:422,ok:false,duration_ms:9,fix:{title:'The site rejected what was sent',detail:'',where:'Review'},reply:{content_type:'application/json',body:'{"detail": "product_id: Field required"}',truncated:false}}]}]};}
+  else if(p==='/api/scripts/script-a/diagnose-run'){verifyFixCalls.push('diagnose-run:'+body.result_id);data={script_id:'script-a',plan_id:'plan-smoke-rules',result_id:body.result_id,from_plan:true,note:'',weakens:[],proposal:null,script_proposal:null,
+    diagnosis:{kind:'app',cause:'Every request succeeded, but the 95th percentile was 1840 ms against a 300 ms rule.',evidence:'p95_ms < 300 (measured 1840.5)',confidence:'medium',fix_title:'',instruction:'',next_step:'Check the server under load with its owners before running the full test.'}};}
+  else if(p==='/api/scripts/script-edited/diagnose'){verifyFixCalls.push('diagnose:script-edited');data={script_id:'script-edited',plan_id:'plan-smoke-fix',from_plan:false,note:'',weakens:[],proposal:null,
+    diagnosis:{kind:'test',cause:'Every add to cart was refused with 422: the body has no product_id.',evidence:'Add to cart: 10 of 10 requests failed, status codes 422',confidence:'medium',fix_title:'Send product_id when adding to the cart',instruction:"Add product_id to the add-to-cart body.",next_step:''},
+    script_proposal:{content:'// edited\nconst body = { qty: 1, product_id: "p-1" };\n',summary:'Adds product_id to the add-to-cart body.',edits:1}};}
+  else if(p==='/api/scripts/script-edited/edit'){verifyFixCalls.push('edit');data={script_id:'script-edited-2',plan_id:'plan-smoke-fix',script_edited:true};}
+  else if(p==='/api/preflight'&&body.script_id==='script-edited-2'){verifyFixCalls.push('preflight:script-edited-2');data={mode:'script',all_ok:true,message:'Verification passed for 1 journey.',verified_at:1765450200,journeys:[{name:'Buy',completed:true,ok:true,checks:[],requests:[{name:'Add to cart',method:'POST',status:201,ok:true,duration_ms:9}]}]};}
+  else if(p==='/api/scripts/script-fail/diagnose'){verifyFixCalls.push('diagnose');data={script_id:'script-fail',plan_id:'plan-a',from_plan:true,note:'',weakens:[],
+    diagnosis:{kind:'test',cause:'Adding to the cart needs a product_id, which the test does not send.',evidence:'product_id: Field required',confidence:'high',fix_title:'Send product_id when adding to the cart',instruction:"In step 'Add to cart', add the body field product_id.",next_step:''},
+    proposal:{changes:[{label:'Add to cart: body field product_id added'}],errors:0,explanation:'',proposed:{target_base_url:'https://shop.example.test',load_profile:{stages:[{duration_seconds:10,target_users:1}]},thresholds:[],headers:{},scenarios:[{name:'Buy',steps:[{name:'Add to cart',method:'POST',path:'/carts/items',body:{qty:1,product_id:'p-1'}}]}]}}};}
+  else if(p==='/api/plan/plan-a/generate'&&body.approved_from==='verify_fix'){verifyFixCalls.push('generate:verify_fix');data={script_id:'script-fixed',plan_id:'plan-a',tool:'k6',filename:'loadtest.js',reused:false,review_sources:{},content:'// fixed\nconst body = { qty: 1, product_id: "p-1" };\n'};}
   else if(p==='/api/preflight'){preflightCalls.push({method:req.method,body});verifyOrder.push('preflight');data={all_ok:true,ok:1,total:1,results:[{method:'GET',path:'/products',status:200,ok:true}]};}
   else if(p==='/api/runs/saved-a'){res.statusCode=404;data={detail:'run not found'};}
   else if(p==='/api/runs/fixture-home-run/report')data={...report,run_id:'fixture-home-run'};
@@ -1617,6 +1640,39 @@ async function main(){
    await evaluate("currentPlanId='plan-a';window.dispatchEvent(new Event('perfagent:verify-execution'))");await pause(250);
    await check('Verify states what the run will be judged against', "!!document.querySelector('#panel3 .release-context')&&document.querySelector('#panel3 .release-context').textContent.includes('No baseline yet')");
    await capture('verify-release-context');
+   await evaluate("window.__planBeforeFix=JSON.parse(JSON.stringify(planModel));currentScriptId='script-fail';_scriptEdited=false;document.getElementById('scriptOut').textContent='// before\\nconst body = { qty: 1 };\\n';document.getElementById('preflightBtn').disabled=false;document.getElementById('preflightBtn').click()");
+   await waitFor("!!document.querySelector('#preflightResult [data-verify-diagnose]')");
+   await check('A failed journey shows the masked reply and offers to ask the AI why', "document.querySelector('#preflightResult .verify-reply pre').textContent.includes('product_id: Field required')&&document.querySelector('#preflightResult [data-verify-diagnose]').textContent==='Ask AI why it failed'");
+   await evaluate("document.querySelector('#preflightResult [data-verify-diagnose]').click()");
+   await waitFor("!!document.querySelector('#preflightResult .verify-ai-result')");
+   await check('The AI diagnosis says what kind of problem it is, quotes the evidence and previews the plan change', "(()=>{const r=document.querySelector('#preflightResult .verify-ai-result');return r.dataset.kind==='test'&&r.textContent.includes('The test needs a change')&&r.querySelector('.verify-ai-evidence').textContent.includes('product_id')&&r.querySelector('.verify-ai-changes').textContent.includes('product_id added')&&!!r.querySelector('[data-verify-apply]')})()");
+   if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('#preflightResult .verify-ai-result').scrollIntoView({block:'center'})");await capture('verify-ai-diagnosis');}
+   await evaluate("markReviewSaved();document.querySelector('#preflightResult [data-verify-apply]').click()");
+   await waitFor("!!document.querySelector('#preflightResult .verify-fix-applied')");
+   await check('Applying approves the change from Verify, regenerates the script and verifies again', "currentScriptId==='script-fixed'&&document.querySelector('#preflightResult .verify-fix-applied').textContent.includes('Fix applied: Send product_id')&&document.querySelector('#preflightResult .verify-diff [data-sign=add]')!==null&&document.getElementById('preflightResult').textContent.includes('Verification passed')");
+   checks.push({name:'Verify fix calls diagnose, generate (from Verify) and preflight in order',result:verifyFixCalls.join(',')==='preflight:script-fail,diagnose,generate:verify_fix,preflight:script-fixed'});
+   if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('#preflightResult .verify-fix-applied').scrollIntoView({block:'center'})");await capture('verify-fix-applied');}
+   verifyFixCalls.length=0;
+   await evaluate("currentPlanId='plan-smoke-fix';currentScriptId='script-edited';_scriptEdited=false;document.getElementById('scriptOut').textContent='// edited\\nconst body = { qty: 1 };\\n';document.getElementById('preflightResult').style.display='none';document.getElementById('preflightResult').innerHTML='';document.getElementById('preflightBtn').disabled=false;rememberSmoke({mode:'smoke',status:'finished',plan_id:'plan-smoke-fix',run_id:'smoke-run-1',snapshot:{requests:20,error_rate:0.5},verdict:{overall_passed:false}})");
+   await waitFor("!document.getElementById('verifySmokeAi').hidden");
+   await check('A smoke test with failed requests offers to verify once and ask the AI', "document.querySelector('#verifySmokeAi [data-verify-diagnose=smoke]').textContent==='Verify and ask AI why'");
+   await evaluate("document.querySelector('#verifySmokeAi [data-verify-diagnose]').click()");
+   await waitFor("!!document.querySelector('#preflightResult .verify-ai-result')");
+   await check('An edited script gets its fix as a script diff to save, not a plan change', "(()=>{const r=document.querySelector('#preflightResult .verify-ai-result');return r.textContent.includes('edited by hand or imported')&&!!r.querySelector('.verify-diff [data-sign=add]')&&r.querySelector('[data-verify-apply]').textContent==='Save change and verify again'&&!r.querySelector('[data-verify-review]')&&document.getElementById('verifySmokeAi').textContent.includes('Verified again')})()");
+   if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('#preflightResult .verify-ai-result').scrollIntoView({block:'center'})");await capture('verify-smoke-ai-script-fix');}
+   await evaluate("document.querySelector('#preflightResult [data-verify-apply]').click()");
+   await waitFor("(document.querySelector('#preflightResult .verify-fix-applied')?.textContent||'').includes('saved as a new version')");
+   await check('Saving the script fix keeps a new version and verifies it again', "currentScriptId==='script-edited-2'&&document.getElementById('scriptOut').textContent.includes('product_id')&&document.querySelector('#preflightResult .verify-fix-applied').textContent.includes('saved as a new version')&&document.getElementById('preflightResult').textContent.includes('Verification passed')");
+   checks.push({name:'Smoke fix verifies, diagnoses, saves and verifies again in order',result:verifyFixCalls.join(',')==='preflight:script-edited,diagnose:script-edited,edit,preflight:script-edited-2'});
+   verifyFixCalls.length=0;
+   await evaluate("verifyFixNotice=null;currentPlanId='plan-smoke-rules';currentScriptId='script-a';rememberSmoke({mode:'smoke',status:'finished',plan_id:'plan-smoke-rules',run_id:'smoke-run-2',snapshot:{requests:40,error_rate:0},verdict:{overall_passed:false}})");
+   await waitFor("document.querySelector('#verifySmokeAi [data-verify-diagnose=smoke]')?.textContent==='Ask AI why it did not pass'");
+   await evaluate("document.querySelector('#verifySmokeAi [data-verify-diagnose]').click()");
+   await waitFor("!!document.querySelector('#verifySmokeAi .verify-ai-result')");
+   await check('A smoke test that only missed a speed rule is diagnosed from the run, with no test change', "(()=>{const r=document.querySelector('#verifySmokeAi .verify-ai-result');return r.dataset.kind==='app'&&r.textContent.includes('What to do:')&&!r.querySelector('[data-verify-apply]')})()");
+   checks.push({name:'A speed-only smoke failure asks about the run itself, with no extra Verify',result:verifyFixCalls.join(',')==='diagnose-run:smoke-run-2'});
+   await evaluate("verifyFixNotice=null;currentPlanId='plan-a';document.getElementById('verifySmokeAi').hidden=true");
+   await evaluate("verifyFixNotice=null;planModel=window.__planBeforeFix;if(planModel)renderPlanForm();currentScriptId='script-a';document.getElementById('preflightResult').style.display='none'");
    await evaluate("currentPlanId=null;window.dispatchEvent(new Event('perfagent:verify-execution'))");await pause(100);
    await capture('verify-redesign');
    await evaluate(`goStep(4);resetChart();pushChart(4,6,72,0);pushChart(8,12,86,0);
@@ -1650,10 +1706,10 @@ async function main(){
    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowLeft',code:'ArrowLeft',windowsVirtualKeyCode:37});
    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowLeft',code:'ArrowLeft',windowsVirtualKeyCode:37});
    await check('Activity tabs follow keyboard focus and selection', "document.activeElement.id==='activity-tab-audit' && document.activeElement.getAttribute('aria-selected')==='true'");
-   await evaluate("document.getElementById('activity-tab-spend').click()");await pause(300);
+   await evaluate("document.getElementById('activity-tab-spend').click()");await waitFor("!!document.querySelector('#activity-panel-spend input[aria-label=\"gpt-4o input price\"]')");
    await check('AI spend shows the month against its budget, by project and model, with unknown prices named', "(()=>{const panel=document.getElementById('activity-panel-spend');return !panel.hidden&&panel.querySelector('.ai-spend-meter.near')!==null&&panel.textContent.includes('Commerce')&&panel.textContent.includes('Not tied to a project')&&panel.textContent.includes('my/model (openrouter) price unknown')&&panel.textContent.includes('2 calls used a model with no price')&&panel.textContent.includes('Reused stored replies 3 times, saving $1.25')&&panel.querySelectorAll('.ai-spend-months li').length===6&&panel.querySelector('input[aria-label=\"gpt-4o input price\"]').value==='2.5'})()");
    await capture('activity-ai-spend');
-   await evaluate("document.getElementById('activity-tab-quality').click()");await pause(300);
+   await evaluate("document.getElementById('activity-tab-quality').click()");await waitFor("document.querySelectorAll('#activity-panel-quality .ai-quality-models tbody tr').length>0");
    await check('AI quality compares models with cost, speed and the judge, and names a score drop', "(()=>{const panel=document.getElementById('activity-panel-quality');return !panel.hidden&&panel.querySelectorAll('.ai-quality-models tbody tr').length===2&&panel.textContent.includes('ollama:llama3.1')&&panel.textContent.includes('$0.0109')&&panel.textContent.includes('not judged')&&panel.querySelector('.ai-quality-drops').textContent.includes('score 91% to 82%')})()");
    await evaluate("document.getElementById('activity-tab-audit').click()");
    await evaluate("showView('history');window.scrollTo(0,0)");
@@ -1977,6 +2033,17 @@ async function main(){
   await evaluate("setMode('manual')");
   await check('Manual opens one form: the requests list open, the one-request form collapsed below', "document.getElementById('describeAdvanced').open&&document.getElementById('endpoints').offsetWidth>0&&!document.getElementById('describeSingle').open&&!document.querySelector('#modeManual .guided-post').checkVisibility()&&document.querySelector('#panel1 .modeswitch').offsetWidth>0");
   await check('Manual has one Review test plan button and a test name field', "document.getElementById('planBtn').textContent==='Review test plan'&&!!document.getElementById('manualTestName')&&[...document.querySelectorAll('#modeManual button')].filter(b=>b.checkVisibility()&&b.textContent==='Review test plan').length===1");
+  await evaluate("document.getElementById('target').value='http://fixture.test';document.getElementById('endpoints').replaceChildren();addEndpoint('GET','/orders/41','');document.querySelector('#endpoints .draftHeaders').value='{\"Authorization\":\"Bearer t\"}'");
+  await evaluate("document.querySelector('#endpoints [data-try-endpoint]').click()");await pause(100);
+  await check('Manual: Try this request asks first, naming the real server', "document.querySelector('dialog.ds-confirm[open]')?.textContent.includes('real server at fixture.test')");
+  await evaluate("[...document.querySelectorAll('dialog.ds-confirm[open] button')].find(b=>b.textContent.startsWith('Send one request')).click()");
+  await waitFor("!!document.querySelector('dialog.manual-try[open] .try-exchange')");
+  await check('Manual: the dialog shows the request sent (with its header hidden) and the reply', "(()=>{const d=document.querySelector('dialog.manual-try[open]');return d.textContent.includes('GET')&&d.querySelector('.try-exchange-headers').textContent.includes('‹hidden›')&&d.querySelector('[aria-label=\"Reply body\"]').textContent.includes('confirmed')})()");
+  checks.push({name:'Manual: the row sends its path, headers and the site address',result:(()=>{const last=tryRequests[tryRequests.length-1];return last.method==='GET'&&last.path==='/orders/41'&&last.target==='http://fixture.test'&&last.headers.Authorization==='Bearer t'})()});
+  if(process.env.PERFAGENT_SCREENSHOT_DIR)await capture('manual-try-request');
+  await evaluate("(()=>{const d=document.querySelector('dialog.manual-try[open]');[...d.querySelectorAll('.try-check-chip')].find(b=>b.textContent.includes('HTTP status is 200')).click();[...d.querySelectorAll('.try-check-chip')].find(b=>b.textContent.includes('status is in the reply')).click();[...d.querySelectorAll('button')].find(b=>b.textContent==='Done').click()})()");await pause(100);
+  await check('Manual: picked checks land on the row and go into the plan', "(()=>{const row=document.querySelector('#endpoints .endpoint');const [ep]=readEndpoints();return row.querySelector('.draftStatus').value==='200'&&row.querySelector('.endpoint-checks').textContent.includes('status is in the reply')&&ep.assertions.some(a=>a.kind==='json_path'&&a.path==='status')&&ep.assertions.some(a=>a.kind==='status'&&a.value==='200')})()");
+  await evaluate("document.getElementById('endpoints').replaceChildren();addEndpoint()");
   // Describe and Review redesign P2: the two Manual kinds side by side, one Review action, a shared name.
   await check('Manual shows the journey and the one-request kinds side by side, journey chosen', "(()=>{const c=[...document.querySelectorAll('.manual-choice [role=radio]')];return c.length===2&&c[0].getBoundingClientRect().top===c[1].getBoundingClientRect().top&&c[0].getAttribute('aria-checked')==='true'&&!document.getElementById('describeSingle').open})()");
   await evaluate("(()=>{const n=document.getElementById('manualTestName');n.value='Shared name';document.getElementById('target').value='http://fixture.test';document.querySelectorAll('.manual-choice [role=radio]')[1].click()})()");await pause(150);
@@ -2063,13 +2130,22 @@ async function main(){
   await evaluate("document.querySelector('.ds-repeat button').click()");await pause(50);
   await check('Generate it instead switches the value to a generated email', "!document.querySelector('.ds-fields tr.is-warn')&&document.querySelector('select[aria-label=\"Generator for email\"]').value==='randomEmail'");
   await evaluate("[...document.querySelectorAll('.ds-tabs button')].find(b=>b.textContent.startsWith('Checks')).click()");await pause(50);
+  const triesBefore=tryRequests.length;
   await evaluate("[...document.querySelectorAll('.ds-panel-head button')].find(b=>b.textContent==='Try one request').click()");await pause(50);
   await check('Try one request in the panel asks first and says it reaches the real server', "document.querySelector('.ds-panel dialog').open&&document.querySelector('.ds-panel dialog').textContent.includes('real server at shop.fixture.test')");
   await evaluate("document.querySelector('.ds-panel dialog .btnrow button:last-child').click()");await pause(300);
-  await evaluate("document.querySelector('.ds-reply .ds-field-chip').click()");await pause(50);
-  await check('Clicking a field in the reply adds a check', "[...document.querySelectorAll('.ds-check-list li')].some(li=>li.textContent.includes('id exists'))");
+  await check('After Try one request the panel shows the request sent and the reply', "(()=>{const x=document.querySelector('.ds-panel .try-exchange');return !!x&&x.querySelector('[aria-label=\"Request sent\"]').textContent.includes('POST')&&x.querySelector('[aria-label=\"Reply body\"]').textContent.includes('confirmed')&&x.querySelector('.try-exchange-status').textContent.includes('HTTP 201')})()");
+  checks.push({name:'Try one request sends the request once with its body',result:(()=>{const last=tryRequests[tryRequests.length-1];return tryRequests.length===triesBefore+1&&last.confirmed===true&&last.method==='POST'&&last.body?.quantity!==undefined})()});
+  await evaluate("[...document.querySelectorAll('.ds-panel .try-check-chip')].find(b=>b.textContent.includes('id is in the reply')).click()");await pause(50);
+  await check('Clicking a field in the reply adds a check', "[...document.querySelectorAll('.ds-check-list li')].some(li=>li.textContent.includes('id is in the reply'))");
+  await evaluate("[...document.querySelectorAll('.ds-panel .try-exchange button')].find(b=>b.textContent==='Suggest checks with AI').click()");
+  await waitFor("!!document.querySelector('.ds-panel .try-suggestions')");
+  await check('The AI suggests checks with reasons, leaving out the ones already added', "(()=>{const items=[...document.querySelectorAll('.ds-panel .try-suggestions li')];return items.length===1&&items[0].textContent.includes('status is confirmed')&&items[0].textContent.includes('did not go through')})()");
+  if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('.ds-panel .try-exchange').scrollIntoView({block:'start'})");await capture('describe-try-exchange');}
+  await evaluate("document.querySelector('.ds-panel .try-suggestions .try-check-chip').click()");await pause(50);
+  await check('An AI-suggested value check is added to the request', "[...document.querySelectorAll('.ds-check-list li')].some(li=>li.textContent.includes('status is confirmed'))");
   await evaluate("[...document.querySelectorAll('.ds-panel-head button')].find(b=>b.textContent==='Close').click()");await pause(50);
-  checks.push({name:'Closing the panel keeps the request settings',result:await evaluate("document.querySelector('.ds-card[data-card=requests]').textContent.includes('1 check')")});
+  checks.push({name:'Closing the panel keeps the request settings',result:await evaluate("document.querySelector('.ds-card[data-card=requests]').textContent.includes('2 checks')")});
   describeSamples=0;
   lastPlanRequest=null;
   await evaluate("document.getElementById('describeStartReview').click()");await pause(600);
@@ -2267,10 +2343,16 @@ async function main(){
  checks.push({name:'Add the sample project sends one request',result:sampleCalls===1});
  await check('The sample project card is marked Sample', "[...document.querySelectorAll('#projectCards .project-card')].some(card=>card.querySelector('h3')?.textContent.startsWith('Sample shop')&&card.querySelector('.project-card-badge')?.textContent==='Sample')");
  await check('Projects hides the sample line once the sample is there', "document.getElementById('projectsSampleNote').hidden");
- if(checks.some(c=>c.result!==true)||errors.length)process.exitCode=1;console.log(JSON.stringify({mode:(spaMode?'React SPA':'Legacy fallback')+', real Edge, fixture APIs, no performance load',checks,errors},null,2));
+ if(checks.some(c=>c.result!==true)||errors.length)process.exitCode=1;annotate(checks.filter(c=>c.result!==true).map(c=>'Check failed: '+c.name).concat(errors.map(e=>'Page error: '+e)));console.log(JSON.stringify({mode:(spaMode?'React SPA':'Legacy fallback')+', real Edge, fixture APIs, no performance load',checks,errors},null,2));
 }
 // Whole-run ceiling: a normal run takes a few minutes.
 const runLimit=Number(process.env.PERFAGENT_UI_RUN_TIMEOUT_MS||20*60*1000);
-const runTimer=setTimeout(()=>{console.error('Browser checks did not finish in '+Math.round(runLimit/60000)+' min. Last check: '+(lastCheck||'none yet'));try{if(browser)browser.kill()}catch{}process.exit(1);},runLimit);
+/* On GitHub Actions, name each failure as an annotation: annotations are visible without
+ * signing in, unlike the job log, so a failed run says which check failed. */
+function annotate(lines){
+  if(!process.env.GITHUB_ACTIONS)return;
+  for(const line of lines.slice(0,20))console.log('::error title=Browser smoke::'+String(line).replace(/%/g,'%25').replace(/\r/g,'%0D').replace(/\n/g,'%0A').slice(0,900));
+}
+const runTimer=setTimeout(()=>{console.error('Browser checks did not finish in '+Math.round(runLimit/60000)+' min. Last check: '+(lastCheck||'none yet'));annotate(['Did not finish. Last check: '+(lastCheck||'none yet')]);try{if(browser)browser.kill()}catch{}process.exit(1);},runLimit);
 runTimer.unref();
-main().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{if(ws&&ws.readyState===1){ws.send(JSON.stringify({id:++sequence,method:'Browser.close'}));await pause(150);ws.close();}if(browser)browser.kill();if(server)server.close();});
+main().catch(e=>{console.error(e);annotate(['Stopped at "'+(lastCheck||'start')+'": '+String(e&&e.message||e)]);process.exitCode=1;}).finally(async()=>{if(ws&&ws.readyState===1){ws.send(JSON.stringify({id:++sequence,method:'Browser.close'}));await pause(150);ws.close();}if(browser)browser.kill();if(server)server.close();});

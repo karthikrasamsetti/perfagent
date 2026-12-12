@@ -380,4 +380,91 @@ The generated GitHub workflow (`gitexport/templates.py`, `RELEASE_GATE_SCRIPT`) 
 - **Incident:** a test imported `get_engine` at module level, which bypassed the conftest patch and opened the `.env` database. That upgraded the owner's Postgres to an early 0023 (trace indexes only, no data changed).
   - Fixed: the test now uses `models.get_engine()`, and conftest sets `DATABASE_URL` to a temp SQLite file as a second net. 0024 brings that database up to date on the next app start.
 
-**Next:** release 0.5.1 to `master` when the owner says go.
+Release 0.5.1 is on `master`, tagged `v0.5.1` and pushed.
+
+**Verify AI fix** (`feat/verify-ai-fix`):
+- **Failed replies:**
+  - In verify mode only, the generated script calls `perfagentFailedReply(name, res)` in the failure branch (`FAILED_REPLY_HELPER` in `k6_renderer.py`, added when the plan has HTTP steps). It prints `[PA_REPLY] <encodeURIComponent(JSON)>` with the name, status, content type and the first 2 KB of the body.
+  - `verify_reply.attach_replies` (called in `preflight_script`) parses those lines and masks them: data-file cells and the OAuth secret become `‹hidden›`, then `redact_value`/`redact_text` run. It attaches `reply` to request rows by name and status, in order; a 200 that failed a check also gets one. Replies are never stored.
+- **Diagnosis:**
+  - `planner/verify_diagnosis.py`: `AiVerifyDiagnosis` (kind test|data|environment|app, cause, evidence, confidence, fix_title, instruction, next_step). The instruction is cleared unless the kind is `test`.
+  - `weakening(before, after)` reports removed steps or checks, changed pass rules or requirements, and TLS turned off.
+  - Route `POST /api/scripts/{script_id}/diagnose` (editor role; `ai` rate-limit kind; step `verify_diagnosis` → review job). It diagnoses against the frozen snapshot model, then runs `propose_change`, the refine core now shared with `/api/plan/{id}/refine`. Edited or imported scripts get a note and no proposal.
+- **Applying a fix:**
+  - `GenerateBody.approved_from` ("review" | "verify_fix") changes the `plan.approved` audit summary.
+- **Frontend:**
+  - `workspace/verifyFix.ts`: `diagnosisHtml`, an LCS `scriptDiff`, `replyHtml`.
+  - In the controller: `diagnoseJourney`, `applyVerifyFix` (refuses if the script id, plan or unsaved Review edits differ; confirms weakening changes), `approveFromVerify`, `undoVerifyFix`, `openVerifyFixInReview`. *Open in Review* dispatches `perfagent:review-ask`, which `PlanAssistant` takes.
+  - `showGenerated(j)` is pulled out of `doGenerate`.
+  - CSS is in `workbench.css` (`.verify-ai*`, `.verify-reply`, `.verify-diff`, `.verify-fix-applied`).
+- **Tests:** `tests/test_verify_ai_fix.py` (12, including a real k6 run against a local stub) and `verifyFix.test.ts`. Four smoke checks cover the failure → diagnose → apply → re-verify flow.
+- **Next:** steps 3 and 4 are done (below).
+
+**Verify AI fix, steps 3 and 4** (`feat/verify-ai-fix-2`):
+- **Script fixes:** `planner/script_fix.py`.
+  - `AiScriptFix` holds up to 8 `{old_text, new_text}` edits. Step `verify_script_fix` maps to the review job.
+  - `apply_edits` refuses any edit whose text is not in the script exactly once.
+  - `script_weakening` flags fewer `http.*(` calls or `check(` calls, a changed `thresholds` block, an added `insecureSkipTLSVerify: true`, or a new 4xx/5xx `r.status ===`.
+  - Scripts over 60k characters get no proposal.
+- **Routes:** `api/assist_routes._diagnose(script_id, journey, source=)` is the shared core.
+  - A test-kind diagnosis on an edited or imported k6 script returns `script_proposal {content, summary, edits}`. Failures become `note`. Nothing is saved.
+  - New route `POST /api/scripts/{script_id}/diagnose-run` takes `{result_id}`. It is registered in rate limits (ai), project_access (editor) and docs.
+    - The run must belong to the script's plan; otherwise it returns 409, and also 409 when the run passed.
+    - `verify_diagnosis.journey_from_run(report)` turns `per_endpoint`, `checks` and the failed verdict rules into a journey with a `run` context. `build_prompt` passes that context to the model, and the system prompt explains it.
+  - `_failed_rows` is now the public `failed_rows`.
+- **Frontend:**
+  - `diagnosisHtml(result, index, scriptBefore)` renders `script_proposal` as a diff with **Save change and verify again**. `index` can be `'smoke'`.
+  - In the controller:
+    - `showSavedScript(j, content)` is shared with `ensureScriptId`. New functions `applyScriptFix` and `renderSmokeAi` (`#verifySmokeAi` in the smoke checklist row, keyed by run and script). `smokeDiagnosis` and `diagnosisFor(key)` are new.
+    - `verifyFixNotice.kind` is `'plan'` or `'script'`, and a script undo saves `before` again.
+    - `rememberSmoke` is exposed in actions, and `smokeDiagnosis` in properties. The outcome keeps `resultId` (= run id).
+  - `scriptDiff` lists removed lines before added ones. `rememberSmoke` renders its box before the checklist hides it, so the outcome is no longer shown twice.
+  - The verify AI CSS is scoped to `:is(.verify-inspector, .verify-smoke-ai)`.
+- **Evaluation:** `evaluation/verify_set.py` with 15 cases in `verify_cases/`; case 08 is a smoke `run_report`.
+  - Cases 09–15 (2026-12-12): a stale id from the data file, a 200 with an error body, an HTML sign-in page, a wrong capture that breaks the next step, a 201 vs 200 check, a value the test lacks, and a timeout.
+  - `provider_diagnoser` runs the product's second pass (`sourced_instruction`) when the instruction uses a value missing from `available_values`.
+  - The evidence check scores specific tokens.
+  - Scores: rules floor 82% (80% right kind); gpt-4o 98% before the scorer fix, where the one miss was a correct paraphrase.
+  - Checks: kind, evidence (60% of the words appear in the journey), instruction (`expect.mentions`) and not_weakening.
+  - `rules_diagnoser` is the floor (91%: right kind, never names the fix).
+  - Wired into `run.py --set verify`, `compare.evaluate_with` and `/api/ai-quality` (`SETS["verify"]`).
+- **Tests:**
+  - `tests/test_verify_script_fix.py` (8) and `tests/test_verify_eval.py` (4).
+  - `test_verify_ai_fix` now expects no plan change for an edited script.
+  - `verifyFix.test.ts` adds a script-change case.
+  - Smoke: 4 new checks for smoke run → AI → script diff → save → re-verify.
+- **Live run (2026-12-11, owner):** gpt-4o-2024-11-20 scored 100% (8/8 right kind), about 8.6k tokens in all, 1–3 s per case; saved with `--save`. The set is now too easy to tell models apart. Next cases to add: ambiguous 404 (wrong path or stale id), a 200 with an error body or an HTML sign-in page, a failure one step after a wrong capture, and a check expecting 200 when the site correctly returns 201.
+- Smoke runs keep no reply bodies, so a smoke diagnosis works from counts only.
+
+**Real use against the practice shop (2026-12-12, `fix/describe-real-use`, scratch server on a temp SQLite database, gpt-4o):**
+- **Describe try:** GET /products and POST /auth/login worked; token and password were hidden.
+  - `sample_request._fields` now lists secret-named leaf fields (names only) and still skips secret-named objects.
+  - `tryModel.dottedPath` turns the AI's `items[0].x` into `items.0.x` (these were dropped before).
+  - `check_suggest` prompt: dotted paths only, and no `not_contains` on common words.
+- **Verify (planted bug: add to cart without product_id):**
+  - `verify_help.suggest_fixes` now uses the connection hint only when there is no status. k6 sets `error_code` 1400–1599 on every 4xx/5xx, so real failures were labelled "did not answer".
+  - The diagnosis context has `values_the_test_has`.
+  - When a proposal's new review errors are `unresolved_value`, `_diagnose` calls `sourced_instruction` (one extra AI call) and refines again. In the real run this added `GET /products` saving `items.0.id`; after applying, Verify passed all 4 requests.
+  - `apply_refine_controls` keeps step think time unless the instruction mentions think, pause, wait, delay or sleep.
+  - The refine AI occasionally returns an invalid plan 3 times (InstructorRetryException). The diagnosis then shows with a "try again" note.
+- **Smoke:**
+  - Edited and imported scripts cannot run smoke tests, so smoke fixes are always plan changes.
+  - Without replies, the AI guessed `cart_id` wrongly. Now `outcome.failedRequests` (error_rate > 0) shows **Verify and ask AI why** (`verifyThenDiagnose`: doPreflight, then diagnose the first failed journey). The run-based `diagnose-run` is kept for rule-only failures.
+  - The prompt says not to guess fields without replies.
+
+**Describe: Try one request** (`feat/describe-try-request`):
+- **Backend:**
+  - `try_request.py` and `POST /api/describe/try-request` (local only; `fetch` rate-limit kind; audited as `api.sampled`). It takes `target`, `method` (no DELETE), `path`, `query`, `headers`, `body` and `data_row`.
+  - It sends once: no redirects, proxies or retries, 10 s timeout, 256 KB read. `${...}` tokens are filled through `request_data.resolve`; captured values that can't be filled are listed in `unresolved`.
+  - It returns `request` (headers, secret query values and data values hidden), `response` (via `verify_reply.mask_reply`, which now takes a `limit`; 8 KB here) and `fields` (`sample_request._fields`).
+  - `sample_request` (the one-request-with-data-file form) no longer requires a loopback target, only the project's own origin.
+- **Frontend:**
+  - `components/describe/tryModel.ts`: `sendTry`, `toAssertion`, `checkLabel`, `suggestionsFrom` (keeps status, json_path exists/eq/ne/gt/lt with numeric gt/lt, body_contains and not_contains; drops duplicates) and `suggestChecks` (sends the masked reply to `/api/suggest-checks`).
+  - `TryExchange.tsx` with `tryExchange.css`.
+  - Describe's `Check` type is wider, and `DescribeStart` uses `toAssertion`.
+  - `RequestPanel` uses `sendTry` and switches to the Checks tab after a try.
+  - Manual: `addEndpoint` rows have `[data-try-endpoint]`, `.endpoint-checks` and a hidden `.draftChecks` (JSON assertions, added in `readEndpoints`, saved and restored with Describe drafts).
+  - The controller exports `endpointTryInput` and `addEndpointCheck`. `ManualTry.tsx` is portalled to `document.body` and mounted after `ManualBench`.
+- **Tests:** `tests/test_describe_try_request.py` (stub site) and `tryModel.test.ts`. The smoke test covers the Quick start try → chip → AI suggestion flow and the Manual try → dialog → row checks flow. The AI quality and AI spend smoke checks now wait for their on-demand tabs.
+
+**Release 0.5.2** (12 December 2026): Describe Try one request (both sides, AI checks), the Verify AI fix (plan and script fixes, smoke failures), the 15-case Verify evaluation set and the fixes from real use against the practice shop. `release/0.5.2` bumps the version; merged to `master` and tagged `v0.5.2` once CI on `develop` is green.

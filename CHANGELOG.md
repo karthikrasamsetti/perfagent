@@ -6,6 +6,36 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 Nothing yet.
 
+## 0.5.2 (12 December 2026)
+
+### Added
+- **Try one request shows both sides, and the AI suggests checks, in Quick start and the Manual form:**
+  - After **Try one request**, Quick start shows the request sent (address, headers, body) and the start of the reply with its real values. Secret headers and fields, data-file values and personal data are hidden, and nothing is saved.
+  - The Manual form gets **Try this request** on every request row.
+  - Checks are one click from the reply: the status, or any field.
+  - **Suggest checks with AI** now offers value checks, "more than" checks and "never contains" checks, each with its reason. It no longer offers only "field exists".
+  - Manual rows keep every check you add, and they are saved with Describe drafts.
+  - Trying a request now works for any site you enter, not just one on this computer. GET, POST, PUT, PATCH, HEAD and OPTIONS can be tried; DELETE is sent only in the test. `POST /api/describe/try-request`.
+- **Verify explains a failed journey and can fix it:**
+  - Each failed request now shows the start of the site's reply, for example `product_id: Field required`. Data-file values, secrets and personal data are hidden, and the reply is not saved. Load runs never log replies.
+  - **Ask AI why it failed** says whether the test, its data, the environment or the site itself is at fault, and quotes the evidence.
+  - When the test is wrong, the AI previews the plan change that fixes it. **Apply fix and verify again** approves the change, regenerates the script, checks again and shows the script lines that changed. **Undo fix** reverses it, and **Open in Review** puts the suggestion in the plan assistant instead.
+  - A change that would make the test less strict (fewer steps or checks, looser pass rules, no certificate checks) is marked and asked about again.
+  - A broken site never gets a test change.
+  - Activity records the approval as made from Verify.
+  - `POST /api/scripts/{script_id}/diagnose`.
+- **Verify fixes for edited and imported scripts, and for smoke runs:**
+  - An edited or imported k6 script now gets its fix as exact script edits, shown as the lines that change. **Save change and verify again** keeps it as a new script version and checks again; **Undo fix** saves the earlier script back. Edits that do not match the script exactly once are refused, and an edit that removes a request or check, changes thresholds, accepts an error status or turns off certificate checks is marked as making the test less strict.
+  - A smoke test that does not pass gets AI help too. When requests failed, **Verify and ask AI why** verifies once to see the replies, then asks about the failed journey. When only a pass rule such as speed failed, **Ask AI why it did not pass** reads the run's numbers and failed rules. `POST /api/scripts/{script_id}/diagnose-run`.
+  - Script diffs list removed lines before the lines that replace them, and the smoke result is no longer shown twice in the Verify checklist.
+- **Fixes from real use against the practice shop:**
+  - Verify's hint for a request the site rejected (4xx) or failed (5xx) said "The site did not answer". Real k6 gives those replies an error code, which was read as a connection failure. Hints now follow the status.
+  - When the AI's fix needs a value the test does not have (for example `${product_id}`), it is asked once more for the request that gets it, such as adding `GET /products` and saving `items.0.id`. Before, the change was blocked in Review.
+  - The AI no longer adds think time to a plan change nobody asked for.
+  - Try one request lists secret-named fields such as `access_token` as one-click "exists" checks; their values stay hidden.
+  - AI check suggestions written as `items[0].price` are kept (as `items.0.price`) instead of being dropped, and the AI no longer suggests "never contains error" for words real data can contain.
+- **Verify diagnoses in the AI evaluation set:** `python -m perfagent.evaluation.run --set verify` scores the diagnosis over fifteen fixed failures (right kind, grounded evidence, a fix that names the right field and keeps every check), and **AI quality** shows the score.
+
 ## 0.5.1 (11 December 2026)
 
 ### Added

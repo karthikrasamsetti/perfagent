@@ -304,17 +304,25 @@ flowchart TB
 - **How to find it:** Quick start → requests table → warning row.
 - **Where it lives in the code:** `frontend/src/components/describe/RequestPanel.tsx`; `src/perfagent/generator/k6_data.py`.
 
-### 16. Try one request · Partly
-- **What it is:** Sends **one** real request to your site, after asking you first, and shows the real reply.
+### 16. Try one request · Works
+- **What it is:** Sends **one** real request to your site, after asking you first, and shows **what was sent and what came back**.
+  - The request is shown with its address, headers and body.
+  - The start of the reply (8 KB) is shown with its real values.
+  - Secret headers and fields, data-file values and personal data are hidden. Nothing is saved.
 - **Why we have it:** To see what the site really answers before building checks on it.
-- **How to find it:** Quick start → **Try one request**.
-- **Where it lives in the code:** `POST /api/projects/{id}/describe/sample`; `frontend/src/components/describe/SampleExchange.tsx`.
+- **How to find it:**
+  - **Quick start:** open a request, then **Try one request**. The panel switches to *Checks* and shows both sides.
+  - **Manual form:** **Try this request** on any request row opens the same view in a dialog.
+  - GET, POST, PUT, PATCH, HEAD and OPTIONS can be tried. DELETE is sent only in the test.
+- **Where it lives in the code:** `POST /api/describe/try-request` (`src/perfagent/try_request.py`); `frontend/src/components/describe/TryExchange.tsx`, `ManualTry.tsx`, `tryModel.ts`. The *One request with a data file* form keeps `POST /api/projects/{id}/describe/sample`.
 
 ### 17. Checks from the reply · Works
-- **What it is:** Click a field in a real reply to turn it into a check ("the reply has an `id`"), or let PerfAgent suggest checks.
+- **What it is:** Turn the reply into checks: the HTTP status, or a field that must be in the reply (one click each).
+  - **Suggest checks with AI** reads the masked reply and proposes more, each with a reason. For example: a field's value (`status is confirmed`), a number above zero, or error text that must never appear.
+  - You pick which to add. In the Manual form, the checks you pick appear on the request row and go into the plan.
 - **Why we have it:** A site can answer "200 OK" and still be wrong. Checks catch wrong answers.
-- **How to find it:** After **Try one request** → **Use as a response check**.
-- **Where it lives in the code:** `src/perfagent/check_suggest.py`, `POST /api/suggest-checks`; `frontend/src/components/describe/SampleExchange.tsx`.
+- **How to find it:** After **Try one request**, under **Add checks from this reply**.
+- **Where it lives in the code:** `src/perfagent/check_suggest.py`, `POST /api/suggest-checks`; `frontend/src/components/describe/tryModel.ts` (`suggestionsFrom` keeps only checks the test can run).
 
 ### 18. Test data (CSV) · Works
 - **What it is:** Attach a spreadsheet file (CSV) of values (usernames, product IDs), and each pretend user takes rows from it.
@@ -573,12 +581,24 @@ flowchart LR
 - **Why we have it:** To find broken requests and wrong checks before the big run.
 - **How to find it:** Verify → **Verify test**.
 - **Where it lives in the code:** `src/perfagent/runner/validator.py`, `src/perfagent/preflight.py`, `POST /api/preflight`.
+- **When a journey fails:**
+  - Each failed request shows the start of the site's reply (first 2 KB). Data-file values, secrets and personal data are hidden, and the reply is not saved.
+  - **Ask AI why it failed** says whether the test, its data, the environment or the site itself is at fault, and quotes the evidence.
+  - When the test is wrong, the AI previews the plan change that fixes it. **Apply fix and verify again** approves that change, regenerates the script, checks the journey again, and shows the script lines that changed. **Undo fix** puts the earlier plan back.
+  - A change that removes a step or check, loosens pass rules or turns off certificate checks is marked "makes the test less strict" and asks again before it is applied.
+  - A broken site gets no test change, only what to do next.
+  - **Edited or imported scripts** cannot be changed from the plan, so the AI proposes exact edits to the script instead, shown as the lines that change. **Save change and verify again** keeps the result as a new script version and checks again; **Undo fix** saves the earlier script back. Each edit must match the script exactly once or it is refused, and an edit that removes a request or check, changes thresholds, accepts an error status or turns off certificate checks is marked "makes the test less strict".
+  - Code: `src/perfagent/verify_reply.py`, `src/perfagent/planner/verify_diagnosis.py`, `src/perfagent/planner/script_fix.py`, `POST /api/scripts/{script_id}/diagnose`, `frontend/src/workspace/verifyFix.ts`.
 
 ### 46. Smoke test · Works
 - **What it is:** A tiny 10-second run with one user per journey.
 - **Why we have it:** A last cheap check that the full script runs end to end.
 - **How to find it:** Verify → **Run smoke test**.
-- **Where it lives in the code:** smoke option of `POST /api/scripts/{id}/run`; `src/perfagent/runner/k6_runner.py`.
+- **When it does not pass:** a smoke run keeps no replies, so:
+  - When requests failed, **Verify and ask AI why** verifies each journey once (one user, replies kept) and asks the AI about the failed journey, with the same plan fix as a failed Verify.
+  - When every request succeeded and only a pass rule (for example speed) failed, **Ask AI why it did not pass** reads the run's numbers and failed rules. That is treated as the site, not the test.
+  - Smoke tests run only generated scripts, so their fixes are always plan changes.
+- **Where it lives in the code:** smoke option of `POST /api/scripts/{id}/run`; `src/perfagent/runner/k6_runner.py`; `POST /api/scripts/{script_id}/diagnose-run` and `journey_from_run` in `src/perfagent/planner/verify_diagnosis.py`.
 
 ### 47. Local load run (k6) · Works
 - **What it is:** Runs the full test on your computer with k6.
@@ -991,6 +1011,12 @@ flowchart LR
 - **Why we have it:** AI can make numbers up; this catches it.
 - **How to find it:** Activity → **AI quality** → **Report narratives**; it also runs on every report.
 - **Where it lives in the code:** `src/perfagent/evaluation/report_eval.py`, `src/perfagent/analyzer/narrator.py`.
+
+### 92a. Verify diagnosis check · Works (tested by computer)
+- **What it is:** Fifteen fixed failures, from a missing body field or a refused connection to harder ones found in real use: an id from the data file that no longer exists, a 200 reply that says the password is wrong, an HTML sign-in page instead of JSON, a value saved from the wrong field that breaks the next step, a check expecting 200 when the site correctly answers 201, and a fix that needs a value the test does not have. Each AI answer is scored on the right kind of problem, evidence taken from the failure (the quoted text, numbers and names must appear in it), a fix that names the right field, path or status, and a fix that never removes or loosens a check.
+- **Why we have it:** "Ask AI why it failed" changes tests; this shows how often it is right before anyone trusts it.
+- **How to find it:** Activity → **AI quality** → **Verify diagnoses**; `python -m perfagent.evaluation.run --set verify --planner ai`.
+- **Where it lives in the code:** `src/perfagent/evaluation/verify_set.py`, `src/perfagent/evaluation/verify_cases/`.
 
 ### 93. AI provider comparison · Not built
 - **What it is:** Compare OpenAI and Anthropic models on quality, cost and speed for each job.

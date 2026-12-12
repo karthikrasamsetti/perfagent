@@ -55,7 +55,7 @@ def test_route_reports_scores_history_and_cost(setup, tmp_path, monkeypatch):
     assert response.status_code == 200, response.text
     body = response.json()
     sets = {item["set"]: item for item in body["sets"]}
-    assert set(sets) == {"plan", "describe", "report"}
+    assert set(sets) == {"plan", "describe", "report", "verify"}
     assert sets["plan"]["rules"]["score"] == 1 and sets["plan"]["latest_ai"]["score"] == 0.881
     assert sets["plan"]["history"] == [
         {"at": sets["plan"]["latest_ai"]["at"], "planner": "ai", "model": "", "score": 0.881}

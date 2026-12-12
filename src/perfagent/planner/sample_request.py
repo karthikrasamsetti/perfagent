@@ -1,11 +1,10 @@
-"""Optional single-request evidence from the configured local project target."""
+"""Optional single-request evidence from the project's own site address."""
 
 from __future__ import annotations
 
 import json
 import re
 import time
-from ipaddress import ip_address
 from urllib.parse import urlsplit
 
 import httpx
@@ -26,11 +25,11 @@ def sample_request(inputs, request, rows, configured_target: str) -> dict:
     """Send once, without redirects, proxies, DNS, response values or credentials."""
     try:
         origin = _origin(inputs.target)
-        if not ip_address(origin[1]).is_loopback or origin != _origin(configured_target):
+        if not origin[1] or origin != _origin(configured_target):
             raise ValueError
     except (ValueError, TypeError):
         raise ValueError(
-            "Set the Project target to this loopback IP address and port before sending a sample."
+            "A sample goes only to the project's site address. Use that address here, or change it in Project settings."
         ) from None
 
     endpoint = request.endpoints[0]
@@ -119,8 +118,13 @@ def _fields(body) -> list[str]:
             continue
         if isinstance(value, dict):
             for key, item in list(value.items())[:30]:
-                if _SAFE_SEGMENT.fullmatch(key) and not _SENSITIVE_SEGMENT.search(key):
-                    pending.append((item, f"{path}.{key}" if path else key, depth + 1))
+                # Names only, never values: a secret-named leaf such as access_token is listed, so
+                # "access_token exists" is one click, but nothing inside a secret-named object is.
+                if not _SAFE_SEGMENT.fullmatch(key):
+                    continue
+                if _SENSITIVE_SEGMENT.search(key) and isinstance(item, dict | list):
+                    continue
+                pending.append((item, f"{path}.{key}" if path else key, depth + 1))
         elif isinstance(value, list) and value:
             pending.append((value[0], f"{path}.0" if path else "0", depth + 1))
         elif path and value is not None and len(path) <= 160:

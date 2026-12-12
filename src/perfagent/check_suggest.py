@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 class SuggestedCheck(BaseModel):
     kind: str = Field(..., description="status | json_path | body_contains | not_contains | response_time")
     op: str = Field(default="eq", description="eq | ne | contains | gt | lt | exists")
-    path: str = Field(default="", description="For json_path: the field path.")
+    path: str = Field(default="", description="For json_path: the dotted field path, e.g. items.0.id.")
     value: str = Field(default="", description="Expected value / text / number.")
     reason: str = Field(default="", description="One short line: why this check.")
 
@@ -43,7 +43,11 @@ Guidance:
 - For XML, prefer body_contains on the key elements (e.g. the schema's important tags) and \
 not_contains on error markers you can infer (e.g. "<Error>", "Invalid", "Not Found").
 - For JSON, use json_path with op="exists" and a dotted path to check presence. \
+Write list positions as numbers in the dotted path: "items.0.id", never "items[0].id". \
 Use gt for amounts that should be positive (e.g. a total/price > 0).
+- Use not_contains only for error text the site would really send (e.g. "Internal Server \
+Error", "\"error\":"), never a common word such as "error" or "invalid" that real data \
+(a product name, a description) could contain.
 - Propose the checks that matter (the important schema elements and the error guards), not \
 one for every field. Aim for a tight, meaningful set.
 - Base checks on the STRUCTURE you see. Do not assume fields that aren't in the sample.

@@ -1,6 +1,6 @@
 """AI quality (AI-6): evaluation scores over time, AI cost per test and the cases that failed.
 
-GET /api/ai-quality   scores of the three evaluation sets without AI (computed now, cached),
+GET /api/ai-quality   scores of the evaluation sets without AI (computed now, cached),
                       saved runs (``--save``), and AI calls, tokens and cost over the last 30 days
 """
 
@@ -23,11 +23,12 @@ SETS = {
     "plan": "Plan quality",
     "describe": "Describe accuracy",
     "report": "Report narratives",
+    "verify": "Verify diagnoses",
 }
 
 
 def rules_scores() -> dict:
-    """The three sets scored without AI. Cheap, deterministic, cached for ten minutes."""
+    """Every set scored without AI. Cheap, deterministic, cached for ten minutes."""
     cached = _CACHE.get("rules")
     if cached and time.monotonic() - cached[0] < CACHE_SECONDS:
         return cached[1]
@@ -35,11 +36,13 @@ def rules_scores() -> dict:
     from perfagent.evaluation.history import failed_checks
     from perfagent.evaluation.plan_set import load_cases, rules_planner, run_set
     from perfagent.evaluation.report_set import load_report_cases, rules_writer, run_report_set
+    from perfagent.evaluation.verify_set import load_verify_cases, rules_diagnoser, run_verify_set
 
     results = {
         "plan": run_set(rules_planner, load_cases(), name="rules").to_dict(),
         "describe": run_describe_set(rules_chooser, load_describe_cases(), name="rules").to_dict(),
         "report": run_report_set(rules_writer, load_report_cases(), name="rules").to_dict(),
+        "verify": run_verify_set(rules_diagnoser, load_verify_cases(), name="rules").to_dict(),
     }
     scores = {
         key: {"score": value["score"], "cases": len(value["cases"]), "failed": failed_checks(value)}

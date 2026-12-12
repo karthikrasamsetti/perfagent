@@ -434,6 +434,9 @@ def _step_js(
     lines.append(
         "      if (res.status >= 400 || !ok) {\n"
         f"        console.error(`[FAIL][VU ${{__VU}}] ${{{sname}}} — {method} status ${{res.status}} · ${{res.timings.duration}} ms · error code ${{res.error_code || 0}}`);\n"
+        # Verify only: the start of the failed reply, so Verify can say why. PerfAgent masks it
+        # before showing it, and a load run never logs it.
+        f"        if (__ENV.PERFAGENT_VERIFY === '1') perfagentFailedReply({json.dumps(name)}, res);\n"
         "      }"
     )
     if capture:
@@ -943,6 +946,17 @@ function perfagentNoContentType(headers) {
 }"""
 
 
+FAILED_REPLY_HELPER = """function perfagentFailedReply(name, res) {
+  // Verify only: the start of a failed reply. PerfAgent masks it before anyone sees it.
+  const body = typeof res.body === 'string' ? res.body : '';
+  const headers = res.headers || {};
+  console.error('[PA_REPLY] ' + encodeURIComponent(JSON.stringify({
+    name: name, status: res.status, type: String(headers['Content-Type'] || headers['content-type'] || ''),
+    body: body.slice(0, 2048), size: body.length,
+  })));
+}"""
+
+
 def _sends_body(step) -> bool:
     return step.method.value not in ("GET", "HEAD", "OPTIONS", "DELETE") and not step.graphql_query
 
@@ -1228,6 +1242,8 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         check.kind == "json_shape" for journey in model.scenarios for step in journey.steps for check in step.assertions
     ):
         decl_parts.append(RESPONSE_SHAPE_HELPER)
+    if any(step.kind == "http" for sc in model.scenarios for step in sc.steps):
+        decl_parts.append(FAILED_REPLY_HELPER)
     if websocket_steps(model):
         decl_parts.append(WS_DECLS)
     if grpc_steps(model):

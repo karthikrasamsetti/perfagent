@@ -225,6 +225,31 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         True,
         "`suggestions` (each `id`, `title`, `why`, `instruction`), `guardrail`, `usage`.",
     ),
+    ("POST", "/api/scripts/{script_id}/diagnose"): _e(
+        "Planning",
+        "Diagnose a failed Verify journey",
+        "Send one `journey` as `/api/preflight` returned it. The AI says whether the test, its "
+        "data, the environment or the site itself is at fault, quoting the evidence. When the test "
+        "is wrong and the script was generated from the plan, `proposal` is the plan change (as "
+        "from refine); for an edited or imported k6 script, `script_proposal` holds the edited "
+        "script `content`. `weakens` lists any way the change makes the test less strict. Nothing "
+        "is saved; approve the proposed plan through generate, or save the script through edit.",
+        "read",
+        True,
+        "`diagnosis` (`kind`, `cause`, `evidence`, `confidence`, `fix_title`, `instruction`, `next_step`), "
+        "`from_plan`, `proposal`, `script_proposal` (`content`, `summary`, `edits`), `weakens`, `note`, "
+        "`guardrail`, `usage`.",
+    ),
+    ("POST", "/api/scripts/{script_id}/diagnose-run"): _e(
+        "Planning",
+        "Diagnose a failed smoke run",
+        "Send the `result_id` of a smoke run of this test. Its saved report (counts, status codes "
+        "and failed pass rules; runs keep no replies) is diagnosed like a Verify journey, with the "
+        "same `proposal`, `script_proposal` and `weakens`. Nothing is saved.",
+        "read",
+        True,
+        "The same fields as diagnose, plus `result_id`.",
+    ),
     ("GET", "/api/plans/{plan_id}/rule-suggestions"): _e(
         "Planning",
         "Suggest pass rules from earlier runs",
@@ -711,10 +736,23 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "read",
         returns="`target`, `source`, suggested `steps`, `left_out` operations with reasons, and `needs`.",
     ),
+    ("POST", "/api/describe/try-request"): _e(
+        "Planning",
+        "Try one request",
+        "Sends one request (`target`, `method` GET/POST/PUT/PATCH/HEAD/OPTIONS, `path`, `query`, "
+        "`headers`, `body`, optional `data_row` for ${column} values) once, only with "
+        "`confirmed: true`: no redirects, proxies or retries, 10 seconds at most. Returns the request "
+        "as sent and the start of the reply (8 KB), with secret headers and fields, data-file values "
+        "and personal data hidden, plus the reply's JSON `fields` for checks. DELETE is not sent. "
+        "Local workspaces only. Nothing is saved.",
+        "write",
+        returns="`status`, `elapsed_ms`, `request` (`method`, `url`, `headers`, `body`), `response` "
+        "(`content_type`, `body`, `truncated`, `redirect`), `fields`, `unresolved`.",
+    ),
     ("POST", "/api/projects/{project_id}/describe/sample"): _e(
         "Planning",
         "Send one confirmed request",
-        "Sends one request to the configured loopback project target and reports HTTP status and JSON field names.",
+        "Sends one request to the project's site address and reports HTTP status and JSON field names.",
         "run",
         returns="Status, elapsed milliseconds, masked request and response previews, and response field names.",
     ),

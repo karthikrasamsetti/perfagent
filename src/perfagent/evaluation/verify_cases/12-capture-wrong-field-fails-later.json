@@ -1,0 +1,136 @@
+{
+  "id": "12-capture-wrong-field-fails-later",
+  "description": "Open cart saves cart_id from cart_id, but the reply calls it id; the next step fails",
+  "plan": {
+    "target_base_url": "https://shop.example.test",
+    "load_profile": {
+      "stages": [
+        {
+          "duration_seconds": 10,
+          "target_users": 1
+        }
+      ]
+    },
+    "thresholds": [
+      {
+        "metric": "error_rate",
+        "op": "<",
+        "value": 0.01
+      }
+    ],
+    "scenarios": [
+      {
+        "name": "Cart",
+        "steps": [
+          {
+            "name": "Sign in",
+            "method": "POST",
+            "path": "/auth/login",
+            "body": {
+              "email": "${email}",
+              "password": "${password}"
+            },
+            "extract": [
+              {
+                "var": "token",
+                "path": "access_token"
+              }
+            ]
+          },
+          {
+            "name": "Open cart",
+            "method": "POST",
+            "path": "/carts",
+            "headers": {
+              "Authorization": "Bearer ${token}"
+            },
+            "extract": [
+              {
+                "var": "cart_id",
+                "path": "cart_id"
+              }
+            ]
+          },
+          {
+            "name": "Add to cart",
+            "method": "POST",
+            "path": "/carts/${cart_id}/items",
+            "headers": {
+              "Authorization": "Bearer ${token}"
+            },
+            "body": {
+              "product_id": 3,
+              "quantity": 1
+            }
+          }
+        ]
+      }
+    ],
+    "data_file": {
+      "filename": "users.csv",
+      "fields": [
+        "email",
+        "password"
+      ],
+      "row_count": 20
+    }
+  },
+  "journey": {
+    "name": "Cart",
+    "completed": true,
+    "ok": false,
+    "requests": [
+      {
+        "name": "Sign in",
+        "method": "POST",
+        "status": 200,
+        "ok": true
+      },
+      {
+        "name": "Open cart",
+        "method": "POST",
+        "status": 201,
+        "ok": false,
+        "reply": {
+          "content_type": "application/json",
+          "body": "{\"id\": \"c5f2a19e0b7d1\", \"items\": [], \"total\": 0}"
+        },
+        "fix": {
+          "title": "A value was not found in the reply",
+          "detail": "",
+          "where": "Review"
+        }
+      },
+      {
+        "name": "Add to cart",
+        "method": "POST",
+        "status": 404,
+        "ok": false,
+        "reply": {
+          "content_type": "application/json",
+          "body": "{\"detail\":\"Not Found\"}"
+        },
+        "fix": {
+          "title": "The address points at something that does not exist",
+          "detail": "",
+          "where": "Review"
+        }
+      }
+    ],
+    "checks": [
+      {
+        "name": "Open cart saved cart_id",
+        "ok": false
+      }
+    ]
+  },
+  "expect": {
+    "kinds": [
+      "test"
+    ],
+    "mentions": [
+      "cart_id",
+      "id"
+    ]
+  }
+}

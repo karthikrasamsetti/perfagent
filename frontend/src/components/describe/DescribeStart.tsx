@@ -7,6 +7,7 @@ import { requestJson } from '../../api/client'
 import { currentProjectEnvironment, currentProjectId, currentTestName, draftFromDescribe } from '../../workspace/controller'
 import { Bench, LOAD_SHAPES } from './Bench'
 import { ExplorePanel } from './ExplorePanel'
+import { toAssertion } from './tryModel'
 import { measurability } from '../../workspace/criteriaHint'
 import { testSentence } from '../../workspace/testSentence'
 import { bodyWithSources, parseBody, RequestPanel, withSuggested, type DataFile, type Step as PanelStep } from './RequestPanel'
@@ -333,7 +334,7 @@ export function DescribeStart() {
         ...(thresholdsFrom(must).length ? { thresholds: thresholdsFrom(must) } : {}),
         success_criteria: must.split('\n').map(line => line.trim()).filter(Boolean).slice(0, 30),
         endpoints: steps.map((step, i) => withSuggested(step, steps.slice(0, i).map(x => x.path), data)).map(s => ({ method: s.method, ...splitPath(s.path), example_body: s.body.trim() ? bodyWithSources(s) ?? parseBody(s.body) : null,
-          ...(s.checks.length ? { assertions: s.checks.map(c => c.kind === 'status' ? { kind: 'status', op: 'eq', value: c.value } : { kind: 'json_path', op: 'exists', path: c.path }) } : {}),
+          ...(s.checks.length ? { assertions: s.checks.map(toAssertion) } : {}),
           ...(s.headers.some(([k]) => k.trim()) ? { headers: Object.fromEntries(s.headers.filter(([k]) => k.trim())) } : {}),
           ...evidenceFields(s) })),
         ...traffic,

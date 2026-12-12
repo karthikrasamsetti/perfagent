@@ -3,11 +3,10 @@
  * Sources become plan tokens: ${column}, ${randomEmail}, ${uuid}, ${randomInt(a,b)},
  * or ${name} for a value from an earlier reply (the planner captures it). */
 import { useRef, useState } from 'react'
-import { requestJson } from '../../api/client'
-import { sampleDescribeRequest } from '../../workspace/controller'
 import { hostOf } from './GuidedPostForm'
-import type { Sample } from './SampleExchange'
-import { GENS, leaves, parseBody, SECRET, SIGN_IN_PATH, suggestSource, TRY_GENERATORS, UNIQUE, type Check, type DataFile, type Gen, type Source, type Step } from './requestSources'
+import { GENS, leaves, parseBody, SECRET, SIGN_IN_PATH, suggestSource, tryBody, UNIQUE, type Check, type DataFile, type Gen, type Source, type Step } from './requestSources'
+import { TryExchange } from './TryExchange'
+import { checkLabel, sameCheck, sendTry, TRY_METHODS, type TryResult } from './tryModel'
 export * from './requestSources'
 
 function preview(source: Source | undefined, value: unknown, row: number, data: DataFile | null): string {
@@ -29,56 +28,43 @@ export function RequestPanel({ step, index, earlierPaths, data, target, onChange
   onChange: (next: Step) => void, onClose: () => void,
 }) {
   const [tab, setTab] = useState<'data' | 'checks' | 'more'>(step.method === 'GET' ? 'checks' : 'data')
-  const [sample, setSample] = useState<Sample | null>(null)
-  const [sampleError, setSampleError] = useState('')
+  const [tried, setTried] = useState<TryResult | null>(null)
+  const [tryError, setTryError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [aiChecks, setAiChecks] = useState<string[] | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const body = parseBody(step.body)
   const fields = body ? leaves(body) : []
   const set = (patch: Partial<Step>) => onChange({ ...step, ...patch })
   const setSource = (path: string, source: Source) => set({ sources: { ...step.sources, [path]: source }, why: { ...step.why, [path]: 'Chosen by you.' } })
   const sourceOf = (path: string, value: unknown) => step.sources[path] ?? suggestSource(path, value, step.method, earlierPaths, data, step.path)[0]
-  const hasCheck = (check: Check) => step.checks.some(c => JSON.stringify(c) === JSON.stringify(check))
-  const toggleCheck = (check: Check) => set({ checks: hasCheck(check) ? step.checks.filter(c => JSON.stringify(c) !== JSON.stringify(check)) : [...step.checks, check] })
-  const canTry = step.method === 'GET' || step.method === 'POST'
+  const hasCheck = (check: Check) => step.checks.some(c => sameCheck(c, check))
+  const toggleCheck = (check: Check) => set({ checks: hasCheck(check) ? step.checks.filter(c => !sameCheck(c, check)) : [...step.checks, check] })
+  const canTry = TRY_METHODS.has(step.method)
+  const sendsBody = step.method === 'POST' || step.method === 'PUT' || step.method === 'PATCH'
   // Creating something usually answers 201; signing in, reading and most updates answer 200.
   const usualStatus = step.method === 'POST' && !SIGN_IN_PATH.test(step.path) ? '201' : '200'
 
   async function send() {
     dialog.current?.close()
-    setBusy(true); setSampleError(''); setSample(null); setAiChecks(null)
+    setBusy(true); setTryError(''); setTried(null)
     try {
-      const bindings = fields.flatMap(([path, value]) => {
-        const source = sourceOf(path, value)
-        const gen = source.kind === 'gen' ? TRY_GENERATORS[source.gen] : undefined
-        return gen ? [{ path: path.split('.'), source: 'generated', value: gen }] : []
+      const firstRow = data?.sample_rows?.[0]
+      const result = await sendTry({
+        target, method: step.method, path: step.path,
+        headers: Object.fromEntries(step.headers.filter(([name]) => name.trim())),
+        body: sendsBody ? tryBody(step) ?? undefined : undefined,
+        data_row: firstRow ? Object.fromEntries(Object.entries(firstRow).map(([key, value]) => [key, String(value ?? '')])) : null,
       })
-      const payload = new FormData()
-      payload.set('design', JSON.stringify({ method: step.method, target, notes: '', path: step.path, body: step.method === 'POST' ? body ?? {} : {},
-        bindings, response_field: '', response_minimum: null, independent_files: false, expected_status: 200,
-        rate: 1, ramp_up: 1, hold: 1, ramp_down: 1, users: 1, p95_ms: 1000, error_percent: 1 }))
-      payload.set('confirmed', 'true')
-      setSample(await sampleDescribeRequest(payload) as Sample)
-    } catch (reason) { setSampleError((reason as Error).message.replace(/^Check the guided inputs\.\s*/i, '').replace(/^Value error,\s*/i, '')) }
-    finally { setBusy(false) }
-  }
-  async function suggest() {
-    if (!sample?.response_preview) return
-    setBusy(true)
-    try {
-      const result = await requestJson<{ checks: { kind: string, path?: string }[] }>('/api/suggest-checks', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sample_response: JSON.stringify(sample.response_preview) }) })
-      setAiChecks([...new Set(result.checks.filter(c => c.kind === 'json_path' && c.path).map(c => c.path!))])
-    } catch (reason) { setSampleError((reason as Error).message) }
-    finally { setBusy(false) }
+      setTried(result)
+    } catch (reason) { setTryError((reason as Error).message) }
+    finally { setBusy(false); setTab('checks') }
   }
 
   return <div className="card ds-panel" aria-labelledby={'dsPanelTitle' + index}>
     <div className="ds-panel-head">
       <h3 id={'dsPanelTitle' + index}><code>{step.method}</code> {step.path}</h3>
       <div className="btnrow">
-        <button type="button" className="btn ghost sm" disabled={!canTry || busy || !target} title={canTry ? '' : 'Verify sends every request once'}
+        <button type="button" className="btn ghost sm" disabled={!canTry || busy || !target} title={canTry ? (target ? '' : 'Add the site address first') : 'DELETE is sent only in the test. Verify sends every request once.'}
           onClick={() => dialog.current?.showModal()}>{busy ? 'Sending…' : 'Try one request'}</button>
         <button type="button" className="btn ghost sm" onClick={onClose}>Close</button>
       </div>
@@ -112,22 +98,17 @@ export function RequestPanel({ step, index, earlierPaths, data, target, onChange
     </div>}
 
     {tab === 'checks' && <div className="ds-checks">
-      <div><p className="ds-label">{sample ? `Reply from Try one request · HTTP ${sample.status} · ${sample.elapsed_ms} ms` : 'Reply'}</p>
-        {sample?.response_preview != null ? <div className="ds-reply"><p className="hint">Click a field to check it exists. Values are masked.</p>
-          <div className="btnrow">{sample.response_fields.map(field => <button key={field} type="button" className="ds-field-chip" aria-pressed={hasCheck({ kind: 'json_path', path: field, op: 'exists' })}
-            onClick={() => toggleCheck({ kind: 'json_path', path: field, op: 'exists' })}>{field}</button>)}</div>
-          <pre>{JSON.stringify(sample.response_preview, null, 2)}</pre></div>
-          : <p className="hint">{sampleError || (canTry ? 'Try one request to see the reply here, then click its fields to add checks.' : 'Try one request covers GET and POST; Verify sends every request once.')}</p>}
-        {sample && <div className="btnrow"><button type="button" className="btn ghost sm" disabled={busy} onClick={() => void suggest()}>{busy ? 'Asking AI…' : 'Suggest more checks with AI'}</button></div>}
-        {aiChecks && <div className="btnrow" aria-label="Checks suggested by AI">{aiChecks.length ? aiChecks.map(field => <button key={field} type="button" className="ds-field-chip"
-          aria-pressed={hasCheck({ kind: 'json_path', path: field, op: 'exists' })} onClick={() => toggleCheck({ kind: 'json_path', path: field, op: 'exists' })}>{field} <small>AI</small></button>) : <span className="hint">AI found nothing more to check.</span>}</div>}
+      <div>{tried ? <TryExchange result={tried} checks={step.checks} onAdd={check => !hasCheck(check) && set({ checks: [...step.checks, check] })} />
+        : <><p className="ds-label">Reply</p>
+          {tryError ? <p className="note err" role="alert">{tryError}</p>
+            : <p className="hint">{canTry ? 'Try one request to see what is sent and what the site replies, then add checks from the reply or ask the AI to suggest them.' : 'DELETE is sent only in the test. Verify sends every request once.'}</p>}
+          {canTry && <div className="btnrow"><button type="button" className="btn sm" disabled={busy || !target} onClick={() => dialog.current?.showModal()}>{busy ? 'Sending…' : 'Try one request'}</button></div>}</>}
       </div>
       <div><p className="ds-label">Checks on this request</p>
-        <ul className="ds-check-list">{step.checks.map((check, i) => <li key={i}>{check.kind === 'status' ? `Status is ${check.value}` : `${check.path} exists`}
+        <ul className="ds-check-list">{step.checks.map((check, i) => <li key={i}>{checkLabel(check)}
           <button type="button" aria-label="Remove this check" onClick={() => set({ checks: step.checks.filter((_, j) => j !== i) })}>×</button></li>)}
           {!step.checks.length && <li className="hint">No checks yet. {step.method === 'GET' ? '' : 'A write with no check still fails on an error status.'}</li>}</ul>
-        <div className="btnrow">{sample && !hasCheck({ kind: 'status', value: String(sample.status) }) && <button type="button" className="btn ghost sm" onClick={() => toggleCheck({ kind: 'status', value: String(sample.status) })}>Expect HTTP {sample.status}</button>}
-          {!sample && !hasCheck({ kind: 'status', value: usualStatus }) && <button type="button" className="btn ghost sm" onClick={() => toggleCheck({ kind: 'status', value: usualStatus })}>Expect HTTP {usualStatus}</button>}</div>
+        <div className="btnrow">{!tried && !hasCheck({ kind: 'status', value: usualStatus }) && <button type="button" className="btn ghost sm" onClick={() => toggleCheck({ kind: 'status', value: usualStatus })}>Expect HTTP {usualStatus}</button>}</div>
         <p className="hint">AI only suggests. Pass or fail comes from these checks and your requirements.</p>
       </div>
     </div>}
@@ -144,12 +125,12 @@ export function RequestPanel({ step, index, earlierPaths, data, target, onChange
 
     <dialog ref={dialog} className="ds-confirm" aria-labelledby={'dsConfirm' + index}>
       <h3 id={'dsConfirm' + index}>Send one real request to your server?</h3>
-      <p className="describe-confirm-hit" role="note"><strong>This reaches the real server at {hostOf(target)}.</strong> PerfAgent sends exactly one {step.method} request{step.method === 'GET' ? '' : ', which may create or change data there'}. Nothing else is sent.</p>
+      <p className="describe-confirm-hit" role="note"><strong>This reaches the real server at {hostOf(target)}.</strong> PerfAgent sends exactly one {step.method} request{sendsBody ? ', which may create or change data there' : ''}. Nothing else is sent.</p>
       <p className="sample-route"><span className="review-method">{step.method}</span> <code>{target.replace(/\/$/, '')}{step.path}</code></p>
       {fields.length > 0 && <table className="describe-confirm-fields"><thead><tr><th scope="col">Field</th><th scope="col">Value</th></tr></thead>
         <tbody>{fields.map(([path, value]) => { const s = sourceOf(path, value)
-          return <tr key={path}><th scope="row"><code>{path}</code></th><td>{s.kind === 'gen' && TRY_GENERATORS[s.gen] ? GENS.find(g => g[0] === s.gen)![1] : 'Example value'} <span className="hint">(masked)</span></td></tr> })}</tbody></table>}
-      <p className="hint">For this one try, data-file and earlier-reply values use the example value.</p>
+          return <tr key={path}><th scope="row"><code>{path}</code></th><td>{s.kind === 'gen' ? GENS.find(g => g[0] === s.gen)![1] : s.kind === 'data' ? (data?.sample_rows?.length ? 'Row 1 of ' + data.filename : 'Data file (no row yet)') : 'Example value'} <span className="hint">(masked)</span></td></tr> })}</tbody></table>}
+      <p className="hint">For this one try, generated values are made fresh, data-file values come from its first row, and values from earlier replies use the example value.</p>
       <div className="btnrow"><button type="button" className="btn ghost" autoFocus onClick={() => dialog.current?.close()}>Cancel</button>
         <button type="button" className="btn" onClick={() => void send()}>Send one request to {hostOf(target)}</button></div>
     </dialog>
