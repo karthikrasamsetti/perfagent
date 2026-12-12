@@ -380,7 +380,7 @@ The generated GitHub workflow (`gitexport/templates.py`, `RELEASE_GATE_SCRIPT`) 
 - **Incident:** a test imported `get_engine` at module level, which bypassed the conftest patch and opened the `.env` database. That upgraded the owner's Postgres to an early 0023 (trace indexes only, no data changed).
   - Fixed: the test now uses `models.get_engine()`, and conftest sets `DATABASE_URL` to a temp SQLite file as a second net. 0024 brings that database up to date on the next app start.
 
-Release 0.5.1 is merged to `master` and tagged `v0.5.1` locally (not pushed).
+Release 0.5.1 is on `master`, tagged `v0.5.1` and pushed.
 
 **Verify AI fix** (`feat/verify-ai-fix`):
 - **Failed replies:**
@@ -466,3 +466,5 @@ Release 0.5.1 is merged to `master` and tagged `v0.5.1` locally (not pushed).
   - Manual: `addEndpoint` rows have `[data-try-endpoint]`, `.endpoint-checks` and a hidden `.draftChecks` (JSON assertions, added in `readEndpoints`, saved and restored with Describe drafts).
   - The controller exports `endpointTryInput` and `addEndpointCheck`. `ManualTry.tsx` is portalled to `document.body` and mounted after `ManualBench`.
 - **Tests:** `tests/test_describe_try_request.py` (stub site) and `tryModel.test.ts`. The smoke test covers the Quick start try → chip → AI suggestion flow and the Manual try → dialog → row checks flow. The AI quality and AI spend smoke checks now wait for their on-demand tabs.
+
+**Release 0.5.2** (12 December 2026): Describe Try one request (both sides, AI checks), the Verify AI fix (plan and script fixes, smoke failures), the 15-case Verify evaluation set and the fixes from real use against the practice shop. `release/0.5.2` bumps the version; merged to `master` and tagged `v0.5.2` once CI on `develop` is green.

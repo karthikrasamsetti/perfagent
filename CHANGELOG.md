@@ -4,6 +4,10 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ## Unreleased (develop)
 
+Nothing yet.
+
+## 0.5.2 (12 December 2026)
+
 ### Added
 - **Try one request shows both sides, and the AI suggests checks, in Quick start and the Manual form:**
   - After **Try one request**, Quick start shows the request sent (address, headers, body) and the start of the reply with its real values. Secret headers and fields, data-file values and personal data are hidden, and nothing is saved.
