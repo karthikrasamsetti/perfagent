@@ -1,4 +1,5 @@
 const paths = {
+  bell: 'M18 8a6 6 0 0 0-12 0v5l-2 4h16l-2-4z M10 20a2 2 0 0 0 4 0',
   more: 'M3 12h3m4 0h3m4 0h3',
   settings: 'M3 7h6m4 0h8M3 17h10m4 0h4 M9 4v6m8 4v6',
   home: 'M3 10l9-7 9 7v10H4V10 M9 20v-7h6v7',

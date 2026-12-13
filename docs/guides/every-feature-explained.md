@@ -614,6 +614,8 @@ flowchart LR
 - **How to find it:** The **Run** step while a test runs.
 - **Where it lives in the code:** `src/perfagent/stats/timeline.py`; `frontend/src/workspace/runCharts.tsx`.
 
+While a run is active, the workspace status bar links to it. Local runs show elapsed time, the test name and the virtual user count when available. At phone widths the link reads **Running** with the elapsed time. Pipeline runs show the provider name.
+
 ### 49. Stop run · Works
 - **What it is:** A red button that stops k6 (and Chrome, for page speed) at once.
 - **Why we have it:** Safety: if the site is struggling, stop.
@@ -650,6 +652,10 @@ Save to Git shows the branch and the committed script path in a message under th
 Other actions use the same messages. Approving a plan, saving a draft, saving push access, connecting a runner and starting a run all confirm in place. **Watch** opens a run. Success clears after five seconds and information after six. Hover or focus pauses the timer. Errors stay until dismissed.
 
 In Verify, **Recheck files** checks the files on the selected GitHub ref or Azure Repos branch. It confirms a match or names a missing or different file. Azure Pipelines needs Code read access on its token and a pipeline created from the exported YAML.
+
+The bell in the workspace header keeps the 30 latest results that you can access. Filter by **Runs** or **Git** and open a result to follow its link. **Mark all read** clears the unread count. The browser remembers read state in local mode. Hosted workspaces remember it for each member in each organization.
+
+A run that you started can show an **Open report** message when it finishes while you are elsewhere in the workspace. Turn on desktop alerts in the bell panel to receive a run result when the tab is hidden. Your browser asks for permission when you enable the switch.
 
 ---
 

@@ -1,9 +1,7 @@
-import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
-import { requestJson } from '../api/client'
 import { resolveRoute } from '../routing/routes'
-import { localLivePath, runPath, runTimestamp, stageLabels, stageOf, type ActiveLocalRun, type ExternalRun } from '../runs/model'
-import { followWorkspaceUpdates } from '../workspace/updates'
+import { localLivePath, runPath, runTimestamp, stageLabels, stageOf } from '../runs/model'
+import { useActiveRuns } from '../workspace/activeRuns'
 
 export function DashboardActiveRuns() {
   const route = resolveRoute(useLocation().pathname)
@@ -13,30 +11,9 @@ export function DashboardActiveRuns() {
 }
 
 function ProjectActiveRuns({ projectId }: { projectId: string }) {
-  const [local, setLocal] = useState<ActiveLocalRun[]>([])
-  const [external, setExternal] = useState<ExternalRun[]>([])
-  const localMode = document.documentElement.dataset.demo !== 'true' &&
-    document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed'
-
-  useEffect(() => {
-    if (!localMode) return
-    const controller = new AbortController()
-    const project = encodeURIComponent(projectId)
-    const options = { signal: controller.signal }
-    async function refresh() {
-      const [localResult, ciResult] = await Promise.allSettled([
-        requestJson<{ active_runs?: ActiveLocalRun[] }>('/api/runs?limit=1&include_active=true&project_id=' + project, options),
-        requestJson<{ runs: ExternalRun[] }>('/api/external-runs?project_id=' + project, options),
-      ])
-      if (controller.signal.aborted) return
-      if (localResult.status === 'fulfilled') setLocal((localResult.value.active_runs || []).filter(run => run.project_id === projectId))
-      if (ciResult.status === 'fulfilled') setExternal((ciResult.value.runs || []).filter(run => run.project_id === projectId))
-    }
-    const updates = followWorkspaceUpdates({ refresh, enabled: () => true,
-      accepts: update => update.kind === 'runs' && (!update.projectId || update.projectId === projectId) })
-    updates.refresh()
-    return () => { controller.abort(); updates.dispose() }
-  }, [projectId, localMode])
+  const active = useActiveRuns()
+  const local = active.local.filter(run => run.project_id === projectId)
+  const external = active.external.filter(run => run.project_id === projectId)
 
   const runs = [
     ...local.map(run => ({

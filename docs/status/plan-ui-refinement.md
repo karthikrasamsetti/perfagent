@@ -1,6 +1,6 @@
 # Plan: UI refinement, success messages and notifications
 
-Batch 1 is complete as of 12 December 2026. Batch 2 awaits the owner's go-ahead.
+Batches 1 and 2 are complete as of 13 December 2026.
 
 Where this comes from:
 - The owner's request:
@@ -60,7 +60,7 @@ Each of these gets a success toast and, where the result matters later, a notifi
 
 Inside the Git dialog, `#gitStatus` keeps its text and gains a green or red rule. Today that text is plain grey.
 
-### N3. Notifications bell in the header (size: M)
+### N3. Notifications bell in the header (done)
 
 **Header**
 - A bell sits in `maintop-actions`, before the theme toggle, with an unread count badge capped at "9+".
@@ -75,14 +75,14 @@ Inside the Git dialog, `#gitStatus` keeps its text and gains a green or red rule
   - "Push failed: token expired" opens project push access;
   - "GitHub run finished: Passed" opens the pipeline run.
 
-**Backend: new `GET /api/notifications?since=`**
+**Backend: `GET /api/notifications?since=&limit=30`**
 - No new table. Items are read from audit rows of the types above, plus finished `ExternalRunRow` rows, within the user's projects.
 - Each item is `{id, kind, level (ok|warn|fail|info), title, detail, link, created_at}`.
-- It uses the same project access checks as `/api/audit`. It is added to `docs.py` and to rate limits.
+- It applies the caller’s project grants and organization scope. It is registered in the API docs and rate limits.
 
 **Read state**
 - Local mode: last seen time in localStorage.
-- Hosted mode: per user, stored with the user preferences that already exist. If none exist, a `notifications_seen_at` column is added through a migration.
+- Hosted mode: `POST /api/notifications/seen` advances the `notifications_seen_at` time on the organization membership.
 
 **Freshness**
 - The bell follows `followWorkspaceUpdates`, which polls every 10 s while the page is visible and listens on the BroadcastChannel. A run that finishes in another tab shows up straight away.
@@ -96,10 +96,10 @@ Inside the Git dialog, `#gitStatus` keeps its text and gains a green or red rule
 - Vitest for the unread count and read state.
 - A smoke check: bell, panel and link.
 
-### N4. Live run in the status bar (size: S)
+### N4. Live run in the status bar (done)
 
-- While a run is going, `StatusBar.tsx` shows "Running Checkout load · 2:14 · 38 VUs". Clicking it opens the live run.
-- The data comes from the poll `DashboardActiveRuns` already makes. No new endpoint is needed.
+- While a local run is active, `StatusBar.tsx` shows the test name, elapsed time and virtual user count. A pipeline link names the provider.
+- The dashboard and status bar share a poll of the existing run endpoints.
 
 ## 3. Fixes from the audit, in phases
 
@@ -197,7 +197,7 @@ In rough order of value to a tester:
 | Batch | Contents | Size | Why first |
 | --- | --- | --- | --- |
 | 1 (Done) | N1 toasts + N2 success messages + Phase A items 1, 3, 7, 8 | M | The owner's request; fixes the bugs users hit most |
-| 2 | N3 bell + notifications API + N4 status bar | M | Push and run results become something to check later |
+| 2 (Done) | N3 bell + notifications API + N4 status bar | M | Push and run results become something to check later |
 | 3 | Phase A rest + Phase C formatting | M | Layout bugs, and numbers that read the same everywhere |
 | 4 | Phase B vocabulary | M | Touches copy on many screens, so it goes in one pass |
 | 5 | Phase D + Phase E | M–L | Consistency and per-screen polish |

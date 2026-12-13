@@ -70,7 +70,8 @@ function RunDetail({ endpoint }: { endpoint: string }) {
   const stage = stageOf(run)
   const config = run.configuration
   const reportPath = run.report_id ? `/projects/${run.project_id}/runs/${run.report_id}` : ''
-  const canRetry = ['tracking_failed', 'import_failed'].includes(run.status)
+  const canRetry = document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed' &&
+    ['tracking_failed', 'import_failed'].includes(run.status)
   const context: [string, string | undefined][] = [
     ['Runs on', [run.provider, config.runner].filter(Boolean).join(' · ')],
     ['Traffic to', [config.target, config.environment].filter(Boolean).join(' · ')],

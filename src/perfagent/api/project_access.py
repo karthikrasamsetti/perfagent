@@ -13,6 +13,9 @@ _WORKSPACE_ROUTES = {
     ("GET", "/api/health"),
     # Activity, AI traces and usage read organization-scoped tables only.
     ("GET", "/api/audit"),
+    # These handlers apply feed-wide project filters and membership scope themselves.
+    ("GET", "/api/notifications"),
+    ("POST", "/api/notifications/seen"),
     ("GET", "/api/traces"),
     ("GET", "/api/usage/total"),
     # Evaluation scores hold no project data; AI cost reads the organization-scoped audit table.
@@ -86,6 +89,7 @@ _QUERY_SCOPED = {
     ("GET", "/api/reporting/runs"),
 }
 _PROJECT_ROUTES = {
+    ("GET", "/api/projects/{project_id}/external-runs/{job_id}"): ("project_id", "viewer"),
     ("GET", "/api/projects/{project_id}/dashboard"): ("project_id", "viewer"),
     ("GET", "/api/projects/{project_id}/release-timeline"): ("project_id", "viewer"),
     # Names, columns and row counts only; replacing rows is a data upload, unavailable when managed.

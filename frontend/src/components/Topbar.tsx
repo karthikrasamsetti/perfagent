@@ -1,3 +1,4 @@
+import { NotificationBell } from './NotificationBell'
 import { Toasts } from './Toasts'
 import { Icon } from './Icon'
 import { WorkspaceAccount } from './WorkspaceAccount'
@@ -20,6 +21,7 @@ export function Topbar() {
       <div className="maintop-actions">
         <CommandPalette />
         <GuidedTour />
+        <NotificationBell />
         <ThemeToggle />
         <WorkspaceAccount />
       </div>

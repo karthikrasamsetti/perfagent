@@ -155,7 +155,6 @@ def _scoped(session, project_id, job_id):
     **doc("GET", "/api/projects/{project_id}/external-runs/{job_id}"),
 )
 def external_run(project_id: str, job_id: str):
-    require_local_execution()
     with get_session() as session:
         return _public(_scoped(session, project_id, job_id))
 

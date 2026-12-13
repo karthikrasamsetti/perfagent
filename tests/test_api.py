@@ -612,12 +612,13 @@ def test_run_activity_returns_scoped_local_checkpoint_and_saved_report(client, m
     ).json()["plan_id"]
     script_id = client.post(f"/api/plan/{plan}/generate", json={"tool": "k6"}).json()["script_id"]
     record_launch("local-active", script_id, "http://127.0.0.1:8010", {"test_name": "Local run activity"})
-    state = SimpleNamespace(status="running")
+    state = SimpleNamespace(status="running", snapshot={"active_vus": 38})
     monkeypatch.setattr(appmod, "get_run", lambda _: state)
     query = {"include_active": "true", "project_id": project_id}
     live = client.get("/api/runs", params=query).json()
     assert live["runs"] == []
     assert live["active_runs"][0]["stage"] == "running" and live["active_runs"][0]["plan_id"] == plan
+    assert live["active_runs"][0]["active_vus"] == 38
     assert client.get("/api/runs", params=query | {"project_id": other_id}).json()["active_runs"] == []
     state.status = "finished"
     assert client.get("/api/runs", params=query).json()["active_runs"][0]["stage"] == "collecting"
