@@ -11,6 +11,9 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ### Changed
 
+- On phones, Search, Help and theme controls are in More, and Review shortcuts scroll in one row. Describe gives request values room and suggests the HTTP status returned by the sample.
+- Run, report and comparison metrics use shared number formatting. AI model tests give a credential-specific message when the provider rejects the key.
+
 - Workspace confirmations appear below the header. Success and info messages clear automatically, and errors stay until dismissed. Save to Git shows the branch and file, plus a commit link for GitHub.
 - Recheck files names missing files or script differences in GitHub Actions and in Azure Pipelines backed by Azure Repos.
 - Reports lead with the release decision and its reason when the run is Ready or Blocked; the decision card below no longer repeats that reason. A run with no release decision yet still leads with its own result (Passed, Failed or the summary headline), its capacity answer and reasons, with one quiet line saying why there is no decision. Verify has one primary action, and Live run shows the test name and a clear Stop run button.

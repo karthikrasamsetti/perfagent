@@ -74,6 +74,7 @@ export function GuidedPostForm() {
   const [readingNotes, setReadingNotes] = useState(false)
   const noteRequest = useRef(0)
   const [fromNotes, setFromNotes] = useState<NotesSuggestion | null>(null)
+  const statusEdited = useRef(false)
   const [traffic, setTraffic] = useState({ rate: '1', ramp_up: '5', hold: '10', ramp_down: '5', expected_status: '200' })
   useEffect(() => {
     const reset = (event: Event) => {
@@ -102,6 +103,7 @@ export function GuidedPostForm() {
       noteRequest.current++
       setReadingNotes(false)
       setFromNotes(null)
+      statusEdited.current = false
       setTraffic({ rate: '1', ramp_up: '5', hold: '10', ramp_down: '5', expected_status: '200' })
       formRef.current?.reset()
       if (formRef.current) delete formRef.current.dataset.edited
@@ -116,6 +118,7 @@ export function GuidedPostForm() {
       setDatasets(files)
       setIndependent(Boolean(design.independent_files))
       setResponseField(design.response_field || '')
+      statusEdited.current = true
       setTraffic({
         rate: String(design.rate), ramp_up: String(design.ramp_up), hold: String(design.hold),
         ramp_down: String(design.ramp_down), expected_status: String(design.expected_status),
@@ -317,7 +320,14 @@ export function GuidedPostForm() {
     setAiChecks(null)
     setError('')
     setProbing(true)
-    try { setSample(await sampleDescribeRequest(payload) as Sample) }
+    try {
+      const result = await sampleDescribeRequest(payload) as Sample
+      setSample(result)
+      if (result.status >= 200 && result.status < 300 && !statusEdited.current) {
+        markEdited()
+        setTraffic(current => ({ ...current, expected_status: String(result.status) }))
+      }
+    }
     catch (reason) { setSampleError((reason as Error).message) }
     finally { setProbing(false) }
   }
@@ -437,14 +447,14 @@ export function GuidedPostForm() {
     <SampleExchange sample={sample} error={sampleError} method={method} path={path} probing={probing}
       expectedStatus={traffic.expected_status} responseField={responseField}
       disabled={busy || uploading || probing || importing} onTry={prepareSample}
-      onStatus={status => { markEdited(); setTraffic(current => ({ ...current, expected_status: String(status) })) }}
+      onStatus={status => { statusEdited.current = true; markEdited(); setTraffic(current => ({ ...current, expected_status: String(status) })) }}
       onField={field => { markEdited(); setResponseField(field) }}
       onSuggest={() => void suggestFromSample()} suggesting={suggesting} aiChecks={aiChecks} host={hostOf(target)} />
 
     <fieldset disabled={busy || probing}>
       <legend>What should pass?</legend>
       <div className="grid2">
-        <label>Expected HTTP status<input name="status" type="number" min={200} max={299} value={traffic.expected_status} onChange={event => setTraffic({ ...traffic, expected_status: event.target.value })} required /></label>
+        <label>Expected HTTP status<input name="status" type="number" min={200} max={299} value={traffic.expected_status} onChange={event => { statusEdited.current = true; markEdited(); setTraffic({ ...traffic, expected_status: event.target.value }) }} required /></label>
         <label>JSON response field <span className="muted">Optional</span><input value={responseField} onChange={event => setResponseField(event.target.value)} placeholder="e.g. order.id" /></label>
         <label>Field must be greater than <span className="muted">Optional</span><input name="minimum" type="number" step="any" placeholder="e.g. 0" /></label>
         <label>p95 latency limit (ms)<input name="p95" type="number" min={1} max={600000} defaultValue={500} required /></label>

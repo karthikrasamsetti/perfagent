@@ -1,6 +1,7 @@
+import { Fragment, useState } from 'react'
+import { formatDuration, urlParts } from '../../format'
 /* Try one request: what was sent, what came back, and checks to add from the reply.
  * Shared by Quick start (a request's panel) and the Manual form (a request row). */
-import { useState } from 'react'
 import type { Check } from './requestSources'
 import './tryExchange.css'
 import { checkLabel, sameCheck, suggestChecks, type Suggestion, type TryResult } from './tryModel'
@@ -28,21 +29,21 @@ export function TryExchange({ result, checks, onAdd }: { result: TryResult, chec
   return <div className="try-exchange">
     <p className="try-exchange-status" role="status">
       <strong className={'pill ' + (ok ? 'pass' : result.status >= 400 ? 'fail' : 'warn')}>HTTP {result.status}</strong>
-      <span>{result.elapsed_ms} ms</span>
+      <span>{formatDuration(result.elapsed_ms)}</span>
       {!ok && <span className="hint">{result.status >= 400 ? 'The site refused this request. Read its reply, fix the request and try again.' : 'Not a success status.'}</span>}
     </p>
     {result.unresolved.length > 0 && <p className="hint try-exchange-note">Only known while the test runs, so sent as written: {result.unresolved.map(name => <code key={name}>{'${' + name + '}'}</code>)}</p>}
     <div className="try-exchange-grid">
       <section aria-label="Request sent">
         <h5>Request sent</h5>
-        <p className="try-exchange-url"><span className="review-method">{result.request.method}</span> <code>{result.request.url}</code></p>
+        <p className="try-exchange-url"><span className="review-method">{result.request.method}</span> <code className="break-url">{urlParts(result.request.url).map((part, index) => <Fragment key={index}>{part}<wbr /></Fragment>)}</code></p>
         {headers.length > 0 && <dl className="try-exchange-headers">{headers.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
         {result.request.body != null ? <pre aria-label="Request body">{JSON.stringify(result.request.body, null, 2)}</pre>
           : <p className="hint">No request body.</p>}
       </section>
       <section aria-label="Reply">
         <h5>Reply{result.response.content_type ? <small> · {result.response.content_type.split(';')[0]}</small> : null}</h5>
-        {result.response.redirect && <p className="hint">Redirects to <code>{result.response.redirect}</code>. PerfAgent does not follow redirects.</p>}
+        {result.response.redirect && <p className="hint">Redirects to <code className="break-url">{urlParts(result.response.redirect).map((part, index) => <Fragment key={index}>{part}<wbr /></Fragment>)}</code>. PerfAgent does not follow redirects.</p>}
         {result.response.body ? <pre aria-label="Reply body">{result.response.body}{result.response.truncated ? '\n…' : ''}</pre>
           : <p className="hint">The reply has no body.</p>}
       </section>

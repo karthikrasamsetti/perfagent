@@ -76,5 +76,7 @@ export async function suggestChecks(result: TryResult, have: Check[]): Promise<S
   const sample = `HTTP ${result.status}\nContent-Type: ${result.response.content_type}\n\n${result.response.body}`
   const reply = await requestJson<{ checks: { kind: string, op?: string, path?: string, value?: string, reason?: string }[] }>('/api/suggest-checks', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sample_response: sample }) })
-  return suggestionsFrom(reply.checks, have)
+  const observed = String(result.status)
+  return suggestionsFrom(reply.checks.map(item => item.kind === 'status' && String(item.value) !== observed
+    ? { ...item, value: observed, reason: 'This request returned HTTP ' + observed + '.' } : item), have)
 }

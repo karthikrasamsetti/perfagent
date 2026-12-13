@@ -1,3 +1,5 @@
+import { formatCount, formatDuration, formatNumber, formatPercent } from '../format'
+
 // "Capacity by stage" in the web report. The server computes every value
 // (src/perfagent/analyzer/capacity.py); this module only escapes and lays it out.
 
@@ -40,8 +42,8 @@ export function escapeHtml(value: unknown): string {
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const number = (value: unknown, unit = '') =>
-  finite(value) ? escapeHtml(Number(value.toPrecision(4)).toLocaleString('en-US') + unit) : 'Unavailable'
-const percent = (value: unknown) => finite(value) ? escapeHtml((value * 100).toFixed(2) + '%') : 'Unavailable'
+  finite(value) ? escapeHtml(formatNumber(value) + unit) : 'Unavailable'
+const percent = (value: unknown) => finite(value) ? escapeHtml(formatPercent(value * 100)) : 'Unavailable'
 
 function withinCell(stage: CapacityStage): string {
   if (stage.within_rules === true) return '<span class="pill pass">Yes</span>'
@@ -56,8 +58,8 @@ export function capacityReportHtml(capacity: CapacityFindings | null | undefined
   throttling?: ThrottlingEvidence | null): string {
   if (!capacity || !Array.isArray(capacity.stages) || !capacity.stages.length) return ''
   const rows = capacity.stages.map(stage => '<tr><th scope="row">' + escapeHtml(stage.index) + '</th><td>' +
-    escapeHtml(stage.planned_load) + '</td><td>' + number(stage.rps, ' req/s') + '</td><td>' + number(stage.p95_ms, ' ms') +
-    '</td><td>' + percent(stage.error_rate) + '</td><td>' + number(stage.active_vus) + '</td><td>' + withinCell(stage) +
+    escapeHtml(stage.planned_load) + '</td><td>' + number(stage.rps, ' req/s') + '</td><td>' + formatDuration(stage.p95_ms) +
+    '</td><td>' + percent(stage.error_rate) + '</td><td>' + formatCount(stage.active_vus) + '</td><td>' + withinCell(stage) +
     '</td></tr>').join('')
   let limited = ''
   if (throttling && (throttling.count > 0 || capacity.intent === 'rate_limit')) {
@@ -65,8 +67,8 @@ export function capacityReportHtml(capacity: CapacityFindings | null | undefined
     const seen = finite(throttling.first_seen_s)
       ? ' · first seen near ' + escapeHtml(throttling.first_seen_s) + ' s' + (throttling.stage ? ' (stage ' + escapeHtml(throttling.stage) + ')' : '')
       : ''
-    limited = '<p class="capacity-throttling">Rate limited (HTTP 429): ' + escapeHtml(throttling.count.toLocaleString('en-US')) +
-      ' requests' + share + seen + '. Other HTTP failures: ' + escapeHtml((throttling.other_http_failures ?? 0).toLocaleString('en-US')) + '.</p>'
+    limited = '<p class="capacity-throttling">Rate limited (HTTP 429): ' + escapeHtml(formatCount(throttling.count)) +
+      ' requests' + share + seen + '. Other HTTP failures: ' + escapeHtml(formatCount(throttling.other_http_failures ?? 0)) + '.</p>'
   }
   let rules = capacity.rules_note || ('Judged against ' + capacity.rules.map(rule => rule.label).join(', ') + '.')
   if (capacity.unjudged_rules?.length) rules += ' Not judged per stage: ' + capacity.unjudged_rules.join(', ') + '.'

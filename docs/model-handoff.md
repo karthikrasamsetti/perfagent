@@ -4,6 +4,10 @@
 
 **Picking up after 4 December 2026?** Start with the [short Claude Code handoff](development/claude-handoff.md) for the current status, pending work, and a copy-ready prompt. The notes below retain the earlier project history.
 
+## UI refinement batch 3
+
+The compact header puts Search, Help and theme controls under More. Review shortcuts scroll on small screens, and Describe wraps request values in a scrollable table. Successful request samples supply their observed status to the check editor. `frontend/src/format.ts` provides shared measurement formatting for React and the workspace controller. AI settings unwrap provider errors to identify refused credentials. [UI refinement plan](status/plan-ui-refinement.md)
+
 ## UI refinement batch 2
 
 `api/notifications.py` projects project-scoped audit and external-run records into one feed. The hosted read watermark is stored on the member's organization row via migration `0025_notifications_seen`. Jenkins records with a plan ID can be linked to their project. Older records without that link remain in Activity.

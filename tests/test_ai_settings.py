@@ -99,3 +99,18 @@ def test_hosted_members_below_admin_cannot_see_or_test(hosted):
     assert hosted("GET", "/api/ai-settings", "mo").status_code == 403
     assert hosted("POST", "/api/ai-settings/test", "mo", json={"model": "openai:x"}).status_code == 403
     assert hosted("GET", "/api/ai-settings", "founder", acme).status_code == 200
+
+
+def test_wrapped_provider_status_reports_a_refused_key_without_leaking_it(monkeypatch):
+    configure(monkeypatch, openai_api_key=KEY)
+
+    class UpstreamError(Exception):
+        status_code = 401
+
+    wrapped = RuntimeError("Retry failed")
+    wrapped.__cause__ = RuntimeError("Provider error wrapper")
+    wrapped.__cause__.__cause__ = UpstreamError("Incorrect token SECRET")
+    monkeypatch.setattr(ai_settings, "make_adapter", lambda text, s: Adapter(wrapped))
+    body = TestClient(app).post("/api/ai-settings/test", json={"model": "openai:gpt-4o-2024-11-20"}).json()
+    assert body["ok"] is False and body["message"].startswith("The provider refused the key.")
+    assert "SECRET" not in body["message"]

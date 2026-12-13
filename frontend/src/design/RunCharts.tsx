@@ -1,3 +1,4 @@
+import { formatCount, formatDuration, formatPercent } from '../format'
 import { useId, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { useWidth } from './Trace'
 import { spreadLabels,
@@ -195,7 +196,7 @@ function LatencyChart({ points, phases }: { points: TimelinePoint[]; phases?: Ru
         </svg>
         {hovered && <Tip x={sx(top, mid(hovered))} width={width}>
           <strong>{fmtTime(hovered.t)}</strong>
-          <span>p50 {fmtNum(hovered.p50)} ms · p95 {fmtNum(hovered.p95)} ms · p99 {fmtNum(hovered.p99)} ms</span>
+          <span>p50 {formatDuration(hovered.p50, '–')} · p95 {formatDuration(hovered.p95, '–')} · p99 {formatDuration(hovered.p99, '–')}</span>
           <span>{finite(hovered.vus) ? `${fmtNum(hovered.vus)} users · ` : ''}{fmtNum(hovered.rps)} req/s</span>
         </Tip>}
       </div>
@@ -410,7 +411,7 @@ function ChecksChart({ checks }: { checks: CheckResult[] }) {
           return <li key={c.name} className={rate < 1 ? 'is-failing' : undefined}>
             <span className="pa-rc-check-name" title={c.name}>{c.name}</span>
             <span className="pa-rc-check-bar" aria-hidden="true"><span style={{ width: `${rate * 100}%` }} /></span>
-            <span className="pa-rc-check-rate"><span aria-hidden="true">{rate === 1 ? '✓' : '✕'}</span> {fmtNum(rate * 100)}%
+            <span className="pa-rc-check-rate"><span aria-hidden="true">{rate === 1 ? '✓' : '✕'}</span> {formatPercent(rate * 100)}
               <span className="pa-rc-check-count"> ({c.passed} of {c.total})</span></span>
           </li>
         })}
@@ -438,15 +439,15 @@ function EndpointTable({ timeline, endpoints }: { timeline?: RunTimeline | null;
   const slowest = rows[0]
   return (
     <ChartCard testId="endpoints" wide title="Endpoints, slowest first, with p95 over time"
-      summary={slowest ? `${rows.length} endpoint${rows.length === 1 ? '' : 's'}; slowest p95 ${fmtNum(slowest.p95_ms)} ms (${slowest.name}).` : ''}>
+      summary={slowest ? `${rows.length} endpoint${rows.length === 1 ? '' : 's'}; slowest p95 ${formatDuration(slowest.p95_ms)} (${slowest.name}).` : ''}>
       <div className="pa-rc-table-wrap" role="region" aria-label="Endpoints with p95 trend" tabIndex={0}>
         <table className="pa-table pa-rc-table pa-rc-endpoints">
           <thead><tr><th scope="col">Endpoint</th><th scope="col" className="num">Requests</th><th scope="col" className="num">p95</th>
             <th scope="col">Error responses</th><th scope="col">p95 over time</th></tr></thead>
           <tbody>{rows.map(e => {
             const values = series.get(e.name)?.p95 ?? []
-            return <tr key={e.name}><th scope="row">{e.name}</th><td className="num">{fmtNum(e.requests)}</td>
-              <td className="num">{fmtNum(e.p95_ms)} ms</td><td>{errorCodes(e.status_codes)}</td>
+            return <tr key={e.name}><th scope="row">{e.name}</th><td className="num">{formatCount(e.requests, '–')}</td>
+              <td className="num">{formatDuration(e.p95_ms, '–')}</td><td>{errorCodes(e.status_codes)}</td>
               <td><Sparkline values={values} label={sparkLabel(e.name, values)} /></td></tr>
           })}</tbody>
         </table>

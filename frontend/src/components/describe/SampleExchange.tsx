@@ -1,3 +1,4 @@
+import { formatDuration } from '../../format'
 import { Icon } from '../Icon'
 
 export type Sample = {
@@ -47,7 +48,7 @@ export function SampleExchange({ sample, error, method, path, probing, expectedS
       <section className="sample-exchange-pane" aria-label="Response">
         <h4>Response</h4>
         <p className="sample-response-status" role="status">{sample
-          ? <strong className={'pill ' + (successful ? 'pass' : 'fail')}>HTTP {sample.status} · {sample.elapsed_ms} ms</strong>
+          ? <strong className={'pill ' + (successful ? 'pass' : 'fail')}>HTTP {sample.status} · {formatDuration(sample.elapsed_ms)}</strong>
           : probing ? 'Waiting for response…' : error ? 'Sample unavailable.' : 'No response yet.'}</p>
         {error && <p className="note err" role="alert">{error}</p>}
         {sample?.response_preview != null && <pre aria-label="Masked response body">{JSON.stringify(sample.response_preview, null, 2)}</pre>}

@@ -467,7 +467,7 @@ async function main(){
    return process.env.PERFAGENT_UI_STOP===name;
  }
  async function capture(name){
-   if(process.env.PERFAGENT_DESIGN_ALL||name.startsWith('batch-2-'))await designShots(name,false);
+   if(process.env.PERFAGENT_DESIGN_ALL||name.startsWith('batch-2-')||name.startsWith('batch-3-'))await designShots(name,false);
    const directory=process.env.PERFAGENT_SCREENSHOT_DIR;
    if(!directory)return;
    await pause(180);
@@ -748,9 +748,9 @@ async function main(){
    }
    await check('Tour made no API network requests', "performance.getEntriesByType('resource').every(entry => !new URL(entry.name).pathname.startsWith('/api/'))");
    await nextTourStop();
-   await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
    await pause(550);
-   await check('Done restores the original workspace and focuses Help', "!document.querySelector('.guided-tour-overlay') && document.activeElement.id === 'guided-tour-help' && !document.documentElement.dataset.tour");
+   await check('Done restores the original mobile workspace and focuses More', "!document.querySelector('.guided-tour-overlay') && document.activeElement.id === 'headerMore' && !document.documentElement.dataset.tour");
+   await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
    await check('Starts at Home with the main navigation selected', "document.getElementById('view-home').classList.contains('show')&&document.querySelector('[data-view=home]').getAttribute('aria-current')==='page'");
    await evaluate("document.querySelector('.workspace-account summary').focus()");
    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});
@@ -779,6 +779,12 @@ async function main(){
    await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
    await check('Home fits a narrow viewport','document.documentElement.scrollWidth<=390');
    await capture('home-mobile');
+   await evaluate("document.getElementById('headerMore').click()");
+   await check('Compact header keeps the bell and groups search, help and theme under More', "document.getElementById('headerMorePanel').matches(':popover-open') && document.querySelector('.notification-trigger').offsetParent && !document.getElementById('searchButton').offsetParent && document.getElementById('headerMorePanel').querySelectorAll('button').length===3");
+   await capture('batch-3-mobile-more');
+   await evaluate("document.getElementById('headerMorePanel').querySelector('button').click()");
+   await check('Search from More opens the command palette and focuses its input', "document.querySelector('.command-palette').open && document.activeElement.matches('.command-palette input') && !document.getElementById('headerMorePanel').matches(':popover-open')");
+   await evaluate("document.querySelector('.command-palette').close()");
    await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
    await evaluate("document.querySelector('.home-lead button').click()");
    await pause(300);
@@ -1087,8 +1093,15 @@ async function main(){
  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await pause(150);
  await check('Step editor stacks under the outline and fits a narrow screen', "document.documentElement.scrollWidth<=390&&document.querySelector('.review-step-editor').getBoundingClientRect().top>=document.querySelector('.review-outline').getBoundingClientRect().bottom-1");
+ if(spaMode)await check('Review shortcuts stay on one row and the status check fits its editor', `(()=>{
+   const links=document.querySelector('.review-step-jump');
+   const row=document.querySelector('.review-check-row');
+   const input=row?.querySelector('input');
+   return links && getComputedStyle(links).flexWrap==='nowrap' && input && input.getBoundingClientRect().right<=row.getBoundingClientRect().right+1;
+ })()`);
  await evaluate("document.querySelector('.review-step-editor').scrollIntoView({block:'start'})");
  await capture('review-step-editor-mobile');
+ if(spaMode&&process.env.PERFAGENT_DESIGN_SHOTS){await evaluate("document.querySelector('.review-check-row').scrollIntoView({block:'center'})");await capture('batch-3-review-checks-mobile');}
  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
  await evaluate("planModel=window.reviewOriginal;delete window.reviewOriginal;dataColumns=[];renderPlanForm();window.scrollTo(0,0)");
  await pause(100);
@@ -1329,7 +1342,7 @@ async function main(){
    await pause(300);
    await check('AI models list each job with its fallback and the providers that are not ready', "(()=>{const card=document.querySelector('#view-admin .ai-settings');return !!card&&card.textContent.includes('gemini:gemini-2.5-flash')&&card.textContent.includes('In use, not ready')&&card.textContent.includes('GEMINI_API_KEY is not set')&&card.textContent.includes('stored for 1 day')&&card.textContent.includes('3 stored, reused 5 times')&&!card.textContent.includes('sk-')&&card.textContent.includes('Local AI only is on')&&card.textContent.includes('400,000 characters')})()");
    await evaluate("[...document.querySelectorAll('#view-admin .ai-settings-tests button')].at(-1).click()");await pause(300);
-   await check('Testing an AI model reports the connection', "document.querySelector('#view-admin .ai-settings-result.ok')?.textContent==='Connected in 0.8 s'");
+   await check('Testing an AI model reports the connection', "document.querySelector('#view-admin .ai-settings-result.ok')?.textContent==='Connected in 840 ms'");
    await capture('admin-ai-models');
  }
  await evaluate("document.getElementById('adminToken').value='fixture-admin';loadAdminOverview()");await check('Admin sees other projects',"document.getElementById('adminOverview').textContent.includes('Payments')");
@@ -1500,7 +1513,7 @@ async function main(){
  await check('Report leads with the question and a card per requirement, escaped', "document.getElementById('reportQuestion').textContent==='Peak event · Will we handle the planned peak?'&&!document.getElementById('reportScorecard').hidden&&document.querySelectorAll('#reportScorecardCards > li').length===2&&document.querySelector('#reportScorecardCards .req-card.fail').textContent.includes('Search returns <b>results</b>')&&!document.querySelector('#reportScorecardCards b')&&document.getElementById('reportScorecardSummary').classList.contains('fail')");
  if(spaMode){
  await check('Report header displays the measured hold and check failures with a separate overall throughput',
-   "document.querySelector('#reportImpact li:first-child')?.textContent.includes('measured 20.10 req/s')&&document.querySelector('#reportImpact li:nth-child(2)')?.textContent.includes('failed in 3 of 100 evaluations')&&document.getElementById('kRps').textContent==='20.00 req/s'");
+   "document.querySelector('#reportImpact li:first-child')?.textContent.includes('measured 20.10 req/s')&&document.querySelector('#reportImpact li:nth-child(2)')?.textContent.includes('failed in 3 of 100 evaluations')&&document.getElementById('kRps').textContent==='20 req/s'");
  await check('Release decision, comparison, and escaped endpoint are visible',
    "document.getElementById('reportReleaseDecision').textContent.includes('Blocked')&&document.querySelectorAll('#reportReleaseComparison canvas').length===1&&document.getElementById('reportReleaseComparison').textContent.includes('<img src=x')&&!document.querySelector('#reportReleaseComparison img')");
  await check('Report surfaces the endpoint regression before the comparison charts', "document.querySelector('#reportReleaseReadiness .release-evidence').textContent.includes('+20 ms') && document.querySelector('#reportReleaseReadiness .release-evidence').textContent.includes('GET /products')");
@@ -1546,7 +1559,7 @@ async function main(){
      renderReport({...fixture,status:'finished',release_readiness:{status:'blocked',reason:'A budget was breached.',
        explanation:'The run passed its k6 thresholds. The release is blocked.'}});
      return document.getElementById('reportSummary').textContent.includes('The release is blocked.')&&
-       document.getElementById('reportHighlights').textContent.includes('1.4963 ms');
+       document.getElementById('reportHighlights').textContent.includes('1.5 ms');
    } finally { renderReport(fixture); }
  })()`);
  await check('Report explains the result before threshold details', "document.querySelector('.report-story h2').textContent==='What happened'&&Boolean(document.querySelector('.report-story').compareDocumentPosition(document.getElementById('reportHighlights'))&Node.DOCUMENT_POSITION_FOLLOWING)");
@@ -1602,7 +1615,7 @@ async function main(){
        snapshot:{per_page:[{page:'home_page',name:'Home page',visits:12,failed:0,lcp_p75_ms:1800,fcp_p75_ms:900,ttfb_p75_ms:120,cls_p75:0.012}]}});
      const table=document.querySelector('.report-page-speed');
      const rule=document.getElementById('reportHighlights').textContent;
-     return !!table&&table.textContent.includes('Home page')&&table.textContent.includes('1800 ms')&&table.textContent.includes('0.012')
+     return !!table&&table.textContent.includes('Home page')&&table.textContent.includes('1.8 s')&&table.textContent.includes('0.012')
        &&rule.includes('Largest paint p75 · Home page');
    } finally { renderReportDetails(report); }
  })()`);
@@ -1839,6 +1852,7 @@ async function main(){
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/compare?baseline=saved-b&candidate=saved-a'});await pause(600);
  await check('Compare runs restores a project-scoped pair from its link', "document.getElementById('view-dashboard').classList.contains('show')&&!document.getElementById('runComparisonPage').hidden&&document.getElementById('dashboardOverview').hidden&&getComputedStyle(document.getElementById('dashboardOverview')).display==='none'&&document.getElementById('sdCompareA').value==='saved-b'&&document.getElementById('sdCompareB').value==='saved-a'&&!document.getElementById('sdCompareA').textContent.includes('Hidden payment test')");
  await check('Compare runs includes aggregate evidence and a shareable link', "document.getElementById('sdComparison').textContent.includes('p95 latency')&&document.getElementById('runComparisonLink').search==='?baseline=saved-b&candidate=saved-a'");
+ await check('Compare gives meaningful deltas a sign and verdict color', "Array.from(document.querySelectorAll('#sdComparison .measurement-change')).some(change=>/^[+−]/.test(change.textContent)&&['better','worse'].includes(change.dataset.tone))");
  await check('Mobile comparison keeps the page within the viewport',"document.documentElement.scrollWidth<=390");
  await capture('compare-runs-mobile');
  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
@@ -1935,7 +1949,7 @@ async function main(){
      .every(selector=>Math.abs(left(selector)-left('#reportContext'))<1)
      && Math.abs(band.left-card.left)<2 && Math.abs(band.right-card.right)<2
      && document.getElementById('kP95').textContent==='120 ms'
-     && document.getElementById('reportP95Limit').textContent==='Limit <= 150 ms';
+     && document.getElementById('reportP95Limit').textContent==='Limit ≤ 150 ms';
  })()`);
  await evaluate("document.getElementById('releaseLabel').value='demo-v1';document.getElementById('rerunBtn').click()");
  await pause(200);
@@ -2241,6 +2255,14 @@ async function main(){
   await check('A request opens a panel where PerfAgent suggests where each value comes from, with a reason', `(()=>{const rows=[...document.querySelectorAll('.ds-fields tbody tr')];const src=p=>document.querySelector('select[aria-label="Where '+p+' comes from"]').value;
     return rows.length===3&&src('email')==='gen'&&document.querySelector('select[aria-label="Generator for email"]').value==='randomEmail'&&src('quantity')==='gen'&&src('product_id')==='resp'&&rows[2].querySelector('.ds-why').textContent.includes('/products/list')&&document.querySelectorAll('.ds-users tbody tr').length===3})()`);
   if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('.ds-panel').scrollIntoView({block:'start'})");await capture('describe-request-panel');}
+  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await check('The request values scroll in their own table on mobile', `(()=>{
+    const region=document.querySelector('.ds-field-scroll');
+    const preview=region.querySelector('thead th:last-child');
+    return preview.getBoundingClientRect().width>=140 && getComputedStyle(region).overflowX==='auto' && document.documentElement.scrollWidth<=390;
+  })()`);
+  if(process.env.PERFAGENT_DESIGN_SHOTS){await evaluate("document.querySelector('.ds-field-scroll').scrollIntoView({block:'center'})");await capture('batch-3-request-values-mobile');}
+  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
   await evaluate(`(()=>{const el=document.querySelector('select[aria-label="Where email comes from"]');el.value='keep';el.dispatchEvent(new Event('change',{bubbles:true}))})()`);await pause(50);
   await check('A value that must be unique left as the example is flagged, with a one-click fix', "document.querySelector('.ds-fields tr.is-warn .ds-repeat')?.textContent.includes('reject repeats')");
   await evaluate("document.querySelector('.ds-repeat button').click()");await pause(50);
@@ -2319,6 +2341,7 @@ async function main(){
   await evaluate("[...document.querySelectorAll('.guided-post button')].find(button=>button.textContent==='Try one request').click()");
   await evaluate("document.querySelector('.describe-confirm .btnrow button:last-child').click()");await pause(300);
   await check('A sample offers its observed response field as a check', "document.querySelector('.describe-sample').textContent.includes('HTTP 201')&&document.querySelector('.describe-sample').textContent.includes('Require id')");
+  await check('A successful sample uses the observed HTTP status as the default check', "document.querySelector('.guided-post input[name=status]').value==='201'");
   await evaluate("[...document.querySelectorAll('.sample-ai-checks button')].find(b=>b.textContent.includes('Suggest more checks with AI')).click()");await pause(300);
   checks.push({name:'AI sees only the masked reply',result:String(lastSuggestChecks?.sample_response||'').includes('[masked]')});
   await check('AI suggests more checks and one click uses one', `(async()=>{

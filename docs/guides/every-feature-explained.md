@@ -13,6 +13,8 @@ Nothing is left out: features that are only planned are here too, and each says 
 
 Last checked against the code on 10 December 2026 (118 features).
 
+On phones, use **More** in the workspace header for Search, Help and the theme switch. In Review, swipe across the shortcuts to reach the full row. After **Try one request**, check suggestions use the HTTP status actually returned by the sample, such as 201.
+
 ---
 
 ## Contents

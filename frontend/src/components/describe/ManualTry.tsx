@@ -67,7 +67,7 @@ export function ManualTry() {
   function add(check: Check) {
     if (!row.current) return
     addEndpointCheck(row.current, toAssertion(check))
-    setChecks(current => [...current, check])
+    setChecks(current => [...current.filter(previous => check.kind !== 'status' || previous.kind !== 'status'), check])
   }
 
   const title = input ? `${input.method} ${input.path}` : 'Try this request'

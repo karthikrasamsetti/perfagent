@@ -172,12 +172,30 @@ class _Reply(BaseModel):
 
 
 def _hint(exc: BaseException) -> str:
-    names = " ".join(kind.__name__ for kind in type(exc).__mro__)
-    if getattr(exc, "__cause__", None) is not None:
-        names += " " + " ".join(kind.__name__ for kind in type(exc.__cause__).__mro__)
-    for needle, hint in _HINTS:
-        if needle in names:
-            return hint
+    pending = [exc]
+    seen: set[int] = set()
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        names = " ".join(kind.__name__ for kind in type(current).__mro__)
+        status = getattr(current, "status_code", None)
+        response = getattr(current, "response", None)
+        if status is None:
+            status = getattr(response, "status_code", None)
+        payload = response.get("Error") if isinstance(response, dict) else None
+        code = payload.get("Code") if isinstance(payload, dict) else None
+        if status == 401 or code in ("UnrecognizedClientException", "InvalidClientTokenId", "ExpiredTokenException"):
+            return "The provider refused the key. Check it in .env."
+        if status == 403:
+            return "The key is not allowed to use this model."
+        for needle, hint in _HINTS:
+            if needle in names:
+                return hint
+        for related in (current.__cause__, current.__context__, getattr(current, "last_exception", None)):
+            if isinstance(related, BaseException):
+                pending.append(related)
     return "The request failed."
 
 

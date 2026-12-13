@@ -327,7 +327,7 @@ function CheckRow({ check, onChange, onRemove }: { check: Assertion, onChange: (
     </div>
   }
   const type = CHECK_TYPES.find(item => item.kind === check.kind) || CHECK_TYPES[0]
-  return <div className="review-edit-row">
+  return <div className="review-edit-row review-check-row">
     <select aria-label="Kind of check" value={check.kind} onChange={event => onChange(current => {
       current.kind = event.target.value
       if (current.kind === 'json_path' && !current.op) current.op = 'exists'
