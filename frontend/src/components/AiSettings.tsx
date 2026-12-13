@@ -1,3 +1,4 @@
+import { formatCount, formatDuration } from '../format'
 import { useEffect, useState } from 'react'
 import { ApiError, requestJson } from '../api/client'
 
@@ -8,7 +9,6 @@ type Guard = { local_only: boolean, max_input_chars: number, max_output_chars: n
 type Settings = { jobs: Job[], models: string[], providers: Provider[], problem: string, cache?: Cache, guard?: Guard }
 type Result = { model: string, ok: boolean, message: string, latency_ms: number, tokens?: number, cost_usd?: number | null }
 
-const seconds = (ms: number) => (ms / 1000).toFixed(ms < 10_000 ? 1 : 0) + ' s'
 const duration = (total: number) => total % 86_400 === 0 ? `${total / 86_400} day${total === 86_400 ? '' : 's'}`
   : total % 3600 === 0 ? `${total / 3600} hour${total === 3600 ? '' : 's'}` : `${Math.round(total / 60)} minutes`
 
@@ -67,7 +67,7 @@ export function AiSettings() {
               {result === 'testing' ? 'Testing…' : 'Test'}
             </button>
             {result && result !== 'testing' && <span className={'ai-settings-result ' + (result.ok ? 'ok' : 'failed')} role="status">
-              {result.ok ? `Connected in ${seconds(result.latency_ms)}` : result.message}
+              {result.ok ? `Connected in ${formatDuration(result.latency_ms)}` : result.message}
             </span>}
           </li>
         })}
@@ -79,7 +79,7 @@ export function AiSettings() {
           : 'Off: every request asks the model. Turn on with PERFAGENT_AI_CACHE_ENABLED=true.'}
           {settings.cache.prompt_caching ? ' Long instructions are also marked for Anthropic’s prompt cache.' : ''}</p>
         <div className="ai-settings-cache">
-          <span>{settings.cache.entries.toLocaleString()} stored, reused {settings.cache.hits.toLocaleString()} {settings.cache.hits === 1 ? 'time' : 'times'}</span>
+          <span>{formatCount(settings.cache.entries)} stored, reused {formatCount(settings.cache.hits)} {settings.cache.hits === 1 ? 'time' : 'times'}</span>
           <button type="button" className="btn ghost sm" onClick={() => void clearCache()} disabled={!settings.cache.entries}>Clear stored replies</button>
           <span role="status" className="muted">{cleared}</span>
         </div>
@@ -90,7 +90,7 @@ export function AiSettings() {
           {settings.guard.local_only
             ? 'Local AI only is on: only in-house models at private addresses are used, so no data leaves your network.'
             : 'Local AI only is off. Turn it on with PERFAGENT_AI_LOCAL_ONLY=true to allow only in-house models.'}
-          {` Each request to the AI may hold up to ${settings.guard.max_input_chars.toLocaleString()} characters and each reply up to ${settings.guard.max_output_chars.toLocaleString()}.`}
+          {` Each request to the AI may hold up to ${formatCount(settings.guard.max_input_chars)} characters and each reply up to ${formatCount(settings.guard.max_output_chars)}.`}
           {' Instructions found in imported files and pages are passed as quoted data, and links to hosts you have not given are removed from replies.'}
         </p>
       </>}

@@ -78,17 +78,19 @@ export function RequestPanel({ step, index, earlierPaths, data, target, onChange
           <label className="ds-field">Example JSON body <textarea value={step.body} aria-label="Example JSON body" onChange={event => set({ body: event.target.value })} />
             <span className="hint">{step.body.trim() && !body ? 'This is not a JSON object yet.' : 'Paste a new body and the fields update. Use safe test values.'}</span></label>
           <div><p className="ds-label">Which values change? PerfAgent suggested each one</p>
-            <table className="ds-fields"><thead><tr><th scope="col">Field</th><th scope="col">Comes from</th><th scope="col">User 1 sends</th></tr></thead>
-              <tbody>{fields.map(([path, value]) => {
-                const source = sourceOf(path, value)
-                const why = step.why[path] ?? suggestSource(path, value, step.method, earlierPaths, data, step.path)[1]
-                const repeat = source.kind === 'keep' && step.method !== 'GET' && UNIQUE.test(path)
-                return <tr key={path} className={repeat ? 'is-warn' : ''}>
-                  <th scope="row"><code>{path}</code><details className="ds-why"><summary>Why this?</summary>{why}</details></th>
-                  <td><SourcePicker path={path} source={source} data={data} onChange={next => setSource(path, next)} />
-                    {repeat && <p className="ds-repeat">Every user sends the same value, and sites usually reject repeats. <button type="button" onClick={() => setSource(path, /email/i.test(path) ? { kind: 'gen', gen: 'randomEmail' } : { kind: 'gen', gen: 'uuid' })}>Generate it instead</button></p>}</td>
-                  <td className="ds-prev">{preview(source, value, 1, data)}</td></tr>
-              })}</tbody></table>
+            <div className="table-scroll ds-field-scroll" role="region" aria-label="Request fields" tabIndex={0}>
+              <table className="ds-fields"><thead><tr><th scope="col">Field</th><th scope="col">Comes from</th><th scope="col">User 1 sends</th></tr></thead>
+                <tbody>{fields.map(([path, value]) => {
+                  const source = sourceOf(path, value)
+                  const why = step.why[path] ?? suggestSource(path, value, step.method, earlierPaths, data, step.path)[1]
+                  const repeat = source.kind === 'keep' && step.method !== 'GET' && UNIQUE.test(path)
+                  return <tr key={path} className={repeat ? 'is-warn' : ''}>
+                    <th scope="row"><code>{path}</code><details className="ds-why"><summary>Why this?</summary>{why}</details></th>
+                    <td><SourcePicker path={path} source={source} data={data} onChange={next => setSource(path, next)} />
+                      {repeat && <p className="ds-repeat">Every user sends the same value, and sites usually reject repeats. <button type="button" onClick={() => setSource(path, /email/i.test(path) ? { kind: 'gen', gen: 'randomEmail' } : { kind: 'gen', gen: 'uuid' })}>Generate it instead</button></p>}</td>
+                    <td className="ds-prev">{preview(source, value, 1, data)}</td></tr>
+                })}</tbody></table>
+            </div>
           </div>
         </div>
         {fields.length > 0 && <div className="ds-users"><p className="ds-label">What the first three virtual users send</p>
@@ -98,7 +100,7 @@ export function RequestPanel({ step, index, earlierPaths, data, target, onChange
     </div>}
 
     {tab === 'checks' && <div className="ds-checks">
-      <div>{tried ? <TryExchange result={tried} checks={step.checks} onAdd={check => !hasCheck(check) && set({ checks: [...step.checks, check] })} />
+      <div>{tried ? <TryExchange result={tried} checks={step.checks} onAdd={check => !hasCheck(check) && set({ checks: [...step.checks.filter(current => check.kind !== 'status' || current.kind !== 'status'), check] })} />
         : <><p className="ds-label">Reply</p>
           {tryError ? <p className="note err" role="alert">{tryError}</p>
             : <p className="hint">{canTry ? 'Try one request to see what is sent and what the site replies, then add checks from the reply or ask the AI to suggest them.' : 'DELETE is sent only in the test. Verify sends every request once.'}</p>}

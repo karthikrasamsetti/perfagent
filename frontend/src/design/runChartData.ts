@@ -1,3 +1,4 @@
+import { formatNumber, measurementTicks } from '../format'
 /* Data helpers for the run charts (R5). Pure functions, so they are unit tested.
    The server records the series (src/perfagent/stats/timeline.py) and the HTML export draws
    the same charts with the same wording (src/perfagent/analyzer/run_charts.py). */
@@ -35,10 +36,7 @@ export function niceMax(value: number): number {
   return 10 * power
 }
 
-export function valueTicks(maximum: number, count = 4): { ticks: number[]; top: number } {
-  const top = maximum > 0 ? niceMax(maximum) : 1
-  return { ticks: Array.from({ length: count + 1 }, (_, i) => top * i / count), top }
-}
+export const valueTicks = measurementTicks
 
 export function timeTicks(end: number): number[] {
   for (const step of [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200]) {
@@ -55,11 +53,8 @@ export function integerTicks(end: number): number[] {
 
 export function fmtNum(value: number | null | undefined): string {
   if (!finite(value)) return '–'
-  const abs = Math.abs(value)
-  if (abs >= 1000) return Math.round(value).toLocaleString('en-US')
-  if (abs >= 100 || Number.isInteger(value)) return String(Math.round(value))
-  if (abs >= 10) return String(Math.round(value * 10) / 10)
-  return String(Math.round(value * 100) / 100)
+  const magnitude = Math.abs(value)
+  return formatNumber(value, '–', magnitude >= 100 ? 0 : magnitude >= 10 ? 1 : 2)
 }
 
 export function fmtTime(seconds: number): string {

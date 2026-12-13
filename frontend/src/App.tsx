@@ -61,7 +61,9 @@ export function App() {
   const touring = document.documentElement.dataset.tour === 'true'
   useEffect(() => {
     if (!loading && !touring && window.location.hash === '#guided-tour-help') {
-      document.getElementById('guided-tour-help')?.focus()
+      const help = document.getElementById('guided-tour-help')
+      const returnControl = help?.offsetParent ? help : document.getElementById('headerMore')
+      returnControl?.focus()
       window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
     }
   }, [loading, touring])

@@ -55,7 +55,8 @@ export function GuidedTour() {
       aria-haspopup="dialog" title="Help: take the guided tour"><Icon name="help" /><span>Help</span><span className="tour-help-label sr-only"> and guided tour</span></button>
     <dialog ref={dialog} className="guided-tour" aria-labelledby="tour-intro-title" onClose={() => {
       markSeen()
-      trigger.current?.focus()
+      if (trigger.current?.offsetParent) trigger.current.focus()
+      else document.getElementById('headerMore')?.focus()
     }}>
       <div className="guided-tour-content">
         <h2 id="tour-intro-title" ref={heading} tabIndex={-1}>Take a tour of PerfAgent</h2>

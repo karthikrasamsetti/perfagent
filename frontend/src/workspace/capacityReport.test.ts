@@ -21,7 +21,7 @@ describe('capacity by stage', () => {
     expect(html).toContain('<span class="pill pass">Yes</span>')
     expect(html).toContain('p95 &lt; 500 ms · 900 ms')
     expect(html).toContain('55.12 req/s')
-    expect(html).toContain('1.25%')
+    expect(html).toContain('1.3%')
     expect(html).toContain('No samples')
     expect(html).not.toContain('Rate limited')
   })
@@ -40,7 +40,7 @@ describe('capacity by stage', () => {
   it('shows throttling separately for rate-limit tests', () => {
     const html = capacityReportHtml({ ...findings(), intent: 'rate_limit' },
       { count: 600, share: 0.2, other_http_failures: 0, first_seen_s: 41, stage: 3 })
-    expect(html).toContain('Rate limited (HTTP 429): 600 requests · 20.00% of all requests · first seen near 41 s (stage 3)')
+    expect(html).toContain('Rate limited (HTTP 429): 600 requests · 20% of all requests · first seen near 41 s (stage 3)')
   })
 
   it('renders nothing without stage findings', () => {

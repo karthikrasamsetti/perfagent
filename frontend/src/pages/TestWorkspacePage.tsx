@@ -1314,7 +1314,7 @@ return <>
         event.preventDefault()
         evidence.focus({ preventScroll: true })
         evidence.scrollIntoView({ block: 'start' })
-      }}>Inspect failure evidence <span aria-hidden="true">↓</span></a>
+      }}>Inspect failure evidence</a>
     </div>
   </div>
   <div className="report-header-actions">

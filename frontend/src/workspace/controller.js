@@ -20,6 +20,7 @@ import { analyzePlan, sortFindings } from './reviewModel'
 import { checklistState, isHosted, launchNote } from './readinessChecklist'
 import { diagnosisHtml, diffCounts, diffHtml, replyHtml, scriptDiff } from './verifyFix'
 import { TEST_INTENTS, intentQuestion, intentTemplateText, isReplaceableRequirementText, isTestIntent } from './testIntents'
+import { formatChange, formatCount, formatDuration, formatNumber, formatPercent, formatRuleOperator, measurementTicks, urlParts } from '../format'
 import { workspaceTabTitle, cleanValidationLog, countLabel, dateRangeProblem, durationLabel, localDay, runOptionLabel, scriptLoadSummary, testOptionLabels } from './wording'
 
 let projects=[],currentProject=null,editingProjectId=null,newTestName='',importAfterProject=false,newTestAfterProject=false,savedWorkloads=[];
@@ -37,7 +38,8 @@ export function updateTestFocus(n){
     (document.getElementById('describeSingle')?.open ? document.getElementById('guidedPostTarget')?.value.trim() : document.getElementById('target')?.value.trim()) : '';
   const focusTarget=document.getElementById('focusTarget');
   focusTarget.hidden=!target;
-  focusTarget.textContent=target ? 'Target · '+target : '';
+  focusTarget.classList.add('break-url');
+  focusTarget.innerHTML=target ? 'Target · '+urlParts(target).map(esc).join('<wbr>') : '';
   // The page header names the test, its project and target; no separate banner repeats it.
   if(document.getElementById('view-create')?.classList.contains('show')){
     document.getElementById('viewTitle').textContent=(title||(n===1?'New test':'Test workspace'))+(n===5?' · Report':'');
@@ -551,7 +553,13 @@ function setEndpointChecks(row,checks){
 }
 /** Add a check (plan assertion form) to a Manual request row; a status check fills its Expected HTTP status. */
 export function addEndpointCheck(row,check){
-  if(check.kind==='status'&&!row.querySelector('.draftStatus').value){ row.querySelector('.draftStatus').value=check.value; row.querySelector('.draftStatus').dispatchEvent(new Event('input',{bubbles:true})); return; }
+  if(check.kind==='status'){
+    const status=row.querySelector('.draftStatus');
+    setEndpointChecks(row,endpointChecks(row).filter(current=>current.kind!=='status'||current.op!=='eq'));
+    status.value=check.value;
+    status.dispatchEvent(new Event('input',{bubbles:true}));
+    return;
+  }
   const have=endpointChecks(row);
   if(have.some(c=>JSON.stringify(c)===JSON.stringify(check))) return;
   setEndpointChecks(row,[...have,check]);
@@ -1295,7 +1303,7 @@ function checkLabel(c){
   if(c.kind==='not_contains')  return 'Body does NOT contain "'+c.value+'"';
   if(c.kind==='status')        return 'Status is '+c.value;
   if(c.kind==='response_time') return 'Response under '+c.value+'ms';
-  if(c.kind==='json_path')     return 'Field '+c.path+(c.op==='exists'?' exists':' '+c.op+' '+c.value);
+  if(c.kind==='json_path')     return 'Field '+c.path+(c.op==='exists'?' exists':' '+formatRuleOperator(c.op)+' '+c.value);
   return c.kind;
 }
 function applySuggestedChecks(){
@@ -1435,7 +1443,7 @@ function renderSummary(){
   const headers=Object.entries(readHeaders()).filter(([,value])=>value);
   const headerCount=headers.length;
   const usesAuth=headers.some(([name])=>/^(authorization|x-api-key|api-key|cookie)$/i.test(name));
-  document.getElementById('reviewTargetOverview').innerHTML='<p class="review-url">'+esc(planModel.target_base_url||'Enter a target URL')+
+  document.getElementById('reviewTargetOverview').innerHTML='<p class="review-url break-url">'+urlParts(planModel.target_base_url||'Enter a target URL').map(esc).join('<wbr>')+
     '</p><p class="hint">'+esc(planModel.environment||'No environment label')+' · '+
     esc(headerCount?headerCount+(headerCount===1?' custom header':' custom headers'):'No custom headers')+
     (usesAuth?' · Authentication configured':'')+
@@ -2371,7 +2379,7 @@ function renderJenkinsResults(results){
     <div class="tiles">
       <div class="tile"><div class="v">${r.requests}</div><div class="l">Requests</div></div>
       <div class="tile"><div class="v">${r.rps}</div><div class="l">Req/sec</div></div>
-      <div class="tile"><div class="v">${(r.error_rate*100).toFixed(2)}%</div><div class="l">Error rate</div></div>
+      <div class="tile"><div class="v">${formatPercent(r.error_rate*100)}</div><div class="l">Error rate</div></div>
       <div class="tile"><div class="v">${fmt(r.avg_ms,' ms')}</div><div class="l">Avg</div></div>
       <div class="tile"><div class="v">${fmt(r.p95_ms,' ms')}</div><div class="l">p95</div></div>
       <div class="tile"><div class="v">${fmt(r.max_ms,' ms')}</div><div class="l">Max</div></div>
@@ -2879,7 +2887,7 @@ async function pollRun(existing){
       progress.setAttribute('aria-valuenow',String(j.status==='finished'?100:percent));
       progress.firstElementChild.style.width=(j.status==='finished'?100:percent)+'%';
     }
-    document.getElementById('mReqs').textContent=s.requests??0;
+    document.getElementById('mReqs').textContent=formatCount(s.requests??0);
     renderTrafficDelivery('liveTrafficDelivery',j.traffic_delivery);
     const runScope=[j.mode==='smoke'?'Smoke test':'Full workload'];
     if(j.target)runScope.push(j.target);
@@ -2895,9 +2903,9 @@ async function pollRun(existing){
       document.getElementById('mIterationsLabel').textContent=planned.iterations==null?'Iterations completed':'Iterations completed / planned';
     }
     document.getElementById('mDroppedIterations').textContent=s.dropped_iterations??'—';
-    document.getElementById('mErr').textContent=((s.error_rate??0)*100).toFixed(2)+'%';
-    document.getElementById('mP95').textContent=lat.samples===0||lat.p95_ms==null?'—':Number(lat.p95_ms.toFixed(2))+' ms';
-    document.getElementById('mP99').textContent=lat.samples===0||lat.p99_ms==null?'—':Number(lat.p99_ms.toFixed(2))+' ms';
+    document.getElementById('mErr').textContent=formatPercent((s.error_rate??0)*100);
+    document.getElementById('mP95').textContent=lat.samples===0||lat.p95_ms==null?'—':formatDuration(lat.p95_ms);
+    document.getElementById('mP99').textContent=lat.samples===0||lat.p99_ms==null?'—':formatDuration(lat.p99_ms);
     pushChart(j.elapsed_s??0, s.rps??null, lat.samples===0?null:lat.p95_ms??null, s.error_rate??null);
     document.querySelector('#epTable tbody').innerHTML=(s.per_endpoint||[]).map(e=>
       `<tr><td>${esc(e.name)}</td><td>${esc(e.requests??'—')}</td><td>${esc(e.failed??'—')}</td><td>${esc(e.avg_ms??'—')}</td><td>${esc(e.p95_ms??'—')}</td></tr>`).join('');
@@ -2987,16 +2995,16 @@ function _lineChart(canvas, series, opts={}){
   if(!points.length){ x.fillStyle=tc('--pa-text-2'); x.font='12px IBM Plex Sans, system-ui'; x.fillText('No measurements recorded',10,20); return; }
   const allY=points.map(p=>p.y), allX=points.map(p=>p.x);
   const limit=Number.isFinite(opts.limit?.value)?opts.limit:null;
-  const maxY=Math.max(...allY,limit?limit.value*1.15:0)||1;
+  const {top:maxY,ticks}=measurementTicks(Math.max(...allY,limit?limit.value*1.15:0),3);
   const [minX,maxX]=opts.domain||[Math.min(...allX),Math.max(...allX)];
   const sx=v=>pad+((v-minX)/((maxX-minX)||1))*(W-pad*1.4);
   const sy=v=>H-pad-(v/maxY)*(H-pad*1.5);
   x.font='11px IBM Plex Sans, system-ui';
-  for(let index=0;index<=3;index++){
-    const value=maxY*index/3, y=sy(value);
+  for(const value of ticks){
+    const y=sy(value);
     x.strokeStyle=tc('--pa-rule-soft'); x.lineWidth=1; x.beginPath(); x.moveTo(pad,y); x.lineTo(W-6,y); x.stroke();
     x.fillStyle=tc('--pa-text-3'); x.textAlign='right';
-    x.fillText(new Intl.NumberFormat(undefined,{notation:'compact',maximumSignificantDigits:2}).format(value),pad-5,y+3);
+    x.fillText(formatNumber(value),pad-5,y+3);
     x.textAlign='left';
   }
   if(opts.domain){
@@ -3065,7 +3073,7 @@ function drawTsChart(samples, phases=[], dropped=null){
     input.disabled=timeline.length===1;
     const domain=[0,timeline.at(-1).t];
     const readout=document.getElementById('reportSampleReadout');
-    const format=(value,unit)=>Number.isFinite(value)?Number(value.toPrecision(4))+' '+unit:'Unavailable';
+    const format=releaseNumber;
     const draw=()=>{
       const sample=timeline[Number(input.value)];
       readout.textContent=sample.t+' s · Throughput '+format(sample.rps,'req/s')+
@@ -3262,17 +3270,17 @@ function renderReport(j){
     // Metrics belong to this report; older reports can have unavailable fields.
     const s=j.snapshot||{}; const lat=s.latency||{};
     const setK=(id,val)=>{const el=document.getElementById(id); if(el) el.textContent=val;};
-    setK('kRequests', s.requests==null?'Unavailable':s.requests.toLocaleString());
+    setK('kRequests', s.requests==null?'Unavailable':formatCount(s.requests));
     const er=s.error_rate==null?null:s.error_rate*100; const erEl=document.getElementById('kErr');
-    if(erEl){ erEl.textContent=er==null?'Unavailable':er.toFixed(2)+'%'; erEl.classList.toggle('bad', er>0); }
-    setK('kRps', s.rps==null?'Unavailable':s.rps.toFixed(2)+' req/s');
+    if(erEl){ erEl.textContent=er==null?'Unavailable':formatPercent(er); erEl.classList.toggle('bad', er>0); }
+    setK('kRps', s.rps==null?'Unavailable':formatNumber(s.rps)+' req/s');
     const p95Rule=(j.verdict.checks||[]).find(check=>check.metric==='p95_ms'&&!check.step&&!check.journey&&check.target!=null);
-    setK('kP95',lat.p95_ms==null?'Unavailable':Number(lat.p95_ms.toFixed(2))+' ms');
+    setK('kP95',lat.p95_ms==null?'Unavailable':formatDuration(lat.p95_ms));
     const limit=document.getElementById('reportP95Limit');
     limit.hidden=!p95Rule;
-    limit.textContent=p95Rule?'Limit '+p95Rule.op+' '+p95Rule.target+' ms':'';
-    setK('kP99', lat.p99_ms==null?'Unavailable':Number(lat.p99_ms.toFixed(2))+' ms');
-    setK('kAvg', lat.avg_ms==null?'Unavailable':Number(lat.avg_ms.toFixed(2))+' ms');
+    limit.textContent=p95Rule?'Limit '+formatRuleOperator(p95Rule.op)+' '+p95Rule.target+' ms':'';
+    setK('kP99', lat.p99_ms==null?'Unavailable':formatDuration(lat.p99_ms));
+    setK('kAvg', lat.avg_ms==null?'Unavailable':formatDuration(lat.avg_ms));
     renderTrafficDelivery('reportTrafficDelivery',j.evidence?.traffic_delivery);
     renderCapacityReport(document.getElementById('reportCapacity'),j.evidence?.capacity,j.evidence?.throttling);
     renderReportTrace(document.getElementById('reportTrace'),j.evidence?.capacity);
@@ -3440,7 +3448,7 @@ function renderReport(j){
           const glyph = d.direction==='same'||d.direction==='n/a' ? '=' : (up?'↑':'↓');
           const arrow = word ? (glyph+' '+word) : '';
           const col={better:'var(--pa-pass-text)',worse:'var(--pa-breach-text)',same:'var(--pa-muted)','n/a':'var(--pa-muted)'}[d.direction];
-          const pct=(d.pct_change>0?'+':'')+(d.pct_change*100).toFixed(0)+'%';
+          const pct=formatChange(d.pct_change*100,'%');
           return `<tr><td>${esc(d.label)}</td><td>${esc(d.previous_fmt)}</td><td>${esc(d.current_fmt)}</td>`+
                  `<td style="color:${col};font-weight:600">${d.direction==='n/a'?'':pct+' '+arrow}</td></tr>`;
         }).join('');
@@ -3652,13 +3660,14 @@ function ruleValueText(metric,value){
   if(RATE_METRICS.includes(metric))return Number((value*100).toPrecision(15))+'%';
   return String(metric).endsWith('_ms')?value+' ms':String(value);
 }
-function msLabel(v){const n=+v;return (n<10?n.toFixed(1):Math.round(n).toLocaleString())+' ms';}
+function msLabel(v){return formatDuration(v);}
 function sdFmt(k,v){
   if(v===null||v===undefined) return '';
   if(k==='created_at') return new Date(asUtc(v)).toLocaleString();
-  if(k==='error_rate') return (v*100).toFixed(v*100<10?2:1)+'%';
+  if(k==='error_rate') return formatPercent(v*100);
   if(k.endsWith('_ms')) return msLabel(v);
-  if(k==='rps') return (+v).toFixed(+v<10?2:1)+' req/s';
+  if(k==='rps') return formatNumber(v)+' req/s';
+  if(k==='requests') return formatCount(v);
   if(k==='run_id') return String(v).slice(0,8);
   return v;
 }
@@ -4044,6 +4053,10 @@ export function swapRunComparison(){
   [baseline.value,candidate.value]=[candidate.value,baseline.value];
   renderRunComparison();
 }
+function changeTone(metric, delta){
+  if(!delta||metric==='requests')return 'neutral';
+  return (metric==='rps'?delta>0:delta<0)?'better':'worse';
+}
 function renderRunComparison(){
   const host=document.getElementById('sdComparison');
   const link=document.getElementById('runComparisonLink');
@@ -4064,11 +4077,14 @@ function renderRunComparison(){
   const reportLinks='<p class="workflow-jump-links">'+reportLink(a,'Open baseline report')+reportLink(b,'Open candidate report')+'</p>';
   const metrics=[['requests','Requests'],['error_rate','Errors'],['p95_ms','p95 latency'],['p99_ms','p99 latency'],['avg_ms','Average latency'],['rps','Throughput']].filter(([k])=>k in a&&k in b);
   host.innerHTML=cards+'<p id="runComparability" class="note info">Checking workload comparability…</p>'+reportLinks+'<table><thead><tr><th>Metric</th><th>Baseline</th><th>Candidate</th><th>Change</th></tr></thead><tbody>'+metrics.map(([k,label])=>{
-    let change='Unavailable';
-    if(a[k]!=null&&b[k]!=null){const delta=Number(b[k])-Number(a[k]);change=(delta>0?'+':'')+(k==='error_rate'?(delta*100).toFixed(2)+' percentage points':delta.toFixed(2)+(k.endsWith('_ms')?' ms':k==='rps'?'/s':''));}
-    const relative=a[k]&&b[k]!=null?(Number(b[k])-Number(a[k]))/Math.abs(a[k])*100:null;
-    return '<tr><td>'+label+'</td><td>'+esc(sdFmt(k,a[k]))+'</td><td>'+esc(sdFmt(k,b[k]))+'</td><td>'+change+
-      (relative==null?'':' ('+(relative>0?'+':'')+relative.toFixed(1)+'%)')+'</td></tr>';
+    const delta=Number.isFinite(a[k])&&Number.isFinite(b[k])?b[k]-a[k]:null;
+    const unit=k==='error_rate'?'percentage points':k.endsWith('_ms')?'ms':k==='rps'?'req/s':'requests';
+    const change=formatChange(delta===null?null:k==='error_rate'?delta*100:delta,unit);
+    const relative=delta!==null&&a[k]!==0?delta/Math.abs(a[k])*100:null;
+    const tone=changeTone(k,delta);
+    return '<tr><td>'+label+'</td><td>'+esc(sdFmt(k,a[k]))+'</td><td>'+esc(sdFmt(k,b[k]))+
+      '</td><td class="measurement-change" data-tone="'+tone+'">'+esc(change)+
+      (relative===null?'':' ('+esc(formatChange(relative,'%'))+')')+'</td></tr>';
   }).join('')+'</tbody></table><p class="muted">Lower latency and errors are better; higher throughput is better. Compare similar load profiles.</p>';
   void compareEndpoints(a,b,endpointHost,selection);
 }
@@ -4103,8 +4119,8 @@ async function compareEndpoints(a,b,host,selection){
       return Number.isFinite(before)&&Number.isFinite(after)?[{name:item.name,before,after,delta:after-before}]:[];
     }).sort((left,right)=>right.delta-left.delta);
     host.innerHTML=rows.length?'<h3>Endpoint p95 changes</h3><table><thead><tr><th>Endpoint</th><th>Baseline</th><th>Candidate</th><th>Change</th></tr></thead><tbody>'+
-      rows.map(row=>'<tr><th scope="row">'+esc(row.name)+'</th><td>'+row.before.toFixed(2)+' ms</td><td>'+row.after.toFixed(2)+
-        ' ms</td><td>'+(row.delta>0?'+':'')+row.delta.toFixed(2)+' ms</td></tr>').join('')+'</tbody></table>':
+      rows.map(row=>'<tr><th scope="row">'+esc(row.name)+'</th><td>'+formatDuration(row.before)+'</td><td>'+formatDuration(row.after)+
+        '</td><td class="measurement-change" data-tone="'+changeTone('p95_ms',row.delta)+'">'+formatChange(row.delta,'ms')+'</td></tr>').join('')+'</tbody></table>':
       '<p class="muted">No matching endpoints with p95 measurements.</p>';
   }catch{
     if(selection===comparisonSelection){
@@ -4230,7 +4246,7 @@ async function loadRuns(background=false){
       `<td>${badge(r.verdict)}</td>`+
       `<td>${esc(r.target||'')}</td><td><b>${esc(r.test_name||r.goal||'Unnamed test')}</b><br>${esc(r.script_name||'Not recorded')}<br><span class="muted">${esc(r.mode||'full')} | ${esc(r.endpoint_summary||'')}</span></td>`+
       `<td>${(r.requests||0).toLocaleString()}</td>`+
-      `<td>${((r.error_rate||0)*100).toFixed(2)}%</td>`+
+      `<td>${formatPercent((r.error_rate||0)*100)}</td>`+
       `<td>${(r.p95_ms||0)} ms</td>`+
       `<td>${r.has_report?`<button class="btn sec sm" onclick="openSavedReport('${r.run_id}')">Open report</button>`:''}</td></tr>`
     ).join('') || '<tr><td colspan="8" class="muted">No runs yet — run a test to see it here.</td></tr>';
@@ -5836,15 +5852,16 @@ async function checkReadiness(){
 }
 const releaseStates={ready:'Ready',blocked:'Blocked',needs_evidence:'Needs evidence'};
 function releaseNumber(value,unit){
-  // Two decimals at most: "-1.37 %", not "-1.36959 %". The API keeps the exact value.
-  return Number.isFinite(value)?Math.round(value*100)/100+' '+unit:'Unavailable';
+  if(unit==='ms')return formatDuration(value);
+  if(unit==='%')return formatPercent(value);
+  return Number.isFinite(value)?formatNumber(value)+' '+unit:'Unavailable';
 }
 
 function releaseDecisionMarkup(decision,titleId,{reason=true}={}){
   const state=releaseStates[decision.status]||releaseStates.needs_evidence;
   const resultClass=decision.status==='ready'?'pass':decision.status==='blocked'?'fail':'ghost';
   const rules=(decision.rules||[]).map(rule=>`<tr><th scope="row">${esc(rule.name)}</th>
-    <td>${esc(releaseNumber(rule.actual,rule.unit))}</td><td>${esc(rule.op)} ${esc(releaseNumber(rule.limit,rule.unit))}</td>
+    <td>${esc(releaseNumber(rule.actual,rule.unit))}</td><td>${esc(formatRuleOperator(rule.op))} ${esc(releaseNumber(rule.limit,rule.unit))}</td>
     <td>${rule.passed===true?'Met':rule.passed===false?'Breached':'Unavailable'}</td></tr>`).join('');
   const metadata=decision.baseline_id?[
     ['Environment',decision.environment||'Unlabeled'],
@@ -5863,7 +5880,7 @@ function releaseDecisionMarkup(decision,titleId,{reason=true}={}){
     ${p95||endpoint?`<dl class="release-evidence">
       ${p95?`<div><dt>Overall p95</dt><dd>${esc(releaseNumber(p95.candidate_ms,'ms'))}</dd>
         <small>Baseline ${esc(releaseNumber(p95.baseline_ms,'ms'))}</small></div>`:''}
-      ${endpoint?`<div><dt>Largest endpoint p95 increase</dt><dd>+${esc(releaseNumber(endpoint.candidate_ms-endpoint.baseline_ms,'ms'))}</dd>
+      ${endpoint?`<div><dt>Largest endpoint p95 increase</dt><dd>${esc(formatChange(endpoint.candidate_ms-endpoint.baseline_ms,'ms'))}</dd>
         <small>${esc(endpoint.name)} · ${esc(releaseNumber(endpoint.baseline_ms,'ms'))} baseline · ${esc(releaseNumber(endpoint.candidate_ms,'ms'))} candidate</small></div>`:''}
       </dl>`:decision.summary?'<p class="release-summary">'+esc(decision.summary)+'</p>':''}
     ${metadata.length?`<dl class="release-context">${metadata.filter(([,value])=>value!==null).map(([label,value])=>
@@ -6004,7 +6021,7 @@ function renderReleaseComparison(panel,decision){
       <td>${esc(releaseNumber(point.err,'%'))}</td></tr>`)).join('');
   const endpointRows=comparison.endpoints.map(item=>`<tr><th scope="row">${esc(item.name)}</th>
     <td>${esc(releaseNumber(item.baseline_ms,'ms'))}</td><td>${esc(releaseNumber(item.candidate_ms,'ms'))}</td>
-    <td>${esc(releaseNumber(item.candidate_ms-item.baseline_ms,'ms'))}</td></tr>`).join('');
+    <td class="measurement-change" data-tone="${changeTone('p95_ms',item.candidate_ms-item.baseline_ms)}">${esc(formatChange(item.candidate_ms-item.baseline_ms,'ms'))}</td></tr>`).join('');
   panel.innerHTML=`<div class="comparison-header">
       <div><h3>Baseline versus candidate</h3><p class="muted">Elapsed time under the same workload</p></div>
       <label for="releaseComparisonMetric">Metric <select id="releaseComparisonMetric">
@@ -6090,7 +6107,7 @@ function renderReportDetails(j){
   const formatThreshold=(metric,value)=>{
     if(value==null) return 'Unavailable';
     if(RATE_METRICS.includes(metric)) return Number((value*100).toPrecision(15))+'%';
-    if(metric.endsWith('_ms')) return Number(value.toPrecision(8))+' ms';
+    if(metric.endsWith('_ms')) return formatDuration(value);
     return value;
   };
   const pageRows=(snap.per_page||[]).map(page=>'<tr>'+
@@ -6110,7 +6127,7 @@ function renderReportDetails(j){
   const pageTable=pageRows?'<h3 id="reportPageSpeed">Page speed</h3><p class="hint">Pages opened in Chrome while the load ran; 75th percentile of the visits.</p><div class="table-scroll"><table class="report-page-speed"><thead><tr><th scope="col">Page</th><th scope="col">Visits</th><th scope="col">Largest paint</th><th scope="col">First paint</th><th scope="col">First byte</th><th scope="col">Layout shift</th><th scope="col">Failed visits</th></tr></thead><tbody>'+pageRows+'</tbody></table></div>':'';
   const thresholdList=j.evidence?.thresholds||[...(j.verdict?.checks||[])].sort((a,b)=>
     (a.passed===false?0:a.passed==null?1:2)-(b.passed===false?0:b.passed==null?1:2));
-  const rules=thresholdList.map(c=>'<tr><td>'+esc((METRIC_LABELS[c.metric]||c.metric)+(c.page?' · '+c.page:'')+(/^(ws|grpc)_/.test(String(c.metric))&&c.step?' · '+c.step:''))+'</td><td>'+esc(c.target==null?'':c.op+' '+formatThreshold(c.metric,c.target))+'</td><td>'+esc(formatThreshold(c.metric,c.actual))+'</td><td>'+(c.passed===true?'Pass':c.passed===false?'Fail':'Inconclusive')+'</td></tr>').join('');
+  const rules=thresholdList.map(c=>'<tr><td>'+esc((METRIC_LABELS[c.metric]||c.metric)+(c.page?' · '+c.page:'')+(/^(ws|grpc)_/.test(String(c.metric))&&c.step?' · '+c.step:''))+'</td><td>'+esc(c.target==null?'':formatRuleOperator(c.op)+' '+formatThreshold(c.metric,c.target))+'</td><td>'+esc(formatThreshold(c.metric,c.actual))+'</td><td>'+(c.passed===true?'Pass':c.passed===false?'Fail':'Inconclusive')+'</td></tr>').join('');
   const measurements=[
     [lat.samples,'latency samples'], [snap.iterations,'completed iterations'], [x.script_edited?null:x.planned_iterations,'planned iterations'],
     [snap.iterations_per_second,'achieved iterations/s'], [snap.dropped_iterations,'dropped iterations'],

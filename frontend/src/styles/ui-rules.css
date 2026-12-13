@@ -309,3 +309,70 @@ dialog, .app dialog { box-shadow: var(--pa-elev-3); }
   }
   .statusbar-run-name, .statusbar-run-users { display: none; }
 }
+
+.app .header-more { display: none; }
+.header-more-panel {
+  position: fixed;
+  inset: var(--pa-header-offset) var(--pa-space-4) auto auto;
+  margin: 0;
+  padding: var(--pa-space-2);
+  border: var(--pa-border-width) solid var(--pa-rule);
+  border-radius: var(--pa-radius-card);
+  background: var(--pa-surface);
+  color: var(--pa-ink);
+  box-shadow: var(--pa-elev-3);
+}
+.header-more-panel:popover-open { display: grid; gap: var(--pa-space-1); }
+.header-more-panel button { justify-content: flex-start; }
+
+.app .review-flow-links, .app .review-step-jump {
+  position: static;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding: var(--pa-space-1);
+  gap: var(--pa-space-2);
+}
+.app :is(.review-flow-links, .review-step-jump) > * { flex: none; white-space: nowrap; }
+.app .review-layout, .app .review-sections { gap: var(--pa-space-4); }
+.app .review-layout { margin-block-start: var(--pa-space-4); }
+.app .review-step-editor :is(.review-step-part, .review-step-grid, fieldset) { scroll-margin-top: var(--pa-space-4); }
+
+.ds-field-scroll { min-inline-size: 0; max-inline-size: 100%; }
+.ds-fields th:last-child, .ds-fields td:last-child { min-inline-size: calc(var(--pa-space-12) * 3); }
+.measurement-change[data-tone="better"] { color: var(--pa-pass-text); }
+.measurement-change[data-tone="worse"] { color: var(--pa-breach-text); }
+.measurement-change { font-variant-numeric: tabular-nums; }
+
+.app :is(.release-budget-details, .release-howto, .release-policy-setup) > summary { list-style: none; }
+.app :is(.release-budget-details, .release-howto, .release-policy-setup) > summary::-webkit-details-marker { display: none; }
+.app :is(.release-budget-details, .release-howto, .release-policy-setup) > summary::before {
+  content: "";
+  display: inline-block;
+  inline-size: var(--pa-space-2);
+  block-size: var(--pa-space-2);
+  margin-inline-end: var(--pa-space-2);
+  border-inline-end: var(--pa-border-width) solid currentColor;
+  border-block-end: var(--pa-border-width) solid currentColor;
+  transform: rotate(-45deg);
+}
+.app :is(.release-budget-details, .release-howto, .release-policy-setup)[open] > summary::before { transform: rotate(45deg); }
+.break-url { overflow-wrap: anywhere; }
+
+@media (width < 640px) {
+  :root:not([data-tour="true"]) .app .maintop:has(.header-more) {
+    display: flex;
+    align-items: flex-start;
+  }
+  :root:not([data-tour="true"]) .app .maintop-actions .header-more { display: inline-grid; place-items: center; }
+  :root:not([data-tour="true"]) .app .maintop-actions :is(.search-trigger, .header-help, .theme-toggle) { display: none; }
+  :root:not([data-tour="true"]) .app .maintop-heading h1 { white-space: normal; overflow-wrap: anywhere; }
+
+  .app .review-check-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--pa-space-2);
+    align-items: start;
+  }
+  .app .review-check-row :is(select, input) { inline-size: 100%; min-inline-size: 0; grid-column: 1; }
+  .app .review-check-row > button { grid-column: 2; grid-row: 1; }
+}
