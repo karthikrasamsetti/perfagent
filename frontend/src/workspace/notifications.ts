@@ -1,0 +1,103 @@
+import { requestJson } from '../api/client'
+
+export type NotificationItem = {
+  id: string
+  kind: 'run' | 'git' | 'pipeline' | 'release'
+  level: 'ok' | 'warn' | 'fail' | 'info'
+  title: string
+  detail: string
+  link: string
+  project_id: string
+  created_at: string
+}
+export type NotificationFilter = 'All' | 'Runs' | 'Git'
+type Feed = { items: NotificationItem[]; seen_at?: string | null }
+
+export const seenKey = 'perfagent.notifications.seen'
+export const desktopKey = 'perfagent.notifications.desktop'
+
+export function readPreference(key: string) {
+  try { return localStorage.getItem(key) ?? '' } catch { return '' }
+}
+
+export function writePreference(key: string, value: string) {
+  try { localStorage.setItem(key, value) } catch { /* Browser storage can be unavailable. */ }
+}
+
+// The API returns UTC with six fractional digits. Preserve them when comparing read times.
+function timeKey(value: string) {
+  const utc = Date.parse(value)
+  if (!Number.isFinite(utc)) return ''
+  return new Date(utc).toISOString().slice(0, -1) + (value.match(/\.(\d{3})(\d{1,3})/)?.[2] ?? '').padEnd(3, '0')
+}
+
+export function laterSeen(previous: string, next: string) {
+  return timeKey(next) > timeKey(previous) ? next : previous
+}
+
+export function isUnread(item: NotificationItem, seen: string) {
+  return timeKey(item.created_at) > timeKey(seen)
+}
+
+export function mergeNotifications(previous: NotificationItem[], latest: NotificationItem[]) {
+  const entries = new Map([...previous, ...latest].map(item => [item.id, item]))
+  return [...entries.values()].sort((a, b) => timeKey(b.created_at).localeCompare(timeKey(a.created_at)) ||
+    b.id.localeCompare(a.id)).slice(0, 30)
+}
+
+export function newRunAlerts(previous: NotificationItem[], latest: NotificationItem[]) {
+  const known = new Set(previous.map(item => item.id))
+  const newest = previous[0]?.created_at ?? ''
+  return latest.filter(item =>
+    (item.kind === 'run' || item.kind === 'pipeline') && !known.has(item.id) &&
+    (isUnread(item, newest) || item.created_at === newest))
+}
+
+export function filterNotifications(items: NotificationItem[], filter: NotificationFilter) {
+  if (filter === 'All') return items
+  return items.filter(item => filter === 'Git' ? item.kind === 'git' : item.kind !== 'git')
+}
+
+export function fetchNotifications(signal: AbortSignal) {
+  return requestJson<Feed>('/api/notifications?limit=30', { signal })
+}
+
+export async function markNotificationsSeen(seen: string, managed: boolean, signal: AbortSignal) {
+  if (!managed) {
+    const latest = laterSeen(readPreference(seenKey), seen)
+    writePreference(seenKey, latest)
+    return latest
+  }
+  const response = await requestJson<{ seen_at: string | null }>('/api/notifications/seen', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seen_at: seen }), signal,
+  })
+  return response.seen_at ?? ''
+}
+
+const startedKey = 'perfagent.notifications.started'
+const started = new Set<string>()
+
+function startedRuns() {
+  try {
+    const ids: string[] = JSON.parse(sessionStorage.getItem(startedKey) || '[]')
+    ids.forEach(id => started.add(id))
+  } catch { /* Use in-memory tracking when session storage is unavailable. */ }
+  return started
+}
+
+function saveStarted(runs: Set<string>) {
+  try { sessionStorage.setItem(startedKey, JSON.stringify([...runs].slice(-30))) } catch { /* In-memory fallback. */ }
+}
+
+export function rememberStartedRun(id: string) {
+  const runs = startedRuns()
+  runs.add(id)
+  saveStarted(runs)
+}
+
+export function consumeStartedRun(id: string) {
+  const runs = startedRuns()
+  const own = runs.delete(id)
+  if (own) saveStarted(runs)
+  return own
+}

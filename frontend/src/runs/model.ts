@@ -103,6 +103,7 @@ export function relativeTime(iso: string, now = Date.now()) {
 export type ActiveLocalRun = LocalRun & {
   project_id: string
   plan_id: string
+  active_vus?: number | null
   stage: 'queued' | 'running' | 'collecting' | 'attention'
 }
 

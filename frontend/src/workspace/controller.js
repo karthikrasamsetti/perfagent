@@ -5,6 +5,7 @@
  * New UI state should use React hooks and the typed API client instead.
  */
 import { dismissStaleErrors, notify } from '../components/Toasts'
+import { consumeStartedRun, rememberStartedRun } from './notifications'
 import { ApiError, requestJson } from '../api/client'
 import { followWorkspaceUpdates, publishWorkspaceUpdate, subscribeWorkspaceUpdates } from './updates'
 import { plannedLoadArea } from './plannedLoad'
@@ -2494,10 +2495,12 @@ async function exportGit(){
     const action=j.changed&&/^https?:\/\//i.test(j.commit_url||'')
       ? {label:'View commit',href:j.commit_url} : undefined;
     notify({kind:'success',text,action});
+    publishWorkspaceUpdate({kind:'notifications'});
   }catch(e){
     st.className='statusline err';
     st.textContent=e.message;
     showError(e.message);
+    publishWorkspaceUpdate({kind:'notifications'});
   }
   finally{ btn.disabled=false; }
 }
@@ -2819,6 +2822,7 @@ async function runScript(smoke=false){
     currentRunId=j.run_id; document.getElementById('runBtn').disabled=true;
     document.getElementById('stopBtn').disabled=false; document.getElementById('stopBtn').hidden=false; pollTimer=setInterval(pollRun,500);
     publishStep(4);
+    rememberStartedRun(currentRunId);
     notify({kind:'success',text:'Run started'});   // the live run is already on screen
     publishWorkspaceUpdate({kind:'runs',projectId:currentProject?.project_id});
   }catch(e){
@@ -2945,7 +2949,7 @@ async function loadReport(){
   try{
     const report=await requestJson('/api/runs/'+encodeURIComponent(runId)+'/report');
     publishWorkspaceUpdate({kind:'runs',projectId});
-    if(livePage()&&document.visibilityState==='visible'){renderReport(report);return;}
+    if(livePage()&&document.visibilityState==='visible'){consumeStartedRun(runId);renderReport(report);return;}
     if(livePage()){
       const status=document.getElementById('runStatus');
       status.textContent='Report ready. ';

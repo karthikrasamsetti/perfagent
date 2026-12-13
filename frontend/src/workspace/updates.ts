@@ -1,5 +1,5 @@
 // These messages invalidate cached queries. API responses remain the source of truth.
-type Update = { kind: 'runs' | 'plan'; projectId?: string; planId?: string }
+type Update = { kind: 'runs' | 'plan' | 'notifications'; projectId?: string; planId?: string }
 type Listener = (update?: Update) => void
 
 const listeners = new Set<Listener>()
@@ -9,7 +9,7 @@ export function subscribeWorkspaceUpdates(listener: Listener) {
   if (!channel && document.documentElement.dataset.demo !== 'true' && typeof BroadcastChannel !== 'undefined') {
     channel = new BroadcastChannel('perfagent-workspace')
     channel.onmessage = ({ data }) => {
-      if (data?.kind === 'runs' || data?.kind === 'plan') {
+      if (data?.kind === 'runs' || data?.kind === 'plan' || data?.kind === 'notifications') {
         for (const receive of listeners) receive(data)
       }
     }
@@ -30,18 +30,19 @@ export function publishWorkspaceUpdate(update: Update) {
 }
 
 export function followWorkspaceUpdates({
-  refresh, enabled, accepts = () => true, interval = 10000,
+  refresh, enabled, accepts = () => true, allowHidden = () => false, interval = 10000,
 }: {
   refresh: () => void | Promise<void>
   enabled: () => boolean
   accepts?: (update: Update) => boolean
   interval?: number
+  allowHidden?: () => boolean
 }) {
   let inFlight = false
   let pending = false
   let disposed = false
   async function refreshVisible() {
-    if (disposed || document.visibilityState !== 'visible' || !enabled()) return
+    if (disposed || (document.visibilityState !== 'visible' && !allowHidden()) || !enabled()) return
     if (inFlight) { pending = true; return }
     inFlight = true
     try { await refresh() }

@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
+import { elapsedLabel, useActiveRuns } from '../workspace/activeRuns'
+import { localLivePath, runPath, runTimestamp, stageOf } from '../runs/model'
 import { requestJson } from '../api/client'
 
 /* Status bar (D1): the facts that decide whether work can go ahead: where you are working,
@@ -38,6 +41,30 @@ export function statusItems(health: Health | null, available: Available | null, 
   return [workspace, engine, data]
 }
 
+function StatusRun() {
+  const { local, external } = useActiveRuns()
+  const running = local.filter(run => run.project_id && run.stage === 'running')
+    .sort((a, b) => runTimestamp(b.created_at) - runTimestamp(a.created_at))[0]
+  const pipeline = external.find(run => !run.conclusion && stageOf(run) === 'running')
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!running) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [running])
+
+  if (!running && !pipeline) return null
+  const elapsed = running ? elapsedLabel(runTimestamp(running.created_at), now) : ''
+  const provider = pipeline?.provider === 'Azure Pipelines' ? 'Azure' : 'GitHub'
+  return <li className="statusbar-item statusbar-run">
+    {running ? <Link to={localLivePath(running)}>
+      <span>Running</span><span className="statusbar-run-name"> {running.test_name || 'load test'}</span>
+      {' · '}{elapsed}
+      {running.active_vus != null && <span className="statusbar-run-users"> · {running.active_vus} virtual users</span>}
+    </Link> : pipeline && <Link to={runPath(pipeline)}>{provider} run in progress</Link>}
+  </li>
+}
+
 export function StatusBar() {
   const demo = document.documentElement.dataset.demo === 'true'
   const [items, setItems] = useState<Item[]>(() => demo
@@ -73,6 +100,7 @@ export function StatusBar() {
   return (
     <footer ref={bar} className="statusbar" aria-label="Workspace status">
       <ul>
+        <StatusRun />
         {items.map(item => (
           <li key={item.key} className={`statusbar-item statusbar-${item.tone}`} title={item.detail}>
             <span className="statusbar-dot" aria-hidden="true" />

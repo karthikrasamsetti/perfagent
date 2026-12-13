@@ -38,7 +38,14 @@ let savedReleasePolicy, fixtureRunStarts=0, lastCheck='';
 const profiles={},slaProfiles=[],workspaceDrafts=new Map();let guidedMultipart,guidedName='Guided sample',describeSamples=0,describeSampleFailure=false,lastSuggestChecks=null,lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;let sampleWorkspaceEmpty=false,sampleCalls=0;const verifyFixCalls=[],tryRequests=[];const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],readinessCalls=[],verifyOrder=[],pending=new Map();let sequence=0;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 let showScriptHistoryFixture=false, lastDescribeRead="";
-let dashboardRequests=0, dashboardDelay=0, homeRunStage=null;
+let dashboardRequests=0, dashboardDelay=0, homeRunStage=null, liveFixtureStart=null;
+let notificationItems=[], notificationSeen=null, externalIdle=false;
+const notificationClock=Date.now();
+const notificationFixture=[
+ {id:'pass',kind:'run',level:'ok',title:'Checkout load passed',detail:'p95 412 ms · 0.2% errors',link:'/projects/project-a/runs/saved-a'},
+ {id:'fail',kind:'run',level:'fail',title:'Product search failed',detail:'p95 800 ms · 12% errors',link:'/projects/project-a/runs/saved-b'},
+ {id:'commit',kind:'git',level:'ok',title:'Committed to main',detail:'commerce/tests/checkout/loadtest.js',link:'https://github.com/org/shop/commit/a1b2c3d4'},
+].map((item,index)=>({...item,project_id:'project-a',created_at:new Date(notificationClock-(3+index)*60000).toISOString()}));
 let githubConnected=true;
 let githubAppAvailable=false;
 let savedGitHubToken=false;
@@ -300,7 +307,9 @@ async function main(){
    :{configuration:githubConnected ? {repository:'example/performance',workflow:'perf.yml',ref:'main',test:'checkout',
       environment:'qa',target:'http://fixture.test',runner:'GitHub-hosted Ubuntu',workload:'One iteration'} : null};
   else if(p==='/api/projects/project-a/external-runs/github-42')data={id:'github-42',project_id:'project-a',plan_id:'plan-a',provider:'GitHub Actions',configuration:{test:'checkout',target:'http://fixture.test',environment:'qa'},status:'report_ready',release:'fixture',conclusion:'success',report_id:'saved-a',created_at:'2026-11-22T12:00:00',url:'https://github.com/example/performance/actions/runs/42'};
-  else if(p==='/api/external-runs')data={runs:[
+  else if(p==='/api/notifications')data={items:notificationItems};
+  else if(p==='/api/notifications/seen'){notificationSeen=body.seen_at;data={seen_at:notificationSeen};}
+  else if(p==='/api/external-runs')data={runs:externalIdle?[]:[
     {id:'github-42',project_id:'project-a',plan_id:'plan-a',provider:'GitHub Actions',configuration:{test:'checkout',target:'http://fixture.test',environment:'qa'},status:'report_ready',release:'fixture',conclusion:'success',report_id:'saved-a',created_at:'2026-11-22T12:00:00',url:'https://github.com/example/performance/actions/runs/42'},
     {id:'azure-7',project_id:'project-a',plan_id:'plan-a',provider:'Azure Pipelines',configuration:{test:'checkout',target:'http://fixture.test',environment:'staging',runner:'Linux pool'},status:'in_progress',release:'v1.6.0',created_at:'2026-11-22T12:30:00',url:'https://dev.azure.com/org/project/_build/results?buildId=7'},
     {id:'other-project',project_id:'project-b',plan_id:'plan-b',provider:'GitHub Actions',configuration:{test:'elsewhere'},status:'queued',release:'',created_at:'2026-11-22T12:31:00',url:''}]};
@@ -325,8 +334,8 @@ async function main(){
    ];
   }else if(p==='/api/plans')data={plans:runs.filter(r=>!url.searchParams.get('project_id')||r.project_id===url.searchParams.get('project_id')).map(r=>({plan_id:r.plan_id,test_name:r.test_name,target:r.target,script_count:1,created_at:r.created_at,latest_report:{run_id:r.run_id,verdict:r.verdict,release_status:r.plan_id==='plan-a'?'blocked':null}}))};
   else if(p==='/api/reporting/runs'||p==='/api/runs'){
-   const active={run_id:'fixture-home-run',plan_id:'plan-a',project_id:'project-a',created_at:'2026-12-04T10:00:00Z',
-    test_name:'Local workspace lifecycle',target:'http://fixture.test',stage:homeRunStage,verdict:'pass',status:'finished',
+   const active={run_id:'fixture-home-run',plan_id:'plan-a',project_id:'project-a',created_at:liveFixtureStart||'2026-12-04T10:00:00Z',
+    active_vus:38,test_name:'Local workspace lifecycle',target:'http://fixture.test',stage:homeRunStage,verdict:'pass',status:'finished',
     requests:24,rps:3,p95_ms:2};
    const records=homeRunStage==='ready'?[active,...runs]:runs;
    const visible=records.filter(r=>(!url.searchParams.get('project_id')||r.project_id===url.searchParams.get('project_id'))&&(!url.searchParams.get('plan_id')||r.plan_id===url.searchParams.get('plan_id'))&&(!url.searchParams.get('target')||r.target.includes(url.searchParams.get('target'))));
@@ -458,7 +467,7 @@ async function main(){
    return process.env.PERFAGENT_UI_STOP===name;
  }
  async function capture(name){
-   if(process.env.PERFAGENT_DESIGN_ALL)await designShots(name,false);
+   if(process.env.PERFAGENT_DESIGN_ALL||name.startsWith('batch-2-'))await designShots(name,false);
    const directory=process.env.PERFAGENT_SCREENSHOT_DIR;
    if(!directory)return;
    await pause(180);
@@ -764,7 +773,7 @@ async function main(){
    await check('Sidebar lists the daily destinations in order', "[...document.querySelectorAll('.sb-destinations .sb-lbl')].map(e=>e.textContent).join(',')==='Home,Projects,Tests,Runs,Dashboard'");
    await check('New test is the one primary action in the sidebar', "getComputedStyle(document.querySelector('.sb-new-test')).backgroundColor==='rgb(91, 69, 224)' && [...document.querySelectorAll('#sidebar .sb-item:not(.sb-new-test)')].every(b=>getComputedStyle(b).backgroundColor!=='rgb(91, 69, 224)')");
    await check('Tools group is open and lists integrations, monitoring and settings', "document.querySelector('.sb-more').textContent.trim()==='Tools' && !document.getElementById('sidebarMore').hidden && ['integrations','monitoring','activity','settings'].every(v=>document.querySelector('#sidebarMore [data-view='+v+']'))");
-   await check('Status bar states the workspace, load engine and data in words', "(()=>{const v=[...document.querySelectorAll('.statusbar-item')].map(i=>i.querySelector('.statusbar-label').textContent+': '+i.querySelector('.statusbar-value').textContent);return v.join(' | ')==='Workspace: Local | Load engine: k6 ready | Data: SQLite, saved'})()");
+   await check('Status bar states the workspace, load engine and data in words', "(()=>{const v=[...document.querySelectorAll('.statusbar-item:not(.statusbar-run)')].map(i=>i.querySelector('.statusbar-label').textContent+': '+i.querySelector('.statusbar-value').textContent);return v.join(' | ')==='Workspace: Local | Load engine: k6 ready | Data: SQLite, saved'})()");
    await check('Status bar stays at the bottom of the window', "(()=>{const r=document.querySelector('.statusbar').getBoundingClientRect();return Math.abs(r.bottom-innerHeight)<2})()");
    await capture('home');
    await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
@@ -2357,15 +2366,92 @@ async function main(){
  }
  await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
  if(spaMode){
+  liveFixtureStart=new Date(Date.now()-134000).toISOString();
   homeRunStage='running';
   await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/workspace'});await pause(750);
+  const bell="document.querySelector('.notification-trigger')";
+  const panel="document.getElementById('workspaceNotifications')";
+  const signal=`(()=>{const channel=new BroadcastChannel('perfagent-workspace');channel.postMessage({kind:'notifications'});channel.close()})()`;
+  await evaluate(bell+".click()");
+  await check('Notifications explain an empty feed', panel+".matches(':popover-open')&&"+panel+".textContent.includes('Nothing yet. Run results and Git saves will show here.')");
+  await capture('batch-2-notifications-empty');
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await check('Escape closes notifications and restores focus to the bell',
+    "!"+panel+".matches(':popover-open')&&document.activeElement==="+bell);
+  notificationItems=notificationFixture;
+  await evaluate(signal);
+  await check('The bell shows three unread notifications',bell+".getAttribute('aria-label')==='Notifications, 3 unread'&&"+bell+".querySelector('.notification-count').textContent==='3'");
+  await capture('batch-2-bell-unread');
+  await evaluate(bell+".click()");
+  await check('The panel links the passed run, failed run and Git commit', `(()=>{
+    const links=[...document.querySelectorAll('.notification-list a')];
+    return links.length===3&&links[0].textContent.includes('Checkout load passed')&&links[0].getAttribute('href')==='/projects/project-a/runs/saved-a'&&
+      links[1].textContent.includes('Product search failed')&&links[1].getAttribute('href')==='/projects/project-a/runs/saved-b'&&
+      links[2].textContent.includes('Committed to main')&&links[2].href==='https://github.com/org/shop/commit/a1b2c3d4'&&
+      document.querySelector('.notification-trigger').getAttribute('aria-label')==='Notifications, 3 unread';
+  })()`);
+  await capture('batch-2-panel-desktop');
+  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await check('The notification sheet, title and running status fit at 390 px', `(()=>{
+    const sheet=${panel}.getBoundingClientRect(), title=document.getElementById('viewTitle');
+    const status=document.querySelector('.statusbar-run');
+    return sheet.left===0&&sheet.right===390&&document.documentElement.scrollWidth<=390&&title.scrollWidth<=title.clientWidth&&
+      status?.querySelector('a')?.textContent.includes('Running')&&getComputedStyle(status.querySelector('.statusbar-run-name')).display==='none';
+  })()`);
+  await capture('batch-2-panel-390');
+  await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+  await evaluate("[...document.querySelectorAll('.notification-filters button')].find(button=>button.textContent==='Git').click()");
+  await check('The Git filter leaves only Git saves',"document.querySelectorAll('.notification-list li').length===1&&document.querySelector('.notification-list li').textContent.includes('Committed to main')");
+  await evaluate("document.querySelector('.notification-panel header button').click()");
+  await check('Mark all read clears the notification badge',bell+".getAttribute('aria-label')==='Notifications, 0 unread'&&!"+bell+".querySelector('.notification-count')");
+  checks.push({name:'Local read state is kept without a server write',result:notificationSeen===null});
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await check('The live status shows the test, elapsed time and virtual users',
+    "document.querySelector('.statusbar-run a')?.getAttribute('href')==='/projects/project-a/tests/plan-a?step=4&run=fixture-home-run'&&/Running Local workspace lifecycle · \\d+:\\d{2} · 38 virtual users/.test(document.querySelector('.statusbar-run').textContent)");
+  await capture('batch-2-running-status');
   await check('Home links local k6 runs from In progress', "([...document.querySelectorAll('.home-queue-group')].find(group=>group.querySelector('h4').textContent==='In progress')?.querySelector('a[href*=fixture-home-run]')?.textContent||'').includes('Local workspace lifecycle')");
   await check('Home includes a completed tracked CI result once', `document.querySelectorAll('.home-queue-group a[href="/projects/project-a/runs/saved-a"]').length===1`);
   homeRunStage='ready';
   await evaluate("document.dispatchEvent(new Event('visibilitychange'))");await pause(350);
   await check('Home moves a finished local run to Latest results on return', `document.querySelectorAll('.home-queue-group a[href*=fixture-home-run]').length===1&&!!document.querySelector('.home-queue-group a[href="/projects/project-a/runs/fixture-home-run"]')`);
-  await evaluate("currentRunId='fixture-home-run';loadReport()");await pause(100);
+  await check('Azure takes the status slot when the local run finishes',
+    "document.querySelector('.statusbar-run a')?.textContent==='Azure run in progress'&&document.querySelector('.statusbar-run a')?.getAttribute('href')==='/projects/project-a/external-runs/azure-7'");
+  externalIdle=true;
+  await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+  await check('The status bar hides the run entry when idle',"!document.querySelector('.statusbar-run')");
+  externalIdle=false;
+  notificationItems=[{...notificationFixture[0],id:'own-finished',title:'Local workspace lifecycle passed',
+    link:'/projects/project-a/runs/fixture-home-run',created_at:new Date(notificationClock-120000).toISOString()},...notificationFixture];
+  await evaluate("sessionStorage.setItem('perfagent.notifications.started',JSON.stringify(['fixture-home-run']));currentRunId='fixture-home-run';loadReport()");
+  await check('An owned run finished away from Live offers to open the report',
+    "Array.from(document.querySelectorAll('.workspace-toast')).some(toast=>toast.textContent.includes('Local workspace lifecycle passed')&&toast.querySelector('button')?.textContent==='Open report')");
   await check('A finished report does not navigate away from Home', "document.getElementById('view-home').classList.contains('show')&&location.pathname==='/workspace'");
+  await evaluate(`(()=>{
+    window.__notificationCalls=[];
+    window.__realNotification=window.Notification;
+    window.Notification=class {
+      static permission='default';
+      static async requestPermission(){ window.__notificationCalls.push('permission'); this.permission='granted'; return 'granted'; }
+      constructor(title){window.__notificationCalls.push(title)}
+    };
+  })()`);
+  await evaluate(bell+".click();document.querySelector('.notification-panel [role=switch]').click()");
+  await check('Desktop permission is requested when the notification switch is enabled',
+    "window.__notificationCalls.join(',')==='permission'&&document.querySelector('.notification-panel [role=switch]').checked");
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  notificationItems=[{...notificationFixture[0],id:'visible-result',title:'Visible run passed',created_at:new Date(notificationClock-60000).toISOString()},...notificationItems];
+  await evaluate(signal);
+  await check('A visible tab gets an unread item without opening a desktop alert',
+    bell+".getAttribute('aria-label')==='Notifications, 2 unread'&&window.__notificationCalls.join(',')==='permission'");
+  await evaluate("Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'})");
+  notificationItems=[{...notificationFixture[0],id:'hidden-result',title:'Hidden run passed',created_at:new Date(notificationClock).toISOString()},...notificationItems];
+  await evaluate(signal);
+  await check('An opted-in hidden tab sends the new run result to desktop alerts',
+    "window.__notificationCalls.join(',')==='permission,Hidden run passed'");
+  await evaluate("delete document.visibilityState;localStorage.removeItem('perfagent.notifications.desktop');window.Notification=window.__realNotification");
   homeRunStage='running';
   await evaluate(`(()=>{const channel=new BroadcastChannel('perfagent-workspace');
     channel.postMessage({kind:'runs',projectId:'project-a'});channel.close()})()`);await pause(350);
