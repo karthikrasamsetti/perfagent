@@ -10,6 +10,8 @@ Batch 1 adds workspace toasts for completed actions, a commit result for Save to
 
 Batch 2 adds the notification bell with filters and unread state, desktop alerts for completed runs, and a status bar link to the active local or pipeline run. [UI refinement plan](plan-ui-refinement.md)
 
+Batch 3 fixes compact header, Review and Describe layouts, uses the observed HTTP status in sample checks, clarifies AI model credential errors, and standardizes measurement formatting. [UI refinement plan](plan-ui-refinement.md)
+
 ## Current capabilities
 
 | SNO | Feature | Current status and how it works | Why it matters | Guide |

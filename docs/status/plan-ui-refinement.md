@@ -1,6 +1,6 @@
 # Plan: UI refinement, success messages and notifications
 
-Batches 1 and 2 are complete as of 13 December 2026.
+Batches 1 through 3 are complete as of 13 December 2026.
 
 Where this comes from:
 - The owner's request:
@@ -103,7 +103,7 @@ Inside the Git dialog, `#gitStatus` keeps its text and gains a green or red rule
 
 ## 3. Fixes from the audit, in phases
 
-### Phase A: bugs users hit (size: M)
+### Phase A: bugs users hit (complete)
 
 1. The stuck "Created …" message that covers Approve. Fixed by N1.
 2. On mobile, the four header buttons cut off page titles. Below 640 px:
@@ -143,7 +143,7 @@ Inside the Git dialog, `#gitStatus` keeps its text and gains a green or red rule
 - The demo has five names on the landing page and in the guided tour. One name stays.
 - A small `copy.ts` holds the shared labels, so React and the controller use the same words.
 
-### Phase C: numbers and formatting (size: S)
+### Phase C: numbers and formatting (complete)
 
 - One formatter module, `format.ts`:
   - durations: "412 ms", then "1.4 s" from 1000 ms;
@@ -198,7 +198,7 @@ In rough order of value to a tester:
 | --- | --- | --- | --- |
 | 1 (Done) | N1 toasts + N2 success messages + Phase A items 1, 3, 7, 8 | M | The owner's request; fixes the bugs users hit most |
 | 2 (Done) | N3 bell + notifications API + N4 status bar | M | Push and run results become something to check later |
-| 3 | Phase A rest + Phase C formatting | M | Layout bugs, and numbers that read the same everywhere |
+| 3 (Done) | Phase A rest + Phase C formatting | M | Layout bugs, and numbers that read the same everywhere |
 | 4 | Phase B vocabulary | M | Touches copy on many screens, so it goes in one pass |
 | 5 | Phase D + Phase E | M–L | Consistency and per-screen polish |
 | 6 | New ideas 1–5, then 6–10 when wanted | M each | Builds on the bell and the formatters |
