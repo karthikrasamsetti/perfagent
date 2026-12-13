@@ -4,6 +4,11 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ## Unreleased (develop)
 
+### Added
+
+- The workspace bell shows recent run, release and Git updates from readable projects. It includes filters, read state and optional desktop alerts for run results.
+- The status bar links to an active local run or pipeline. Local runs show elapsed time and the latest virtual user count.
+
 ### Changed
 
 - Workspace confirmations appear below the header. Success and info messages clear automatically, and errors stay until dismissed. Save to Git shows the branch and file, plus a commit link for GitHub.
