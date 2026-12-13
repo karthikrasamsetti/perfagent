@@ -91,6 +91,7 @@ class MembershipRow(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     role: Mapped[str] = mapped_column(String(20))
     created_at: Mapped[datetime] = mapped_column(default=_now)
+    notifications_seen_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class InvitationRow(Base):

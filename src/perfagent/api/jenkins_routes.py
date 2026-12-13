@@ -11,6 +11,8 @@ keeps nothing between calls (no stored credentials, no background polling).
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, SecretStr
 
@@ -23,6 +25,7 @@ from perfagent.ci.jenkins import (
     JenkinsTarget,
     build_status,
     console_chunk,
+    job_segments,
     k6_results,
     queue_status,
     setup_job,
@@ -174,9 +177,11 @@ def jenkins_status(body: StatusBody) -> dict:
             )
             audit.record(
                 "jenkins.finished",
-                entity="jenkins",
-                entity_id=str(st.number),
-                target=client.t.url,
+                entity="plan" if body.plan_id else "jenkins",
+                entity_id=body.plan_id or str(st.number),
+                target=client.t.url.rstrip("/")
+                + "".join("/job/" + quote(segment, safe="") for segment in job_segments(client.t.job))
+                + f"/{st.number}/",
                 summary=f"Job '{client.t.job}' #{st.number}: {st.result}"
                 + (f", verdict {out['verdict']}" if out.get("verdict") else ""),
             )

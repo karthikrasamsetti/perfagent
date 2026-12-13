@@ -107,6 +107,8 @@ _ROUTES: dict[str, tuple[str, ...]] = {
         "/api/jenkins/trigger",
     ),
     "invitation": ("/api/invitations/accept",),
+    # The feed is a read, like /api/audit. The seen marker uses the ordinary write bucket.
+    "write": ("/api/notifications/seen",),
     "publisher": (
         "/api/ci-publishers/{id}/results",
         "/api/ci-publishers/{id}/telemetry",
@@ -130,7 +132,7 @@ def kinds_for(method: str, path: str) -> list[str]:
     if method in _READ_METHODS or not path.startswith("/api/"):
         return []
     kinds = [kind for kind, pattern in _MATCHERS if pattern.fullmatch(path)]
-    return [*dict.fromkeys(kinds), "write"]
+    return list(dict.fromkeys([*kinds, "write"]))
 
 
 def get_settings():

@@ -78,6 +78,7 @@ from perfagent.api.github_actions import router as github_actions_router
 from perfagent.api.github_connection import router as github_connection_router
 from perfagent.api.integration_routes import router as integration_router
 from perfagent.api.jenkins_routes import router as jenkins_router
+from perfagent.api.notifications import router as notifications_router
 from perfagent.api.org_limits import check_run_limits
 from perfagent.api.org_limits import router as org_limits_router
 from perfagent.api.organizations import router as organizations_router
@@ -219,6 +220,7 @@ app.add_middleware(BrowserWriteProtection)
 # Outermost: times the whole request, including the middleware above.
 app.add_middleware(RequestTiming)
 app.include_router(timing_router)
+app.include_router(notifications_router)
 app.include_router(export_router)
 app.include_router(git_import_router)
 app.include_router(jenkins_router)
@@ -467,6 +469,7 @@ def _active_local_runs(session, project_id: str | None) -> list[dict]:
                     payload.get("started_at", checkpoint.updated_at), timezone.utc
                 ).isoformat(),
                 "stage": stage,
+                "active_vus": ((live.snapshot if live else payload.get("snapshot")) or {}).get("active_vus"),
                 "mode": metadata.get("mode", "full"),
                 "target": payload.get("target"),
                 "test_name": metadata.get("test_name"),

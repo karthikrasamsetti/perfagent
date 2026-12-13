@@ -249,7 +249,7 @@ def export_git(script_id: str, body: ExportBody) -> dict:
         target=model.target_base_url,
         summary=(
             f"{res.framework}/tests/{res.test} -> {_display_repo(pub.repo_url)}@{pub.branch}"
-            + (f" ({pub.commit[:8]})" if pub.commit else " (no changes)")
+            + (f" ({pub.commit})" if pub.commit else " (no changes)")
         ),
     )
     return {
