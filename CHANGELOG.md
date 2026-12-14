@@ -6,6 +6,8 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ### Added
 
+- Home surfaces recent failed and inconclusive runs, unapproved plans, recorded Git differences, and connection issues. Activity links to saved work, while reports link to the previous comparable run and run notifications can open Verify with the saved workload.
+
 - The workspace bell shows recent run, release and Git updates from readable projects. It includes filters, read state and optional desktop alerts for run results.
 - The status bar links to an active local run or pipeline. Local runs show elapsed time and the latest virtual user count.
 

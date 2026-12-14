@@ -17,6 +17,8 @@ The workspace uses **Describe**, **Review**, **Verify**, **Run**, and **Report**
 
 Runs shows p95 latency, error rate, and duration when the saved result provides them. Verify links to the latest smoke report and names any pass rules that failed.
 
+**Needs attention** on Home links to recent failed or inconclusive results, unapproved plans, and recorded Git or pipeline issues. From a report, use **Compare with previous run** when a previous result is available. **Run again** from a run notification opens Verify.
+
 On phones, use **More** in the workspace header for Search, Help and the theme switch. In Review, swipe across the shortcuts to reach the full row. After **Try one request**, check suggestions use the HTTP status actually returned by the sample, such as 201.
 
 ---

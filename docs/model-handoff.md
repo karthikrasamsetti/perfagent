@@ -4,6 +4,10 @@
 
 **Picking up after 4 December 2026?** Start with the [short Claude Code handoff](development/claude-handoff.md) for the current status, pending work, and a copy-ready prompt. The notes below retain the earlier project history.
 
+## UI refinement batch 6, items 1–5
+
+Home draws attention from saved reports, unapproved plans, external run tracking, and the latest recorded Git file checks. Provider access is checked when the user runs the existing recheck action. Audit links are built from existing saved records and known GitHub commit URLs. The report API supplies the previous saved result for the same plan, mode, target, and environment. The existing rerun route loads the saved script into Verify, with a new release label left for the user to choose. [UI refinement plan](status/plan-ui-refinement.md)
+
 ## UI refinement batch 5
 
 Runs reads measured duration from the saved snapshot. Imported k6 summaries retain duration when the artifact records it. The external run API exposes measurements from the linked result, scoped to the same organization and plan. Verify names explicitly failed smoke-test rules and links to the saved report. The workspace also shares a dialog close control and focuses the page heading when navigation changes screens. [UI refinement plan](status/plan-ui-refinement.md)
