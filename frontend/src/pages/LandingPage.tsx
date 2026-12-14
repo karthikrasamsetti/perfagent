@@ -1,3 +1,4 @@
+import { copy } from '../copy'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { BrandMark } from '../components/BrandMark'
@@ -117,7 +118,7 @@ export function LandingPage({ page, loginHandoff }: {
             : 'Use the organization account from your invitation and complete multi-factor sign-in when prompted.'}</p>
           <div className="public-actions">
             <Link className="public-primary" to={signup ? '/sign-in' : '/workspace'} reloadDocument={!signup && loginHandoff}>{signup ? 'Sign in with your invitation' : 'Continue to workspace'} <span aria-hidden="true">↗</span></Link>
-            <a className="public-secondary" href="/demo">Try the demo</a>
+            <a className="public-secondary" href="/demo">{copy.demo}</a>
           </div>
           <details className="public-access-help">
             <summary>{signup ? 'How do I get invited?' : 'Having trouble signing in?'}</summary>
@@ -137,7 +138,7 @@ export function LandingPage({ page, loginHandoff }: {
             <h1 id="public-title">Know where it breaks before your users do.</h1>
             <p>Write what must be true for a release. PerfAgent builds the k6 test, verifies it, runs it, and answers requirement by requirement whether you can ship.</p>
             <div className="public-actions">
-              <a className="public-primary" href="/demo">Try the demo <span aria-hidden="true">↗</span></a>
+              <a className="public-primary" href="/demo">{copy.demo} <span aria-hidden="true">↗</span></a>
               <Link className="public-secondary" to="#workflow">Explore the workflow <span aria-hidden="true">↓</span></Link>
             </div>
             <a className="public-hero-note" href="#health-check">No performance tester? Start with a health check <span aria-hidden="true">↓</span></a>
@@ -173,7 +174,7 @@ export function LandingPage({ page, loginHandoff }: {
           <div className="public-steps">
             <article><Icon name="workspace" /><h3>Plan the workload</h3><p>Describe requests, set a traffic goal, and review the draft. Add response checks and dynamic test data before approval.</p><a href="/demo?view=review">Open a sample plan <span aria-hidden="true">↗</span></a></article>
             <article><Icon name="shield" /><h3>Verify and run</h3><p>Check the script and requests before starting load. Watch throughput, latency, errors, and dropped iterations.</p><a href="/demo?view=verify">Try sample verification <span aria-hidden="true">↗</span></a></article>
-            <article><Icon name="dashboard" /><h3>Compare releases</h3><p>See which thresholds passed, compare against an approved baseline, and share the report with your team.</p><a href="/demo?view=report">See a sample report <span aria-hidden="true">↗</span></a></article>
+            <article><Icon name="dashboard" /><h3>Compare releases</h3><p>See which pass rules were met, compare against an approved baseline, and share the report with your team.</p><a href="/demo?view=report">See a sample report <span aria-hidden="true">↗</span></a></article>
           </div>
         </section>
         <section className="public-purposes public-width" aria-labelledby="public-purposes-title">
@@ -212,7 +213,7 @@ export function LandingPage({ page, loginHandoff }: {
             <Icon name="dashboard" />
             <h2 id="public-budget-title">Would this release pass your latency budget?</h2>
             <p>Adjust the allowed increase in p95 latency. The sample uses the same candidate and baseline shown in the release report.</p>
-            <a href="/demo">Explore the sample workspace <span aria-hidden="true">↗</span></a>
+            <a href="/demo">{copy.demo} <span aria-hidden="true">↗</span></a>
           </div>
           <div className="public-budget-card">
             <dl className="public-budget-metrics">
@@ -236,11 +237,11 @@ export function LandingPage({ page, loginHandoff }: {
           <p>Requirement-led performance testing with k6.</p>
         </div>
         <nav className="public-footer-links" aria-label="Footer">
-          <div><strong>Product</strong><Link to="/#workflow">How it works</Link><a href="/demo">Try the demo</a><a href="/demo?view=report">Sample report</a></div>
+          <div><strong>Product</strong><Link to="/#workflow">How it works</Link><a href="/demo">{copy.demo}</a><a href="/demo?view=report">Sample report</a></div>
           <div><strong>Access</strong><Link to="/sign-in">Sign in</Link><Link to="/sign-up">Get access</Link></div>
           <div><strong>Developers</strong><a href="/docs">API reference</a></div>
         </nav>
-        <a className="public-footer-cta" href="/demo">Try with sample data <span aria-hidden="true">↗</span></a>
+        <a className="public-footer-cta" href="/demo">{copy.demo} <span aria-hidden="true">↗</span></a>
       </footer>
     </div>
   )

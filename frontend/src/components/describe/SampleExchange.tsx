@@ -1,3 +1,4 @@
+import { copy } from '../../copy'
 import { formatDuration } from '../../format'
 import { Icon } from '../Icon'
 
@@ -35,7 +36,7 @@ export function SampleExchange({ sample, error, method, path, probing, expectedS
       <div><h3 id="sampleExchangeTitle"><Icon name="pulse" /> Sample request</h3>
         <p className="hint">Sends one real request to {host}, after you confirm. The request and the reply appear here, masked.</p></div>
       <button type="button" className="btn ghost sm" disabled={disabled} onClick={onTry}>
-        {probing ? 'Sending one request…' : sample ? 'Try another request' : 'Try one request'}
+        {probing ? 'Sending one request…' : copy.tryRequest}
       </button>
     </div>
     <div className="sample-exchange-grid" aria-busy={probing}>
@@ -68,7 +69,7 @@ export function SampleExchange({ sample, error, method, path, probing, expectedS
       </div>
       {onSuggest && sample.response_preview != null && <div className="sample-ai-checks">
         <button type="button" className="btn ghost sm" disabled={disabled || suggesting} onClick={onSuggest}>
-          {suggesting ? 'Asking AI…' : 'Suggest more checks with AI'}</button>
+          {suggesting ? 'Asking AI…' : copy.askAi}</button>
         <p className="hint">AI sees the reply's field names with values masked, never secrets. It only suggests; you choose.</p>
         {aiChecks && (aiChecks.length
           ? <div className="btnrow" aria-label="Checks suggested by AI">{aiChecks.map(field => <button key={field} type="button" className="btn ghost sm"

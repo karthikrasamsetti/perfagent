@@ -1,3 +1,4 @@
+import { copy } from '../../copy'
 import { Fragment, useState } from 'react'
 import { formatDuration, urlParts } from '../../format'
 /* Try one request: what was sent, what came back, and checks to add from the reply.
@@ -55,7 +56,7 @@ export function TryExchange({ result, checks, onAdd }: { result: TryResult, chec
       <div className="try-check-row">{chip(statusCheck)}{result.fields.slice(0, 24).map(path => chip({ kind: 'json_path', path, op: 'exists' }))}</div>
       <div className="btnrow">
         <button type="button" className="btn ghost sm" disabled={asking || !result.response.body} onClick={() => void ask()}>
-          {asking ? 'Asking AI…' : suggestions ? 'Ask AI again' : 'Suggest checks with AI'}</button>
+          {asking ? 'Asking AI…' : copy.askAi}</button>
         <span className="hint">The AI sees this masked reply. It only suggests; you choose.</span>
       </div>
       {problem && <p className="note err" role="alert">{problem}</p>}

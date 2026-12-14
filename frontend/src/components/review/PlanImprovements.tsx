@@ -1,3 +1,4 @@
+import { copy } from '../../copy'
 import { useRef, useState } from 'react'
 import { requestJson } from '../../api/client'
 import { editPlan, getReviewState, useReviewState } from '../../workspace/planStore'
@@ -81,7 +82,7 @@ export function PlanImprovements() {
       </div>
       <div className="btnrow">
         <button type="button" className="btn ghost sm" disabled={!!busy} onClick={() => void load(false)}>{busy === 'rules' ? 'Checking…' : 'Check for improvements'}</button>
-        <button type="button" className="btn ghost sm" disabled={!!busy} onClick={() => void load(true)}>{busy === 'ai' ? 'Asking AI…' : 'Ask AI for more'}</button>
+        <button type="button" className="btn ghost sm" disabled={!!busy} onClick={() => void load(true)}>{busy === 'ai' ? 'Asking AI…' : copy.askAi}</button>
       </div>
     </div>
     {message && <p role="status" className="hint">{message}</p>}

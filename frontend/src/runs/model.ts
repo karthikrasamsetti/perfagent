@@ -1,3 +1,4 @@
+import { copy } from '../copy'
 // Shared run vocabulary for the Runs list and the Run page, so the same run never
 // shows two different states on two screens.
 import type { TelemetrySample } from '../components/ExternalTelemetry'
@@ -8,7 +9,7 @@ export type ExternalRun = {
   id: string; project_id: string; plan_id: string; provider: string; status: string
   stage?: Stage
   configuration: Record<string, string>; created_at: string; release: string; url: string
-  report_id?: string | null; conclusion?: string | null; detail?: string | null; run_id?: string | null
+  report_id?: string | null; report_verdict?: string | null; conclusion?: string | null; detail?: string | null; run_id?: string | null
   latest_telemetry?: TelemetrySample | null
   commit_mismatch?: boolean
 }
@@ -34,7 +35,7 @@ export function stageOf(run: Pick<ExternalRun, 'stage' | 'status' | 'report_id'>
 export const statusLabels: Record<string, string> = {
   dispatching: 'Dispatch requested', requested: 'Queued', queued: 'Queued', pending: 'Waiting for a runner',
   waiting: 'Waiting for approval', in_progress: 'Running', completed: 'Collecting results', accepted: 'Accepted by CI',
-  importing: 'Collecting results', report_ready: 'Report ready', tracking_failed: 'Tracking needs attention',
+  importing: 'Collecting results', report_ready: copy.reportReady, tracking_failed: 'Tracking needs attention',
   import_failed: 'Report import needs attention', dispatch_error: 'Dispatch needs attention',
 }
 
@@ -60,13 +61,13 @@ export const conclusionLabels: Record<string, string> = {
 }
 
 export const stageLabels: Record<Stage, string> = {
-  dispatching: 'Dispatching', queued: 'Queued', running: 'Running', collecting: 'Collecting results', ready: 'Report ready', attention: 'Needs attention',
+  dispatching: 'Dispatching', queued: 'Queued', running: 'Running', collecting: 'Collecting results', ready: copy.reportReady, attention: 'Needs attention',
 }
 
 /** The five steps every external run passes through, in order. */
 export const runSteps: { stage: Exclude<Stage, 'attention'>; label: string }[] = [
   { stage: 'dispatching', label: 'Dispatched' }, { stage: 'queued', label: 'Queued' }, { stage: 'running', label: 'Running' },
-  { stage: 'collecting', label: 'Collecting results' }, { stage: 'ready', label: 'Report ready' },
+  { stage: 'collecting', label: 'Collecting results' }, { stage: 'ready', label: copy.reportReady },
 ]
 
 /** Where an attention state stopped, so the stepper can mark that step. */

@@ -1,3 +1,4 @@
+import { copy } from '../copy'
 import type { CSSProperties } from 'react'
 import { handlers } from '../workspace/controller'
 
@@ -52,7 +53,7 @@ return <>
 <div style={{"background": "#fff", "borderRadius": "14px", "width": "min(640px,92vw)", "maxHeight": "88vh", "display": "flex", "flexDirection": "column", "boxShadow": "0 10px 40px rgba(0,0,0,.25)"} as CSSProperties}>
 <div style={{"padding": "16px 20px", "borderBottom": "1px solid var(--line)", "display": "flex", "alignItems": "center", "gap": "10px"} as CSSProperties}>
 <b style={{"fontSize": "15px", "color": "var(--teal-d)"} as CSSProperties}>
-{"Suggest checks from a response"}
+{copy.askAi}
 </b>
 <div style={{"flex": "1"} as CSSProperties}>
 
@@ -83,7 +84,7 @@ return <>
 </div>
 <div className={"btnrow"} style={{"marginTop": "12px"} as CSSProperties}>
 <button className={"btn"} onClick={handlers.h113} id={"suggestBtn"}>
-{"Suggest checks"}
+{copy.askAi}
 </button>
 </div>
 </div>

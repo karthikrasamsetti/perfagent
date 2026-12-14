@@ -1,3 +1,4 @@
+import { responseCheckLabel } from '../copy'
 /* Plain functions behind the Review step: where each request value comes from,
    which values a step saves for later, readable check labels, and step status. */
 
@@ -214,17 +215,8 @@ export function classifyValue(value: Json | undefined, captured: Set<string>, co
   return { source: 'captured', token }
 }
 
-const opWords: Record<string, string> = { eq: '=', ne: '≠', gt: '>', lt: '<', contains: 'contains' }
-/** A check in words, e.g. “Expects 201” or “order.status exists”. */
 export function checkChip(check: Assertion) {
-  const value = check.value ?? ''
-  if (check.kind === 'status') return 'Expects ' + (value || 'a status')
-  if (check.kind === 'json_path') return (check.path || 'field') + (check.op === 'exists' ? ' exists' : ' ' + (opWords[check.op || 'eq'] || check.op) + ' ' + value)
-  if (check.kind === 'body_contains') return 'Body contains “' + value + '”'
-  if (check.kind === 'not_contains') return 'Body never contains “' + value + '”'
-  if (check.kind === 'json_shape') return 'Matches imported JSON response shape'
-  if (check.kind === 'response_time') return 'Faster than ' + value + ' ms'
-  return check.kind
+  return check.kind === 'json_shape' ? 'Matches imported JSON response shape' : responseCheckLabel(check)
 }
 
 export type ValueUse = {
@@ -327,7 +319,7 @@ const list = (numbers: number[]) => numbers.length === 1 ? 'step ' + numbers[0] 
 /** How a step repeats, in words, or '' for a step sent once. */
 export function repeatChip(step: PlanStep) {
   const wait = step.wait_until
-  if (wait) return 'Asks again until ' + checkChip(wait).replace(/^Expects /, 'status ') + ' (up to ' + (wait.max_attempts ?? 10) + ' times)'
+  if (wait) return 'Asks again until ' + checkChip(wait).replace(/^Status /, 'status ') + ' (up to ' + (wait.max_attempts ?? 10) + ' times)'
   if ((step.repeat ?? 1) > 1) return 'Sent ' + step.repeat + ' times in a row'
   return ''
 }

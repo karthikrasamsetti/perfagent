@@ -306,11 +306,11 @@ async function main(){
    ?{tracking_id:'github-42',run_id:42,url:'https://github.com/example/performance/actions/runs/42',status:'queued',receipt:'fixture-receipt'}
    :{configuration:githubConnected ? {repository:'example/performance',workflow:'perf.yml',ref:'main',test:'checkout',
       environment:'qa',target:'http://fixture.test',runner:'GitHub-hosted Ubuntu',workload:'One iteration'} : null};
-  else if(p==='/api/projects/project-a/external-runs/github-42')data={id:'github-42',project_id:'project-a',plan_id:'plan-a',provider:'GitHub Actions',configuration:{test:'checkout',target:'http://fixture.test',environment:'qa'},status:'report_ready',release:'fixture',conclusion:'success',report_id:'saved-a',created_at:'2026-11-22T12:00:00',url:'https://github.com/example/performance/actions/runs/42'};
+  else if(p==='/api/projects/project-a/external-runs/github-42')data={id:'github-42',project_id:'project-a',plan_id:'plan-a',provider:'GitHub Actions',configuration:{test:'checkout',target:'http://fixture.test',environment:'qa'},status:'report_ready',release:'fixture',conclusion:'success',report_id:'saved-a',report_verdict:'pass',created_at:'2026-11-22T12:00:00',url:'https://github.com/example/performance/actions/runs/42'};
   else if(p==='/api/notifications')data={items:notificationItems};
   else if(p==='/api/notifications/seen'){notificationSeen=body.seen_at;data={seen_at:notificationSeen};}
   else if(p==='/api/external-runs')data={runs:externalIdle?[]:[
-    {id:'github-42',project_id:'project-a',plan_id:'plan-a',provider:'GitHub Actions',configuration:{test:'checkout',target:'http://fixture.test',environment:'qa'},status:'report_ready',release:'fixture',conclusion:'success',report_id:'saved-a',created_at:'2026-11-22T12:00:00',url:'https://github.com/example/performance/actions/runs/42'},
+    {id:'github-42',project_id:'project-a',plan_id:'plan-a',provider:'GitHub Actions',configuration:{test:'checkout',target:'http://fixture.test',environment:'qa'},status:'report_ready',release:'fixture',conclusion:'success',report_id:'saved-a',report_verdict:'pass',created_at:'2026-11-22T12:00:00',url:'https://github.com/example/performance/actions/runs/42'},
     {id:'azure-7',project_id:'project-a',plan_id:'plan-a',provider:'Azure Pipelines',configuration:{test:'checkout',target:'http://fixture.test',environment:'staging',runner:'Linux pool'},status:'in_progress',release:'v1.6.0',created_at:'2026-11-22T12:30:00',url:'https://dev.azure.com/org/project/_build/results?buildId=7'},
     {id:'other-project',project_id:'project-b',plan_id:'plan-b',provider:'GitHub Actions',configuration:{test:'elsewhere'},status:'queued',release:'',created_at:'2026-11-22T12:31:00',url:''}]};
   else if(p==='/api/plans/plan-a/github-actions/42')data={run_id:42,url:'https://github.com/example/performance/actions/runs/42',status:'completed',conclusion:'success'};
@@ -679,7 +679,7 @@ async function main(){
    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
    await check('Tab from the highlight goes to Skip tour', "document.activeElement.textContent === 'Skip tour'");
-   const tourStops=['Home','Projects','Describe','Review plan','Verify','Run','Report','Dashboard'];
+   const tourStops=['Home','Projects','Describe','Review','Verify','Run','Report','Dashboard'];
    const nextTourStop=()=>clickTourButton('last-child');
    async function clickTourButton(position){
      const point=await evaluate(`(() => {
@@ -716,7 +716,7 @@ async function main(){
    for(const title of tourStops.slice(2)){
      await nextTourStop();
      await checkTourPlacement(title,'Desktop');
-     if(title==='Review plan')await capture('guided-tour-review');
+     if(title==='Review')await capture('guided-tour-review');
      if(title==='Run')await check('Tour Run stop leaves the live numbers it describes in view', `(()=>{
        const card=document.querySelector('.guided-tour-overlay').getBoundingClientRect();
        return [...document.querySelectorAll('#panel4 .live-primary .tile')].every(tile=>{const r=tile.getBoundingClientRect();
@@ -765,7 +765,7 @@ async function main(){
    await check('Usage and limits opens with this month and editable limits, without members', "document.querySelector('.members-dialog').open && document.getElementById('membersTitle').textContent==='Usage and limits' && document.querySelector('.members-usage dl').textContent.includes('550') && document.querySelectorAll('.members-limits input').length===4 && !document.querySelector('.members-dialog .pa-table') && !document.querySelector('.members-invite') && !document.querySelector('.members-sites') && document.querySelector('.members-rate-limits').textContent.includes('AI requests30 a minute')");
    await capture('usage-and-limits');
    await evaluate("document.querySelector('.members-dialog').close();document.querySelector('.workspace-account').open=false");await pause(150);
-   await check('Workspace Home shows no sample banner and keeps the main actions visible', "!document.querySelector('.home-comparison') && !document.querySelector('.home-lead h2:not(.sr-only)') && document.querySelector('.home-lead.is-compact .btnrow button').textContent.includes('Create a test')");
+   await check('Workspace Home shows no sample banner and keeps the main actions visible', "!document.querySelector('.home-comparison') && !document.querySelector('.home-lead h2:not(.sr-only)') && document.querySelector('.home-lead.is-compact .btnrow button').textContent.includes('Create test')");
    await check('Workspace sidebar loads the same mark as the favicon', "document.querySelector('.sb-top .perfagent-mark').src===document.querySelector('link[rel=icon][type*=svg]').href");
    // Shell (D1): light sidebar with the project switcher, one primary action, status bar.
    await check('Sidebar is the navy frame and holds the project switcher', "getComputedStyle(document.getElementById('sidebar')).backgroundImage.includes('linear-gradient') && document.getElementById('sidebar').contains(document.getElementById('projectPicker')) && document.querySelector('label[for=projectPicker]').textContent==='Project'");
@@ -867,7 +867,7 @@ async function main(){
    await capture('describe-explore');
    await evaluate("document.getElementById('exploreUseJourney').click()");await pause(300);
    checks.push({name:'Use this journey drafts the plan from the explored steps',result:lastPlanRequest?.explored_journey?.steps?.length===2&&lastPlanRequest.explored_journey.steps[0].once_per_user===true});
-   await check('Use this journey opens Review',"document.querySelector('button.step[aria-current=step]').textContent.includes('Review plan')");
+   await check('Use this journey opens Review',"document.querySelector('button.step[aria-current=step]').textContent.includes('Review')");
    await evaluate("goStep(1)");await pause(100);
    await evaluate("document.getElementById('transactionsFind').click()");await pause(300);
    await check('Without traffic the mix is marked assumed and busiest-hour questions are asked',"document.querySelector('.transactions-source').textContent.includes('Assumed')&&document.querySelectorAll('.transactions-questions input').length===2");
@@ -891,14 +891,14 @@ async function main(){
  checks.push({name:'Planning receives project and test identity',result:lastPlanRequest?.project_id==='project-new'&&lastPlanRequest?.test_name==='Named checkout'});
  if(spaMode){
  await check('Review stage is exposed as the current workflow step',
-   "document.querySelector('button.step[aria-current=step]').textContent.includes('Review plan')&&document.getElementById('workflowAnnouncement').textContent.includes('Step 2 of 5')");
+   "document.querySelector('button.step[aria-current=step]').textContent.includes('Review')&&document.getElementById('workflowAnnouncement').textContent.includes('Step 2 of 5')");
  await evaluate("planModel.script_filename='invalid script';document.getElementById('genBtn').click()");
  await check('Review focuses an invalid script name and announces the error', "document.activeElement.id==='pfScriptFilename' && document.activeElement.getAttribute('aria-errormessage')==='genStatus' && document.getElementById('genStatus').getAttribute('role')==='status'");
  await evaluate("planModel.script_filename='';const field=document.getElementById('pfScriptFilename');field.dispatchEvent(new Event('input',{bubbles:true}));field.closest('details').open=false;document.getElementById('genStatus').textContent=''");
  const accessibility=await send('Accessibility.getFullAXTree');
  checks.push({name:'Workflow navigation and Review control are named in the accessibility tree',result:
    accessibility.nodes.some(node=>node.role?.value==='navigation'&&node.name?.value==='Test workflow')&&
-   accessibility.nodes.some(node=>node.role?.value==='button'&&node.name?.value.startsWith('Review plan'))});
+   accessibility.nodes.some(node=>node.role?.value==='button'&&node.name?.value.startsWith('Review'))});
  await evaluate("document.querySelector('button.step[data-step=\"1\"]').focus()");
  await send('Input.dispatchKeyEvent',{type:'keyDown',key:' ',code:'Space',windowsVirtualKeyCode:32,nativeVirtualKeyCode:49});
  await send('Input.dispatchKeyEvent',{type:'keyUp',key:' ',code:'Space',windowsVirtualKeyCode:32,nativeVirtualKeyCode:49});
@@ -974,9 +974,9 @@ async function main(){
    return shown&&refused&&document.getElementById('genBlocked').hidden;
  })()`);
  await evaluate("planModel.thresholds=[{metric:'p95_ms',op:'<=',value:500},{metric:'error_rate',op:'<',value:.01}]; renderPlanForm(); addHeader('Authorization','Bearer fixture-review-secret')");
- await check('Review shows exact target, requests, load, and pass rules', "document.getElementById('reviewTargetOverview').textContent.includes('http://fixture.test')&&document.getElementById('reviewRequestsOverview').textContent.includes('/products')&&document.getElementById('planSummary').textContent.includes('3 peak VUs')&&document.getElementById('planSummary').textContent.includes('< 1%')");
+ await check('Review shows exact target, requests, load, and pass rules', "document.getElementById('reviewTargetOverview').textContent.includes('http://fixture.test')&&document.getElementById('reviewRequestsOverview').textContent.includes('/products')&&document.getElementById('planSummary').textContent.includes('3 peak virtual users')&&document.getElementById('planSummary').textContent.includes('< 1%')");
  await check('Review masks header values', "document.getElementById('reviewTargetOverview').textContent.includes('Authentication configured')&&!document.querySelector('.review-layout').textContent.includes('fixture-review-secret')&&document.querySelector('#headersList input[type=password]').value.includes('fixture-review-secret')");
- await check('Review plots planned traffic and keeps stage values readable', "document.querySelector('.review-load-plot > div').style.clipPath.startsWith('polygon(')&&document.querySelector('[aria-label=\"Load stages\"]').textContent.includes('3 VUs')");
+ await check('Review plots planned traffic and keeps stage values readable', "document.querySelector('.review-load-plot > div').style.clipPath.startsWith('polygon(')&&document.querySelector('[aria-label=\"Load stages\"]').textContent.includes('3 virtual users')");
  await evaluate("window.reviewTick=()=>new Promise(resolve=>setTimeout(resolve,60));window.reviewWait=async test=>{for(let i=0;i<30&&!test();i++)await new Promise(resolve=>setTimeout(resolve,100));return test();};window.reviewType=(element,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(element,value);element.dispatchEvent(new Event('input',{bubbles:true}));};");
  await check('Review outline lists every step with a status dot and selects the first step', `(()=>{
    const steps=[...document.querySelectorAll('#reviewRequestsOverview .review-outline-step')];
@@ -1029,7 +1029,7 @@ async function main(){
      const outline=document.getElementById('review-step-0:0').textContent.includes('saves order_id → used in steps 2 and 3');
      document.getElementById('review-step-0:0').click();await reviewTick();
      const chips=()=>[...document.querySelectorAll('.review-step-editor .plan-chip')].map(chip=>chip.textContent);
-     const create=chips().includes('Saves order_id → used in steps 2 and 3')&&chips().includes('account_id from the data file')&&chips().includes('Expects 201');
+     const create=chips().includes('Saves order_id → used in steps 2 and 3')&&chips().includes('account_id from the data file')&&chips().includes('Status is 201');
      document.getElementById('review-step-0:1').click();await reviewTick();
      const read=document.getElementById('review-step-0:1').getAttribute('aria-current')==='true'&&document.getElementById('reviewStepName').value==='Read order'&&
        document.getElementById('reviewStepPath').value==='/orders/\${order_id}'&&chips().includes('Uses order_id from step 1')&&chips().includes('order.status exists');
@@ -1176,7 +1176,7 @@ async function main(){
      reviewType(document.querySelector('[aria-label="Value to wait for"]'),'shipped');
      reviewType(document.querySelector('[aria-label="Most tries"]'),'6');await reviewTick();
      const waitEdited=step().wait_until.value==='shipped'&&step().wait_until.max_attempts===6&&
-       document.getElementById('review-step-0:1').textContent.includes('asks again until status = shipped (up to 6 times)');
+       document.getElementById('review-step-0:1').textContent.includes('asks again until status is shipped (up to 6 times)');
      choose(document.getElementById('stepRepeat-0-1-mode'),'repeat');await reviewTick();
      const repeated=step().repeat===2&&!step().wait_until&&document.getElementById('stepRepeat-0-1-help').textContent.includes('this many times');
      choose(document.getElementById('stepRepeat-0-1-mode'),'once');await reviewTick();
@@ -1383,7 +1383,7 @@ async function main(){
    await evaluate("document.getElementById('projectTestSearch').value='checkout';document.getElementById('projectTestSearch').dispatchEvent(new Event('input'))");
    await check('Workspace test search narrows the list',"document.querySelectorAll('#plansTable [data-open-test]').length===1&&document.querySelector('#plansTable tbody').textContent.includes('Checkout flow')");
    await evaluate("document.getElementById('projectTestSearch').value='';document.getElementById('projectTestSearch').dispatchEvent(new Event('input'))");
-   await check('Test Library leads with the release decision and keeps the k6 result beside it', "document.querySelector('[data-latest-test-report=saved-a]').closest('tr').querySelector('.project-test-verdict').textContent.includes('Blocked')&&document.querySelector('[data-latest-test-report=saved-a]').closest('tr').querySelector('.project-test-verdict').textContent.includes('k6 pass')");
+   await check('Test Library leads with the release decision and keeps the k6 result beside it', "document.querySelector('[data-latest-test-report=saved-a]').closest('tr').querySelector('.project-test-verdict').textContent.includes('Blocked')&&document.querySelector('[data-latest-test-report=saved-a]').closest('tr').querySelector('.project-test-verdict').textContent.includes('Passed')");
    await evaluate("document.querySelector('[data-latest-test-report=saved-a]').click()");await pause(200);
    await check('Latest report shortcut opens the saved run', "location.pathname==='/projects/project-a/runs/saved-a' && document.querySelector('#panel5.show')!==null");
    await pause(300);
@@ -1669,7 +1669,7 @@ async function main(){
      renderReleaseReport({plan_id:'plan-a',status:'finished',execution:{mode:'smoke'},verdict:{overall_passed:false},snapshot:{requests:5},
        release_readiness:{status:'needs_evidence',reason:'No baseline',environment:''}});
      const note=document.getElementById('releasePolicyBlocked');
-     return !note.hidden&&note.textContent.includes('smoke test')&&note.textContent.includes('did not pass')&&document.getElementById('reportReleasePolicy').hidden;
+     return !note.hidden&&note.textContent.includes('smoke test')&&note.textContent.includes('a pass rule failed')&&document.getElementById('reportReleasePolicy').hidden;
    }finally{reportContext.savedId=saved;}
  })()`);
  await check('Without a baseline, an eligible run opens the baseline setup', `(()=>{
@@ -1720,7 +1720,7 @@ async function main(){
    await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
    await evaluate("window.__planBeforeFix=JSON.parse(JSON.stringify(planModel));currentScriptId='script-fail';_scriptEdited=false;document.getElementById('scriptOut').textContent='// before\\nconst body = { qty: 1 };\\n';document.getElementById('preflightBtn').disabled=false;document.getElementById('preflightBtn').click()");
    await waitFor("!!document.querySelector('#preflightResult [data-verify-diagnose]')");
-   await check('A failed journey shows the masked reply and offers to ask the AI why', "document.querySelector('#preflightResult .verify-reply pre').textContent.includes('product_id: Field required')&&document.querySelector('#preflightResult [data-verify-diagnose]').textContent==='Ask AI why it failed'");
+   await check('A failed journey shows the masked reply and offers to ask the AI why', "document.querySelector('#preflightResult .verify-reply pre').textContent.includes('product_id: Field required')&&document.querySelector('#preflightResult [data-verify-diagnose]').textContent==='Ask AI'");
    await evaluate("document.querySelector('#preflightResult [data-verify-diagnose]').click()");
    await waitFor("!!document.querySelector('#preflightResult .verify-ai-result')");
    await check('The AI diagnosis says what kind of problem it is, quotes the evidence and previews the plan change', "(()=>{const r=document.querySelector('#preflightResult .verify-ai-result');return r.dataset.kind==='test'&&r.textContent.includes('The test needs a change')&&r.querySelector('.verify-ai-evidence').textContent.includes('product_id')&&r.querySelector('.verify-ai-changes').textContent.includes('product_id added')&&!!r.querySelector('[data-verify-apply]')})()");
@@ -1733,7 +1733,7 @@ async function main(){
    verifyFixCalls.length=0;
    await evaluate("currentPlanId='plan-smoke-fix';currentScriptId='script-edited';_scriptEdited=false;document.getElementById('scriptOut').textContent='// edited\\nconst body = { qty: 1 };\\n';document.getElementById('preflightResult').style.display='none';document.getElementById('preflightResult').innerHTML='';document.getElementById('preflightBtn').disabled=false;rememberSmoke({mode:'smoke',status:'finished',plan_id:'plan-smoke-fix',run_id:'smoke-run-1',snapshot:{requests:20,error_rate:0.5},verdict:{overall_passed:false}})");
    await waitFor("!document.getElementById('verifySmokeAi').hidden");
-   await check('A smoke test with failed requests offers to verify once and ask the AI', "document.querySelector('#verifySmokeAi [data-verify-diagnose=smoke]').textContent==='Verify and ask AI why'");
+   await check('A smoke test with failed requests offers to verify once and ask the AI', "document.querySelector('#verifySmokeAi [data-verify-diagnose=smoke]').textContent==='Verify and ask AI'");
    await evaluate("document.querySelector('#verifySmokeAi [data-verify-diagnose]').click()");
    await waitFor("!!document.querySelector('#preflightResult .verify-ai-result')");
    await check('An edited script gets its fix as a script diff to save, not a plan change', "(()=>{const r=document.querySelector('#preflightResult .verify-ai-result');return r.textContent.includes('edited by hand or imported')&&!!r.querySelector('.verify-diff [data-sign=add]')&&r.querySelector('[data-verify-apply]').textContent==='Save change and verify again'&&!r.querySelector('[data-verify-review]')&&document.getElementById('verifySmokeAi').textContent.includes('Verified again')})()");
@@ -1744,7 +1744,7 @@ async function main(){
    checks.push({name:'Smoke fix verifies, diagnoses, saves and verifies again in order',result:verifyFixCalls.join(',')==='preflight:script-edited,diagnose:script-edited,edit,preflight:script-edited-2'});
    verifyFixCalls.length=0;
    await evaluate("verifyFixNotice=null;currentPlanId='plan-smoke-rules';currentScriptId='script-a';rememberSmoke({mode:'smoke',status:'finished',plan_id:'plan-smoke-rules',run_id:'smoke-run-2',snapshot:{requests:40,error_rate:0},verdict:{overall_passed:false}})");
-   await waitFor("document.querySelector('#verifySmokeAi [data-verify-diagnose=smoke]')?.textContent==='Ask AI why it did not pass'");
+   await waitFor("document.querySelector('#verifySmokeAi [data-verify-diagnose=smoke]')?.textContent==='Ask AI'");
    await evaluate("document.querySelector('#verifySmokeAi [data-verify-diagnose]').click()");
    await waitFor("!!document.querySelector('#verifySmokeAi .verify-ai-result')");
    await check('A smoke test that only missed a speed rule is diagnosed from the run, with no test change', "(()=>{const r=document.querySelector('#verifySmokeAi .verify-ai-result');return r.dataset.kind==='app'&&r.textContent.includes('What to do:')&&!r.querySelector('[data-verify-apply]')})()");
@@ -1994,15 +1994,15 @@ async function main(){
  checks.push({name:'Preparing a rerun sends no run request',result:fixtureRunStarts===0});
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/plan-a'});await pause(600);
  await check('Draft-only test link resumes at Review', "document.querySelector('#panel2.show')!==null && !currentScriptId");
- await evaluate("document.getElementById('pfTestName').value='Draft checkout';document.getElementById('pfTestName').dispatchEvent(new Event('input',{bubbles:true}));[...document.querySelectorAll('#panel2 button')].find(button=>button.textContent==='Save Review draft').click()");
+ await evaluate("document.getElementById('pfTestName').value='Draft checkout';document.getElementById('pfTestName').dispatchEvent(new Event('input',{bubbles:true}));[...document.querySelectorAll('#panel2 button')].find(button=>button.textContent==='Save draft').click()");
  await pause(150);
  await check('Review draft is acknowledged without generating a script', "document.getElementById('reviewDraftStatus').textContent.startsWith('Draft saved')&&!currentScriptId&&[...document.querySelectorAll('.workspace-toast [role=status]')].some(el=>el.textContent==='Saved')");
  await send('Page.reload');await pause(600);
- await evaluate("[...document.querySelectorAll('#panel2 button')].find(button=>button.textContent==='Restore saved draft').click()");
+ await evaluate("[...document.querySelectorAll('#panel2 button')].find(button=>button.textContent==='Restore draft').click()");
  await pause(150);
  await check('Review draft restores its edits after a reload', "document.getElementById('pfTestName').value==='Draft checkout'&&document.getElementById('reviewDraftStatus').textContent.startsWith('Review draft restored')&&!currentScriptId");
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/new'});await pause(600);
- await evaluate("document.getElementById('newTestName').value='Unfinished checkout';startNamedTest();document.getElementById('describeAdvanced').open=true;document.getElementById('duration').value='42';document.querySelector('#endpoints .bodyInput').value='{';[...document.querySelectorAll('#modeManual button')].find(button=>button.textContent==='Save Describe draft').click()");
+ await evaluate("document.getElementById('newTestName').value='Unfinished checkout';startNamedTest();document.getElementById('describeAdvanced').open=true;document.getElementById('duration').value='42';document.querySelector('#endpoints .bodyInput').value='{';[...document.querySelectorAll('#modeManual button')].find(button=>button.textContent==='Save draft').click()");
  await pause(150);
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests'});await pause(600);
  await evaluate("[...document.querySelectorAll('#view-history button')].find(button=>button.textContent==='Resume Describe draft').click()");
@@ -2069,11 +2069,13 @@ async function main(){
  await send('Page.reload');await pause(500);
  await check('Run page reopens the imported report after reload', "!!document.querySelector('#view-external-run.show a[href$=\"/runs/saved-a\"]')");
  await check('Run page shows every stage as done once the report is ready', "document.querySelectorAll('#view-external-run .run-stepper li[data-state=done]').length===5");
+ await check('The completed pipeline displays the imported report verdict', "document.querySelector('#view-external-run .run-hero .pill').textContent.trim()==='Passed'");
  await capture('external-run');
  await evaluate("document.querySelector('#view-external-run a.btn').click()");await pause(450);
  await check('A completed GitHub run links to its saved report', "location.pathname.endsWith('/runs/saved-a') && Boolean(document.querySelector('#panel5.show'))");
  await evaluate("showView('runs')");await pause(450);
  await check('Runs page lists this project\'s CI runs with readable stages', "location.pathname.endsWith('/projects/project-a/runs')&&document.querySelector('#view-runs.show').textContent.includes('Report ready')&&document.querySelector('#view-runs.show').textContent.includes('Running')&&!document.querySelector('#view-runs.show').textContent.includes('elsewhere')");
+ await check('Runs distinguishes an imported load verdict from pipeline progress', "document.querySelector('.runs-table a[href$=\"/runs/saved-a\"]').closest('tr').querySelector('.status-chip').textContent==='Passed'");
  await check('Runs opens a completed CI report directly', "!!document.querySelector('.runs-table a[href=\"/projects/project-a/runs/saved-a\"]')");
  await check('Runs page does not repeat an imported CI report as a separate row', "[...document.querySelectorAll('#view-runs.show tbody a')].filter(link=>link.getAttribute('href').endsWith('/runs/saved-a')).length===1");
  await check('Sidebar marks Runs as the current page', "document.querySelector('.sb-item[data-view=runs]').getAttribute('aria-current')==='page'");
@@ -2091,7 +2093,7 @@ async function main(){
  await check('Live metrics fit at 390 px', "document.documentElement.scrollWidth<=390&&[...document.querySelectorAll('.live-run-card .tile .v')].every(el=>el.scrollWidth<=el.clientWidth)");
  await capture('batch-1-live-390');
  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
- await check('Live traffic labels the shortfall as provisional and shows first drop evidence', "(()=>{const delivery=document.getElementById('liveTrafficDelivery');return !delivery.hidden&&delivery.textContent.includes('Provisional averages')&&delivery.textContent.includes('0.2 req/s')&&delivery.textContent.includes('First recorded drop at 12 s')&&delivery.textContent.includes('8 active VUs')})()");
+ await check('Live traffic labels the shortfall as provisional and shows first drop evidence', "(()=>{const delivery=document.getElementById('liveTrafficDelivery');return !delivery.hidden&&delivery.textContent.includes('Provisional averages')&&delivery.textContent.includes('0.2 req/s')&&delivery.textContent.includes('First recorded drop at 12 s')&&delivery.textContent.includes('8 active virtual users')})()");
  await evaluate(`Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('Permission denied')}}});
    document.querySelector('.live-run-header .run-link button').click()`);
  await pause(100);
@@ -2171,8 +2173,8 @@ async function main(){
   await check('Manual: the dialog shows the request sent (with its header hidden) and the reply', "(()=>{const d=document.querySelector('dialog.manual-try[open]');return d.textContent.includes('GET')&&d.querySelector('.try-exchange-headers').textContent.includes('‹hidden›')&&d.querySelector('[aria-label=\"Reply body\"]').textContent.includes('confirmed')})()");
   checks.push({name:'Manual: the row sends its path, headers and the site address',result:(()=>{const last=tryRequests[tryRequests.length-1];return last.method==='GET'&&last.path==='/orders/41'&&last.target==='http://fixture.test'&&last.headers.Authorization==='Bearer t'})()});
   if(process.env.PERFAGENT_SCREENSHOT_DIR)await capture('manual-try-request');
-  await evaluate("(()=>{const d=document.querySelector('dialog.manual-try[open]');[...d.querySelectorAll('.try-check-chip')].find(b=>b.textContent.includes('HTTP status is 200')).click();[...d.querySelectorAll('.try-check-chip')].find(b=>b.textContent.includes('status is in the reply')).click();[...d.querySelectorAll('button')].find(b=>b.textContent==='Done').click()})()");await pause(100);
-  await check('Manual: picked checks land on the row and go into the plan', "(()=>{const row=document.querySelector('#endpoints .endpoint');const [ep]=readEndpoints();return row.querySelector('.draftStatus').value==='200'&&row.querySelector('.endpoint-checks').textContent.includes('status is in the reply')&&ep.assertions.some(a=>a.kind==='json_path'&&a.path==='status')&&ep.assertions.some(a=>a.kind==='status'&&a.value==='200')})()");
+  await evaluate("(()=>{const d=document.querySelector('dialog.manual-try[open]');[...d.querySelectorAll('.try-check-chip')].find(b=>b.textContent.includes('Status is 200')).click();[...d.querySelectorAll('.try-check-chip')].find(b=>b.textContent.includes('status exists')).click();[...d.querySelectorAll('button')].find(b=>b.textContent==='Done').click()})()");await pause(100);
+  await check('Manual: picked checks land on the row and go into the plan', "(()=>{const row=document.querySelector('#endpoints .endpoint');const [ep]=readEndpoints();return row.querySelector('.draftStatus').value==='200'&&row.querySelector('.endpoint-checks').textContent.includes('status exists')&&ep.assertions.some(a=>a.kind==='json_path'&&a.path==='status')&&ep.assertions.some(a=>a.kind==='status'&&a.value==='200')})()");
   await evaluate("document.getElementById('endpoints').replaceChildren();addEndpoint()");
   // Describe and Review redesign P2: the two Manual kinds side by side, one Review action, a shared name.
   await check('Manual shows the journey and the one-request kinds side by side, journey chosen', "(()=>{const c=[...document.querySelectorAll('.manual-choice [role=radio]')];return c.length===2&&c[0].getBoundingClientRect().top===c[1].getBoundingClientRect().top&&c[0].getAttribute('aria-checked')==='true'&&!document.getElementById('describeSingle').open})()");
@@ -2274,9 +2276,9 @@ async function main(){
   await evaluate("document.querySelector('.ds-panel dialog .btnrow button:last-child').click()");await pause(300);
   await check('After Try one request the panel shows the request sent and the reply', "(()=>{const x=document.querySelector('.ds-panel .try-exchange');return !!x&&x.querySelector('[aria-label=\"Request sent\"]').textContent.includes('POST')&&x.querySelector('[aria-label=\"Reply body\"]').textContent.includes('confirmed')&&x.querySelector('.try-exchange-status').textContent.includes('HTTP 201')})()");
   checks.push({name:'Try one request sends the request once with its body',result:(()=>{const last=tryRequests[tryRequests.length-1];return tryRequests.length===triesBefore+1&&last.confirmed===true&&last.method==='POST'&&last.body?.quantity!==undefined})()});
-  await evaluate("[...document.querySelectorAll('.ds-panel .try-check-chip')].find(b=>b.textContent.includes('id is in the reply')).click()");await pause(50);
-  await check('Clicking a field in the reply adds a check', "[...document.querySelectorAll('.ds-check-list li')].some(li=>li.textContent.includes('id is in the reply'))");
-  await evaluate("[...document.querySelectorAll('.ds-panel .try-exchange button')].find(b=>b.textContent==='Suggest checks with AI').click()");
+  await evaluate("[...document.querySelectorAll('.ds-panel .try-check-chip')].find(b=>b.textContent.includes('id exists')).click()");await pause(50);
+  await check('Clicking a field in the reply adds a check', "[...document.querySelectorAll('.ds-check-list li')].some(li=>li.textContent.includes('id exists'))");
+  await evaluate("[...document.querySelectorAll('.ds-panel .try-exchange button')].find(b=>b.textContent==='Ask AI').click()");
   await waitFor("!!document.querySelector('.ds-panel .try-suggestions')");
   await check('The AI suggests checks with reasons, leaving out the ones already added', "(()=>{const items=[...document.querySelectorAll('.ds-panel .try-suggestions li')];return items.length===1&&items[0].textContent.includes('status is confirmed')&&items[0].textContent.includes('did not go through')})()");
   if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('.ds-panel .try-exchange').scrollIntoView({block:'start'})");await capture('describe-try-exchange');}
@@ -2342,7 +2344,7 @@ async function main(){
   await evaluate("document.querySelector('.describe-confirm .btnrow button:last-child').click()");await pause(300);
   await check('A sample offers its observed response field as a check', "document.querySelector('.describe-sample').textContent.includes('HTTP 201')&&document.querySelector('.describe-sample').textContent.includes('Require id')");
   await check('A successful sample uses the observed HTTP status as the default check', "document.querySelector('.guided-post input[name=status]').value==='201'");
-  await evaluate("[...document.querySelectorAll('.sample-ai-checks button')].find(b=>b.textContent.includes('Suggest more checks with AI')).click()");await pause(300);
+  await evaluate("[...document.querySelectorAll('.sample-ai-checks button')].find(b=>b.textContent.includes('Ask AI')).click()");await pause(300);
   checks.push({name:'AI sees only the masked reply',result:String(lastSuggestChecks?.sample_response||'').includes('[masked]')});
   await check('AI suggests more checks and one click uses one', `(async()=>{
     const offered=[...document.querySelectorAll('[aria-label="Checks suggested by AI"] button')];
@@ -2436,6 +2438,7 @@ async function main(){
   await capture('batch-2-running-status');
   await check('Home links local k6 runs from In progress', "([...document.querySelectorAll('.home-queue-group')].find(group=>group.querySelector('h4').textContent==='In progress')?.querySelector('a[href*=fixture-home-run]')?.textContent||'').includes('Local workspace lifecycle')");
   await check('Home includes a completed tracked CI result once', `document.querySelectorAll('.home-queue-group a[href="/projects/project-a/runs/saved-a"]').length===1`);
+  await check('Home shows the load verdict for a completed pipeline', "document.querySelector('.home-queue-group a[href$=\"/runs/saved-a\"]').textContent.includes('Passed')");
   homeRunStage='ready';
   await evaluate("document.dispatchEvent(new Event('visibilitychange'))");await pause(350);
   await check('Home moves a finished local run to Latest results on return', `document.querySelectorAll('.home-queue-group a[href*=fixture-home-run]').length===1&&!!document.querySelector('.home-queue-group a[href="/projects/project-a/runs/fixture-home-run"]')`);

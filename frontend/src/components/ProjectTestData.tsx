@@ -57,7 +57,7 @@ export function ProjectTestData() {
     <summary>Test data</summary>
     <p className="hint">Data files the tests of this project use. Values stay on this server and never go to AI.</p>
     <p className="project-test-data-status" role="status">{status}</p>
-    {files && !files.length && <p className="preset-empty">No test in this project uses a data file. Add one in a test's Review plan, under Test data.</p>}
+    {files && !files.length && <p className="preset-empty">No test in this project uses a data file. Add one in a test's Review, under Test data.</p>}
     {files && files.map(file => {
       const left = rowsLeftText(file)
       const stale = staleScripts(file)

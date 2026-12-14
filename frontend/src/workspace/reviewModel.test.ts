@@ -16,7 +16,7 @@ it('explains where values come from and where saved values are used', () => {
   expect(create.captures.map(captureChip)).toEqual(['Saves order_id → used in steps 2 and 3'])
   expect(steps[0][3].captures.map(captureChip)).toEqual(['Saves late · not used yet'])
   expect(read.uses.map(valueUseChip)).toEqual(['Uses order_id from step 1'])
-  expect(create.checks).toEqual(['Expects 201'])
+  expect(create.checks).toEqual(['Status is 201'])
   expect(read.checks).toEqual(['order.status exists'])
   expect(pay.uses.map(use => use.kind)).toEqual(['captured', 'unresolved', 'later'])
   expect(findings).toHaveLength(1)
@@ -53,14 +53,14 @@ it('describes repeated and waiting steps in words', () => {
   expect(repeatChip({ path: '/a' })).toBe('')
   expect(repeatChip({ path: '/a', repeat: 3 })).toBe('Sent 3 times in a row')
   expect(repeatChip({ path: '/a', wait_until: { kind: 'json_path', path: 'status', op: 'eq', value: 'completed', max_attempts: 8 } }))
-    .toBe('Asks again until status = completed (up to 8 times)')
-  expect(repeatChip({ path: '/a', wait_until: { kind: 'status', value: '200' } })).toBe('Asks again until status 200 (up to 10 times)')
+    .toBe('Asks again until status is completed (up to 8 times)')
+  expect(repeatChip({ path: '/a', wait_until: { kind: 'status', value: '200' } })).toBe('Asks again until status is 200 (up to 10 times)')
 })
 
 it('labels checks in words', () => {
-  expect(checkChip({ kind: 'json_path', path: 'total', op: 'gt', value: '0' })).toBe('total > 0')
-  expect(checkChip({ kind: 'response_time', value: '800' })).toBe('Faster than 800 ms')
-  expect(checkChip({ kind: 'not_contains', value: 'Error' })).toBe('Body never contains “Error”')
+  expect(checkChip({ kind: 'json_path', path: 'total', op: 'gt', value: '0' })).toBe('total is more than 0')
+  expect(checkChip({ kind: 'response_time', value: '800' })).toBe('Response time under 800 ms')
+  expect(checkChip({ kind: 'not_contains', value: 'Error' })).toBe('Reply does not contain “Error”')
 })
 
 it('derives the step status from the worst finding for that step', () => {

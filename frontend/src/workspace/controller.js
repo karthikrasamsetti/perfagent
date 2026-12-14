@@ -1,3 +1,4 @@
+import { copy, responseCheckLabel as checkLabel, verdictLabel, verdictTone } from '../copy'
 /**
  * Compatibility controller extracted from the former single-page script.
  * React renders the page components; this module retains the advanced editor.
@@ -42,7 +43,7 @@ export function updateTestFocus(n){
   focusTarget.innerHTML=target ? 'Target · '+urlParts(target).map(esc).join('<wbr>') : '';
   // The page header names the test, its project and target; no separate banner repeats it.
   if(document.getElementById('view-create')?.classList.contains('show')){
-    document.getElementById('viewTitle').textContent=(title||(n===1?'New test':'Test workspace'))+(n===5?' · Report':'');
+    document.getElementById('viewTitle').textContent=(title||(n===1?copy.createTest:'Test workspace'))+(n===5?' · Report':'');
     syncTabTitle();
     document.getElementById('viewSub').textContent=[currentProject?.name,target].filter(Boolean).join(' · ')||
       'Describe, review, verify, and run your workload.';
@@ -494,7 +495,7 @@ function addEndpoint(method="GET",path="",body="", evidence=null){
     <button class="iconbtn gbtn" type="button" aria-label="Edit request body" title="Edit request body" onclick="openBodyEditor(this)">⋯</button>
     <button class="iconbtn" type="button" aria-label="Remove endpoint" onclick="this.parentElement.remove()">×</button>
     <div class="endpoint-try" style="grid-column:1 / -1">
-      <button class="btn ghost sm" type="button" data-try-endpoint>Try this request</button>
+      <button class="btn ghost sm" type="button" data-try-endpoint>${copy.tryRequest}</button>
       <ul class="endpoint-checks" aria-label="Checks from tried replies"></ul>
       <input type="hidden" class="draftChecks" value="[]" />
     </div>
@@ -529,20 +530,12 @@ function addEndpoint(method="GET",path="",body="", evidence=null){
 function endpointChecks(row){
   try{ const list=JSON.parse(row.querySelector('.draftChecks')?.value||'[]'); return Array.isArray(list)?list.filter(c=>c&&typeof c.kind==='string'):[]; }catch{ return []; }
 }
-const CHECK_OPS={eq:'is',ne:'is not',gt:'is more than',lt:'is less than'};
-function endpointCheckLabel(c){
-  if(c.kind==='status') return 'HTTP status is '+c.value;
-  if(c.kind==='json_path') return c.op==='exists'?c.path+' is in the reply':c.path+' '+(CHECK_OPS[c.op]||c.op)+' '+(c.value??'');
-  if(c.kind==='body_contains') return 'Reply contains “'+c.value+'”';
-  if(c.kind==='not_contains') return 'Reply never contains “'+c.value+'”';
-  return c.kind;
-}
 function renderEndpointChecks(row){
   const list=row.querySelector('.endpoint-checks'); if(!list) return;
   list.replaceChildren(...endpointChecks(row).map((check,index)=>{
-    const item=document.createElement('li'); item.textContent=endpointCheckLabel(check);
+    const item=document.createElement('li'); item.textContent=checkLabel(check);
     const remove=document.createElement('button'); remove.type='button'; remove.className='iconbtn'; remove.textContent='×';
-    remove.setAttribute('aria-label','Remove the check '+endpointCheckLabel(check));
+    remove.setAttribute('aria-label','Remove the check '+checkLabel(check));
     remove.onclick=()=>{ setEndpointChecks(row,endpointChecks(row).filter((_,j)=>j!==index)); };
     item.append(' ',remove); return item;
   }));
@@ -768,7 +761,7 @@ export function updateDescribeWorkload(){
     'shared-iterations':[value('draftIterations'),'total iterations'],
     'per-vu-iterations':[value('draftIterations'),'iterations per user'],
   }[schedule];
-  const userLabel=['rate','journey-rate','ramping-arrival-rate'].includes(schedule)?'preallocated VUs':'VUs';
+  const userLabel=['rate','journey-rate','ramping-arrival-rate'].includes(schedule)?'preallocated virtual users':'virtual users';
   output.textContent=[settings?.[0] !== undefined&&settings[0]!==''?settings.join(' '):'',users?users+' '+userLabel:'',duration?duration+' s':''].filter(Boolean).join(' · ');
   refreshIntentTemplate();
 }
@@ -1298,14 +1291,6 @@ async function runSuggestChecks(){
   }catch(e){ n.className='note err'; n.textContent='Error: '+e.message; }
   finally{ document.getElementById('suggestBtn').disabled=false; }
 }
-function checkLabel(c){
-  if(c.kind==='body_contains') return 'Body contains "'+c.value+'"';
-  if(c.kind==='not_contains')  return 'Body does NOT contain "'+c.value+'"';
-  if(c.kind==='status')        return 'Status is '+c.value;
-  if(c.kind==='response_time') return 'Response under '+c.value+'ms';
-  if(c.kind==='json_path')     return 'Field '+c.path+(c.op==='exists'?' exists':' '+formatRuleOperator(c.op)+' '+c.value);
-  return c.kind;
-}
 function applySuggestedChecks(){
   if(!_suggestTarget) return;
   const picks=[...document.querySelectorAll('#suggestResults input[type=checkbox]:checked')].map(cb=>_suggested[+cb.dataset.ci]);
@@ -1370,7 +1355,7 @@ function reviewLoadChart(profile, stages, duration, peak){
     levels.map(stage=>({duration:stage.duration_seconds,target:stage.target_users})));
   if(!chart.polygon) return '';
   const maximum=arrival||chart.peak, area=chart.polygon;
-  const unit=arrival||rampRate?(profile.target_request_rate?'req/s':'iterations/s'):'VUs';
+  const unit=arrival||rampRate?(profile.target_request_rate?'req/s':'iterations/s'):'virtual users';
   return '<figure class="review-load-chart" aria-label="Planned load over time">'+
     '<div class="review-load-axis" aria-hidden="true"><span>'+esc(maximum+' '+unit)+'</span><span>0</span></div>'+
     '<div class="review-load-plot" aria-hidden="true"><div style="clip-path:polygon('+area+')"></div></div>'+
@@ -1412,7 +1397,7 @@ function renderSummary(){
     spike:['Baseline','Spike up','Peak hold','Drop','Recovery'],
   }[type];
   const stageRows=stages.map((stage,index)=>'<li><span>'+esc(stageNames?.[index]||'Stage '+(index+1))+
-    '</span><strong>'+esc(stage.target_users)+' VUs · '+esc(stage.duration_seconds)+' s</strong></li>').join('');
+    '</span><strong>'+esc(stage.target_users)+' virtual users · '+esc(stage.duration_seconds)+' s</strong></li>').join('');
   const rules=(planModel.thresholds||[]).map(rule=>{
     const labels=METRIC_LABELS;
     const scope=rule.page?' · '+rule.page:rule.step?' · '+rule.step:rule.journey?' · '+rule.journey:rule.tag?' · tagged '+rule.tag:'';
@@ -1423,18 +1408,18 @@ function renderSummary(){
     esc(scenarios.length)+' '+(scenarios.length===1?'journey':'journeys')+'</p><div class="review-summary-load"><strong>'+
     esc(requestRate?requestRate+' requests/s':arrival?arrival+' iterations/s':
       iterations!=null?plannedIterations+' planned iterations':
-      rateStages.length?Math.max(options.start_rate,...rateStages.map(stage=>stage.target_rate))+' peak iterations/s':peak+' peak VUs')+
+      rateStages.length?Math.max(options.start_rate,...rateStages.map(stage=>stage.target_rate))+' peak iterations/s':peak+' peak virtual users')+
     '</strong><span>'+esc(executor)+(options?'':' · '+esc(requestRate?'Constant request rate':arrival?'Constant journey rate':typeLabel))+' · '+esc(duration)+' s'+(iterations!=null?' max':'')+'</span></div>'+
     sourceLabel(inputs?.sources.load,inputs?.snapshot.load_profile,profile)+
     reviewLoadChart(profile,stages,duration,peak)+
-    (arrival?'<p>'+esc(profile.pre_allocated_vus)+' preallocated VUs</p>'+(requestRate?
+    (arrival?'<p>'+esc(profile.pre_allocated_vus)+' preallocated virtual users</p>'+(requestRate?
       (journeyRate!=null?'<p>'+esc(requestRate)+' requests/s ÷ '+esc(repeatedSteps)+' '+(repeatedSteps===1?'request':'requests')+
-        ' per journey = '+esc(formatJourneyRate(journeyRate))+' journey starts/s. Actual throughput depends on completed requests and available VUs.</p>':
+        ' per journey = '+esc(formatJourneyRate(journeyRate))+' journey starts/s. Actual throughput depends on completed requests and available virtual users.</p>':
         '<p>Set each journey’s HTTP requests/s under Journey settings. The rates must add up to the workload target.</p>')+
       '<p>At least '+esc(requestRate*duration)+' HTTP requests and zero dropped iterations.</p>':
       '<p>Each iteration starts one journey and can send multiple requests.</p>'):
-      rateStages.length?'<p>Start at '+esc(options.start_rate)+(requestRate?' req/s with ':' iterations/s with ')+esc(peak)+' preallocated VUs.</p><ol class="review-summary-list" aria-label="Arrival-rate stages">'+rateStages.map(stage=>'<li><span>'+esc(stage.duration_seconds)+' s</span><strong>'+esc(stage.target_rate)+(requestRate?' req/s':' iterations/s')+' at end</strong></li>').join('')+'</ol>':
-      iterations!=null?'<p>'+esc(peak)+' VUs · '+(executor==='per-vu-iterations'?esc(iterations)+' iterations per VU':'iterations shared across users')+'</p>':
+      rateStages.length?'<p>Start at '+esc(options.start_rate)+(requestRate?' req/s with ':' iterations/s with ')+esc(peak)+' preallocated virtual users.</p><ol class="review-summary-list" aria-label="Arrival-rate stages">'+rateStages.map(stage=>'<li><span>'+esc(stage.duration_seconds)+' s</span><strong>'+esc(stage.target_rate)+(requestRate?' req/s':' iterations/s')+' at end</strong></li>').join('')+'</ol>':
+      iterations!=null?'<p>'+esc(peak)+' virtual users · '+(executor==='per-vu-iterations'?esc(iterations)+' iterations per virtual user':'iterations shared across users')+'</p>':
       executor==='constant-vus'?'<p>Hold '+esc(peak)+' virtual users for '+esc(duration)+' seconds.</p>':
       stageRows?'<ol class="review-summary-list" aria-label="Load stages">'+stageRows+'</ol>':'')+
     '<h4>Pass rules</h4>'+sourceLabel(inputs?.sources.thresholds,inputs?.snapshot.thresholds,planModel.thresholds)+
@@ -2358,7 +2343,7 @@ async function jenkinsPoll(){
       jkSetPill(v?v.toUpperCase():res, v==='pass'?'pass':v==='fail'?'fail':(res==='SUCCESS'?'pass':res==='ABORTED'?'na':'fail'));
       st.className='statusline '+((v==='pass'||(!v&&res==='SUCCESS'))?'ok':'err');
       st.textContent=`Build #${j.build_number} finished: ${res}`+(j.duration_ms?` in ${Math.round(j.duration_ms/1000)}s`:'')
-        +(v?` · verdict ${v.toUpperCase()}`:(res==='SUCCESS'?'':' · no k6 results were archived (see the console log)'));
+        +(v?` · ${verdictLabel(v)}`:(res==='SUCCESS'?'':' · no k6 results were archived (see the console log)'));
       renderJenkinsResults(j.results||[]);
     }
   }catch(e){
@@ -2375,7 +2360,7 @@ function renderJenkinsResults(results){
   const fmt=(v,suf)=> v===null||v===undefined ? '—' : v+suf;
   el.innerHTML=results.map(r=>`
     <div style="display:flex;align-items:center;gap:8px;margin:6px 0"><b>${esc(r.test)}</b>
-      <span class="pill ${r.verdict==='pass'?'pass':r.verdict==='fail'?'fail':'na'}">${esc(r.verdict.toUpperCase())}</span></div>
+      <span class="pill ${r.verdict==='pass'?'pass':r.verdict==='fail'?'fail':'na'}">${esc(verdictLabel(r.verdict))}</span></div>
     <div class="tiles">
       <div class="tile"><div class="v">${r.requests}</div><div class="l">Requests</div></div>
       <div class="tile"><div class="v">${r.rps}</div><div class="l">Req/sec</div></div>
@@ -2778,14 +2763,14 @@ function renderTrafficDelivery(id,delivery){
   const first=delivery.first_drop;
   const details=[
     delivery.dropped_iterations!=null?number(delivery.dropped_iterations,'dropped iterations'):null,
-    delivery.observed_vus!=null?'Peak '+number(delivery.observed_vus,'VUs'):null,
-    delivery.planned_vus!=null?'Planned '+number(delivery.planned_vus,'VUs'):null,
+    delivery.observed_vus!=null?'Peak '+number(delivery.observed_vus,'virtual users'):null,
+    delivery.planned_vus!=null?'Planned '+number(delivery.planned_vus,'virtual users'):null,
     delivery.p95_ms!=null?'p95 '+number(delivery.p95_ms,'ms'):null,
   ].filter(Boolean);
   const sample=first?[
     'First recorded drop at '+number(first.elapsed_s,'s'),
     first.phase?esc(first.phase):null,
-    first.active_vus!=null?number(first.active_vus,'active VUs'):null,
+    first.active_vus!=null?number(first.active_vus,'active virtual users'):null,
     first.rps!=null?number(first.rps,'req/s')+' so far':null,
     first.p95_ms!=null?'p95 '+number(first.p95_ms,'ms')+' so far':null,
   ].filter(Boolean).join(' · '):delivery.dropped_iterations>0?'First drop timing unavailable.':'';
@@ -2960,7 +2945,7 @@ async function loadReport(){
     if(livePage()&&document.visibilityState==='visible'){consumeStartedRun(runId);renderReport(report);return;}
     if(livePage()){
       const status=document.getElementById('runStatus');
-      status.textContent='Report ready. ';
+      status.textContent=copy.reportReady+'. ';
       const link=document.createElement('a');
       link.href=projectPath()+'/runs/'+encodeURIComponent(report.saved_result_id||runId);
       link.textContent='Open report';
@@ -3149,7 +3134,7 @@ function renderSmokeAi(){
   // A run keeps no replies: when requests failed, Verify once (one user, replies kept) and ask
   // about that journey. When only a speed rule failed, the run's own numbers are the evidence.
   box.innerHTML=show?'<button type="button" class="btn ghost sm" data-verify-diagnose="smoke">'+
-    (outcome.failedRequests?'Verify and ask AI why':'Ask AI why it did not pass')+'</button>'+
+    (outcome.failedRequests?'Verify and ask AI':copy.askAi)+'</button>'+
     (outcome.failedRequests?'<p class="hint">A smoke run keeps no replies, so this sends each journey once more with one user to see them.</p>':'')+
     '<div class="verify-ai-out" aria-live="polite"></div>':'';
 }
@@ -3216,7 +3201,7 @@ function renderReportVerdict(j){
   const summary=j.evidence?.stakeholder_summary;
   const outcomeLabel=j.status==='stopped'?'Stopped. Partial results':j.status==='error'?'Run error. Partial results':
     release?'Release '+releaseStates[release].toLowerCase():
-    v===true?'Passed':v===false?'Failed':'Inconclusive';
+    verdictLabel(v===true?'pass':v===false?'fail':null,j.status);
   hero.className='rpt-hero '+(release?{ready:'pass',blocked:'fail'}[release]:(summary?.tone || (v===false?'fail':v===true?'pass':'na')));
   document.getElementById('verdictHeadline').textContent=release?outcomeLabel:(summary?.headline || outcomeLabel);
   const reason=document.getElementById('reportVerdictReason');
@@ -3356,7 +3341,7 @@ function renderReport(j){
       cc.style.display='block';
       const failing=chk.filter(c=>c.failed>0).length;
       const head=failing
-        ? `<div class="note err" style="margin:0 0 8px">${failing} check${failing>1?'s':''} failing — check the threshold results for their effect on the verdict.</div>`
+        ? `<div class="note err" style="margin:0 0 8px">${failing} check${failing>1?'s':''} failing — check the pass rules for their effect on the verdict.</div>`
         : `<div class="note ok" style="margin:0 0 8px">All response checks passed.</div>`;
       cb.innerHTML=head+'<table><thead><tr><th>Check</th><th>Passed</th><th>Result</th></tr></thead><tbody>'+
         chk.map(c=>{
@@ -3676,12 +3661,11 @@ function latestOutcomeBadge(report){
   const release=report.release_status;
   if(!release)return sdVerdict(report.verdict);
   const cls={ready:'pass',blocked:'fail'}[release]||'na';
-  const k6={pass:'k6 pass',fail:'k6 fail'}[report.verdict]||'k6 inconclusive';
+  const k6=verdictLabel(report.verdict);
   return '<span class="pill '+cls+'">'+esc(releaseStates[release]||'Needs evidence')+'</span> <span class="muted">'+esc(k6)+'</span>';
 }
-function sdVerdict(v){
-  const m={pass:['pass','Pass'],fail:['fail','Fail'],inconclusive:['na','Inconclusive']}[v]||['ghost',v?String(v).charAt(0).toUpperCase()+String(v).slice(1):'Unknown'];
-  return '<span class="pill '+m[0]+'">'+esc(m[1])+'</span>';
+function sdVerdict(v,status){
+  return '<span class="pill '+verdictTone(v,status)+'">'+verdictLabel(v,status)+'</span>';
 }
 let dashboardTrend=[], dashboardOutcomeDay='';
 const trendMetrics={
@@ -4239,11 +4223,9 @@ async function loadRuns(background=false){
     const response=await fetch('/api/runs?limit=50'+projectQuery()); if(!response.ok)throw Error('Request failed ('+response.status+')'); const j=await response.json();
     if(currentProject?.project_id!==projectId)return;
     if(!loading.accept(j.runs||[]))return;
-    const badge=(v)=>{const m={pass:['pass','PASS'],fail:['fail','FAIL'],inconclusive:['na','INCONCLUSIVE']}[v]||['ghost',(v||'?').toUpperCase()];
-      return '<span class="pill '+m[0]+'">'+m[1]+'</span>';};
     loading.body.innerHTML=(j.runs||[]).map(r=>
       `<tr><td>${new Date(asUtc(r.created_at)).toLocaleString()}</td>`+
-      `<td>${badge(r.verdict)}</td>`+
+      `<td>${sdVerdict(r.verdict,r.status)}</td>`+
       `<td>${esc(r.target||'')}</td><td><b>${esc(r.test_name||r.goal||'Unnamed test')}</b><br>${esc(r.script_name||'Not recorded')}<br><span class="muted">${esc(r.mode||'full')} | ${esc(r.endpoint_summary||'')}</span></td>`+
       `<td>${(r.requests||0).toLocaleString()}</td>`+
       `<td>${formatPercent((r.error_rate||0)*100)}</td>`+
@@ -4344,7 +4326,7 @@ function renderProjectTests(plans){
   const ciTest=document.getElementById('ciSummaryTest');
   if(ciTest){
     const selected=ciTest.value;
-    ciTest.innerHTML='<option value="">New test from this result</option>'+plans.filter(plan=>plan.origin!=='imported_result').map(plan=>
+    ciTest.innerHTML='<option value="">Create test from this result</option>'+plans.filter(plan=>plan.origin!=='imported_result').map(plan=>
       '<option value="'+esc(plan.plan_id)+'">'+esc(plan.test_name||plan.goal||'Saved test')+'</option>').join('');
     if(plans.some(plan=>plan.plan_id===selected&&plan.origin!=='imported_result'))ciTest.value=selected;
     syncCiSummaryTarget(ciTest.form);
@@ -4903,7 +4885,7 @@ export async function updateVerifyExecution(){
       ['Environment',execution.environment],
       ['Executor',generated?execution.executor:null],
       ['Planned duration',generated&&Number.isFinite(execution.duration_seconds)?execution.duration_seconds+' s':null],
-      [execution.arrival_rate?'Preallocated VUs':'Peak VUs',generated?execution.peak_users:null],
+      [execution.arrival_rate?'Preallocated virtual users':'Peak virtual users',generated?execution.peak_users:null],
       ['Target throughput',generated&&execution.target_request_rate?execution.target_request_rate+' req/s':null],
       ['Planned iterations',generated?execution.planned_iterations:null],
       ['Workload set by the script',!generated&&execution.load_source==='script'?scriptLoadSummary(execution).replace(/ \(set by the script\)$/,''):null],
@@ -5119,7 +5101,7 @@ async function doPreflight(){
           (journey.completed?'':'<p>Journey did not complete.</p>')+fixNote(journey.fix)+
           '<ol class="verify-requests">'+requests.join('')+'</ol>'+
           checkList(checks)+
-          (journey.ok?'':'<div class="verify-ai" data-journey-ai="'+journeyIndex+'"><button type="button" class="btn ghost" data-verify-diagnose="'+journeyIndex+'">Ask AI why it failed</button>'+
+          (journey.ok?'':'<div class="verify-ai" data-journey-ai="'+journeyIndex+'"><button type="button" class="btn ghost" data-verify-diagnose="'+journeyIndex+'">'+copy.askAi+'</button>'+
             '<div class="verify-ai-out" aria-live="polite"></div></div>')+
           '<p class="hint">Failed replies are shown from their start, with data-file values, secrets and personal data hidden. They are not saved.</p></details>';
       }).join('')+'</div>';
@@ -5483,7 +5465,7 @@ export async function loadProjects(){
     cards.innerHTML=projects.map(p=>{
       const initials=p.name.trim().split(/\s+/).slice(0,2).map(word=>word[0]).join('').toUpperCase();
       const last=p.last_run;
-      const verdict=last?({pass:'Passed',fail:'Failed',inconclusive:'Inconclusive'}[last.verdict]||'Ran'):'No runs yet';
+      const verdict=last?verdictLabel(last.verdict,last.status):'No runs yet';
       const target=p.target_url?(()=>{try{return new URL(p.target_url).host}catch{return p.target_url}})():'';
       return '<article class="card project-card" data-verdict="'+esc(last?.verdict||'none')+'">'+
         '<header class="project-card-head"><div class="project-card-mark" aria-hidden="true">'+esc(initials)+'</div>'+
@@ -5648,7 +5630,7 @@ async function saveProject(){
     projectRunnerChoices.delete(currentProject.project_id);
     document.getElementById('projectForm').style.display='none';await loadProjects();
     renderProjectContext();
-    if(!editingProjectId)notify({kind:'success',text:'Created '+currentProject.name+'. Start its first test with Create test.'});
+    if(!editingProjectId)notify({kind:'success',text:'Created '+currentProject.name+'. Start its first test with '+copy.createTest+'.'});
     if(configureRunner&&!importAfterProject){
       showView('integrations');
       publishRoute(projectPath()+'/integrations?setup='+encodeURIComponent(runnerChoice));
@@ -5670,8 +5652,8 @@ if(currentProject && document.getElementById('view-projects').classList.contains
 function showNewTestForm(name=''){
   if(!currentProject&&projects.length===1) selectProject(projects[0].project_id);
   if(!currentProject){
-    if(!projects.length){ editProject(); newTestAfterProject=true; showInfo('Create a project for your site first. New test then opens in it.'); return; }
-    showView('projects'); showInfo('Choose the project for the new test, then New test.');
+    if(!projects.length){ editProject(); newTestAfterProject=true; showInfo('Create a project for your site first. Then choose '+copy.createTest+'.'); return; }
+    showView('projects'); showInfo('Choose the project for the new test, then select '+copy.createTest+'.');
     document.querySelector('#view-projects .project-card button, #view-projects .project-card a')?.focus();
     return;
   }
@@ -5844,7 +5826,7 @@ async function checkReadiness(){
       (x.load_source==='script'?esc(scriptLoadSummary(x)):
       (x.generated&&!x.script_edited&&x.executor?esc(x.executor)+' · ':'')+esc(durationLabel(x.duration_seconds))+
       (x.planned_iterations!=null&&!x.script_edited?' max · '+esc(countLabel(x.planned_iterations,'planned iteration')):'')+
-      ' · '+esc(x.executor==='ramping-arrival-rate'?countLabel(x.peak_users,'preallocated VU'):countLabel(x.peak_users,'peak user')))+
+      ' · '+esc(x.executor==='ramping-arrival-rate'?countLabel(x.peak_users,'preallocated virtual user'):countLabel(x.peak_users,'peak user')))+
       (x.arrival_rate?' · '+esc(formatJourneyRate(x.arrival_rate))+' journey starts/s':'')+
       (x.target_request_rate?' · '+esc(x.target_request_rate)+' target HTTP requests/s':'')+
       '</p>';
@@ -5928,7 +5910,8 @@ function renderReleaseReport(report){
     report.status!=='finished'?'it did not finish ('+(report.status||'unknown')+')':null,
     mode==='smoke'?'it is a smoke test, not the full workload':null,
     !imported&&mode!=='smoke'&&!hasWorkload?'it has no recorded workload version':null,
-    report.verdict?.overall_passed!==true?'it did not pass its k6 thresholds':null,
+    report.verdict?.overall_passed===false?'a pass rule failed':
+      report.verdict?.overall_passed===true?null:'the pass rules could not be evaluated',
     !(report.snapshot?.requests>0)?'it sent no requests':null,
     report.snapshot?.dropped_iterations?report.snapshot.dropped_iterations+' iterations were dropped':null,
   ].filter(Boolean);
@@ -5941,7 +5924,7 @@ function renderReleaseReport(report){
   const blocked=panel.querySelector('#releasePolicyBlocked');
   blocked.hidden=!blockers.length||isBaseline;
   blocked.textContent=blockers.length?'This run cannot become the baseline because '+blockers.join(', ')+'. '+
-    (hasPolicy?'The current baseline stays in place.':'Run the full workload until it passes its k6 thresholds, then approve that run here.'):'';
+    (hasPolicy?'The current baseline stays in place.':'Run the full workload until it meets its pass rules, then approve that run here.'):'';
   status.textContent='';
   button.disabled=false;
   button.textContent=isBaseline?'Save budgets':'Approve as baseline and save budgets';
@@ -6134,7 +6117,7 @@ function renderReportDetails(j){
     [x.script_edited?null:x.target_request_rate,'target requests/s'],
     [!x.script_edited&&Number.isFinite(x.planned_iteration_rate??x.arrival_rate)?
       formatJourneyRate(x.planned_iteration_rate??x.arrival_rate):null,'planned journey starts/s'],
-    [snap.observed_peak_vus,'observed peak VUs'], [snap.bytes_sent,'bytes sent'], [snap.bytes_received,'bytes received'],
+    [snap.observed_peak_vus,'observed peak virtual users'], [snap.bytes_sent,'bytes sent'], [snap.bytes_received,'bytes received'],
   ].filter(([value])=>value!=null).map(([value,label])=>esc(value)+' '+label).join(' · ');
   const executor=x.generated&&!x.script_edited&&x.executor?'<p>Planned executor <strong>'+esc(x.executor)+'</strong></p>':'';
   const throughputBasis=!x.script_edited&&x.requests_per_iteration?
@@ -6208,7 +6191,7 @@ function renderReportEvidenceSummary(report){
   if(baseline) items.push({title:'Worse than baseline',text:baseline.label+' '+baseline.previous_fmt+' → '+baseline.current_fmt,destination:'reportDiagnosisDetails'});
   if(endpoint) items.push({title:'Most HTTP failures',text:endpoint.name+' · '+endpoint.failed,destination:'reportEndpointDetails'});
   if(!items.length&&checks.length&&checks.every(check=>check.passed===true)){
-    items.push({title:checks.length+' of '+checks.length+' thresholds passed',text:'View the measured values and their limits',destination:'reportHighlights'});
+    items.push({title:checks.length+' of '+checks.length+' pass rules met',text:'View the measured values and their limits',destination:'reportHighlights'});
   }
   panel.hidden=!items.length;
   panel.innerHTML=items.length?'<h3>Key evidence</h3>'+items.map(({title,text,destination})=>

@@ -1,3 +1,4 @@
+import { copy } from '../copy'
 import { Link, useLocation } from 'react-router'
 import { ProjectPresets } from '../components/ProjectPresets'
 import { ProjectDelete } from '../components/ProjectDelete'
@@ -129,7 +130,7 @@ return <>
 </p>
 <div className={"btnrow"}>
 <button className={"btn"} onClick={handlers.h4}>
-{"Create test"}
+{copy.createTest}
 </button>
 <button className={"btn ghost"} onClick={handlers.h5}>
 {"Import script"}
@@ -150,7 +151,7 @@ return <>
 </div>
 <div id={"newTestForm"} className={"card"} style={{"display": "none"} as CSSProperties}>
 <h2>
-{"Create a test"}
+{copy.createTest}
 </h2>
 <p className={"hint"}>
 {"Name the journey first. You can save several workload profiles for the same test."}

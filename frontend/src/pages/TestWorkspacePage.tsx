@@ -1,3 +1,4 @@
+import { copy } from '../copy'
 import { GuidedPostForm } from "../components/describe/GuidedPostForm"
 import { DescribeStart } from "../components/describe/DescribeStart"
 import { PlanSummary } from "../components/review/PlanSummary"
@@ -41,11 +42,11 @@ return <>
 </header>
 <nav className="stepper" id="stepper" aria-label="Test workflow">
   {[
-    ['Describe', 'Target and endpoints'],
-    ['Review plan', 'Edit and approve'],
-    ['Verify', 'Checks and script'],
-    ['Run', 'Live metrics'],
-    ['Report', 'Verdict and evidence'],
+    [copy.describe, 'Target and endpoints'],
+    [copy.review, 'Edit and approve'],
+    [copy.verify, 'Checks and script'],
+    [copy.run, 'Live metrics'],
+    [copy.report, 'Verdict and evidence'],
   ].map(([title, description], index)=>
     <button type="button" className="step" data-step={index+1} key={title} aria-controls={'panel'+(index+1)}>
       <span className="num" aria-hidden="true">{index+1}</span>
@@ -331,7 +332,7 @@ return <>
   <details className="manual-more"><summary>More traffic settings</summary>
   <div className="describe-schedule-summary">
     <strong>k6 executor</strong>
-    <output id="describeWorkloadValues">50 VUs · 60 s</output>
+    <output id="describeWorkloadValues">50 virtual users · 60 s</output>
     <span className="schedule-users">ramping-vus · Changes the number of concurrent users over time.</span>
     <span className="schedule-rate">constant-arrival-rate · Schedules journey starts from your request target.</span>
     <span className="schedule-journeys">constant-arrival-rate · Schedules the same number of journey starts each second.</span>
@@ -374,7 +375,7 @@ return <>
 <button className={"btn"} id={"planBtn"} onClick={handlers.h25}>
 {"Review test plan"}
 </button>
-{localDrafts && <button type="button" className="btn ghost" onClick={event => void saveWorkspaceDraft('describe', event.currentTarget)}>Save Describe draft</button>}
+{localDrafts && <button type="button" className="btn ghost" onClick={event => void saveWorkspaceDraft('describe', event.currentTarget)}>{copy.saveDraft}</button>}
 <span className={"hint"} style={{"margin": "0"} as CSSProperties}>
 {"You can edit the draft in Review before any traffic is sent."}
 </span>
@@ -537,8 +538,8 @@ return <>
       <ApprovalSummary />
     </section>
     {localDrafts && <div className="btnrow review-drafts">
-      <button className="btn ghost sm" type="button" onClick={event => void saveWorkspaceDraft('review', event.currentTarget)}>Save Review draft</button>
-      <button className="btn ghost sm" type="button" onClick={event => void restoreWorkspaceDraft('review', event.currentTarget)}>Restore saved draft</button>
+      <button className="btn ghost sm" type="button" onClick={event => void saveWorkspaceDraft('review', event.currentTarget)}>{copy.saveDraft}</button>
+      <button className="btn ghost sm" type="button" onClick={event => void restoreWorkspaceDraft('review', event.currentTarget)}>{copy.restoreDraft}</button>
     </div>}
     <p id="reviewDraftStatus" className="statusline draft-status" role="status" />
     <nav className="review-flow-links workflow-jump-links" aria-label="Review sections">
@@ -649,7 +650,7 @@ return <>
             <summary>How do checks and changing values work?</summary>
             <dl>
               <dt>Response check</dt>
-              <dd>Under Checks on the response, choose Add check. For JSON, choose JSON field and enter a path such as <code>order.id</code>. Use Suggest checks from a response if you have a sample response.</dd>
+              <dd>Under Checks on the response, choose Add check. For JSON, choose JSON field and enter a path such as <code>order.id</code>. Use Ask AI if you have a sample response.</dd>
               <dt>Dataset value</dt>
               <dd>Upload a file under Test data. In What it sends, choose From data file and pick a column. In a path, use a placeholder such as <code>{'/accounts/${account_id}'}</code>.</dd>
               <dt>Generated value</dt>
@@ -662,7 +663,7 @@ return <>
             <button type="button" className="btn ghost sm" onClick={() => openReviewEditor('dataFile', 'dz')}>Attach test data</button>
           </nav>
           <ReviewJourneys />
-          <section className="review-ask" aria-label="Ask PerfAgent to change it"><PlanAssistant bar /></section>
+          <section className="review-ask" aria-label={copy.askAi}><PlanAssistant bar /></section>
           <PlanImprovements />
           <details className="review-journey-tools">
             <summary>Journey tools <span className="hint">sign-in helper, sample requests, journey weights</span></summary>

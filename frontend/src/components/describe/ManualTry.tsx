@@ -1,3 +1,4 @@
+import { copy } from '../../copy'
 /* Manual form: Try this request on a request row. Asks first, sends it once, then shows what
  * was sent and what came back, and adds the checks the tester picks to that row. */
 import { useEffect, useRef, useState } from 'react'
@@ -70,7 +71,7 @@ export function ManualTry() {
     setChecks(current => [...current.filter(previous => check.kind !== 'status' || previous.kind !== 'status'), check])
   }
 
-  const title = input ? `${input.method} ${input.path}` : 'Try this request'
+  const title = input ? `${input.method} ${input.path}` : copy.tryRequest
   // Rendered at the page level so the Manual sidebar's layout rules do not reach the dialogs.
   return createPortal(<>
     <dialog ref={confirm} className="ds-confirm" aria-labelledby="manualTryConfirm">

@@ -1,3 +1,4 @@
+import { copy } from '../../copy'
 /* Review opens as a short summary for every plan (Describe redesign, P3): the test sentence,
  * a "Before you approve" checklist with fixes in place, what we send and how load is applied,
  * and Ask PerfAgent. "Summary | Full plan" switches to the full editor and is remembered in this
@@ -164,8 +165,8 @@ export function PlanSummary() {
           {!rules && <p className="hint">No pass rules yet.</p>}
         </section>
       </div>
-      <section className="plan-summary-ask" aria-label="Ask PerfAgent to change it">
-        <h3>Ask PerfAgent to change it</h3>
+      <section className="plan-summary-ask" aria-label={copy.askAi}>
+        <h3>{copy.askAi}</h3>
         <PlanAssistant bar />
       </section>
     </>}

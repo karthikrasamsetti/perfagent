@@ -75,7 +75,7 @@ export function capacityReportHtml(capacity: CapacityFindings | null | undefined
   return '<h2>Capacity by stage</h2><p class="capacity-answer"><strong>' + escapeHtml(capacity.answer) + '</strong></p>' + limited +
     '<p class="hint">' + escapeHtml(rules) + ' ' + escapeHtml(capacity.note) + '</p>' +
     '<div class="table-scroll" role="region" aria-label="Capacity by stage" tabindex="0"><table><thead><tr><th>Stage</th>' +
-    '<th>Planned load</th><th>Measured rps</th><th>p95 (sampled)</th><th>Error rate</th><th>Peak VUs (sampled)</th>' +
+    '<th>Planned load</th><th>Measured rps</th><th>p95 (sampled)</th><th>Error rate</th><th>Peak virtual users (sampled)</th>' +
     '<th>Within rules?</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
 }
 

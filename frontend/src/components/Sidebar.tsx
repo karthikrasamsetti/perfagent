@@ -1,3 +1,4 @@
+import { copy } from '../copy'
 import { useState, useEffect } from 'react'
 import { useLocation } from 'react-router'
 import { BrandMark } from './BrandMark'
@@ -75,9 +76,9 @@ export function Sidebar() {
         </select>
       </div>
       <div className="sb-new">
-        <button className="sb-item sb-new-test" data-view="create" aria-label="New test" onClick={handlers.h98}>
+        <button className="sb-item sb-new-test" data-view="create" aria-label={copy.createTest} onClick={handlers.h98}>
           <span className="sb-ic" aria-hidden="true"><Icon name="add" /></span>
-          <span className="sb-lbl">New test</span>
+          <span className="sb-lbl">{copy.createTest}</span>
         </button>
       </div>
       <div className="sb-nav">

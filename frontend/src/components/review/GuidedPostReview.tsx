@@ -1,3 +1,4 @@
+import { responseCheckLabel } from '../../copy'
 import { PlannedRateChart, type RateStage } from './PlannedRateChart'
 import { Icon } from '../Icon'
 import { useState } from 'react'
@@ -75,9 +76,7 @@ export function GuidedPostReview() {
       <section className="guided-review-card guided-review-outcome">
         <h3><Icon name="shield" /> How the test passes</h3>
         <ul className="guided-pass-rules">{step?.assertions?.map((check, index) => <li key={index}>
-          {check.kind === 'status' ? 'HTTP status is ' + check.value
-            : check.kind === 'json_path' ? check.path + (check.op === 'exists' ? ' exists' : ' ' + (check.op === 'gt' ? 'is greater than' : check.op) + ' ' + check.value)
-            : check.kind.replaceAll('_', ' ')}
+          {responseCheckLabel(check)}
         </li>)}
         {(plan.thresholds as Rule[] | undefined)?.map((rule, index) => <li key={'rule-' + index}>
           {rule.metric === 'error_rate' ? 'Error rate ' + rule.op + ' ' + (rule.value * 100) + '%'
