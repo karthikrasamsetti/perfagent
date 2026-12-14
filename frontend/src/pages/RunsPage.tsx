@@ -6,6 +6,7 @@ import { requestJson } from '../api/client'
 import { resolveRoute } from '../routing/routes'
 import { localLivePath, relativeTime, runPath, runTimestamp, savedRunPath, stageLabels, stageOf, type ActiveLocalRun, type ExternalRun, type LocalRun, type RunMeasurements, type Stage } from '../runs/model'
 
+import { loadRunFilters, matchesRunPeriod, storeRunFilters, type RunFilter, type SavedRunFilter } from '../runs/savedFilters'
 import { followWorkspaceUpdates } from '../workspace/updates'
 
 type Row = RunMeasurements & {
@@ -28,7 +29,38 @@ function RunsList({ projectId }: { projectId: string }) {
   const [activeLocal, setActiveLocal] = useState<ActiveLocalRun[]>([])
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
-  const [filter, setFilter] = useState<typeof filters[number][0]>('all')
+  const [filter, setFilter] = useState<RunFilter['tab']>('all')
+  const [verdict, setVerdict] = useState<RunFilter['verdict']>('any')
+  const [period, setPeriod] = useState<RunFilter['period']>('any')
+  const [savedFilters, setSavedFilters] = useState(() => loadRunFilters(projectId))
+  const [name, setName] = useState('')
+  const [selected, setSelected] = useState('')
+  const [filterStatus, setFilterStatus] = useState('')
+  const saveFilters = (next: SavedRunFilter[]) => {
+    storeRunFilters(projectId, next)
+    setSavedFilters(next)
+  }
+  function applyFilter(value: string) {
+    setSelected(value)
+    const saved = savedFilters.find(item => item.name === value)
+    setFilter(saved?.tab ?? 'all')
+    setVerdict(saved?.verdict ?? 'any')
+    setPeriod(saved?.period ?? 'any')
+  }
+  function saveFilter() {
+    const value = name.trim()
+    if (!value) return
+    const current = loadRunFilters(projectId)
+    const previous = current.find(item => item.name.toLowerCase() === value.toLowerCase())
+    if (!previous && current.length >= 20) {
+      setFilterStatus('Remove a saved filter before adding another.')
+      return
+    }
+    saveFilters([...current.filter(item => item !== previous), { name: value, tab: filter, verdict, period }])
+    setSelected(value)
+    setName('')
+    setFilterStatus('Filter saved in this browser.')
+  }
   const localMode = document.documentElement.dataset.demo !== 'true' &&
     document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed'
 
@@ -98,21 +130,53 @@ function RunsList({ projectId }: { projectId: string }) {
     return [...ciRows, ...localRows, ...liveRows].sort((a, b) => runTimestamp(b.when) - runTimestamp(a.when))
   }, [external, local, activeLocal, projectId])
 
-  const visible = rows.filter(row => filter === 'all' || (filter === 'active' ? row.active : row.stage === 'attention'))
+  const visible = rows.filter(row =>
+    (filter === 'all' || (filter === 'active' ? row.active : row.stage === 'attention')) &&
+    (verdict === 'any' || row.stage === verdict || verdict === 'inconclusive' && row.stage === 'attention' && row.label === 'Inconclusive') &&
+    matchesRunPeriod(row.when, period))
   const counts = { active: rows.filter(row => row.active).length, attention: rows.filter(row => row.stage === 'attention').length }
 
   return <div className="viewwrap runs-page">
     <div className="runs-toolbar">
       <div className="segmented" role="tablist" aria-label="Filter runs">
         {filters.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={filter === value}
-          onClick={() => setFilter(value)}>{label}{value === 'attention' || value === 'active' && counts.active ? ` (${counts[value]})` : ''}</button>)}
+          onClick={() => { setFilter(value); setSelected('') }}>{label}{value === 'attention' || value === 'active' && counts.active ? ` (${counts[value]})` : ''}</button>)}
       </div>
       <p className="hint">Local runs, imported CI results and pipeline runs started from Verify.</p>
     </div>
+    <details className="card runs-saved-filters">
+      <summary>Saved filters</summary>
+      <div className="btnrow">
+        <label>Verdict <select aria-label="Filter by verdict" value={verdict}
+          onChange={event => { setVerdict(event.target.value as RunFilter['verdict']); setSelected('') }}>
+          <option value="any">Any verdict</option>
+          {(['pass', 'fail', 'inconclusive', 'stopped'] as const).map(value => <option key={value} value={value}>{verdictLabel(value)}</option>)}
+        </select></label>
+        <label>When <select aria-label="Filter by date" value={period}
+          onChange={event => { setPeriod(event.target.value as RunFilter['period']); setSelected('') }}>
+          <option value="any">Any time</option><option value="week">This week</option><option value="sevenDays">Last 7 days</option>
+        </select></label>
+        <label>Saved view <select aria-label="Saved Runs view" value={selected} onChange={event => applyFilter(event.target.value)}>
+          <option value="">Choose a saved view</option>
+          {savedFilters.map(item => <option key={item.name}>{item.name}</option>)}
+        </select></label>
+        {selected && <button className="btn ghost sm" onClick={() => {
+          saveFilters(loadRunFilters(projectId).filter(item => item.name !== selected))
+          setSelected('')
+          setFilterStatus('Saved filter removed.')
+        }}>Remove saved view</button>}
+        <button className="btn ghost sm" onClick={() => { applyFilter(''); setFilterStatus('') }}>Clear filters</button>
+      </div>
+      <form className="btnrow" onSubmit={event => { event.preventDefault(); saveFilter() }}>
+        <label>Filter name <input maxLength={60} value={name} onChange={event => setName(event.target.value)} /></label>
+        <button className="btn ghost sm" type="submit" disabled={!name.trim()} title={!name.trim() ? 'Enter a filter name' : undefined}>Save filter</button>
+      </form>
+      <p className="hint" role="status">{filterStatus}</p>
+    </details>
     {error && <p className="note err" role="alert">{error}</p>}
     {!loaded ? <p role="status">Loading runs…</p> : !visible.length ?
       <div className="card empty-state"><h3>{rows.length ? 'No runs match this filter' : 'No runs yet'}</h3>
-        <p className="hint">{rows.length ? 'Choose All to see every run.' : 'Verify a test and start a load test to see it here.'}</p></div> :
+        <p className="hint">{rows.length ? 'Clear filters to see every loaded run.' : 'Verify a test and start a load test to see it here.'}</p></div> :
       <div className="card table-scroll runs-table" role="region" aria-label="Runs" tabIndex={0}>
         <table>
           <thead><tr><th scope="col">Test</th><th scope="col">Status</th><th scope="col">Runs on</th><th scope="col">Traffic to</th><th scope="col">Release</th><th scope="col">p95 latency</th><th scope="col">Error rate</th><th scope="col">Duration</th><th scope="col">When</th></tr></thead>

@@ -400,3 +400,13 @@ dialog:has(> .dialog-close) { padding-block-start: var(--pa-space-12); }
 .project-picker-verdict[data-verdict="pass"]::before { background: var(--pa-pass); }
 .project-picker-verdict[data-verdict="fail"]::before { background: var(--pa-breach); }
 .latest-result-date { display: block; margin-block-start: var(--pa-space-1); color: var(--pa-muted); font-size: .75rem; }
+
+.notification-preferences { display: grid; gap: var(--pa-space-2); margin-block: var(--pa-space-2); min-inline-size: 0; }
+.notification-preferences select { max-inline-size: 100%; min-inline-size: 0; }
+.shortcuts-dialog { inline-size: min(27rem, calc(100% - var(--pa-space-8))); }
+.shortcuts-dialog dl { display: grid; gap: var(--pa-space-3); }
+.shortcuts-dialog dl > div { display: grid; grid-template-columns: 5rem 1fr; gap: var(--pa-space-2); }
+.shortcuts-dialog dd { margin: 0; }
+.runs-saved-filters { margin-block-end: var(--pa-space-4); }
+.runs-saved-filters label { display: grid; gap: var(--pa-space-1); }
+.report-share-access { max-inline-size: 25ch; }

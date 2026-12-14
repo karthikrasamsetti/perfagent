@@ -6,6 +6,8 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ### Added
 
+- Set project notification preferences, open keyboard shortcuts with `?`, and save project Runs filters. Admins get a warning at 90% of the monthly AI budget. Hosted report links explain who can open them.
+
 - Home surfaces recent failed and inconclusive runs, unapproved plans, recorded Git differences, and connection issues. Activity links to saved work, while reports link to the previous comparable run and run notifications can open Verify with the saved workload.
 
 - The workspace bell shows recent run, release and Git updates from readable projects. It includes filters, read state and optional desktop alerts for run results.

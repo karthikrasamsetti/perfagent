@@ -11,7 +11,12 @@ export type NotificationItem = {
   created_at: string
 }
 export type NotificationFilter = 'All' | 'Runs' | 'Git'
-type Feed = { items: NotificationItem[]; seen_at?: string | null }
+type Feed = {
+  items: NotificationItem[]
+  seen_at?: string | null
+  preference_scope?: string
+  budget_warning?: { key: string; percent: number }
+}
 
 export const seenKey = 'perfagent.notifications.seen'
 export const desktopKey = 'perfagent.notifications.desktop'
@@ -100,4 +105,23 @@ export function consumeStartedRun(id: string) {
   const own = runs.delete(id)
   if (own) saveStarted(runs)
   return own
+}
+
+export type ProjectNotificationPreference = { runs: 'all' | 'failures' | 'none'; git: boolean }
+export const defaultProjectPreference: ProjectNotificationPreference = { runs: 'all', git: true }
+export type ProjectNotificationPreferences = Record<string, ProjectNotificationPreference>
+
+export function loadProjectPreferences(scope: string): ProjectNotificationPreferences {
+  try { return JSON.parse(readPreference('perfagent.notifications.projects:' + scope)) || {} }
+  catch { return {} }
+}
+
+export function saveProjectPreferences(scope: string, preferences: ProjectNotificationPreferences) {
+  writePreference('perfagent.notifications.projects:' + scope, JSON.stringify(preferences))
+}
+
+export function allowsNotification(item: NotificationItem, preferences: ProjectNotificationPreferences) {
+  const settings = Object.hasOwn(preferences, item.project_id) ? preferences[item.project_id] : defaultProjectPreference
+  if (item.kind === 'git') return settings?.git !== false
+  return settings?.runs !== 'none' && (settings?.runs !== 'failures' || item.level === 'fail')
 }

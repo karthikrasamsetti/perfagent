@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { filterNotifications, isUnread, laterSeen, mergeNotifications, newRunAlerts, type NotificationItem } from './notifications'
+import { allowsNotification, filterNotifications, isUnread, laterSeen, mergeNotifications, newRunAlerts, type NotificationItem } from './notifications'
 
 const item = (id: string, kind: NotificationItem['kind'], created_at: string): NotificationItem => ({
   id, kind, created_at, level: 'ok', title: id, detail: '', link: '/projects/example', project_id: 'example',
@@ -40,4 +40,15 @@ describe('workspace notifications', () => {
     expect(filterNotifications(entries, 'Git').map(entry => entry.kind)).toEqual(['git'])
     expect(filterNotifications(entries, 'All')).toEqual(entries)
   })
+})
+
+it('applies per-project run and Git preferences independently', () => {
+  const success = item('success', 'run', newer)
+  const failure = { ...success, level: 'fail' as const }
+  const git = item('commit', 'git', newer)
+  const preferences = { example: { runs: 'failures' as const, git: false } }
+  expect(allowsNotification(success, preferences)).toBe(false)
+  expect(allowsNotification(failure, preferences)).toBe(true)
+  expect(allowsNotification(git, preferences)).toBe(false)
+  expect(allowsNotification({ ...success, project_id: 'different' }, preferences)).toBe(true)
 })

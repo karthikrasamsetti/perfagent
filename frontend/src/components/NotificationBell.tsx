@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { relativeTime } from '../runs/model'
+import { requestJson } from '../api/client'
 import { resolveRoute } from '../routing/routes'
 import {
+  allowsNotification, defaultProjectPreference, loadProjectPreferences, saveProjectPreferences,
   consumeStartedRun, desktopKey, fetchNotifications, filterNotifications, isUnread, laterSeen,
   markNotificationsSeen, mergeNotifications, newRunAlerts, readPreference, seenKey, writePreference,
-  type NotificationFilter, type NotificationItem,
+  type NotificationFilter, type NotificationItem, type ProjectNotificationPreference,
 } from '../workspace/notifications'
 import { followWorkspaceUpdates, publishWorkspaceUpdate } from '../workspace/updates'
 import { Icon } from './Icon'
@@ -49,7 +51,36 @@ function WorkspaceNotifications() {
   const [error, setError] = useState('')
   const [desktop, setDesktop] = useState(() => readPreference(desktopKey) === 'true')
   const [permission, setPermission] = useState(() => typeof Notification === 'undefined' ? 'unavailable' : Notification.permission)
-  const unread = items.filter(item => isUnread(item, seen)).length
+  const [scope, setScope] = useState(managed ? '' : 'local')
+  const [preferences, setPreferences] = useState(() => loadProjectPreferences(scope))
+  const [projects, setProjects] = useState<{ project_id: string; name: string }[]>([])
+  const [projectId, setProjectId] = useState('')
+  const [editingPreferences, setEditingPreferences] = useState(false)
+  const [projectError, setProjectError] = useState(false)
+  const [budget, setBudget] = useState<{ key: string; percent: number }>()
+  const allowedItems = items.filter(item => allowsNotification(item, preferences))
+  const unread = allowedItems.filter(item => isUnread(item, seen)).length
+
+  useEffect(() => {
+    if (!editingPreferences) return
+    const controller = new AbortController()
+    requestJson<{ projects: { project_id: string; name: string }[] }>('/api/projects', { signal: controller.signal })
+      .then(result => {
+        if (controller.signal.aborted) return
+        setProjects(result.projects)
+        setProjectId(previous => result.projects.some(project => project.project_id === previous) ? previous : result.projects[0]?.project_id || '')
+        setProjectError(false)
+      })
+      .catch(() => { if (!controller.signal.aborted) setProjectError(true) })
+    return () => controller.abort()
+  }, [editingPreferences])
+
+  function setProjectPreference(patch: Partial<ProjectNotificationPreference>) {
+    if (!scope || !projectId) return
+    const next = { ...loadProjectPreferences(scope), [projectId]: { ...defaultProjectPreference, ...preferences[projectId], ...patch } }
+    saveProjectPreferences(scope, next)
+    setPreferences(next)
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -66,6 +97,18 @@ function WorkspaceNotifications() {
           if (controller.signal.aborted) return
           const next = mergeNotifications([], feed.items)
           const previous = latest.current
+          const source = feed.preference_scope ?? (Object.hasOwn(feed, 'seen_at') ? '' : 'local')
+          const stored = loadProjectPreferences(source)
+          setScope(source)
+          setPreferences(stored)
+          setBudget(feed.budget_warning)
+          if (feed.budget_warning && document.visibilityState === 'visible') {
+            const key = 'perfagent.notifications.budget:' + feed.budget_warning.key
+            if (!readPreference(key)) {
+              writePreference(key, 'shown')
+              notify({ kind: 'info', text: `Monthly AI budget is ${feed.budget_warning.percent}% used.` })
+            }
+          }
           latest.current = next
           const hosted = Object.hasOwn(feed, 'seen_at')
           setManaged(hosted)
@@ -75,13 +118,13 @@ function WorkspaceNotifications() {
           setError('')
           const activeRoute = resolveRoute(window.location.href)
           if (previous && document.visibilityState === 'hidden' && allowed()) {
-            newRunAlerts(previous, next).forEach(showDesktop)
+            newRunAlerts(previous, next).filter(item => allowsNotification(item, stored)).forEach(showDesktop)
           }
           if (document.visibilityState !== 'visible') return
           for (const item of next) {
             if (item.kind !== 'run') continue
             const result = resolveRoute(item.link)
-            if (result.kind !== 'report' || !result.runId || !consumeStartedRun(result.runId)) continue
+            if (result.kind !== 'report' || !result.runId || !consumeStartedRun(result.runId) || !allowsNotification(item, stored)) continue
             if (activeRoute.projectId === item.project_id &&
                 (activeRoute.liveRunId === result.runId || activeRoute.runId === result.runId)) continue
             notify({
@@ -126,7 +169,8 @@ function WorkspaceNotifications() {
     }
   }
 
-  const visible = filterNotifications(items, filter)
+  const visible = filterNotifications(allowedItems, filter)
+  const projectPreference = preferences[projectId] ?? defaultProjectPreference
   return <>
     <button className="btn ghost sm icon-only notification-trigger" type="button" ref={button}
       aria-label={`Notifications, ${unread} unread`} aria-expanded={open} aria-controls="workspaceNotifications"
@@ -144,13 +188,14 @@ function WorkspaceNotifications() {
       <header>
         <h2 id="notificationsHeading" tabIndex={-1}>Notifications</h2>
         <button type="button" className="btn ghost sm" disabled={!unread}
-          onClick={() => void readThrough(items[0]?.created_at)}>Mark all read</button>
+          onClick={() => void readThrough(allowedItems[0]?.created_at)}>Mark all read</button>
       </header>
       <div className="notification-filters" role="group" aria-label="Notification filter">
         {filters.map(value => <button className="btn ghost sm" type="button" key={value}
           aria-pressed={value === filter} onClick={() => setFilter(value)}>{value}</button>)}
       </div>
       {error && <p role="status">{error}</p>}
+      {budget && <p className="note warn">Monthly AI budget is {budget.percent}% used. <Link to="/activity" onClick={() => panel.current?.hidePopover()}>Open Activity</Link></p>}
       {visible.length > 0 ? <ul className="notification-list">
         {visible.map(item => {
           const current = isUnread(item, seen)
@@ -173,6 +218,22 @@ function WorkspaceNotifications() {
       </ul> : <p className="notification-empty">{!loaded ? (error ? '' : 'Loading notifications…')
         : filter === 'All' ? 'Nothing yet. Run results and Git saves will show here.' : 'No matching notifications.'}</p>}
       <footer>
+        <details onToggle={event => setEditingPreferences(event.currentTarget.open)}>
+          <summary>Project notification preferences</summary>
+          {projectError && <p role="status">Projects could not be loaded.</p>}
+          {projects.length > 0 && <fieldset disabled={!scope} className="notification-preferences">
+            <legend>Saved in this browser</legend>
+            <label>Project <select aria-label="Notification project" value={projectId} onChange={event => setProjectId(event.target.value)}>
+              {projects.map(project => <option key={project.project_id} value={project.project_id}>{project.name}</option>)}
+            </select></label>
+            <label>Run notifications <select aria-label="Run notifications" value={projectPreference.runs}
+              onChange={event => setProjectPreference({ runs: event.target.value as ProjectNotificationPreference['runs'] })}>
+              <option value="all">All runs</option><option value="failures">Failures only</option><option value="none">None</option>
+            </select></label>
+            <label><input type="checkbox" checked={projectPreference.git}
+              onChange={event => setProjectPreference({ git: event.target.checked })} /> Git notifications</label>
+          </fieldset>}
+        </details>
         <label><input type="checkbox" role="switch" checked={desktop && permission === 'granted'}
           disabled={permission === 'unavailable'} onChange={event => void changeDesktop(event.target.checked)} />
           Tell me when a run finishes, even in another tab</label>
