@@ -690,7 +690,15 @@ def test_release_policy_agrees_across_report_dashboard_and_download(setup, p95, 
     )
     assert client.get(candidate + "/report").json()["release_readiness"] == decision
     library = next(plan for plan in client.get("/api/plans").json()["plans"] if plan["plan_id"] == "plan")
-    assert library["latest_report"] == {"run_id": "release-candidate", "verdict": "pass", "release_status": status}
+    assert library["latest_report"] == {
+        "run_id": "release-candidate",
+        "verdict": "pass",
+        "release_status": status,
+        "created_at": "2026-11-02T00:00:00",
+    }
+    assert report["previous_run_id"] == "release-baseline"
+    selected = client.get("/api/reporting/runs", params=[("run_id", "release-baseline"), ("run_id", "absent")]).json()
+    assert [run["run_id"] for run in selected["runs"]] == ["release-baseline"]
     overview = client.get(
         "/api/reporting/runs",
         params={

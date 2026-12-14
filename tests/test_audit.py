@@ -44,3 +44,29 @@ def test_record_never_raises_on_db_error(monkeypatch):
     # even if the DB write fails, record() must not raise (best-effort)
     monkeypatch.setattr(audit, "get_session", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
     audit.record("run.started", entity="run", entity_id="x")  # should not raise
+
+
+def test_saved_activity_links_and_project_boundary():
+    from perfagent import audit
+    from perfagent.db import PlanRow, RunResultRow, get_session
+
+    with get_session() as session:
+        session.add(
+            PlanRow(id="test", project_id="project", target_base_url="https://fixture.test", load_model_json="{}")
+        )
+        session.add(RunResultRow(id="result", plan_id="test", report_json="{}"))
+        session.commit()
+    audit.record("run.finished", entity="run", entity_id="result")
+    audit.record("run.started", entity="run", entity_id="live")
+    audit.record_git_check("test", "github", matches=False)
+    audit.record_git_check("test", "github", matches=False)
+    audit.record_git_check("test", "github", matches=True)
+    events = audit.recent(project_ids={"project"})
+
+    assert sum(item["action"] == "git.github_files_differ" for item in events) == 1
+    assert next(item["link"] for item in events if item["action"] == "git.github_files_match") == (
+        "/projects/project/tests/test?step=3"
+    )
+    assert next(item["link"] for item in events if item["entity_id"] == "result") == "/projects/project/runs/result"
+    assert next(item["link"] for item in events if item["entity_id"] == "live") is None
+    assert all(item["link"] is None for item in audit.recent(project_ids={"different"}))

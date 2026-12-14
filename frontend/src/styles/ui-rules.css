@@ -387,3 +387,16 @@ dialog:has(> .dialog-close) { padding-block-start: var(--pa-space-12); }
   .app .review-check-row :is(select, input) { inline-size: 100%; min-inline-size: 0; grid-column: 1; }
   .app .review-check-row > button { grid-column: 2; grid-row: 1; }
 }
+
+.notification-list a.notification-rerun {
+  display: inline-flex; margin-inline-start: var(--pa-space-7); padding-block: var(--pa-space-1);
+  color: var(--pa-action);
+}
+.project-picker-verdict { display: block; margin-block-start: var(--pa-space-1); font-size: .75rem; }
+.project-picker-verdict::before {
+  content: ''; display: inline-block; inline-size: .45rem; block-size: .45rem;
+  border-radius: 50%; margin-inline-end: var(--pa-space-1); background: currentColor;
+}
+.project-picker-verdict[data-verdict="pass"]::before { background: var(--pa-pass); }
+.project-picker-verdict[data-verdict="fail"]::before { background: var(--pa-breach); }
+.latest-result-date { display: block; margin-block-start: var(--pa-space-1); color: var(--pa-muted); font-size: .75rem; }

@@ -332,7 +332,7 @@ async function main(){
     {script_id:'version-first',filename:'products.js',tool:'k6',source:'generated',created_at:'2026-11-17T10:00:00'},
     {script_id:'version-latest',filename:'products.js',tool:'k6',source:'edited',created_at:'2026-11-18T10:00:00'},
    ];
-  }else if(p==='/api/plans')data={plans:runs.filter(r=>!url.searchParams.get('project_id')||r.project_id===url.searchParams.get('project_id')).map(r=>({plan_id:r.plan_id,test_name:r.test_name,target:r.target,script_count:1,created_at:r.created_at,latest_report:{run_id:r.run_id,verdict:r.verdict,release_status:r.plan_id==='plan-a'?'blocked':null}}))};
+  }else if(p==='/api/plans')data={plans:runs.filter(r=>!url.searchParams.get('project_id')||r.project_id===url.searchParams.get('project_id')).map(r=>({plan_id:r.plan_id,test_name:r.test_name,target:r.target,script_count:1,created_at:r.created_at,latest_report:{run_id:r.run_id,created_at:r.created_at,verdict:r.verdict,release_status:r.plan_id==='plan-a'?'blocked':null}}))};
   else if(p==='/api/reporting/runs'||p==='/api/runs'){
    const active={run_id:'fixture-home-run',plan_id:'plan-a',project_id:'project-a',created_at:liveFixtureStart||'2026-12-04T10:00:00Z',
     active_vus:38,test_name:'Local workspace lifecycle',target:'http://fixture.test',stage:homeRunStage,verdict:'pass',status:'finished',
@@ -407,7 +407,7 @@ async function main(){
    flagged:[{step:'plan',kind:'ignore_instructions',label:'Asks the AI to ignore its instructions',snippet:'ignore previous instructions'}],
    blocked_hosts:['collector.evil.example'],refused:[]};
   else if(p.endsWith('/guardrails'))data={calls:0,hidden_total:0,hidden:[],flagged:[],blocked_hosts:[],refused:[]};
-  else if(p.endsWith('/saved-report'))data={...report,status:'finished',
+  else if(p.endsWith('/saved-report'))data={...report,status:'finished',previous_run_id:p.includes('saved-a')?'saved-b':null,
    ...(p.includes('fixture-home-run')?{run_id:'fixture-home-run',project_id:'project-a'}:{}),
    execution:{...report.execution,environment:'staging',workload_version:'fixture-v1'},
    release_readiness:savedReleasePolicy?{...releaseDecision,status:'needs_evidence',
@@ -417,8 +417,9 @@ async function main(){
    prompt_tokens:600,completion_tokens:220,latency_ms:430,redactions:1,status:'ok'}]};
   else if(p==='/api/audit')data={events:[
    {created_at:'2026-11-19T11:06:00Z',action:'release.baseline_approved',target:'https://shop.example.test',summary:'Approved the staging baseline'},
-   {created_at:'2026-11-19T11:04:00Z',action:'run.finished',target:'https://shop.example.test',summary:'Recorded a completed workload'},
-   {created_at:'2026-11-19T11:01:00Z',action:'plan.created',target:'https://shop.example.test',summary:'Drafted the product browsing plan'}]};
+   {created_at:'2026-11-19T11:04:00Z',action:'run.finished',target:'https://shop.example.test',summary:'Recorded a completed workload',link:'/projects/project-a/runs/saved-a',link_label:'Open report'},
+   {created_at:'2026-11-19T11:01:00Z',action:'plan.created',target:'https://shop.example.test',summary:'Drafted the product browsing plan'},
+   {created_at:new Date().toISOString(),action:'git.github_files_differ',entity_id:'plan-a',project_id:'project-a',link:'/projects/project-a/tests/plan-a?step=3',link_label:'Open test',summary:'GitHub files differ from the saved script.'}]};
   else if(p==='/api/sla'){
    if(req.method==='POST'){data={id:'rules-'+slaProfiles.length,...body};slaProfiles.push(data);}
    else data={profiles:slaProfiles};
@@ -624,7 +625,7 @@ async function main(){
        resolve(blob.text().then(html=>html.includes('Simulated performance report')&&fileName.startsWith('perfagent-')&&fileName.endsWith('.html')));
        return create(blob);
      };
-     document.querySelector('.report-header button').click();
+     [...document.querySelectorAll('.report-header button')].find(button=>button.textContent.includes('Download HTML')).click();
      setTimeout(()=>{URL.createObjectURL=create;HTMLAnchorElement.prototype.click=click;resolve(false);},1200);
    })`);
    await check('Demo JSON export includes the saved release decision', `new Promise(resolve=>{
@@ -768,6 +769,7 @@ async function main(){
    await check('Workspace Home shows no sample banner and keeps the main actions visible', "!document.querySelector('.home-comparison') && !document.querySelector('.home-lead h2:not(.sr-only)') && document.querySelector('.home-lead.is-compact .btnrow button').textContent.includes('Create test')");
    await check('Workspace sidebar loads the same mark as the favicon', "document.querySelector('.sb-top .perfagent-mark').src===document.querySelector('link[rel=icon][type*=svg]').href");
    // Shell (D1): light sidebar with the project switcher, one primary action, status bar.
+   await check('Project switcher options include the last verdict and date', "Array.from(document.querySelector('#projectPicker').options).some(option=>option.textContent.includes('Commerce · Failed ·'))");
    await check('Sidebar is the navy frame and holds the project switcher', "getComputedStyle(document.getElementById('sidebar')).backgroundImage.includes('linear-gradient') && document.getElementById('sidebar').contains(document.getElementById('projectPicker')) && document.querySelector('label[for=projectPicker]').textContent==='Project'");
    await check('Header no longer carries the project switcher', "!document.querySelector('.maintop #projectPicker')");
    await check('Sidebar lists the daily destinations in order', "[...document.querySelectorAll('.sb-destinations .sb-lbl')].map(e=>e.textContent).join(',')==='Home,Projects,Tests,Runs,Dashboard'");
@@ -1956,6 +1958,9 @@ async function main(){
      && document.getElementById('kP95').textContent==='120 ms'
      && document.getElementById('reportP95Limit').textContent==='Limit ≤ 150 ms';
  })()`);
+ await evaluate("document.getElementById('comparePreviousRun').click()");await pause(250);
+ await check('Compare with previous run opens the two saved results', "new URLSearchParams(location.search).get('baseline')==='saved-b'&&new URLSearchParams(location.search).get('candidate')==='saved-a'&&document.getElementById('sdCompareA').value==='saved-b'");
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/runs/saved-a'});await pause(600);
  await evaluate("document.getElementById('releaseLabel').value='demo-v1';document.getElementById('rerunBtn').click()");
  await pause(200);
  await check('Run again opens Verify with exact saved script and an empty release label',
@@ -2417,12 +2422,14 @@ async function main(){
   await capture('batch-2-bell-unread');
   await evaluate(bell+".click()");
   await check('The panel links the passed run, failed run and Git commit', `(()=>{
-    const links=[...document.querySelectorAll('.notification-list a')];
+    const links=[...document.querySelectorAll('.notification-list a:not(.notification-rerun)')];
     return links.length===3&&links[0].textContent.includes('Checkout load passed')&&links[0].getAttribute('href')==='/projects/project-a/runs/saved-a'&&
       links[1].textContent.includes('Product search failed')&&links[1].getAttribute('href')==='/projects/project-a/runs/saved-b'&&
       links[2].textContent.includes('Committed to main')&&links[2].href==='https://github.com/org/shop/commit/a1b2c3d4'&&
       document.querySelector('.notification-trigger').getAttribute('aria-label')==='Notifications, 3 unread';
   })()`);
+  await check('Run notifications offer to prepare the saved run again', "document.querySelector('.notification-rerun').getAttribute('href')==='/projects/project-a/runs/saved-a?rerun=1'");
+  await check('Home shows a recorded Git difference with a link to Verify', "Array.from(document.querySelectorAll('.home-queue-group a')).some(link=>link.getAttribute('href')==='/projects/project-a/tests/plan-a?step=3'&&link.closest('li').textContent.includes('Script differs from Git'))");
   await capture('batch-2-panel-desktop');
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await check('The notification sheet, title and running status fit at 390 px', `(()=>{

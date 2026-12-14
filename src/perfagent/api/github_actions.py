@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
+from perfagent import audit
 from perfagent.api.access import require_local_execution
 from perfagent.api.docs import doc
 from perfagent.api.external_runs import record_dispatch, update_run
@@ -223,7 +224,10 @@ def github_prelaunch(plan_id: str, script_id: str | None = None):
     if not configured:
         raise HTTPException(409, "GitHub Actions is not configured for this test.")
     config, connection = configured
-    return inspect_workload(plan_id, config, _token(config, connection), _github_request, script_id=script_id)
+    result = inspect_workload(plan_id, config, _token(config, connection), _github_request, script_id=script_id)
+    if result["script_identity"] in ("matched", "different"):
+        audit.record_git_check(plan_id, "github", matches=result["script_identity"] == "matched")
+    return result
 
 
 @router.post("/api/plans/{plan_id}/github-actions", **doc("POST", "/api/plans/{plan_id}/github-actions"))

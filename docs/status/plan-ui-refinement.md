@@ -201,7 +201,7 @@ In rough order of value to a tester:
 | 3 (Done) | Phase A rest + Phase C formatting | M | Layout bugs, and numbers that read the same everywhere |
 | 4 (Done) | Phase B vocabulary | M | Touches copy on many screens, so it goes in one pass |
 | 5 (Done) | Phase D + Phase E | M–L | Consistency and per-screen polish |
-| 6 | New ideas 1–5, then 6–10 when wanted | M each | Builds on the bell and the formatters |
+| 6 (Ideas 1–5 complete) | New ideas 6–10 remain | M each | Builds on the bell and the formatters |
 
 Every batch:
 - Works on its own branch from develop and merges with `--no-ff`.

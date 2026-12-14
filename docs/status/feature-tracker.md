@@ -16,6 +16,8 @@ Batch 4 standardizes action, check and verdict wording. Completed pipeline runs 
 
 Batch 5 adds run measurements, integration connection states, named smoke-test failures with report links, and consistent dialog and report layouts. [UI refinement plan](plan-ui-refinement.md)
 
+Batch 6 items 1–5 add Home attention, dated verdicts in the project picker and Test Library, Activity links, and report actions to rerun or compare with the previous result. [UI refinement plan](plan-ui-refinement.md)
+
 ## Current capabilities
 
 | SNO | Feature | Current status and how it works | Why it matters | Guide |
