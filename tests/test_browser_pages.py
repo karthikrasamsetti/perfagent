@@ -9,6 +9,7 @@ import subprocess
 import pytest
 from pydantic import ValidationError
 
+from perfagent.analyzer.k6_summary import metric_values
 from perfagent.analyzer.report import render_report_html
 from perfagent.analyzer.requirements import approved_requirements
 from perfagent.analyzer.rule_library import rule_label
@@ -366,8 +367,8 @@ def test_k6_browser_records_paint_timings(tmp_path):
         )
         assert summary.exists(), result.stderr[-2000:]
         metrics = json.loads(summary.read_text())["metrics"]
-        lcp = metrics["browser_web_vital_lcp{pa_page:home_page}"]
-        fcp = metrics["browser_web_vital_fcp{pa_page:home_page}"]
+        lcp = metric_values(metrics["browser_web_vital_lcp{pa_page:home_page}"])
+        fcp = metric_values(metrics["browser_web_vital_fcp{pa_page:home_page}"])
         assert lcp.get("count", 0) > 0 and lcp["p(75)"] > 0, lcp
         assert fcp.get("count", 0) > 0, fcp
     finally:

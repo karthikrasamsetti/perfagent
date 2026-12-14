@@ -858,7 +858,12 @@ def test_local_k6_release_walkthrough(setup):
             pytest.fail("The runner did not save its report before a report was requested.")
         listed = client.get("/api/plans").json()["plans"]
         test = next(item for item in listed if item["plan_id"] == "plan")
-        assert test["latest_report"] == {"run_id": run_id, "verdict": stored.verdict, "release_status": None}
+        assert test["latest_report"] == {
+            "run_id": run_id,
+            "verdict": stored.verdict,
+            "release_status": None,
+            "created_at": stored.created_at.isoformat(),
+        }
         response = client.get(f"/api/runs/{run_id}/report")
         assert response.status_code == 200, response.text
         report = response.json()
