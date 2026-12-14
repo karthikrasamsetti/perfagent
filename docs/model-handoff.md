@@ -4,6 +4,10 @@
 
 **Picking up after 4 December 2026?** Start with the [short Claude Code handoff](development/claude-handoff.md) for the current status, pending work, and a copy-ready prompt. The notes below retain the earlier project history.
 
+## UI refinement batch 6, items 6–10
+
+The notification bell stores per-project preferences in this browser and namespaces hosted preferences by organization and member. The feed returns the 90% budget warning only for authorized admins and owners. Saved Runs filters are browser-local and project-scoped. The workspace supports a keyboard shortcuts sheet and hosted report links explain the existing project access requirement. [UI refinement plan](status/plan-ui-refinement.md)
+
 ## UI refinement batch 6, items 1–5
 
 Home draws attention from saved reports, unapproved plans, external run tracking, and the latest recorded Git file checks. Provider access is checked when the user runs the existing recheck action. Audit links are built from existing saved records and known GitHub commit URLs. The report API supplies the previous saved result for the same plan, mode, target, and environment. The existing rerun route loads the saved script into Verify, with a new release label left for the user to choose. [UI refinement plan](status/plan-ui-refinement.md)

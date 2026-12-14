@@ -18,6 +18,8 @@ Batch 5 adds run measurements, integration connection states, named smoke-test f
 
 Batch 6 items 1–5 add Home attention, dated verdicts in the project picker and Test Library, Activity links, and report actions to rerun or compare with the previous result. [UI refinement plan](plan-ui-refinement.md)
 
+Batch 6 items 6–10 add project notification preferences, AI budget warnings, a keyboard shortcuts sheet, saved Runs filters, and hosted report sharing guidance. [UI refinement plan](plan-ui-refinement.md)
+
 ## Current capabilities
 
 | SNO | Feature | Current status and how it works | Why it matters | Guide |
