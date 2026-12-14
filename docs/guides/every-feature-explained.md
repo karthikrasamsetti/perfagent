@@ -781,7 +781,7 @@ flowchart LR
 
 ## 11. Everyday screens
 
-These are the screens in the navy sidebar on the left.
+Use the navy sidebar to move between workspace screens. Select the **PerfAgent** logo to return to workspace Home, even when the sidebar is collapsed.
 
 ```text
 +-----------------+--------------------------------------------+
@@ -799,9 +799,9 @@ These are the screens in the navy sidebar on the left.
 ```
 
 ### 63. Home · Works
-- **What it is:** Your starting screen. It shows **Continue your work** first, then **Start something new**.
+- **What it is:** Your starting screen. Create a test, open a project, or pick up recent work. In the local workspace, **Your work** shows items that need attention, runs in progress, and recent results.
 - **Why we have it:** So you can pick up where you left off in one click.
-- **How to find it:** Sidebar → **Home**.
+- **How to find it:** Select **Home** or the **PerfAgent** logo in the sidebar.
 - **Where it lives in the code:** `frontend/src/pages/HomePage.tsx`, `frontend/src/components/HomeQueue.tsx`.
 
 ### 64. Test library · Works
@@ -811,7 +811,7 @@ These are the screens in the navy sidebar on the left.
 - **Where it lives in the code:** `frontend/src/pages/TestLibraryPage.tsx`; `GET /api/plans`.
 
 ### 65. Runs · Works
-- **What it is:** A list of every run, local or from CI, with filters (test, status, release, environment, date).
+- **What it is:** A project’s local and CI run history. Use the status tabs or **Saved filters** to filter by verdict and date. Saved filters stay in the current browser.
 - **Why we have it:** To find any past result fast.
 - **How to find it:** Sidebar → **Runs**.
 - **Where it lives in the code:** `frontend/src/pages/RunsPage.tsx`; `GET /api/runs`, `src/perfagent/api/external_runs.py`.

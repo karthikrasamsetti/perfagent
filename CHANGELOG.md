@@ -15,6 +15,8 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ### Changed
 
+- The PerfAgent sidebar logo returns to workspace Home.
+
 - Runs and pipeline detail show saved latency, error rate, and duration. Verify names failed smoke-test rules and links to the report. Navigation, dialogs, reports, and integration status received layout and accessibility updates.
 
 - Workspace actions, response checks and run verdicts use consistent wording. Completed CI runs show the saved load-test verdict alongside report readiness.
