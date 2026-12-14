@@ -12,6 +12,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, SecretStr, model_validator
 
+from perfagent import audit
 from perfagent.api import azure_urls
 from perfagent.api.access import require_local_execution
 from perfagent.api.docs import doc
@@ -311,10 +312,12 @@ def recheck_azure_files(project_id: str, plan_id: str, body: AzureFileCheck):
         if item.get("gitObjectType") != "blob":
             return {"matches": False, "detail": f"{path} is not a file. Check the pipeline and test folder."}
         if path == script_path and item.get("objectId") not in expected:
+            audit.record_git_check(plan_id, "azure", matches=False)
             return {
                 "matches": False,
                 "detail": f"{path} differs from the saved script. Save to Git, then recheck files.",
             }
+    audit.record_git_check(plan_id, "azure", matches=True)
     return {"matches": True, "detail": "Files match. Ready to run"}
 
 

@@ -334,6 +334,7 @@ def reporting_runs(
     environment: str | None = Query(None, max_length=120),
     release_label: str | None = Query(None, max_length=120),
     include_overview: bool = Query(False),
+    run_id: list[str] = Query(default=[], max_length=2),
 ) -> dict:
     """Run history, newest first, with each run's fields limited to the role."""
     if since and since.tzinfo:
@@ -352,6 +353,8 @@ def reporting_runs(
             q = q.join(PlanRow, PlanRow.id == RunResultRow.plan_id).filter(PlanRow.project_id == project_id)
         if plan_id:
             q = q.filter(RunResultRow.plan_id == plan_id)
+        if run_id:
+            q = q.filter(RunResultRow.id.in_(run_id))
         if target:
             q = q.filter(RunResultRow.target_base_url.contains(target, autoescape=True))
         if verdict:

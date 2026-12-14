@@ -3251,12 +3251,14 @@ function renderReport(j){
   renderSampleBanner(j);
   const comparisonPanel=document.getElementById('reportReleaseComparison');
   if(comparisonPanel)comparisonPanel.dataset.baselineId=j.release_readiness?.baseline_id||'';
-  reportContext={target:j.target||'',planId:j.plan_id||null,scriptId:j.script_id||null,runId:j.run_id||null,savedId:j.saved_result_id||j.run_id||null,testName:j.execution?.test_name||'',workloadVersion:j.execution?.workload_version||'',mode:j.execution?.mode||'full'};
+  reportContext={target:j.target||'',planId:j.plan_id||null,scriptId:j.script_id||null,runId:j.run_id||null,savedId:j.saved_result_id||j.run_id||null,testName:j.execution?.test_name||'',workloadVersion:j.execution?.workload_version||'',mode:j.execution?.mode||'full',previousId:j.previous_run_id||''};
   renderReleaseReport(j);
   renderReportDetails(j);
   renderReportEvidenceSummary(j);
   window.dispatchEvent(new CustomEvent('perfagent:report-opened'));
   document.getElementById('rerunBtn').disabled=!reportContext.planId;
+  document.getElementById('rerunBtn').textContent=reportContext.mode==='smoke'?'Prepare full run':'Run again with the same settings';
+  document.getElementById('comparePreviousRun').hidden=!reportContext.previousId||!reportContext.savedId;
   document.getElementById('verifyRerunNotice').hidden=true;
   document.getElementById('rerunNote').textContent=reportContext.scriptId?'Opens Verify with the saved script so you can label the next run.':reportContext.planId?'Older report: opens the saved plan for review before running.':'This report has no saved plan to rerun.';
   try{
@@ -3621,8 +3623,12 @@ async function loadAudit(background=false){
     loading.body.innerHTML=(j.events||[]).map(e=>{
       // Status colour only where it means a failure (docs/development/ui-rules.md); every other action reads as plain text.
       const c=e.action==='release.budget_breached'?'var(--pa-breach-text)':'var(--pa-ink)';
-      const alertLink=e.report_project_id && e.action==='release.budget_breached'
-        ? ' <a href="/projects/'+encodeURIComponent(e.report_project_id)+'/runs/'+encodeURIComponent(e.entity_id)+'">Open report</a>' : '';
+      const legacyLink=e.report_project_id && e.action==='release.budget_breached'
+        ? '/projects/'+encodeURIComponent(e.report_project_id)+'/runs/'+encodeURIComponent(e.entity_id) : '';
+      const link=e.link||legacyLink;
+      const commit=/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/commit\/[a-f0-9]{7,40}$/i.test(link);
+      const alertLink=commit||link.startsWith('/projects/')
+        ? ' <a href="'+esc(link)+'"'+(commit?' target="_blank" rel="noopener noreferrer"':'')+'>'+esc(e.link_label||'Open report')+'</a>' : '';
       const tok = e.tokens ? (e.tokens.toLocaleString()+' tok'+(e.cost_usd?(' · $'+e.cost_usd.toFixed(4)):'')) : '';
       return `<tr><td>${new Date(asUtc(e.created_at)).toLocaleString()}</td>`+
              `<td><b style="color:${c}" title="${esc(e.action)}">${esc(auditLabel(e.action))}</b></td>`+
@@ -4005,6 +4011,12 @@ export function openRunComparison(fromReport=false){
   void showRunComparison(baseline,candidate);
 }
 
+export function comparePreviousRun(){
+  if(currentProject&&reportContext?.previousId&&reportContext.savedId){
+    void showRunComparison(reportContext.previousId,reportContext.savedId);
+  }
+}
+
 async function showRunComparison(baseline='',candidate=''){
   const projectId=currentProject.project_id;
   showView('dashboard',true);
@@ -4020,7 +4032,16 @@ async function showRunComparison(baseline='',candidate=''){
     const query=new URLSearchParams({project_id:projectId,role,limit:'50'});
     const result=await requestJson('/api/reporting/runs?'+query);
     if(request!==comparisonRequest||currentProject?.project_id!==projectId)return;
-    comparisonRuns=result.runs||[];
+    const records=result.runs||[];
+    const missingIds=[...new Set([baseline,candidate].filter(id=>id&&!records.some(run=>run.run_id===id)))];
+    if(missingIds.length){
+      const linked=new URLSearchParams({project_id:projectId,role,limit:'2'});
+      for(const id of missingIds)linked.append('run_id',id);
+      const extra=await requestJson('/api/reporting/runs?'+linked);
+      if(request!==comparisonRequest||currentProject?.project_id!==projectId)return;
+      records.push(...(extra.runs||[]).filter(run=>missingIds.includes(run.run_id)));
+    }
+    comparisonRuns=records;
     populateRunComparison(baseline,candidate);
     const missing=[baseline,candidate].some(id=>id&&!comparisonRuns.some(run=>run.run_id===id));
     status.textContent=missing?'A linked run is outside the recent run list or is unavailable.':
@@ -4352,7 +4373,9 @@ function renderProjectTests(plans){
       '</strong><span class="project-test-target">'+esc(plan.target||'')+'</span>'+
       (plan.origin==='imported_result'?'<small>Imported result · report only, no request plan</small>':
         plan.goal&&plan.goal!==plan.test_name?'<small>'+esc(plan.goal)+'</small>':'')+
-      '</td><td class="project-test-verdict">'+(plan.latest_report?latestOutcomeBadge(plan.latest_report):'<span class="muted">—</span>')+
+      '</td><td class="project-test-verdict">'+(plan.latest_report?latestOutcomeBadge(plan.latest_report)+
+        (plan.latest_report.created_at?'<time class="latest-result-date" datetime="'+esc(plan.latest_report.created_at)+'">'+
+          esc(new Date(asUtc(plan.latest_report.created_at)).toLocaleDateString())+'</time>':''):'<span class="muted">—</span>')+
       '</td><td class="project-test-action-cell"><div class="project-test-actions">'+(plan.origin==='imported_result'?
       (plan.latest_report?'<button class="btn ghost sm" type="button" data-latest-test-report="'+esc(plan.latest_report.run_id)+'">Open report</button>':'')+
       (document.documentElement.dataset.demo!=='true'?'<button class="btn ghost sm" type="button" data-plan-from-result="'+esc(plan.plan_id)+'" title="Draft a new test from the request names in this result">Make a plan</button>':''):
@@ -5222,6 +5245,8 @@ const AUDIT_LABELS={
   'script.generated':'Script generated','script.downloaded':'Script downloaded','run.started':'Load test started',
   'run.finished':'Load test finished','release.baseline_approved':'Baseline approved','release.budget_breached':'Release budget breached',
   'chat.started':'Conversation started','chat.deleted':'Conversation deleted','git.imported':'Imported from Git',
+  'git.github_files_match':'GitHub files matched','git.github_files_differ':'GitHub script differs',
+  'git.azure_files_match':'Azure files matched','git.azure_files_differ':'Azure script differs',
   'git.exported_zip':'Framework downloaded','integrations.forgotten':'Saved connection details removed',
   'jenkins.triggered':'Jenkins build started','jenkins.finished':'Jenkins build finished','jenkins.stopped':'Jenkins build stopped',
   'jenkins.job_configured':'Jenkins job set up','api.explored':'API explored',
@@ -5491,8 +5516,13 @@ export async function loadProjects(){
   try{
     const j=await projectApi('/api/projects');projects=j.projects||[];
     if(currentProject)currentProject=projects.find(p=>p.project_id===currentProject.project_id)||null;
-    document.getElementById('projectPicker').innerHTML='<option value="">Select project</option>'+projects.map(p=>'<option value="'+esc(p.project_id)+'">'+esc(p.name)+'</option>').join('');
+    document.getElementById('projectPicker').innerHTML='<option value="">Select project</option>'+projects.map(p=>{
+      const run=p.last_run;
+      const label=run?p.name+' · '+verdictLabel(run.verdict)+' · '+new Date(asUtc(run.at)).toLocaleDateString():p.name;
+      return '<option value="'+esc(p.project_id)+'" data-project-name="'+esc(p.name)+'">'+esc(label)+'</option>';
+    }).join('');
     document.getElementById('projectPicker').value=currentProject?.project_id||'';
+    updateProjectPickerVerdict();
     cards.innerHTML=projects.map(p=>{
       const initials=p.name.trim().split(/\s+/).slice(0,2).map(word=>word[0]).join('').toUpperCase();
       const last=p.last_run;
@@ -5606,7 +5636,21 @@ export function chooseProjectRunner(value){
   if(picker)picker.value=value;
 }
 
+function updateProjectPickerVerdict(){
+  const picker=document.getElementById('projectPicker');
+  for(const option of picker.options){
+    if(option.dataset.projectName)option.label=option.selected?option.dataset.projectName:option.textContent;
+  }
+  const badge=document.getElementById('projectPickerVerdict');
+  const run=currentProject?.last_run;
+  badge.hidden=!run;
+  if(run){
+    badge.dataset.verdict=verdictTone(run.verdict);
+    badge.textContent=verdictLabel(run.verdict)+' · '+new Date(asUtc(run.at)).toLocaleDateString();
+  }
+}
 function renderProjectContext(){
+  updateProjectPickerVerdict();
   loadProjectConnection();
   syncRunnerPicker();
   document.getElementById('activeProject').style.display=currentProject?'block':'none';

@@ -154,6 +154,7 @@ function WorkspaceNotifications() {
       {visible.length > 0 ? <ul className="notification-list">
         {visible.map(item => {
           const current = isUnread(item, seen)
+          const rerun = item.kind === 'run' && resolveRoute(item.link).kind === 'report'
           const content = <>
             <span className="notification-mark" aria-label={levelLabels[item.level]}>{marks[item.level]}</span>
             <span className="notification-copy"><strong>{item.title}</strong>{item.detail && <span>{item.detail}</span>}</span>
@@ -166,6 +167,7 @@ function WorkspaceNotifications() {
           return <li key={item.id} data-level={item.level} data-unread={current}>
             {item.link.startsWith('/projects/') ? <Link to={item.link} onClick={read}>{content}</Link>
               : <a href={item.link} target="_blank" rel="noreferrer" onClick={read}>{content}</a>}
+            {rerun && <Link className="notification-rerun" to={item.link + '?rerun=1'} onClick={read}>Run again</Link>}
           </li>
         })}
       </ul> : <p className="notification-empty">{!loaded ? (error ? '' : 'Loading notifications…')

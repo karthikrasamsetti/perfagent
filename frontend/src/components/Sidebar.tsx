@@ -74,6 +74,7 @@ export function Sidebar() {
         <select id="projectPicker" onChange={handlers.h107}>
           <option value="">Select project</option>
         </select>
+        <span className="project-picker-verdict" id="projectPickerVerdict" hidden />
       </div>
       <div className="sb-new">
         <button className="sb-item sb-new-test" data-view="create" aria-label={copy.createTest} onClick={handlers.h98}>

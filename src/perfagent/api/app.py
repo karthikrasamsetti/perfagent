@@ -43,7 +43,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from instructor.core.exceptions import InstructorRetryException
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from starlette.convertors import Convertor, register_url_convertor
 
@@ -375,9 +375,13 @@ def tools() -> dict:
 
 
 @app.get("/api/audit", **doc("GET", "/api/audit"))
-def get_audit(limit: int = Query(100, ge=1, le=500)) -> dict:
+def get_audit(request: Request, limit: int = Query(100, ge=1, le=500)) -> dict:
     """Return recent audit events for the activity log."""
-    return {"events": audit.recent(limit=limit)}
+    from perfagent.api.project_access import project_grants
+
+    grants = project_grants(request)
+    readable = None if grants is None or getattr(grants, "whole_organization", False) else grants
+    return {"events": audit.recent(limit=limit, project_ids=readable)}
 
 
 @app.get("/api/usage/total", **doc("GET", "/api/usage/total"))
@@ -589,6 +593,22 @@ def get_saved_report(result_id: str) -> dict:
             report.setdefault("plan_id", r.plan_id)
             plan = s.get(PlanRow, r.plan_id)
             report["project_id"] = plan.project_id if plan else None
+            report["previous_run_id"] = s.scalar(
+                select(RunResultRow.id)
+                .where(
+                    RunResultRow.plan_id == r.plan_id,
+                    RunResultRow.run_mode == r.run_mode,
+                    RunResultRow.environment == r.environment,
+                    RunResultRow.target_base_url == r.target_base_url,
+                    RunResultRow.report_json != "",
+                    or_(
+                        RunResultRow.created_at < r.created_at,
+                        and_(RunResultRow.created_at == r.created_at, RunResultRow.id < r.id),
+                    ),
+                )
+                .order_by(RunResultRow.created_at.desc(), RunResultRow.id.desc())
+                .limit(1)
+            )
             report["execution"] = {**saved_identity(r, s), **report.get("execution", {})}
             if report["execution"].get("source") == "ci_summary" and not report.get("ci_analysis"):
                 from perfagent.analyzer.ci_summary import ci_report_narrative
@@ -1729,7 +1749,7 @@ def list_plans(project_id: str | None = None) -> dict:
             .correlate(PlanRow)
             .scalar_subquery()
         )
-        query = s.query(PlanRow, RunResultRow.id, RunResultRow.verdict).outerjoin(
+        query = s.query(PlanRow, RunResultRow.id, RunResultRow.verdict, RunResultRow.created_at).outerjoin(
             RunResultRow, RunResultRow.id == latest_id
         )
         if project_id:
@@ -1738,7 +1758,7 @@ def list_plans(project_id: str | None = None) -> dict:
         # Release status is the headline for tests with approved budgets; others keep the k6 verdict.
         governed = {plan_id for (plan_id,) in s.query(ReleasePolicyRow.plan_id).distinct()}
         release = {}
-        for r, run_id, _ in rows:
+        for r, run_id, _, _ in rows:
             if run_id and r.id in governed:
                 row = s.get(RunResultRow, run_id)
                 try:
@@ -1756,11 +1776,16 @@ def list_plans(project_id: str | None = None) -> dict:
                     "created_at": r.created_at.isoformat(),
                     "script_count": len(r.scripts),
                     "origin": "imported_result" if is_imported_result_plan(r) else None,
-                    "latest_report": {"run_id": run_id, "verdict": verdict, "release_status": release.get(run_id)}
+                    "latest_report": {
+                        "run_id": run_id,
+                        "verdict": verdict,
+                        "release_status": release.get(run_id),
+                        "created_at": run_at.isoformat(),
+                    }
                     if run_id
                     else None,
                 }
-                for r, run_id, verdict in rows
+                for r, run_id, verdict, run_at in rows
             ]
         }
 
