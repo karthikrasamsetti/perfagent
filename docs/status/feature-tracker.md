@@ -12,6 +12,8 @@ Batch 2 adds the notification bell with filters and unread state, desktop alerts
 
 Batch 3 fixes compact header, Review and Describe layouts, uses the observed HTTP status in sample checks, clarifies AI model credential errors, and standardizes measurement formatting. [UI refinement plan](plan-ui-refinement.md)
 
+Batch 4 standardizes action, check and verdict wording. Completed pipeline runs display the imported load-test verdict. [UI refinement plan](plan-ui-refinement.md)
+
 ## Current capabilities
 
 | SNO | Feature | Current status and how it works | Why it matters | Guide |

@@ -1,6 +1,6 @@
 # Plan: UI refinement, success messages and notifications
 
-Batches 1 through 3 are complete as of 13 December 2026.
+Batches 1 through 4 are complete as of 14 December 2026.
 
 Where this comes from:
 - The owner's request:
@@ -129,7 +129,7 @@ Inside the Git dialog, `#gitStatus` keeps its text and gains a green or red rule
 9. Describe sample checks expect 200 when the sample returned 201. Suggest the status that actually came back.
 10. Admin AI models shows the wrong message for a token problem.
 
-### Phase B: one vocabulary (size: M)
+### Phase B: one vocabulary (complete)
 
 - One verdict set everywhere: **Passed, Failed, Inconclusive, Running, Stopped**. CI runs that show only "Report ready" also show the verdict.
 - One name per action across the flow:
@@ -199,7 +199,7 @@ In rough order of value to a tester:
 | 1 (Done) | N1 toasts + N2 success messages + Phase A items 1, 3, 7, 8 | M | The owner's request; fixes the bugs users hit most |
 | 2 (Done) | N3 bell + notifications API + N4 status bar | M | Push and run results become something to check later |
 | 3 (Done) | Phase A rest + Phase C formatting | M | Layout bugs, and numbers that read the same everywhere |
-| 4 | Phase B vocabulary | M | Touches copy on many screens, so it goes in one pass |
+| 4 (Done) | Phase B vocabulary | M | Touches copy on many screens, so it goes in one pass |
 | 5 | Phase D + Phase E | M–L | Consistency and per-screen polish |
 | 6 | New ideas 1–5, then 6–10 when wanted | M each | Builds on the bell and the formatters |
 
