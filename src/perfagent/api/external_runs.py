@@ -16,7 +16,7 @@ from perfagent.api.docs import doc
 from perfagent.api.provider_errors import UpstreamError
 from perfagent.config import get_settings
 from perfagent.db import PlanRow, get_session
-from perfagent.db.models import ExternalRunRow, ProjectRow
+from perfagent.db.models import ExternalRunRow, ProjectRow, RunResultRow
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -84,7 +84,7 @@ def _iso(value):
     return value.isoformat() if value else None
 
 
-def _public(row):
+def _public(row, report_verdict=None):
     config = row.configuration
     provider = config.get("provider", "GitHub Actions")
     url = config.get("pipeline_url", "")
@@ -105,6 +105,7 @@ def _public(row):
         "stage": stage_of(row.phase),
         "conclusion": row.conclusion,
         "report_id": row.report_id,
+        "report_verdict": report_verdict,
         "detail": row.detail,
         "url": url,
         "run_id": row.provider_run,
@@ -120,12 +121,17 @@ def _public(row):
 
 
 def _list(project_id=None, limit=100):
-    query = select(ExternalRunRow)
+    query = select(ExternalRunRow, RunResultRow.verdict).outerjoin(
+        RunResultRow,
+        (RunResultRow.id == ExternalRunRow.report_id)
+        & (RunResultRow.org_id == ExternalRunRow.org_id)
+        & (RunResultRow.plan_id == ExternalRunRow.plan_id),
+    )
     if project_id is not None:
         query = query.where(ExternalRunRow.project_id == project_id)
     with get_session() as session:
-        rows = session.scalars(query.order_by(ExternalRunRow.created_at.desc(), ExternalRunRow.id.desc()).limit(limit))
-        return {"runs": [_public(row) for row in rows]}
+        rows = session.execute(query.order_by(ExternalRunRow.created_at.desc(), ExternalRunRow.id.desc()).limit(limit))
+        return {"runs": [_public(row, verdict) for row, verdict in rows]}
 
 
 @router.get("/api/external-runs", **doc("GET", "/api/external-runs"))
@@ -156,7 +162,19 @@ def _scoped(session, project_id, job_id):
 )
 def external_run(project_id: str, job_id: str):
     with get_session() as session:
-        return _public(_scoped(session, project_id, job_id))
+        row = _scoped(session, project_id, job_id)
+        verdict = (
+            session.scalar(
+                select(RunResultRow.verdict).where(
+                    RunResultRow.id == row.report_id,
+                    RunResultRow.org_id == row.org_id,
+                    RunResultRow.plan_id == row.plan_id,
+                )
+            )
+            if row.report_id
+            else None
+        )
+        return _public(row, verdict)
 
 
 @router.post(
