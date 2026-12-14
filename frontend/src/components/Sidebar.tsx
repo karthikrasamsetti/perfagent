@@ -1,6 +1,6 @@
 import { copy } from '../copy'
 import { useState, useEffect } from 'react'
-import { useLocation } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { BrandMark } from './BrandMark'
 import { Icon } from './Icon'
 import { OrganizationSwitcher } from './organization/OrganizationSwitcher'
@@ -56,14 +56,16 @@ export function Sidebar() {
   return (
     <nav className="sidebar" id="sidebar" aria-label="Main navigation" onKeyDown={event => {
       if (event.key !== 'Tab' || !event.currentTarget.classList.contains('mobopen')) return
-      const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button, select')).filter(el => el.offsetWidth > 0)
+      const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a[href], button, select')).filter(el => el.offsetWidth > 0)
       const first = items[0], last = items[items.length - 1]
       if (event.shiftKey && event.target === first) { event.preventDefault(); last?.focus() }
       if (!event.shiftKey && event.target === last) { event.preventDefault(); first?.focus() }
     }}>
       <div className="sb-top">
-        <BrandMark />
-        <span className="sb-title">PerfAgent</span>
+        <Link className="sb-brand" to="/workspace" aria-label="PerfAgent Home">
+          <BrandMark />
+          <span className="sb-title">PerfAgent</span>
+        </Link>
         <button className="sb-toggle" onClick={handlers.h96} title="Collapse sidebar"
           aria-label="Collapse sidebar" aria-expanded="true" aria-controls="sidebar"><Icon name="collapse" /></button>
         <button className="sb-mobile-close" onClick={handlers.h117} aria-label="Close navigation"><Icon name="close" /></button>

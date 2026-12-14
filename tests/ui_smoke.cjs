@@ -771,6 +771,10 @@ async function main(){
    await evaluate("document.querySelector('.members-dialog').close();document.querySelector('.workspace-account').open=false");await pause(150);
    await check('Workspace Home shows no sample banner and keeps the main actions visible', "!document.querySelector('.home-comparison') && !document.querySelector('.home-lead h2:not(.sr-only)') && document.querySelector('.home-lead.is-compact .btnrow button').textContent.includes('Create test')");
    await check('Workspace sidebar loads the same mark as the favicon', "document.querySelector('.sb-top .perfagent-mark').src===document.querySelector('link[rel=icon][type*=svg]').href");
+   await evaluate("window.fixtureLogoDocument=document;document.querySelector('.sidebar [data-view=projects]').click()");
+   await waitFor("document.getElementById('view-projects').classList.contains('show')");
+   await evaluate("document.querySelector('.sb-brand').click()");
+   await check('Sidebar logo returns to workspace Home without reloading', "location.pathname==='/workspace'&&document.getElementById('view-home').classList.contains('show')&&window.fixtureLogoDocument===document");
    // Shell (D1): light sidebar with the project switcher, one primary action, status bar.
    await check('Project switcher options include the last verdict and date', "Array.from(document.querySelector('#projectPicker').options).some(option=>option.textContent.includes('Commerce · Failed ·'))");
    await check('Sidebar is the navy frame and holds the project switcher', "getComputedStyle(document.getElementById('sidebar')).backgroundImage.includes('linear-gradient') && document.getElementById('sidebar').contains(document.getElementById('projectPicker')) && document.querySelector('label[for=projectPicker]').textContent==='Project'");

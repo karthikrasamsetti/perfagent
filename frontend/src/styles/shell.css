@@ -10,6 +10,7 @@
 }
 .app .sidebar.collapsed { width: 68px; }
 .app .sb-top { padding: 16px 16px 16px 16px; border-bottom: 0; gap: 8px; }
+.app .sb-brand { display: flex; align-items: center; gap: var(--pa-space-2); border-radius: var(--pa-radius-control); text-decoration: none; }
 .app .sb-title { color: var(--pa-ink); font: 600 20px/1 var(--pa-font-condensed); letter-spacing: -.01em; }
 .app .sb-toggle, .app .sb-mobile-close { color: var(--pa-muted); }
 .app .sb-toggle:hover, .app .sb-mobile-close:hover { background: var(--pa-paper); color: var(--pa-ink); }
