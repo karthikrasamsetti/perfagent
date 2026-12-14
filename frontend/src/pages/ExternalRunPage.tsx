@@ -1,3 +1,4 @@
+import { formatDuration, formatPercent } from '../format'
 import { runVerdict, verdictLabel } from '../copy'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
@@ -93,6 +94,11 @@ function RunDetail({ endpoint }: { endpoint: string }) {
         </span>
       </div>
       <RunStepper run={run} />
+      {run.report_metrics && <dl className="run-summary-metrics">
+        <div><dt>p95 latency</dt><dd>{formatDuration(run.report_metrics.p95_ms)}</dd></div>
+        <div><dt>Error rate</dt><dd>{formatPercent(run.report_metrics.error_rate == null ? null : run.report_metrics.error_rate * 100)}</dd></div>
+        <div><dt>Duration</dt><dd>{formatDuration(run.report_metrics.duration_s == null ? null : run.report_metrics.duration_s * 1000)}</dd></div>
+      </dl>}
       <p className="run-hero-next" role="status">{run.detail || nextSteps[run.status] || 'PerfAgent tracks this run on the server. You can return to it from Runs.'}</p>
       {run.commit_mismatch && <p className="note warn">The runner used a different commit from the one reviewed at launch. Compare before trusting the result.</p>}
       <div className="btnrow">

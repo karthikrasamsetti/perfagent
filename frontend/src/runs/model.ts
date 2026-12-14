@@ -5,20 +5,23 @@ import type { TelemetrySample } from '../components/ExternalTelemetry'
 
 export type Stage = 'dispatching' | 'queued' | 'running' | 'collecting' | 'ready' | 'attention'
 
+export type RunMeasurements = { p95_ms?: number | null; error_rate?: number | null; duration_s?: number | null }
+
 export type ExternalRun = {
   id: string; project_id: string; plan_id: string; provider: string; status: string
   stage?: Stage
   configuration: Record<string, string>; created_at: string; release: string; url: string
+  report_metrics?: RunMeasurements | null;
   report_id?: string | null; report_verdict?: string | null; conclusion?: string | null; detail?: string | null; run_id?: string | null
   latest_telemetry?: TelemetrySample | null
   commit_mismatch?: boolean
 }
 
-export type LocalRun = {
+export type LocalRun = RunMeasurements & {
   run_id: string; created_at: string; target?: string; goal?: string; verdict?: string
   project_id?: string; plan_id?: string; status?: string
   test_name?: string; environment?: string; release_label?: string; mode?: string
-  requests?: number; error_rate?: number; p95_ms?: number; has_report?: boolean
+  requests?: number; has_report?: boolean
 }
 
 const phaseStage: Record<string, Stage> = {

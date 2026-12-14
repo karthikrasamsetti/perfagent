@@ -1,3 +1,4 @@
+import { DialogClose } from '../components/DialogClose'
 import { copy } from '../copy'
 import { GuidedPostForm } from "../components/describe/GuidedPostForm"
 import { DescribeStart } from "../components/describe/DescribeStart"
@@ -889,9 +890,10 @@ return <>
         <span className="pill ghost" id="scriptPill" style={{display: 'none'}} />
         <span className="verify-ready-pill" id="verifyReadyPill" data-ready="false" role="status" />
         <button className="btn ghost sm" type="button" id="checkAllBtn" title="Checks setup and syntax, then sends each journey once. Runs no load." onClick={() => void checkEverything()} ref={initializeDisabled}>Check everything</button>
-        <button className="btn ghost sm" type="button" id="gitOpenBtn" onClick={() => void openGitDialog()} ref={initializeDisabled}><Icon name="git" /> Save to Git</button>
+        <button className="btn ghost sm" type="button" id="gitOpenBtn" aria-describedby="verifyGitHelp" onClick={() => void openGitDialog()} ref={initializeDisabled}><Icon name="git" /> Save to Git</button>
       </div>
     </header>
+    <p className="hint" id="verifyGitHelp" hidden />
     <ol className="verify-checklist" aria-label="Checks before the load test">
       <li className="verify-check" data-item="engine" data-state="unchecked">
         <span className="verify-check-icon" aria-hidden="true" />
@@ -985,7 +987,7 @@ return <>
       <p className="hint verify-launch-note" id="verifyLaunchNote" role="status" />
       <div className="verify-launch-actions">
         <button className="btn ghost" onClick={handlers.h60}>Back to plan</button>
-        <button className="btn" id="runBtn" aria-describedby="verifyExecutionTitle verifyExecutionStatus" onClick={handlers.h66} ref={initializeDisabled}>Start load test</button>
+        <button className="btn" id="runBtn" aria-describedby="verifyExecutionTitle verifyExecutionStatus verifyLaunchNote" onClick={handlers.h66} ref={initializeDisabled}>Start load test</button>
       </div>
     </div>
     </ExecutionLocation>
@@ -1015,7 +1017,7 @@ return <>
   <form method="dialog" onSubmit={event => event.preventDefault()}>
     <header className="git-dialog-head">
       <h2 id="gitDialogTitle">Save to Git</h2>
-      <button className="btn ghost sm" type="button" aria-label="Close" onClick={closeGitDialog}><span aria-hidden="true">×</span></button>
+      <DialogClose onClose={closeGitDialog} inHeader />
     </header>
     <p className="hint">Saves this test into a k6 framework with ready-made pipelines. Auth headers are never committed; CI provides them.</p>
     <dl className="git-destination" id="gitDestination" />

@@ -1,3 +1,4 @@
+import { DialogClose } from '../DialogClose'
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, requestJson } from '../../api/client'
 import { canManage, type Role, useMe } from './useMe'
@@ -119,7 +120,7 @@ export function MembersDialog({ open, onClose }: { open: boolean; onClose: () =>
           <p>{hosted ? 'Everyone here sees this organization’s projects and reports. Nobody outside it can.'
             : 'This workspace’s activity this month, and optional limits on the runs it may start.'}</p>
         </div>
-        <button type="button" className="btn ghost sm" onClick={onClose}>Close</button>
+        <DialogClose onClose={onClose} inHeader />
       </header>
       <p className="members-status" role="status">{message}</p>
       {usage?.deletion_after && <div className="members-deletion" role="alert">

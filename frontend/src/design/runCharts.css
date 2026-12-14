@@ -110,3 +110,6 @@ g.is-active .pa-rc-fill { filter: brightness(1.12); }
   .pa-rc-checks li { grid-template-columns: minmax(0, 1fr) auto; }
   .pa-rc-check-bar { grid-column: 1 / -1; grid-row: 2; }
 }
+
+.pa-rc-limit line { stroke: var(--pa-breach); stroke-dasharray: 5 4; }
+.pa-rc-limit text { fill: var(--pa-breach-text); font: 500 11px var(--pa-font-sans); }

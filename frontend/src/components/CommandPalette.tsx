@@ -1,3 +1,4 @@
+import { DialogClose } from './DialogClose'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { requestJson } from '../api/client'
@@ -112,6 +113,7 @@ export function CommandPalette() {
       <Icon name="search" /><span>Search</span><kbd>{isMac ? '⌘K' : 'Ctrl K'}</kbd>
     </button>
     <dialog ref={dialog} className="command-palette" aria-label="Search" onClick={event => { if (event.target === dialog.current) dialog.current?.close() }}>
+      <DialogClose onClose={() => dialog.current?.close()} />
       <div className="command-palette-box">
         <input ref={input} type="search" role="combobox" aria-expanded="true" aria-controls="commandPaletteList"
           aria-activedescendant={results[active] ? 'cp-' + results[active].id : undefined}

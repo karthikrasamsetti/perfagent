@@ -1,3 +1,4 @@
+import { DialogClose } from './DialogClose'
 import { notify } from './Toasts'
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { AzureRun, RegressionSchedule } from './PipelineAutomation'
@@ -209,6 +210,7 @@ function RunOptions({ planId }: { planId: string }) {
   return (
     <>
       <dialog ref={dialog} className="card execution-dialog" aria-labelledby="executionDialogTitle">
+        <DialogClose onClose={() => dialog.current?.close()} disabled={busy} />
         <header className="launch-heading"><Icon name="pulse" /><h2 id="executionDialogTitle">{githubAvailable || azureAvailable ? 'Where should k6 run?' : 'Start local load test?'}</h2></header>
         {(githubAvailable || azureAvailable) && <div className="field execution-picker">
           <label htmlFor="executionLocation">Run on</label>
@@ -265,10 +267,10 @@ function RunOptions({ planId }: { planId: string }) {
           </>
         )}
         <div className="btnrow">
+          <button type="button" className="btn ghost" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button>
           {destination === 'local'
             ? <button type="button" className="btn" autoFocus onClick={startLocal}>Start locally</button>
             : destination !== 'azure' && <button type="button" className="btn" disabled={busy || !!job || !configuration || !review?.ready || editWorkflow} onClick={() => void launch()}>Start on GitHub Actions</button>}
-          <button type="button" className="btn ghost" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button>
         </div>
         {!githubAvailable && !azureAvailable && project && <p className="hint execution-runner-hint">To run on GitHub Actions or Azure Pipelines instead, <Link to={'/projects/'+encodeURIComponent(project.project_id)+'/integrations?setup=github'} onClick={() => dialog.current?.close()}>connect a runner</Link>.</p>}
       </dialog>

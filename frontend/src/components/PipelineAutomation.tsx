@@ -6,15 +6,24 @@ import { requestJson } from '../api/client'
 type Azure = { organization?: string; project?: string; pipelines?: {id:number; name:string}[] }
 type Publisher = {id:string; provider:string; plan_id:string; name:string; target:string; environment:string}
 
-export function AzureConnection({projectId}: {projectId:string}) {
+export function AzureConnection({projectId,onStatus}: {
+  projectId:string
+  onStatus?: (status: { state: 'Connected' | 'Not set up' | 'Needs attention'; account?: string }) => void
+}) {
   const path = '/api/projects/'+projectId+'/azure-pipelines'
   const [connection, setConnection] = useState<Azure>({})
+  const [unavailable, setUnavailable] = useState(false)
+  useEffect(() => {
+    onStatus?.(connection.organization
+      ? { state: 'Connected', account: [connection.organization, connection.project].filter(Boolean).join(' / ') }
+      : { state: unavailable ? 'Needs attention' : 'Not set up' })
+  }, [connection, unavailable, onStatus])
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
     requestJson<Azure>(path,{signal:controller.signal}).then(setConnection).catch(error => {
-      if (!controller.signal.aborted) setMessage(error.message)
+      if (!controller.signal.aborted) { setUnavailable(true); setMessage(error.message) }
     })
     return () => controller.abort()
   },[path])
@@ -26,7 +35,7 @@ export function AzureConnection({projectId}: {projectId:string}) {
     try {
       const result = await requestJson<Azure>(path,{method:'PUT',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({url:String(data.get('url')).trim(),token:data.get('token')})})
-      form.reset(); setConnection(result); setMessage('Connected. Choose a pipeline in Verify.')
+      form.reset(); setUnavailable(false); setConnection(result); setMessage('Connected. Choose a pipeline in Verify.')
       notify({ kind: 'success', text: 'Connected to Azure Pipelines' })
       window.dispatchEvent(new Event('perfagent:connection-updated'))
     } catch(error) { setMessage((error as Error).message) }
@@ -34,7 +43,7 @@ export function AzureConnection({projectId}: {projectId:string}) {
   }
   async function disconnect() {
     setBusy(true)
-    try { await requestJson(path,{method:'DELETE'}); setConnection({}); setMessage('Disconnected.')
+    try { await requestJson(path,{method:'DELETE'}); setConnection({}); setUnavailable(false); setMessage('Disconnected.')
       window.dispatchEvent(new Event('perfagent:connection-updated'))
     } catch(error) { setMessage((error as Error).message) }
     finally { setBusy(false) }

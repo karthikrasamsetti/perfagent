@@ -5,7 +5,7 @@ import { api, requestJson, type Project } from '../api/client'
 import { resolveRoute } from '../routing/routes'
 import { AzureConnection } from '../components/PipelineAutomation'
 import { Icon } from '../components/Icon'
-import { githubRepository } from '../workspace/controller'
+import { githubRepository, monLoad } from '../workspace/controller'
 import { subscribeConnections } from '../components/ExecutionLocation'
 import { PipelineDemo } from '../components/PipelineDemo'
 import { pushAccessPath, pushAccessSentence, type PushAccess } from '../components/ProjectPushAccess'
@@ -119,6 +119,9 @@ function RepositoryConnection({ project }: { project: Project }) {
   )
 }
 
+type Connection = { state: 'Connected' | 'Not set up' | 'Needs attention'; account?: string }
+const notSetUp: Connection = { state: 'Not set up' }
+
 function ExecutionSetup({ project, setup }: { project: Project; setup: string | null }) {
   const connectedRepo = useSyncExternalStore(subscribeConnections, githubRepository)
   const provider = setup && Object.hasOwn(providers, setup) ? setup as keyof typeof providers : undefined
@@ -127,24 +130,55 @@ function ExecutionSetup({ project, setup }: { project: Project; setup: string | 
   const path = picked || (connectedRepo || project.default_runner === 'github' ? 'github' : 'local')
   const [selectedProvider, setSelectedProvider] = useState<keyof typeof providers | undefined>(setup === 'vm' ? 'custom' : provider)
   const projectPath = '/projects/' + encodeURIComponent(project.project_id)
+  const [github, setGitHub] = useState<Connection>(notSetUp)
+  const [azure, setAzure] = useState<Connection>(notSetUp)
+  const [publisherState, setPublisherState] = useState<{ accounts: Publisher[]; unavailable: boolean }>({ accounts: [], unavailable: false })
+  const [engine, setEngine] = useState<Connection>(notSetUp)
+  useEffect(() => {
+    const controller = new AbortController()
+    requestJson<{ k6: boolean }>('/api/run/available', { signal: controller.signal }).then(status => {
+      if (!controller.signal.aborted) setEngine({ state: status.k6 ? 'Connected' : 'Needs attention', account: 'This machine' })
+    }).catch(() => { if (!controller.signal.aborted) setEngine({ state: 'Needs attention' }) })
+    return () => controller.abort()
+  }, [])
+  function connectionFor(option: typeof runPaths[number]): Connection {
+    if (option.value === 'github') return github
+    if (option.value === 'local') return engine
+    if (option.value === 'repository') {
+      if (!project.repo_url) return notSetUp
+      let account: string | undefined
+      try { account = new URL(project.repo_url).hostname || undefined }
+      catch { account = /^[-\w]+@([\w.-]+):/.exec(project.repo_url)?.[1] }
+      return { state: 'Connected', account }
+    }
+    if (option.value === 'monitoring') {
+      const monitors = monLoad()
+      return monitors.length ? { state: 'Connected', account: monitors.map((item: { tool: string }) => item.tool).join(', ') } : notSetUp
+    }
+    if (option.provider === 'azure' && azure.state !== 'Not set up') return azure
+    const publisher = publisherState.accounts.find(item => item.provider === (option.value === 'vm' ? 'custom' : option.provider))
+    if (publisher) return { state: 'Connected', account: publisher.name }
+    return option.provider && publisherState.unavailable ? { state: 'Needs attention' } : notSetUp
+  }
 
   return <div className="connection-studio">
     <fieldset className="integration-catalog">
       <legend>Choose a connection</legend>
       {INTEGRATION_GROUPS.map(([capability, heading]) => <div className="integration-group" key={capability}>
       <h3>{heading}</h3>
-      {runPaths.filter(option => option.capability === capability).map(option => (
-        <label key={option.title} className="integration-choice">
+      {runPaths.filter(option => option.capability === capability).map(option => {
+        const connection = connectionFor(option)
+        return <label key={option.title} className="integration-choice">
           <input type="radio" name="integrationRunPath" value={option.value}
             checked={path === option.value && (option.value !== 'results' || (selectedProvider || 'azure') === option.provider)}
             onChange={() => { setPath(option.value); setSelectedProvider(option.value === 'vm' ? 'custom' : option.provider) }} />
           <span className="integration-choice-content">
             <span className="connection-icon"><Icon name={option.value === 'repository' ? 'git' : option.value === 'monitoring' ? 'dashboard' : option.value === 'results' ? 'download' : option.value === 'boards' ? 'projects' : 'pulse'} /></span>
-            {option.value === 'github' && connectedRepo && <span className="integration-capability">● Connected</span>}
             <strong>{option.title}</strong><span className="hint">{option.description}</span>
+            <span className="integration-capability" data-state={connection.state}>{connection.state}{connection.account ? ' · ' + connection.account : ''}</span>
           </span>
         </label>
-      ))}
+      })}
       </div>)}
     </fieldset>
     <div className="connection-inspector">
@@ -166,7 +200,7 @@ function ExecutionSetup({ project, setup }: { project: Project; setup: string | 
       <Link className="btn ghost sm" to={projectPath + '/tests'}>Open test library</Link>
     </section>}
     <div hidden={path !== 'github'}>
-      <GitHubConnection project={project} />
+      <GitHubConnection project={project} onStatus={setGitHub} />
     </div>
     <div hidden={path !== 'results' && path !== 'vm'}>
       {path === 'vm' && <section className="card">
@@ -174,8 +208,10 @@ function ExecutionSetup({ project, setup }: { project: Project; setup: string | 
         <p>Use your VM as a self-hosted CI runner, or run k6 directly on the VM and send its summary using the publisher below. Choose <strong>Custom CI</strong> for a standalone VM.</p>
         <p>Direct launch from PerfAgent requires a runner connection. You can start these runs from your pipeline or VM and receive the reports here.</p>
       </section>}
-      {path === 'results' && selectedProvider === 'azure' && <AzureConnection projectId={project.project_id} />}
-      <ResultPublishers project={project} provider={selectedProvider} />
+      <div hidden={path !== 'results' || selectedProvider !== 'azure'}>
+        <AzureConnection projectId={project.project_id} onStatus={setAzure} />
+      </div>
+      <ResultPublishers project={project} provider={selectedProvider} onStatus={setPublisherState} />
     </div>
     </div>
   </div>
@@ -183,7 +219,7 @@ function ExecutionSetup({ project, setup }: { project: Project; setup: string | 
 
 type GitHubLink = { available: boolean; method?: 'app' | 'token' | null; legacy?: boolean; repository: string | null; install_url: string | null }
 
-function GitHubConnection({ project }: { project: Project }) {
+function GitHubConnection({ project, onStatus }: { project: Project; onStatus: (status: Connection) => void }) {
   const location = useLocation()
   const [link, setLink] = useState<GitHubLink | null>(null)
   const [connectError, setConnectError] = useState('')
@@ -207,6 +243,11 @@ function GitHubConnection({ project }: { project: Project }) {
       .catch(() => { if (!controller.signal.aborted) setConnectError('GitHub connection status could not be loaded.') })
     return () => controller.abort()
   }, [connectionEndpoint, revision])
+
+  useEffect(() => {
+    onStatus(link?.repository ? { state: 'Connected', account: link.repository }
+      : connectError ? { state: 'Needs attention' } : notSetUp)
+  }, [link, connectError, onStatus])
 
   async function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -329,8 +370,13 @@ function GitHubConnection({ project }: { project: Project }) {
   )
 }
 
-function ResultPublishers({ project, provider }: { project: Project; provider?: keyof typeof providers }) {
+function ResultPublishers({ project, provider, onStatus }: {
+  project: Project; provider?: keyof typeof providers
+  onStatus: (status: { accounts: Publisher[]; unavailable: boolean }) => void
+}) {
   const [publishers, setPublishers] = useState<Publisher[]>([])
+  const [unavailable, setUnavailable] = useState(false)
+  useEffect(() => onStatus({ accounts: publishers, unavailable }), [publishers, unavailable, onStatus])
   const [tests, setTests] = useState<Test[]>([])
   const [status, setStatus] = useState('Loading publishers…')
   const [busy, setBusy] = useState(false)
@@ -347,10 +393,11 @@ function ResultPublishers({ project, provider }: { project: Project; provider?: 
       requestJson<{ plans: Test[] }>('/api/plans?project_id=' + encodeURIComponent(project.project_id), { signal }),
     ]).then(([connections, plans]) => {
       if (signal.aborted) return
+      setUnavailable(false)
       setPublishers(connections.publishers)
       setTests(plans.plans)
       setStatus('')
-    }).catch(() => { if (!signal.aborted) setStatus('Integrations could not be loaded. Refresh to retry.') })
+    }).catch(() => { if (!signal.aborted) { setUnavailable(true); setStatus('Integrations could not be loaded. Refresh to retry.') } })
     return () => controller.abort()
   }, [endpoint, project.project_id, revision])
 

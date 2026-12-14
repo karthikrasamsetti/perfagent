@@ -101,7 +101,7 @@
 .pa-trace-table { margin-top: 4px; }
 
 .pa-trace-animate .pa-trace-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: pa-trace-draw 1.1s ease-out forwards; }
-.pa-trace-animate .pa-trace-line.pa-trace-breach { animation-delay: .9s; animation-duration: .5s; }
+.pa-trace-animate .pa-trace-line.pa-trace-breach { animation: none; stroke-dasharray: none; stroke-dashoffset: 0; }
 .pa-trace-animate .pa-trace-dot, .pa-trace-animate .pa-trace-marker { opacity: 0; animation: pa-trace-fade .3s ease-out 1.2s forwards; }
 @keyframes pa-trace-draw { to { stroke-dashoffset: 0; } }
 @keyframes pa-trace-fade { to { opacity: 1; } }

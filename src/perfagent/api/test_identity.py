@@ -20,8 +20,9 @@ def model_identity(model, filename):
     }
 
 
-def saved_identity(row, session=None):
-    report = fastjson.loads(row.report_json or "{}")
+def saved_identity(row, session=None, *, report=None):
+    if report is None:
+        report = fastjson.loads(row.report_json or "{}")
     execution = report.get("execution", {})
     identity = {key: execution.get(key) for key in ("test_name", "script_name", "endpoint_summary", "endpoint_count")}
     if not identity["test_name"] and session is not None and report.get("script_id"):

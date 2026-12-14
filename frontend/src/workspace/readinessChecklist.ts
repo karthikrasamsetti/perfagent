@@ -2,6 +2,30 @@
  * test is ready to load. Pure, so every state can be tested; controller.js gathers the
  * inputs (readiness, syntax check, Verify test, smoke run) and paints the rows. */
 
+import { formatPercent, formatRuleOperator } from '../format'
+
+export type SmokeRule = { metric?: string; target?: number | null; op?: string; step?: string; journey?: string }
+type Smoke = { passed: boolean; requests?: number; error_rate?: number; failed_rules?: SmokeRule[]; run_id?: string }
+
+export function smokeDetail(smoke: Smoke) {
+  const rules = smoke.failed_rules?.map(rule => {
+    const metric = rule.metric || 'Pass rule'
+    const rate = metric.endsWith('_rate')
+    const name = metric === 'p95_ms' ? 'p95 latency' : metric === 'error_rate' ? 'Error rate'
+      : metric.replace(/_ms$/, '').replaceAll('_', ' ')
+    const limit = rule.target == null ? '' : rate
+      ? Number((rule.target * 100).toPrecision(15)) + '%' : rule.target + (metric.endsWith('_ms') ? ' ms' : '')
+    const scope = rule.step || rule.journey
+    return name + (scope ? ' for ' + scope : '') + (limit ? ' ' + formatRuleOperator(rule.op || '') + ' ' + limit : '')
+  })
+  if (!smoke.passed && rules?.length) return 'Failed pass rules: ' + rules.join('; ') + '.'
+  if (!smoke.passed && !smoke.error_rate) return 'The smoke test did not pass. Open the report for details.'
+  const count = smoke.requests == null ? '' : smoke.requests + (smoke.requests === 1 ? ' request' : ' requests')
+  const errors = smoke.error_rate == null ? '' : formatPercent(smoke.error_rate * 100) + ' errors'
+  const metrics = [count, errors].filter(Boolean).join(', ')
+  return (smoke.passed ? 'Passed' : 'Failed') + (metrics ? ': ' + metrics : '') + '.'
+}
+
 export type CheckState = 'unchecked' | 'checking' | 'ready' | 'fix'
 export type ItemKey = 'engine' | 'target' | 'data' | 'syntax' | 'journeys' | 'smoke'
 
@@ -10,7 +34,7 @@ export type Readiness = {
   checks: ReadinessCheck[]
   journeys?: { key: string, name: string, tried: boolean }[]
   verification?: { all_ok: boolean, verified_at?: number | string | null, journeys_checked?: number } | null
-  smoke?: { passed: boolean, requests?: number, error_rate?: number } | null
+  smoke?: Smoke | null
   smoke_supported?: boolean
 }
 /** The outcome of a step run in this browser; it wins over what the server remembered. */
@@ -85,11 +109,7 @@ export function checklistState(input: ChecklistInput): Checklist {
   if (hosted || readiness?.smoke_supported === false) smoke = { state: 'unchecked', detail: hosted ? 'Checked by your pipeline run.' : 'Not available for imported or edited scripts.' }
   else if (input.smoke) smoke = { state: input.smoke.state, detail: input.smoke.detail || '' }
   else if (readiness?.smoke) {
-    const errors = typeof readiness.smoke.error_rate === 'number' ? `, ${Math.round(readiness.smoke.error_rate * 10000) / 100}% errors` : ''
-    const requests = readiness.smoke.requests != null ? `${readiness.smoke.requests} request${readiness.smoke.requests === 1 ? '' : 's'}` : 'finished'
-    smoke = readiness.smoke.passed
-      ? { state: 'ready', detail: `Passed: ${requests}${errors}. Its report is under Runs.` }
-      : { state: 'fix', detail: `Did not pass: ${requests}${errors}. Its report is under Runs.` }
+    smoke = { state: readiness.smoke.passed ? 'ready' : 'fix', detail: smokeDetail(readiness.smoke) }
   } else smoke = { state: 'unchecked', detail: 'Optional. 10 seconds with one user per journey.' }
 
   const items: ChecklistItem[] = [

@@ -306,11 +306,11 @@ async function main(){
    ?{tracking_id:'github-42',run_id:42,url:'https://github.com/example/performance/actions/runs/42',status:'queued',receipt:'fixture-receipt'}
    :{configuration:githubConnected ? {repository:'example/performance',workflow:'perf.yml',ref:'main',test:'checkout',
       environment:'qa',target:'http://fixture.test',runner:'GitHub-hosted Ubuntu',workload:'One iteration'} : null};
-  else if(p==='/api/projects/project-a/external-runs/github-42')data={id:'github-42',project_id:'project-a',plan_id:'plan-a',provider:'GitHub Actions',configuration:{test:'checkout',target:'http://fixture.test',environment:'qa'},status:'report_ready',release:'fixture',conclusion:'success',report_id:'saved-a',report_verdict:'pass',created_at:'2026-11-22T12:00:00',url:'https://github.com/example/performance/actions/runs/42'};
+  else if(p==='/api/projects/project-a/external-runs/github-42')data={id:'github-42',project_id:'project-a',plan_id:'plan-a',provider:'GitHub Actions',configuration:{test:'checkout',target:'http://fixture.test',environment:'qa'},status:'report_ready',release:'fixture',conclusion:'success',report_id:'saved-a',report_verdict:'pass',report_metrics:{p95_ms:120,error_rate:.01,duration_s:30},created_at:'2026-11-22T12:00:00',url:'https://github.com/example/performance/actions/runs/42'};
   else if(p==='/api/notifications')data={items:notificationItems};
   else if(p==='/api/notifications/seen'){notificationSeen=body.seen_at;data={seen_at:notificationSeen};}
   else if(p==='/api/external-runs')data={runs:externalIdle?[]:[
-    {id:'github-42',project_id:'project-a',plan_id:'plan-a',provider:'GitHub Actions',configuration:{test:'checkout',target:'http://fixture.test',environment:'qa'},status:'report_ready',release:'fixture',conclusion:'success',report_id:'saved-a',report_verdict:'pass',created_at:'2026-11-22T12:00:00',url:'https://github.com/example/performance/actions/runs/42'},
+    {id:'github-42',project_id:'project-a',plan_id:'plan-a',provider:'GitHub Actions',configuration:{test:'checkout',target:'http://fixture.test',environment:'qa'},status:'report_ready',release:'fixture',conclusion:'success',report_id:'saved-a',report_verdict:'pass',report_metrics:{p95_ms:120,error_rate:.01,duration_s:30},created_at:'2026-11-22T12:00:00',url:'https://github.com/example/performance/actions/runs/42'},
     {id:'azure-7',project_id:'project-a',plan_id:'plan-a',provider:'Azure Pipelines',configuration:{test:'checkout',target:'http://fixture.test',environment:'staging',runner:'Linux pool'},status:'in_progress',release:'v1.6.0',created_at:'2026-11-22T12:30:00',url:'https://dev.azure.com/org/project/_build/results?buildId=7'},
     {id:'other-project',project_id:'project-b',plan_id:'plan-b',provider:'GitHub Actions',configuration:{test:'elsewhere'},status:'queued',release:'',created_at:'2026-11-22T12:31:00',url:''}]};
   else if(p==='/api/plans/plan-a/github-actions/42')data={run_id:42,url:'https://github.com/example/performance/actions/runs/42',status:'completed',conclusion:'success'};
@@ -1486,6 +1486,7 @@ async function main(){
      chart.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
    })()`);
    await check('Keyboard navigation exposes latency and users for an interval', "document.querySelector('#reportRunCharts [data-chart=latency] [role=status]')?.textContent.includes('p95')");
+   await check('The latency chart labels the test-wide p95 limit', "document.querySelector('#reportRunCharts .pa-rc-limit text')?.textContent==='p95 limit ≤ 150 ms'");
    await evaluate("document.querySelector('#reportRunCharts [data-chart=latency] button').click()");
    await check('Chart table exposes the same latency and virtual user measurements', "document.querySelector('#reportRunCharts [data-chart=latency] table').textContent.includes('Virtual users') && document.querySelector('#reportRunCharts [data-chart=latency] tbody tr').cells.length===5");
    await evaluate("document.querySelector('#reportRunCharts [data-chart=latency] button').click()");
@@ -1743,7 +1744,8 @@ async function main(){
    await check('Saving the script fix keeps a new version and verifies it again', "currentScriptId==='script-edited-2'&&document.getElementById('scriptOut').textContent.includes('product_id')&&document.querySelector('#preflightResult .verify-fix-applied').textContent.includes('saved as a new version')&&document.getElementById('preflightResult').textContent.includes('Verification passed')");
    checks.push({name:'Smoke fix verifies, diagnoses, saves and verifies again in order',result:verifyFixCalls.join(',')==='preflight:script-edited,diagnose:script-edited,edit,preflight:script-edited-2'});
    verifyFixCalls.length=0;
-   await evaluate("verifyFixNotice=null;currentPlanId='plan-smoke-rules';currentScriptId='script-a';rememberSmoke({mode:'smoke',status:'finished',plan_id:'plan-smoke-rules',run_id:'smoke-run-2',snapshot:{requests:40,error_rate:0},verdict:{overall_passed:false}})");
+   await evaluate("verifyFixNotice=null;currentPlanId='plan-smoke-rules';currentScriptId='script-a';rememberSmoke({mode:'smoke',status:'finished',plan_id:'plan-smoke-rules',run_id:'smoke-run-2',saved_result_id:'smoke-run-2',snapshot:{requests:40,error_rate:0},verdict:{overall_passed:false,checks:[{metric:'p95_ms',op:'<',target:300,passed:false}]}})");
+   await check('Verify names the failed latency rule and links to the smoke report', "document.querySelector('[data-item=smoke] .verify-check-detail').textContent.includes('p95 latency < 300 ms') && document.querySelector('[data-item=smoke] a')?.pathname.endsWith('/runs/smoke-run-2')");
    await waitFor("document.querySelector('#verifySmokeAi [data-verify-diagnose=smoke]')?.textContent==='Ask AI'");
    await evaluate("document.querySelector('#verifySmokeAi [data-verify-diagnose]').click()");
    await waitFor("!!document.querySelector('#verifySmokeAi .verify-ai-result')");
@@ -1833,6 +1835,8 @@ async function main(){
    await evaluate("showView('activity')");
    await check('Activity fits a narrow viewport','document.documentElement.scrollWidth<=390');
    await evaluate("showView('monitoring')");
+   await check('Workspace navigation focuses the page heading', "document.activeElement.id==='viewTitle'");
+   await check('Monitoring keeps one primary action', "document.querySelectorAll('#view-monitoring .btn:not(.ghost)').length===1");
    await check('Monitoring fits a narrow viewport','document.documentElement.scrollWidth<=390');
  }
  await evaluate("showView('dashboard')");await pause(150);await evaluate("document.querySelector('#sdTable [data-report-id]').click()");await pause(150);await check('Mobile report fits viewport','document.documentElement.scrollWidth<=390');
@@ -1913,6 +1917,7 @@ async function main(){
  await evaluate("document.querySelector('button[value=save]').click()");
  await pause(180);
  await check('Saved repository shows connected state with credentials closed', "!document.getElementById('githubAccessToken') && document.querySelector('.connected-repository').textContent.includes('org/shop')");
+ await check('Integrations names the connected GitHub account and unconfigured providers', "document.querySelector('.integration-capability[data-state=Connected]') && Array.from(document.querySelectorAll('.integration-capability')).some(badge=>badge.textContent.includes('Connected · org/shop')) && document.querySelector('.integration-capability[data-state=\"Not set up\"]')!==null");
 
  githubAppAvailable=false;
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/integrations?setup=azure'});await pause(600);
@@ -2070,12 +2075,14 @@ async function main(){
  await check('Run page reopens the imported report after reload', "!!document.querySelector('#view-external-run.show a[href$=\"/runs/saved-a\"]')");
  await check('Run page shows every stage as done once the report is ready', "document.querySelectorAll('#view-external-run .run-stepper li[data-state=done]').length===5");
  await check('The completed pipeline displays the imported report verdict', "document.querySelector('#view-external-run .run-hero .pill').textContent.trim()==='Passed'");
+ await check('The pipeline detail shows measurements from its report', "document.querySelector('.run-summary-metrics').textContent.includes('120 ms') && document.querySelector('.run-summary-metrics').textContent.includes('30 s')");
  await capture('external-run');
  await evaluate("document.querySelector('#view-external-run a.btn').click()");await pause(450);
  await check('A completed GitHub run links to its saved report', "location.pathname.endsWith('/runs/saved-a') && Boolean(document.querySelector('#panel5.show'))");
  await evaluate("showView('runs')");await pause(450);
  await check('Runs page lists this project\'s CI runs with readable stages', "location.pathname.endsWith('/projects/project-a/runs')&&document.querySelector('#view-runs.show').textContent.includes('Report ready')&&document.querySelector('#view-runs.show').textContent.includes('Running')&&!document.querySelector('#view-runs.show').textContent.includes('elsewhere')");
  await check('Runs distinguishes an imported load verdict from pipeline progress', "document.querySelector('.runs-table a[href$=\"/runs/saved-a\"]').closest('tr').querySelector('.status-chip').textContent==='Passed'");
+ await check('Runs displays stored p95, error rate and duration', "(()=>{const row=document.querySelector('.runs-table a[href$=\"/runs/saved-a\"]').closest('tr');return ['120 ms','1%','30 s'].every(value=>row.textContent.includes(value))})()");
  await check('Runs opens a completed CI report directly', "!!document.querySelector('.runs-table a[href=\"/projects/project-a/runs/saved-a\"]')");
  await check('Runs page does not repeat an imported CI report as a separate row', "[...document.querySelectorAll('#view-runs.show tbody a')].filter(link=>link.getAttribute('href').endsWith('/runs/saved-a')).length===1");
  await check('Sidebar marks Runs as the current page', "document.querySelector('.sb-item[data-view=runs]').getAttribute('aria-current')==='page'");

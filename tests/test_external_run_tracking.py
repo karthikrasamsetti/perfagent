@@ -113,7 +113,16 @@ def test_report_verdict_is_separate_from_pipeline_conclusion_and_scoped_to_plan(
     client, engine, *_ = setup
     _projects(engine)
     with Session(engine) as session:
-        session.add(RunResultRow(id="report", plan_id="plan", verdict="fail"))
+        session.add(
+            RunResultRow(
+                id="report",
+                plan_id="plan",
+                verdict="fail",
+                p95_ms=725,
+                error_rate=0.03,
+                report_json='{"snapshot":{"elapsed_s":31.2}}',
+            )
+        )
         session.commit()
     _job(engine, "a", phase="report_ready", report_id="report", conclusion="success")
     _job(engine, "b", project="beta", plan="other", phase="report_ready", report_id="report")
@@ -121,6 +130,8 @@ def test_report_verdict_is_separate_from_pipeline_conclusion_and_scoped_to_plan(
     listed = {run["id"]: run for run in client.get("/api/external-runs").json()["runs"]}
     assert listed["a"]["report_verdict"] == "fail"
     assert listed["a"]["conclusion"] == "success"
+    assert listed["a"]["report_metrics"] == {"p95_ms": 725, "error_rate": 0.03}
+    assert client.get("/api/projects/alpha/external-runs/a").json()["report_metrics"]["duration_s"] == 31.2
     assert listed["b"]["report_verdict"] is None
     assert client.get("/api/projects/alpha/external-runs/a").json()["report_verdict"] == "fail"
     assert client.get("/api/projects/beta/external-runs/b").json()["report_verdict"] is None

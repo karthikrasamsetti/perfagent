@@ -39,7 +39,7 @@ describe('checklistState', () => {
       syntax: { state: 'ready' },
     })
     expect(state(list).journeys).toBe('ready')
-    expect(list.items[5]).toMatchObject({ state: 'ready', detail: 'Passed: 6 requests, 0% errors. Its report is under Runs.' })
+    expect(list.items[5]).toMatchObject({ state: 'ready', detail: 'Passed: 6 requests, 0% errors.' })
     expect(list.ready).toBe(true)
   })
 

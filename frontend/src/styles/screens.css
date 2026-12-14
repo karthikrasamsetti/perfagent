@@ -491,3 +491,6 @@
 .app .rule-outcome-met .rule-library-outcome { color: var(--ok-d); }
 .app .rule-outcome-missed .rule-library-outcome { color: var(--red); }
 .app .rule-outcome-unknown .rule-library-outcome, .app .rule-outcome-none .rule-library-outcome { color: var(--pa-muted); font-weight: 500; }
+
+.app .integration-choice-content .integration-capability[data-state="Not set up"] { color: var(--pa-muted); }
+.app .integration-choice-content .integration-capability[data-state="Needs attention"] { color: var(--pa-caution-text); }
