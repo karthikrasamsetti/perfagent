@@ -17,7 +17,7 @@ annotated-doc==0.0.7
     #   typer
 annotated-types==0.8.0
     # via pydantic
-anthropic==2.17.0
+anthropic==2.20.0
     # via perfagent
 anyio==4.16.0
     # via
@@ -56,7 +56,7 @@ docstring-parser==0.18.0
     # via
     #   anthropic
     #   instructor
-fastapi==0.165.2
+fastapi==0.167.0
     # via perfagent
 frozenlist==1.8.0
     # via
@@ -83,7 +83,7 @@ httpx2==2.18.1
     #   openai
 httpx2-jsfetch==1.0 ; python_full_version >= '3.12' and sys_platform == 'emscripten'
     # via httpx2
-idna==3.21
+idna==3.22
     # via
     #   anyio
     #   httpx
@@ -97,7 +97,7 @@ jinja2==3.1.6
     # via
     #   instructor
     #   perfagent
-jiter==0.18.0
+jiter==0.19.0
     # via
     #   anthropic
     #   instructor
@@ -108,7 +108,7 @@ jsonpointer==3.12
     # via
     #   jsonpatch
     #   langchain-core
-langchain-core==1.9.2
+langchain-core==1.9.4
     # via
     #   langgraph
     #   langgraph-checkpoint
@@ -118,7 +118,7 @@ langchain-protocol==0.0.22
     # via
     #   langchain-core
     #   langgraph-sdk
-langgraph==1.2.25
+langgraph==1.3.2
     # via perfagent
 langgraph-checkpoint==4.3.2
     # via
@@ -126,15 +126,15 @@ langgraph-checkpoint==4.3.2
     #   langgraph-checkpoint-postgres
     #   langgraph-checkpoint-sqlite
     #   langgraph-prebuilt
-langgraph-checkpoint-postgres==3.2.1
+langgraph-checkpoint-postgres==3.3.0
     # via perfagent
-langgraph-checkpoint-sqlite==3.1.3
+langgraph-checkpoint-sqlite==3.2.0
     # via perfagent
 langgraph-prebuilt==1.1.3
     # via langgraph
-langgraph-sdk==0.4.14
+langgraph-sdk==0.4.16
     # via langgraph
-langsmith==0.16.9
+langsmith==0.16.12
     # via langchain-core
 mako==1.4.3
     # via alembic
@@ -154,7 +154,7 @@ numpy==2.4.6 ; python_full_version < '3.12'
     # via perfagent
 numpy==2.5.5 ; python_full_version >= '3.12'
     # via perfagent
-openai==3.65.0
+openai==3.66.0
     # via
     #   instructor
     #   perfagent
@@ -179,13 +179,13 @@ propcache==0.5.4
     # via
     #   aiohttp
     #   yarl
-psycopg==3.3.9
+psycopg==3.3.10
     # via
     #   langgraph-checkpoint-postgres
     #   perfagent
-psycopg-binary==3.3.9 ; implementation_name != 'pypy'
+psycopg-binary==3.3.10 ; implementation_name != 'pypy'
     # via psycopg
-psycopg-pool==3.3.3
+psycopg-pool==3.3.4
     # via
     #   langgraph-checkpoint-postgres
     #   psycopg
@@ -219,7 +219,7 @@ pyyaml==6.0.4
     # via
     #   langchain-core
     #   perfagent
-regex==2026.12.6
+regex==2026.12.10
     # via instructor
 requests==2.34.2
     # via
