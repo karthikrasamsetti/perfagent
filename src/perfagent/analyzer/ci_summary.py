@@ -49,6 +49,10 @@ def parse_ci_summary(raw: bytes) -> tuple[dict, dict, dict]:
             )
         },
     }
+    state = artifact.get("state")
+    duration_ms = state.get("testRunDurationMs") if isinstance(state, dict) else None
+    if type(duration_ms) in (int, float) and isfinite(duration_ms) and duration_ms >= 0:
+        snapshot["elapsed_s"] = duration_ms / 1000
     # k6 Rate "passes" counts truthy samples. For http_req_failed that is a
     # failed request. Only request-wide counters can support a request count.
     failed_counts = []

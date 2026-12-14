@@ -1,13 +1,14 @@
+import { formatDuration, formatPercent } from '../format'
 import { runVerdict, verdictLabel, type Verdict } from '../copy'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { requestJson } from '../api/client'
 import { resolveRoute } from '../routing/routes'
-import { localLivePath, relativeTime, runPath, runTimestamp, savedRunPath, stageLabels, stageOf, type ActiveLocalRun, type ExternalRun, type LocalRun, type Stage } from '../runs/model'
+import { localLivePath, relativeTime, runPath, runTimestamp, savedRunPath, stageLabels, stageOf, type ActiveLocalRun, type ExternalRun, type LocalRun, type RunMeasurements, type Stage } from '../runs/model'
 
 import { followWorkspaceUpdates } from '../workspace/updates'
 
-type Row = {
+type Row = RunMeasurements & {
   key: string; when: string; test: string; runner: string; target: string; release: string
   stage: Stage | Verdict; label: string; detail?: string; href: string; active: boolean
 }
@@ -70,6 +71,9 @@ function RunsList({ projectId }: { projectId: string }) {
         detail: stage === 'ready' ? stageLabels.ready : undefined,
         href: run.report_id ? savedRunPath(projectId, run.report_id) : runPath(run),
         active: !['ready', 'attention'].includes(stage),
+        p95_ms: report?.p95_ms ?? run.report_metrics?.p95_ms,
+        error_rate: report?.error_rate ?? run.report_metrics?.error_rate,
+        duration_s: report?.duration_s ?? run.report_metrics?.duration_s,
       }
     })
     const localRows: Row[] = local.filter(run => !imported.has(run.run_id)).map(run => {
@@ -80,7 +84,7 @@ function RunsList({ projectId }: { projectId: string }) {
         target: [run.target, run.environment].filter(Boolean).join(' · '), release: run.release_label || '',
         stage: verdict, label: verdictLabel(run.verdict, run.status), detail: verdict === 'attention' ? 'Run error' : undefined,
         href: run.has_report ? savedRunPath(projectId, run.run_id) : '',
-        active: false,
+        active: false, p95_ms: run.p95_ms, error_rate: run.error_rate, duration_s: run.duration_s,
       }
     })
     const savedIds = new Set(local.map(run => run.run_id))
@@ -101,7 +105,7 @@ function RunsList({ projectId }: { projectId: string }) {
     <div className="runs-toolbar">
       <div className="segmented" role="tablist" aria-label="Filter runs">
         {filters.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={filter === value}
-          onClick={() => setFilter(value)}>{label}{value !== 'all' && counts[value] ? ` (${counts[value]})` : ''}</button>)}
+          onClick={() => setFilter(value)}>{label}{value === 'attention' || value === 'active' && counts.active ? ` (${counts[value]})` : ''}</button>)}
       </div>
       <p className="hint">Local runs, imported CI results and pipeline runs started from Verify.</p>
     </div>
@@ -111,13 +115,16 @@ function RunsList({ projectId }: { projectId: string }) {
         <p className="hint">{rows.length ? 'Choose All to see every run.' : 'Verify a test and start a load test to see it here.'}</p></div> :
       <div className="card table-scroll runs-table" role="region" aria-label="Runs" tabIndex={0}>
         <table>
-          <thead><tr><th scope="col">Test</th><th scope="col">Status</th><th scope="col">Runs on</th><th scope="col">Traffic to</th><th scope="col">Release</th><th scope="col">When</th></tr></thead>
+          <thead><tr><th scope="col">Test</th><th scope="col">Status</th><th scope="col">Runs on</th><th scope="col">Traffic to</th><th scope="col">Release</th><th scope="col">p95 latency</th><th scope="col">Error rate</th><th scope="col">Duration</th><th scope="col">When</th></tr></thead>
           <tbody>{visible.map(row => <tr key={row.key}>
             <th scope="row">{row.href ? <Link to={row.href}>{row.test}</Link> : row.test}</th>
             <td><span className={'status-chip ' + chipClass(row.stage)}>{row.label}</span>{row.detail && <span className="muted"> · {row.detail}</span>}</td>
             <td>{row.runner}</td>
             <td className="runs-target">{row.target || '—'}</td>
             <td>{row.release || <span className="muted">Unlabeled</span>}</td>
+            <td>{formatDuration(row.p95_ms, '—')}</td>
+            <td>{formatPercent(row.error_rate == null ? null : row.error_rate * 100, '—')}</td>
+            <td>{formatDuration(row.duration_s == null ? null : row.duration_s * 1000, '—')}</td>
             <td title={new Date(row.when).toLocaleString()}>{relativeTime(row.when)}</td>
           </tr>)}</tbody>
         </table>

@@ -4,6 +4,10 @@
 
 **Picking up after 4 December 2026?** Start with the [short Claude Code handoff](development/claude-handoff.md) for the current status, pending work, and a copy-ready prompt. The notes below retain the earlier project history.
 
+## UI refinement batch 5
+
+Runs reads measured duration from the saved snapshot. Imported k6 summaries retain duration when the artifact records it. The external run API exposes measurements from the linked result, scoped to the same organization and plan. Verify names explicitly failed smoke-test rules and links to the saved report. The workspace also shares a dialog close control and focuses the page heading when navigation changes screens. [UI refinement plan](status/plan-ui-refinement.md)
+
 ## UI refinement batch 4
 
 `frontend/src/copy.ts` holds shared action labels, response-check wording and run verdicts. External run APIs include `report_verdict` from the saved result. CI pipeline conclusions and report readiness describe pipeline progress separately from the load-test verdict. [UI refinement plan](status/plan-ui-refinement.md)

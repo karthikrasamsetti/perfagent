@@ -45,7 +45,7 @@ function LocalMonitoring() {
       <p className="hint">Use the Prometheus targets page to confirm scraping. If Grafana has no data, check the target and the dashboard time range.</p>
       <p><code>docker compose -f docker-compose.observability.yml up -d</code></p>
       <div className="btnrow">
-        <a className="btn" href="http://127.0.0.1:3000/d/perfagent-live" target="_blank" rel="noopener noreferrer">Open Grafana live dashboard</a>
+        <a className="btn ghost" href="http://127.0.0.1:3000/d/perfagent-live" target="_blank" rel="noopener noreferrer">Open Grafana live dashboard</a>
         <a className="btn ghost" href="http://127.0.0.1:9090/targets" target="_blank" rel="noopener noreferrer">Check Prometheus target</a>
       </div>
     </section>

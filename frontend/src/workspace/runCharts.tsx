@@ -1,5 +1,5 @@
 import { createRoot, type Root } from 'react-dom/client'
-import { RunCharts, type RunPhase } from '../design/RunCharts'
+import { RunCharts, type LatencyLimit, type RunPhase } from '../design/RunCharts'
 import type { CheckResult, EndpointResult, LatencyHistogram, LatencySummary, RunTimeline } from '../design/runChartData'
 
 /* Draws the R5 run charts into a host element from a run snapshot (live or finished).
@@ -21,13 +21,13 @@ export function hasRunCharts(snapshot: RunChartSnapshot | null | undefined): boo
 }
 
 export function renderRunCharts(host: HTMLElement | null, snapshot: RunChartSnapshot | null | undefined,
-  { live = false, phases = null }: { live?: boolean; phases?: RunPhase[] | null } = {}) {
+  { live = false, phases = null, latencyLimit = null }: { live?: boolean; phases?: RunPhase[] | null; latencyLimit?: LatencyLimit | null } = {}) {
   if (!host) return
   const show = hasRunCharts(snapshot)
   host.hidden = !show
   let root = roots.get(host)
   if (!show) { root?.render(null); return }
   if (!root) { root = createRoot(host); roots.set(host, root) }
-  root.render(<RunCharts live={live} phases={phases} timeline={snapshot?.timeline} histogram={snapshot?.latency_histogram}
+  root.render(<RunCharts live={live} phases={phases} latencyLimit={latencyLimit} timeline={snapshot?.timeline} histogram={snapshot?.latency_histogram}
     latency={snapshot?.latency} checks={snapshot?.checks} endpoints={snapshot?.per_endpoint} />)
 }

@@ -25,7 +25,7 @@ export function Topbar() {
       <button className="mobnav" id="mobileNavButton" onClick={handlers.h106} aria-label="Open navigation"
         aria-expanded="false" aria-controls="sidebar"><Icon name="activity" /></button>
       <div className="maintop-heading">
-        <h1 id="viewTitle">Projects</h1>
+        <h1 id="viewTitle" tabIndex={-1}>Projects</h1>
         <p className="sub" id="viewSub">Organize performance tests by application.</p>
       </div>
       <div className="maintop-actions">

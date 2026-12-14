@@ -18,7 +18,7 @@ import { renderReportTrace } from './reportTrace'
 import { hasRunCharts, renderRunCharts } from './runCharts'
 import { journeyRouteOptions, normalizedJourneyWeights } from './journeyWeights'
 import { analyzePlan, sortFindings } from './reviewModel'
-import { checklistState, isHosted, launchNote } from './readinessChecklist'
+import { checklistState, isHosted, launchNote, smokeDetail } from './readinessChecklist'
 import { diagnosisHtml, diffCounts, diffHtml, replyHtml, scriptDiff } from './verifyFix'
 import { TEST_INTENTS, intentQuestion, intentTemplateText, isReplaceableRequirementText, isTestIntent } from './testIntents'
 import { formatChange, formatCount, formatDuration, formatNumber, formatPercent, formatRuleOperator, measurementTicks, urlParts } from '../format'
@@ -2383,11 +2383,18 @@ async function jenkinsStop(){
 
 /* ---------- save to Git ---------- */
 function setGitExport(enabled, reason){
-  const open=document.getElementById('gitOpenBtn'); if(open) open.disabled=!enabled;
-  document.getElementById('gitBtn').disabled=!enabled;
-  document.getElementById('gitZipBtn').disabled=!enabled;
+  const message=enabled?'':reason||'Approve a plan and generate a k6 script first.';
+  for(const id of ['gitOpenBtn','gitBtn','gitZipBtn']){
+    const button=document.getElementById(id);
+    if(!button)continue;
+    button.disabled=!enabled;
+    if(message)button.title=message;
+    else button.removeAttribute('title');
+  }
+  const help=document.getElementById('verifyGitHelp');
+  if(help){help.textContent=message;help.hidden=!message;}
   const st=document.getElementById('gitStatus');
-  st.className='statusline'; st.textContent=reason||'';
+  st.className='statusline'; st.textContent=message;
 }
 async function loadExportSettings(){
   try{ const j=await (await fetch('/api/export/settings')).json();
@@ -3118,7 +3125,7 @@ function renderSmokeOutcome(){
   if(!outcome){el.style.display='none';el.textContent='';return;}
   el.style.display='block';
   el.className='note '+(outcome.passed?'ok':'warn');
-  el.textContent=(outcome.passed?'Smoke test passed':'Smoke test did not pass')+': '+outcome.summary+'. Its report is under Runs.';
+  el.textContent=outcome.detail;
 }
 /* A smoke run that did not pass can be diagnosed like a failed Verify journey. */
 function renderSmokeAi(){
@@ -3149,7 +3156,7 @@ async function verifyThenDiagnose(box){
     if(!ask){
       const passed=lastVerify&&lastVerify.journeys.every(journey=>journey.ok);
       out.innerHTML='<p class="verify-ai-note">'+(passed
-        ?'Every journey passed when verified once, so the smoke failure came from repeating it (for example data used up, or a limit). Open the run under Runs for its numbers.'
+        ?'Every journey passed when verified once, so the smoke failure came from repeating it (for example data used up, or a limit). Open the smoke report for its numbers.'
         :'Verify could not run. See the result under “Each journey works”.')+'</p>';
       return;
     }
@@ -3162,14 +3169,15 @@ async function verifyThenDiagnose(box){
 function rememberSmoke(j){
   if((j.execution?.mode||j.mode)!=='smoke'||!j.plan_id||j.status!=='finished')return;
   const s=j.snapshot||{};
-  const errors=typeof s.error_rate==='number'?(Math.round(s.error_rate*10000)/100)+'% errors':null;
   const outcome={resultId:j.saved_result_id||j.run_id||null,failedRequests:s.error_rate>0,passed:j.verdict?.overall_passed!==false&&!(s.error_rate>0),
-    summary:[s.requests!=null?countLabel(s.requests,'request'):null,errors].filter(Boolean).join(', ')||'finished'};
+    detail:'', reportId:j.saved_result_id||null};
+  outcome.detail=smokeDetail({passed:outcome.passed,requests:s.requests,error_rate:s.error_rate,
+    failed_rules:j.verdict?.checks?.filter(rule=>rule.passed===false)});
   smokeOutcomes.set(j.plan_id,outcome);
   renderSmokeOutcome();
   // The checklist row then states the outcome itself and hides the separate box.
   if(j.plan_id===currentPlanId&&currentScriptId){
-    verifyChecksFor(currentScriptId).smoke={state:outcome.passed?'ready':'fix',detail:(outcome.passed?'Passed: ':'Did not pass: ')+outcome.summary+'. Its report is under Runs.'};
+    verifyChecksFor(currentScriptId).smoke={state:outcome.passed?'ready':'fix',detail:outcome.detail};
     renderReadinessChecklist();
   }
 }
@@ -3269,7 +3277,7 @@ function renderReport(j){
     renderTrafficDelivery('reportTrafficDelivery',j.evidence?.traffic_delivery);
     renderCapacityReport(document.getElementById('reportCapacity'),j.evidence?.capacity,j.evidence?.throttling);
     renderReportTrace(document.getElementById('reportTrace'),j.evidence?.capacity);
-    renderRunChartSection('report',s,{phases:j.execution?.planned_phases||null});
+    renderRunChartSection('report',s,{phases:j.execution?.planned_phases||null,latencyLimit:p95Rule||null});
     renderNextExperiment(j.evidence?.next_experiment);
     const outcomes=document.getElementById('reportTrafficDelivery');
     const requirements=j.evidence?.requirements||[];
@@ -4041,6 +4049,9 @@ function changeTone(metric, delta){
   if(!delta||metric==='requests')return 'neutral';
   return (metric==='rps'?delta>0:delta<0)?'better':'worse';
 }
+function changeDirection(tone){
+  return tone==='neutral'?'':'<span class="measurement-direction">'+(tone==='better'?'Better':'Worse')+'</span>';
+}
 function renderRunComparison(){
   const host=document.getElementById('sdComparison');
   const link=document.getElementById('runComparisonLink');
@@ -4068,7 +4079,7 @@ function renderRunComparison(){
     const tone=changeTone(k,delta);
     return '<tr><td>'+label+'</td><td>'+esc(sdFmt(k,a[k]))+'</td><td>'+esc(sdFmt(k,b[k]))+
       '</td><td class="measurement-change" data-tone="'+tone+'">'+esc(change)+
-      (relative===null?'':' ('+esc(formatChange(relative,'%'))+')')+'</td></tr>';
+      (relative===null?'':' ('+esc(formatChange(relative,'%'))+')')+changeDirection(tone)+'</td></tr>';
   }).join('')+'</tbody></table><p class="muted">Lower latency and errors are better; higher throughput is better. Compare similar load profiles.</p>';
   void compareEndpoints(a,b,endpointHost,selection);
 }
@@ -4104,7 +4115,7 @@ async function compareEndpoints(a,b,host,selection){
     }).sort((left,right)=>right.delta-left.delta);
     host.innerHTML=rows.length?'<h3>Endpoint p95 changes</h3><table><thead><tr><th>Endpoint</th><th>Baseline</th><th>Candidate</th><th>Change</th></tr></thead><tbody>'+
       rows.map(row=>'<tr><th scope="row">'+esc(row.name)+'</th><td>'+formatDuration(row.before)+'</td><td>'+formatDuration(row.after)+
-        '</td><td class="measurement-change" data-tone="'+changeTone('p95_ms',row.delta)+'">'+formatChange(row.delta,'ms')+'</td></tr>').join('')+'</tbody></table>':
+        '</td><td class="measurement-change" data-tone="'+changeTone('p95_ms',row.delta)+'">'+formatChange(row.delta,'ms')+changeDirection(changeTone('p95_ms',row.delta))+'</td></tr>').join('')+'</tbody></table>':
       '<p class="muted">No matching endpoints with p95 measurements.</p>';
   }catch{
     if(selection===comparisonSelection){
@@ -4776,7 +4787,16 @@ export function renderReadinessChecklist(){
     row.querySelector('.verify-check-detail').textContent=(box&&box.style.display!=='none'&&item.state!=='checking')||
       /^(?:ready|not checked yet|checking)[.…]*$/i.test(detail)?'':detail;
     if(item.key==='syntax'&&item.state==='ready')document.getElementById('validateResult').style.display='none';
-    if(item.key==='smoke')document.getElementById('verifySmokeResult').style.display='none';
+    if(item.key==='smoke'){
+      document.getElementById('verifySmokeResult').style.display='none';
+      const reportId=checks.smoke?smokeOutcomes.get(currentPlanId)?.reportId:checks.readiness?.smoke?.run_id;
+      if((item.state==='ready'||item.state==='fix')&&currentProject){
+        const link=document.createElement('a');
+        link.href=projectPath()+'/runs'+(reportId?'/'+encodeURIComponent(reportId):'');
+        link.textContent=reportId?'Open smoke report':'Open Runs';
+        row.querySelector('.verify-check-detail').append(' ',link);
+      }
+    }
     row.querySelectorAll('.verify-fix').forEach(button=>{button.style.display=item.state==='fix'?'':'none';});
   }
   const pill=document.getElementById('verifyReadyPill');
@@ -4785,7 +4805,12 @@ export function renderReadinessChecklist(){
     pill.textContent=state.ready?'Ready to load':state.checked+' of '+state.required+' checked';
   }
   const note=document.getElementById('verifyLaunchNote');
-  if(note)note.textContent=currentScriptId?launchNote(state):'';
+  const disabledReason=!currentScriptId?'Approve the plan first.':pollTimer?'Wait for the current run to finish.':
+    validationFailedFor===currentScriptId?'Fix the script validation error first.':'This script cannot start a load test.';
+  const runButton=document.getElementById('runBtn');
+  if(runButton?.disabled)runButton.title=disabledReason;
+  else runButton?.removeAttribute('title');
+  if(note)note.textContent=runButton?.disabled?disabledReason:currentScriptId?launchNote(state):'';
 }
 let checkingEverything=false;
 /** Readiness, then syntax, then (locally, when the syntax passed) one pass of each journey. Never starts a run. */
@@ -5216,6 +5241,7 @@ function markNavigation(view){
   });
 }
 export function showView(v,comparison=false){
+  const previousView=document.querySelector('.view.show')?.id;
   // An error shown before this navigation does not follow the user to the next page.
   dismissStaleErrors();
   if(['dashboard','history','runs'].includes(v)&&!currentProject){showError('Open a project first to see its '+{dashboard:'dashboard',history:'tests',runs:'runs'}[v]+'.');v='projects';}
@@ -5244,7 +5270,12 @@ export function showView(v,comparison=false){
   if(v==='activity'){ loadAudit(); loadTraces(); }
   if(v==='monitoring') monRender();
   closeMobNav();
-  if(document.documentElement.dataset.tour!=='true')window.scrollTo({top:0,behavior:'smooth'});
+  if(document.documentElement.dataset.tour!=='true'){
+    window.scrollTo({top:0,behavior:'smooth'});
+    if(previousView!=='view-'+v&&!document.querySelector('dialog[open]')){
+      document.getElementById('viewTitle').focus({preventScroll:true});
+    }
+  }
 
 if(!comparison)publishView(v);
 }
@@ -5286,7 +5317,7 @@ function monitoringUrl(value){
     return url;
   }catch{return null;}
 }
-function monLoad(){
+export function monLoad(){
   try{
     const saved=JSON.parse(localStorage.getItem(MON_KEY)||'[]');
     return Array.isArray(saved)?saved.filter(item=>typeof item?.tool==='string'&&monitoringUrl(item.url)):[];
@@ -6004,7 +6035,7 @@ function renderReleaseComparison(panel,decision){
       <td>${esc(releaseNumber(point.err,'%'))}</td></tr>`)).join('');
   const endpointRows=comparison.endpoints.map(item=>`<tr><th scope="row">${esc(item.name)}</th>
     <td>${esc(releaseNumber(item.baseline_ms,'ms'))}</td><td>${esc(releaseNumber(item.candidate_ms,'ms'))}</td>
-    <td class="measurement-change" data-tone="${changeTone('p95_ms',item.candidate_ms-item.baseline_ms)}">${esc(formatChange(item.candidate_ms-item.baseline_ms,'ms'))}</td></tr>`).join('');
+    <td class="measurement-change" data-tone="${changeTone('p95_ms',item.candidate_ms-item.baseline_ms)}">${esc(formatChange(item.candidate_ms-item.baseline_ms,'ms'))}${changeDirection(changeTone('p95_ms',item.candidate_ms-item.baseline_ms))}</td></tr>`).join('');
   panel.innerHTML=`<div class="comparison-header">
       <div><h3>Baseline versus candidate</h3><p class="muted">Elapsed time under the same workload</p></div>
       <label for="releaseComparisonMetric">Metric <select id="releaseComparisonMetric">

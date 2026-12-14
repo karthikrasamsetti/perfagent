@@ -86,7 +86,18 @@ dialog, .app dialog { box-shadow: var(--pa-elev-3); }
 /* ---------- Remaining colour washes: flat surfaces, tints only where they mean something ---------- */
 .app .project-card-mark { background: var(--pa-frame, #11192b); box-shadow: none; }
 .projects-intro, .project-workspace-intro, .guided-review-heading, .test-focus { background: var(--pa-surface, #fff); }
-.report-result .next-experiment { background: var(--pa-trace-tint); }
+.report-result .next-experiment { background: var(--pa-surface); border-block-start: 3px solid var(--pa-info); }
+.report-result:has(#verdictHero.fail) .next-experiment { border-block-start-color: var(--pa-breach); }
+.report-result:has(#verdictHero.pass) .next-experiment { border-block-start-color: var(--pa-pass); }
+#viewTitle:focus:not(:focus-visible) { outline: none; }
+.app :is(#view-history, #panel3) details.card:not([open]) { align-self: start; min-block-size: 0; }
+.app :is(#view-history, #panel3) details.card:not([open]) > summary { margin-block-end: 0; }
+dialog:has(> .dialog-close) { padding-block-start: var(--pa-space-12); }
+.dialog-close { position: absolute; inset-block-start: var(--pa-space-3); inset-inline-end: var(--pa-space-3); z-index: 1; }
+.run-summary-metrics { display: flex; flex-wrap: wrap; gap: var(--pa-space-4); }
+.run-summary-metrics div { min-inline-size: 7rem; }
+.run-summary-metrics dd { margin: 0; font-weight: 650; }
+.measurement-direction { display: block; font-size: .875em; }
 .app .dashboard-heading { background: var(--pa-frame, #11192b); }
 /* The planned-load shape keeps its gradient (owner preference): deep accent at the peak, fading to the base */
 .review-load-plot { border-bottom: 1px solid var(--pa-load-axis); background: repeating-linear-gradient(to top, transparent 0 24px, var(--pa-load-grid) 24px 25px); }

@@ -66,19 +66,21 @@ export function ProjectPushAccess({ projectId }: { projectId: string }) {
   const [choice, setChoice] = useState<'machine' | 'token'>('machine')
   const [token, setToken] = useState('')
   const [status, setStatus] = useState('')
+  const [tone, setTone] = useState<'info' | 'ok' | 'err'>('info')
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
     requestJson<PushAccess>(pushAccessPath(projectId), { signal: controller.signal })
       .then(next => { setAccess(next); if (next.via === 'saved') setChoice('token') })
-      .catch(() => { if (!controller.signal.aborted) setStatus('Push access could not be loaded.') })
+      .catch(() => { if (!controller.signal.aborted) { setTone('err'); setStatus('Push access could not be loaded.') } })
     return () => controller.abort()
   }, [projectId])
 
   async function send(method: 'PUT' | 'DELETE', body?: object) {
     if (busy) return
     setBusy(true)
+    setTone('info')
     setStatus(method === 'DELETE' ? 'Removing push access…'
       : choice === 'machine' ? "Checking this computer's Git sign-in can push…" : 'Checking the token can push…')
     try {
@@ -89,10 +91,14 @@ export function ProjectPushAccess({ projectId }: { projectId: string }) {
       })
       setAccess(next)
       setToken('')
+      setTone(next.via === 'saved' && !next.push_checked ? 'info' : 'ok')
       setStatus(method === 'DELETE' ? 'Push access removed.'
         : next.via === 'machine' ? "Saving to Git now uses this computer's Git sign-in." : 'Push access saved.')
-      if (method === 'PUT') notify({ kind: 'success', text: 'Push access saved' })
+      notify({ kind: next.via === 'saved' && !next.push_checked ? 'info' : 'success',
+        text: method === 'DELETE' ? 'Push access removed' : next.via === 'saved' && !next.push_checked
+          ? 'Push access saved. The first push will confirm it.' : 'Push access saved' })
     } catch (error) {
+      setTone('err')
       setStatus((error as Error).message)
     } finally {
       setBusy(false)
@@ -148,7 +154,7 @@ export function ProjectPushAccess({ projectId }: { projectId: string }) {
           <p>A Git host only accepts changes from someone it can identify. Over SSH, a key on your computer proves who you are. Over https, the push is a web request, so it needs a token attached: hosts no longer accept account passwords. Your terminal usually does not ask because a credential helper saved your sign-in earlier, and the first option uses that same sign-in.</p>
         </details>
       </>}
-      <p role="status" id="projectPushStatus" className="statusline">{status}</p>
+      <p role="status" id="projectPushStatus" className={status ? 'note ' + tone : 'statusline'} hidden={!status}>{status}</p>
     </section>
   )
 }

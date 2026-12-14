@@ -1,3 +1,4 @@
+import { DialogClose } from '../DialogClose'
 import { copy } from '../../copy'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { PlannedRateChart } from '../review/PlannedRateChart'
@@ -494,6 +495,7 @@ export function GuidedPostForm() {
     {error && <p className="note err" role="alert">{error}</p>}
     <dialog ref={confirmation} className="describe-confirm" aria-labelledby="describeSampleTitle"
       onCancel={() => { pendingSample.current = null }}>
+      <DialogClose onClose={() => { pendingSample.current = null; confirmation.current?.close() }} />
       <h3 id="describeSampleTitle">Send one real request to your server?</h3>
       <p className="describe-confirm-hit" role="note"><strong>This reaches the real server at {hostOf(target)}.</strong>{' '}
         PerfAgent sends exactly one {method} request{method === 'GET' ? '' : ', which may create or change data there'}. Nothing else is sent.</p>

@@ -369,7 +369,8 @@ def test_ci_and_local_reports_agree_on_business_failures(failed, status, headlin
         },
         "checks": {"value": 1 - failed / 10, "passes": 10 - failed, "fails": failed},
     }
-    ci, verdict, _ = parse_ci_summary(json.dumps({"metrics": metrics}).encode())
+    ci, verdict, _ = parse_ci_summary(json.dumps({"metrics": metrics, "state": {"testRunDurationMs": 25200}}).encode())
+    assert ci["elapsed_s"] == 25.2
     for snapshot in (ci, local.snapshot()):
         assert snapshot["failed"] == failed
         assert snapshot["error_rate"] == pytest.approx(failed / 10)

@@ -411,9 +411,11 @@ def list_runs(
         )
         runs = []
         for r in rows:
+            report = fastjson.loads(r.report_json or "{}")
             runs.append(
                 {
-                    **saved_identity(r, s),
+                    **saved_identity(r, s, report=report),
+                    "duration_s": (report.get("snapshot") or {}).get("elapsed_s"),
                     "project_id": owners.get(r.plan_id),
                     "environment": r.environment,
                     "release_label": r.release_label,
@@ -2430,7 +2432,8 @@ def _latest_smoke(s, plan_id: str, workload_version: str | None) -> dict | None:
     ).scalars()
     for row in rows:
         try:
-            execution = (fastjson.loads(row.report_json or "{}") or {}).get("execution") or {}
+            report = fastjson.loads(row.report_json or "{}") or {}
+            execution = report.get("execution") or {}
         except ValueError:
             continue
         if execution.get("mode") == "smoke" and execution.get("workload_version") == workload_version:
@@ -2439,6 +2442,11 @@ def _latest_smoke(s, plan_id: str, workload_version: str | None) -> dict | None:
                 "passed": row.verdict == "pass",
                 "verdict": row.verdict,
                 "finished_at": row.created_at.isoformat(),
+                "failed_rules": [
+                    {key: rule.get(key) for key in ("metric", "op", "target", "step", "journey")}
+                    for rule in (report.get("verdict") or {}).get("checks", [])
+                    if rule.get("passed") is False
+                ],
                 "requests": row.requests,
                 "error_rate": row.error_rate,
             }

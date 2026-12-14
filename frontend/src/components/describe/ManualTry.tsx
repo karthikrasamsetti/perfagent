@@ -1,3 +1,4 @@
+import { DialogClose } from '../DialogClose'
 import { copy } from '../../copy'
 /* Manual form: Try this request on a request row. Asks first, sends it once, then shows what
  * was sent and what came back, and adds the checks the tester picks to that row. */
@@ -75,6 +76,7 @@ export function ManualTry() {
   // Rendered at the page level so the Manual sidebar's layout rules do not reach the dialogs.
   return createPortal(<>
     <dialog ref={confirm} className="ds-confirm" aria-labelledby="manualTryConfirm">
+      <DialogClose onClose={() => confirm.current?.close()} />
       <h3 id="manualTryConfirm">Send one real request to your server?</h3>
       {input && <>
         <p className="describe-confirm-hit" role="note"><strong>This reaches the real server at {hostOf(input.target)}.</strong> PerfAgent sends exactly one {input.method} request{['POST', 'PUT', 'PATCH'].includes(input.method) ? ', which may create or change data there' : ''}. Nothing else is sent.</p>
@@ -85,6 +87,7 @@ export function ManualTry() {
         <button type="button" className="btn" onClick={() => void send()}>Send one request{input ? ' to ' + hostOf(input.target) : ''}</button></div>
     </dialog>
     <dialog ref={view} className="manual-try" aria-labelledby="manualTryTitle">
+      <DialogClose onClose={() => view.current?.close()} />
       <header className="manual-try-head"><h3 id="manualTryTitle"><code>{title}</code></h3>
         <button type="button" className="iconbtn" aria-label="Close" onClick={() => view.current?.close()}>×</button></header>
       {busy && <p className="hint" role="status">Sending one request…</p>}

@@ -1,4 +1,4 @@
-import { formatCount, formatDuration, formatPercent } from '../format'
+import { formatCount, formatDuration, formatPercent, formatRuleOperator } from '../format'
 import { useId, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { useWidth } from './Trace'
 import { spreadLabels,
@@ -17,6 +17,8 @@ import './runCharts.css'
    line style and direct labels. */
 
 export interface RunPhase { label?: string; start_s?: number; end_s?: number }
+export type LatencyLimit = { target: number; op: string }
+
 export interface RunChartsProps {
   timeline?: RunTimeline | null
   histogram?: LatencyHistogram | null
@@ -25,6 +27,7 @@ export interface RunChartsProps {
   endpoints?: EndpointResult[] | null
   phases?: RunPhase[] | null
   live?: boolean
+  latencyLimit?: LatencyLimit | null
 }
 
 const LEFT = 56
@@ -144,12 +147,12 @@ function Crosshair({ x, top, bottom }: { x: number; top: number; bottom: number 
   return <line className="pa-rc-cross" x1={x} x2={x} y1={top} y2={bottom} aria-hidden="true" />
 }
 
-function LatencyChart({ points, phases }: { points: TimelinePoint[]; phases?: RunPhase[] | null }) {
+function LatencyChart({ points, phases, limit }: { points: TimelinePoint[]; phases?: RunPhase[] | null; limit?: LatencyLimit | null }) {
   const [frame, width] = useWidth<HTMLDivElement>(640)
   const end = span(points)
   const measured = points.filter(p => finite(p.p95))
   const peak = Math.max(...measured.map(p => (finite(p.p99) ? p.p99 : p.p95!)))
-  const y = valueTicks(peak * 1.08)
+  const y = valueTicks(Math.max(peak, limit?.target ?? 0) * 1.08)
   const top: Scale = { left: LEFT, right: width - RIGHT_LABELS, top: TOP, bottom: TOP + 180, xMax: end, yTop: y.top }
   const users = points.map(p => p.vus).filter(finite)
   const u = valueTicks(Math.max(1, ...users), 2)
@@ -185,6 +188,10 @@ function LatencyChart({ points, phases }: { points: TimelinePoint[]; phases?: Ru
           <YAxis scale={top} ticks={y.ticks} unit="ms" />
           <YAxis scale={strip} ticks={u.ticks.filter(t => Number.isInteger(t))} unit="users" />
           <PhaseLines phases={phases} scale={top} bottom={strip.bottom} />
+          {limit && <g className="pa-rc-limit">
+            <line x1={top.left} x2={top.right} y1={sy(top, limit.target)} y2={sy(top, limit.target)} />
+            <text x={top.left + 6} y={sy(top, limit.target) - 6}>p95 limit {formatRuleOperator(limit.op)} {formatDuration(limit.target)}</text>
+          </g>}
           {lines.map(l => <path key={l.key} d={l.d} className={`pa-rc-line ${l.className}`} strokeWidth={l.width} strokeDasharray={l.dash} />)}
           <DirectLabels x={top.right} entries={lines.filter(l => l.lastY != null).map(l => ({ label: l.key, y: l.lastY!, className: l.className }))} />
           {area && <path d={area} className="pa-rc-users-area" aria-hidden="true" />}
@@ -457,14 +464,14 @@ function EndpointTable({ timeline, endpoints }: { timeline?: RunTimeline | null;
 }
 
 /** All run charts that the recorded data supports; nothing when there is no data. */
-export function RunCharts({ timeline, histogram, latency, checks, endpoints, phases, live = false }: RunChartsProps) {
+export function RunCharts({ timeline, histogram, latency, checks, endpoints, phases, latencyLimit, live = false }: RunChartsProps) {
   const points = (timeline?.points ?? []).filter(p => p && finite(p.t))
   const hasLatency = points.some(p => finite(p.p95))
   const hasData = points.some(p => p.sent || p.received)
   const checkRows = sortedChecks(checks)
   return (
     <div className={`pa-run-charts${live ? ' is-live' : ''}`}>
-      {hasLatency && <LatencyChart points={points} phases={phases} />}
+      {hasLatency && <LatencyChart points={points} phases={phases} limit={latencyLimit} />}
       {throughputPairs(points).length >= 2 && <ThroughputChart points={points} />}
       {points.length > 0 && <ErrorsChart points={points} live={live} />}
       {histogram && histogram.counts?.length > 0 && <HistogramChart histogram={histogram} latency={latency} />}

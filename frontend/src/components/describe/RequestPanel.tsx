@@ -1,3 +1,4 @@
+import { DialogClose } from '../DialogClose'
 import { copy } from '../../copy'
 /* One request in the new Describe page (P3): where each body value comes from (layout A
  * with the per-user preview of layout C), checks from a real reply (layout 2), and More.
@@ -127,6 +128,7 @@ export function RequestPanel({ step, index, earlierPaths, data, target, onChange
     </div>}
 
     <dialog ref={dialog} className="ds-confirm" aria-labelledby={'dsConfirm' + index}>
+      <DialogClose onClose={() => dialog.current?.close()} />
       <h3 id={'dsConfirm' + index}>Send one real request to your server?</h3>
       <p className="describe-confirm-hit" role="note"><strong>This reaches the real server at {hostOf(target)}.</strong> PerfAgent sends exactly one {step.method} request{sendsBody ? ', which may create or change data there' : ''}. Nothing else is sent.</p>
       <p className="sample-route"><span className="review-method">{step.method}</span> <code>{target.replace(/\/$/, '')}{step.path}</code></p>

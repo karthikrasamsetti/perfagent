@@ -1,3 +1,4 @@
+import { DialogClose } from './DialogClose'
 import { copy } from '../copy'
 import { Icon } from './Icon'
 import { useEffect, useRef } from 'react'
@@ -59,6 +60,7 @@ export function GuidedTour() {
       if (trigger.current?.offsetParent) trigger.current.focus()
       else document.getElementById('headerMore')?.focus()
     }}>
+      <DialogClose onClose={() => dialog.current?.close()} />
       <div className="guided-tour-content">
         <h2 id="tour-intro-title" ref={heading} tabIndex={-1}>Take a tour of PerfAgent</h2>
         <p>We’ll open each page and highlight where to look. The tour uses a sample checkout project and sends no test traffic.</p>
