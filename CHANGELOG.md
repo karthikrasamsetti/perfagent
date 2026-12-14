@@ -11,6 +11,8 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ### Changed
 
+- Runs and pipeline detail show saved latency, error rate, and duration. Verify names failed smoke-test rules and links to the report. Navigation, dialogs, reports, and integration status received layout and accessibility updates.
+
 - Workspace actions, response checks and run verdicts use consistent wording. Completed CI runs show the saved load-test verdict alongside report readiness.
 
 - On phones, Search, Help and theme controls are in More, and Review shortcuts scroll in one row. Describe gives request values room and suggests the HTTP status returned by the sample.

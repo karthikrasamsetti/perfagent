@@ -15,6 +15,8 @@ Last checked against the code on 10 December 2026 (118 features).
 
 The workspace uses **Describe**, **Review**, **Verify**, **Run**, and **Report** for the test stages. In Runs, a completed pipeline shows the load-test verdict beside report readiness.
 
+Runs shows p95 latency, error rate, and duration when the saved result provides them. Verify links to the latest smoke report and names any pass rules that failed.
+
 On phones, use **More** in the workspace header for Search, Help and the theme switch. In Review, swipe across the shortcuts to reach the full row. After **Try one request**, check suggestions use the HTTP status actually returned by the sample, such as 201.
 
 ---

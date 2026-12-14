@@ -14,6 +14,8 @@ Batch 3 fixes compact header, Review and Describe layouts, uses the observed HTT
 
 Batch 4 standardizes action, check and verdict wording. Completed pipeline runs display the imported load-test verdict. [UI refinement plan](plan-ui-refinement.md)
 
+Batch 5 adds run measurements, integration connection states, named smoke-test failures with report links, and consistent dialog and report layouts. [UI refinement plan](plan-ui-refinement.md)
+
 ## Current capabilities
 
 | SNO | Feature | Current status and how it works | Why it matters | Guide |
