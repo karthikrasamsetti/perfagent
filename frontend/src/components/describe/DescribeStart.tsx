@@ -1,3 +1,4 @@
+import { copy } from '../../copy'
 /* The new first page of a test (Describe redesign, P2): one box for whatever the tester has,
  * a short list of what PerfAgent found, and the test as five editable cards. Reading the
  * input sends nothing to the site. "Review test plan" drafts through the same plan API as
@@ -489,7 +490,7 @@ export function DescribeStart() {
           </div>
           {tryNote && tried?.key === stepsKey(steps) && <p className="ds-try-note" role="status">{tryNote}</p>}
           {steps.length > 0 && <div className="btnrow ds-tries">
-            <button type="button" className="btn ghost sm" onClick={() => setOpenStep(Math.max(0, steps.findIndex(s => s.method !== 'GET')))}>Try one request</button>
+            {openStep == null && <button type="button" className="btn ghost sm" onClick={() => { setExploreOpen(false); setOpenStep(Math.max(0, steps.findIndex(s => s.method !== 'GET'))) }}>{copy.tryRequest}</button>}
             <button type="button" className="btn ghost sm" onClick={() => { setOpenStep(null); setExploreOpen(true) }}>Try them on my site</button></div>}</div>{editButton('requests')}
         {openStep != null && steps[openStep] && <div className="ds-card-panel">
           <RequestPanel key={readSeq + ':' + openStep} step={steps[openStep]} index={openStep} target={target} data={data}

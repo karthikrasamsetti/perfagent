@@ -153,7 +153,7 @@ export function ProjectPresets({ projectId }: { projectId: string }) {
   return (
     <section className="card project-presets" aria-labelledby="projectPresetsTitle">
       <h2 id="projectPresetsTitle">Reusable settings</h2>
-      <p className="hint">Saved once, applied from a test's Review plan.</p>
+      <p className="hint">Saved once, applied from a test's Review.</p>
       <div className="project-preset-grid">
         <section className="preset-row" aria-labelledby="presetEnvironmentsTitle">
           <div className="preset-info">
@@ -229,7 +229,7 @@ export function ProjectPresets({ projectId }: { projectId: string }) {
         <section className="preset-row" aria-labelledby="presetWorkloadsTitle">
           <div className="preset-info">
             <h3 id="presetWorkloadsTitle">Saved workloads</h3>
-            <p className="hint">Workloads belong to a test. Save and apply them from its Review plan.</p>
+            <p className="hint">Workloads belong to a test. Save and apply them from its Review.</p>
             {testId && !!workloads.length && <ul className="preset-list" aria-label="Saved workloads">{workloads.map(workload => <li key={workload.workload_id}><span><strong>{workload.name}</strong></span></li>)}</ul>}
           </div>
           <div className="preset-form">
@@ -239,7 +239,7 @@ export function ProjectPresets({ projectId }: { projectId: string }) {
               {tests.map(test => <option key={test.plan_id} value={test.plan_id}>{test.test_name || test.goal || 'Saved test'}</option>)}
             </select>
             <p role="status" className="preset-status">{testStatus || (testId ? workloadStatus : '')}</p>
-            {testId && <Link className="btn ghost sm" to={projectPath + '/tests/' + encodeURIComponent(testId) + '?step=2'}>Open Review plan</Link>}
+            {testId && <Link className="btn ghost sm" to={projectPath + '/tests/' + encodeURIComponent(testId) + '?step=2'}>Open Review</Link>}
           </div>
         </section>
       </div>

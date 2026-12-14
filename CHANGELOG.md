@@ -11,6 +11,8 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ### Changed
 
+- Workspace actions, response checks and run verdicts use consistent wording. Completed CI runs show the saved load-test verdict alongside report readiness.
+
 - On phones, Search, Help and theme controls are in More, and Review shortcuts scroll in one row. Describe gives request values room and suggests the HTTP status returned by the sample.
 - Run, report and comparison metrics use shared number formatting. AI model tests give a credential-specific message when the provider rejects the key.
 

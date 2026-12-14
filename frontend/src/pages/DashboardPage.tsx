@@ -1,3 +1,4 @@
+import { verdictLabel } from '../copy'
 import { Icon } from '../components/Icon'
 import { DashboardActiveRuns } from '../components/DashboardActiveRuns'
 import { TestDecisions } from '../components/TestDecisions'
@@ -48,8 +49,8 @@ return <>
           <label htmlFor="sdVerdict">k6 result</label>
           <select id="sdVerdict" onChange={handlers.h83}>
             <option value="">All results</option>
-            <option value="pass">Pass</option>
-            <option value="fail">Fail</option>
+            <option value="pass">{verdictLabel('pass')}</option>
+            <option value="fail">{verdictLabel('fail')}</option>
             <option value="inconclusive">Inconclusive</option>
           </select>
         </div>

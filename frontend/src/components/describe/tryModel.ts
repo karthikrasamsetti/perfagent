@@ -1,3 +1,4 @@
+import { responseCheckLabel } from '../../copy'
 /* Try one request (Quick start and Manual): the result's shape, checks from the reply,
  * and turning AI suggestions into checks the plan supports. */
 import { requestJson } from '../../api/client'
@@ -35,15 +36,7 @@ export function toAssertion(check: Check): Record<string, string> {
   return { kind: check.kind, op: 'contains', value: check.value }
 }
 
-const OPS: Record<string, string> = { eq: 'is', ne: 'is not', gt: 'is more than', lt: 'is less than' }
-
-/** A check in words, e.g. “HTTP status is 200”, “items.0.price is more than 0”. */
-export function checkLabel(check: Check): string {
-  if (check.kind === 'status') return `HTTP status is ${check.value}`
-  if (check.kind === 'json_path') return check.op === 'exists' ? `${check.path} is in the reply` : `${check.path} ${OPS[check.op]} ${check.value ?? ''}`.trim()
-  if (check.kind === 'body_contains') return `Reply contains “${check.value}”`
-  return `Reply never contains “${check.value}”`
-}
+export const checkLabel = responseCheckLabel
 
 export const sameCheck = (a: Check, b: Check) => JSON.stringify(toAssertion(a)) === JSON.stringify(toAssertion(b))
 

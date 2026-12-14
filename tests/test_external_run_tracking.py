@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from perfagent.api import external_runs
 from perfagent.db import PlanRow
-from perfagent.db.models import ExternalRunRow, ProjectRow
+from perfagent.db.models import ExternalRunRow, ProjectRow, RunResultRow
 from tests.test_run_reliability import setup  # noqa: F401  (fixture)
 
 GITHUB = {
@@ -107,6 +107,23 @@ def test_runs_list_by_project_newest_first_with_stage(setup):
     ] == ["a2"]
     assert client.get("/api/projects/alpha/external-runs", params={"limit": 201}).status_code == 422
     assert client.get("/api/projects/missing/external-runs").status_code == 404
+
+
+def test_report_verdict_is_separate_from_pipeline_conclusion_and_scoped_to_plan(setup):
+    client, engine, *_ = setup
+    _projects(engine)
+    with Session(engine) as session:
+        session.add(RunResultRow(id="report", plan_id="plan", verdict="fail"))
+        session.commit()
+    _job(engine, "a", phase="report_ready", report_id="report", conclusion="success")
+    _job(engine, "b", project="beta", plan="other", phase="report_ready", report_id="report")
+
+    listed = {run["id"]: run for run in client.get("/api/external-runs").json()["runs"]}
+    assert listed["a"]["report_verdict"] == "fail"
+    assert listed["a"]["conclusion"] == "success"
+    assert listed["b"]["report_verdict"] is None
+    assert client.get("/api/projects/alpha/external-runs/a").json()["report_verdict"] == "fail"
+    assert client.get("/api/projects/beta/external-runs/b").json()["report_verdict"] is None
 
 
 def test_external_run_routes_reject_another_projects_job(setup):

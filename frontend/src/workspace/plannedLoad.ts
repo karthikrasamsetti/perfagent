@@ -44,6 +44,6 @@ export function planLoadShape(profile: LoadProfile | undefined | null) {
   const start = arrival || (rampRate ? options?.start_rate ?? 0 : options?.executor === 'constant-vus' ? peakUsers : profile.start_users || 0)
   const chart = plannedLoadArea(start, arrival ? [{ duration, target: arrival }] : levels)
   if (!chart.polygon) return null
-  const unit = arrival || rampRate ? (profile.target_request_rate ? 'req/s' : 'iterations/s') : 'VUs'
+  const unit = arrival || rampRate ? (profile.target_request_rate ? 'req/s' : 'iterations/s') : 'virtual users'
   return { polygon: chart.polygon, maximum: arrival || chart.peak, unit, duration }
 }

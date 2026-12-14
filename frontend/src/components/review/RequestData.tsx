@@ -1,3 +1,4 @@
+import { copy } from '../../copy'
 import { useState } from 'react'
 import { requestJson } from '../../api/client'
 import { openReviewEditor, refreshUsage } from '../../workspace/controller'
@@ -138,7 +139,7 @@ export function RequestData({ plan, si, sti, dataColumns, dataFileId }: Props) {
         onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addField() } }} />
       <button type="button" className="btn ghost sm" onClick={addField}>+ Add field</button>
       <span className="spacer" />
-      <button type="button" className="btn ghost sm" onClick={() => void suggest()} disabled={aiNote?.kind === 'info'}>Suggest sources with AI</button>
+      <button type="button" className="btn ghost sm" onClick={() => void suggest()} disabled={aiNote?.kind === 'info'}>{copy.askAi}</button>
       <button type="button" className="btn ghost sm" onClick={() => setJsonText(JSON.stringify(step.body, null, 2))}>Edit as JSON</button>
     </div>
     {aiNote && <p className={'note ' + aiNote.kind} role="status">{aiNote.text}</p>}

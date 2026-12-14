@@ -1,3 +1,4 @@
+import { copy } from '../../copy'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { PlannedRateChart } from '../review/PlannedRateChart'
 import { SampleExchange, type Sample } from './SampleExchange'
@@ -462,10 +463,10 @@ export function GuidedPostForm() {
       </div>
       <p className="hint">Set the error budget to zero to require zero failures. Failed response checks count toward this budget.</p>
       <details>
-        <summary>Suggest a check with AI</summary>
+        <summary>{copy.askAi}</summary>
         <label>Sanitized example response<textarea value={responseDraft} maxLength={12000} rows={3} onChange={event => { setResponseDraft(event.target.value); setSuggested([]) }} /></label>
         <p className="hint">This sends the example response through the redaction filter to your configured AI provider.</p>
-        <button type="button" className="btn ghost sm" disabled={!responseDraft.trim() || suggesting} onClick={() => void suggestChecks()}>{suggesting ? 'Looking for fields…' : 'Suggest response fields'}</button>
+        <button type="button" className="btn ghost sm" disabled={!responseDraft.trim() || suggesting} onClick={() => void suggestChecks()}>{suggesting ? 'Looking for fields…' : copy.askAi}</button>
         {suggested.length > 0 && <div className="btnrow">{suggested.map(path => <button key={path} type="button" className="btn ghost sm" onClick={() => { markEdited(); setResponseField(path) }}>Use {path}</button>)}</div>}
       </details>
     </fieldset>

@@ -1,3 +1,4 @@
+import { verdictLabel, verdictTone } from '../copy'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { requestJson } from '../api/client'
@@ -37,7 +38,8 @@ export function HomeQueue() {
           key: run.id, href: run.report_id ? savedRunPath(run.project_id, run.report_id) : runPath(run),
           title: run.configuration.test || 'Pipeline run',
           detail: [projectNames.get(run.project_id), run.provider, run.release].filter(Boolean).join(' · '),
-          chip: stageLabels[stage], tone: stage === 'attention' ? 'fail' : stage === 'ready' ? 'na' : 'running', when: run.created_at,
+          chip: stage === 'ready' ? verdictLabel(run.report_verdict) : stageLabels[stage],
+          tone: stage === 'ready' ? verdictTone(run.report_verdict) : stage === 'attention' ? 'fail' : 'running', when: run.created_at,
         }
       }
       const reports = (savedRuns.runs || []).filter(run => run.has_report && run.project_id)
@@ -53,8 +55,8 @@ export function HomeQueue() {
       const recent: Item[] = reports.map(run => ({
         key: run.run_id, href: savedRunPath(run.project_id!, run.run_id),
         title: run.test_name || 'Saved run', detail: [projectNames.get(run.project_id!), run.target].filter(Boolean).join(' · '),
-        chip: run.status === 'error' ? 'Run error' : run.verdict === 'pass' ? 'k6 pass' : run.verdict === 'fail' ? 'k6 fail' : 'Inconclusive',
-        tone: run.status === 'error' ? 'fail' : run.verdict === 'pass' ? 'pass' : run.verdict === 'fail' ? 'fail' : 'na', when: run.created_at,
+        chip: verdictLabel(run.verdict, run.status),
+        tone: run.status === 'error' ? 'fail' : verdictTone(run.verdict, run.status), when: run.created_at,
       }))
       const newest = (group: Item[]) => group.sort((a, b) => runTimestamp(b.when) - runTimestamp(a.when)).slice(0, 4)
       setItems({

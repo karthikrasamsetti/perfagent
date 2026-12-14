@@ -10,8 +10,8 @@ describe('Try one request checks', () => {
   })
 
   it('says each check in words', () => {
-    expect(checkLabel({ kind: 'status', value: '200' })).toBe('HTTP status is 200')
-    expect(checkLabel({ kind: 'json_path', path: 'items.0.id', op: 'exists' })).toBe('items.0.id is in the reply')
+    expect(checkLabel({ kind: 'status', value: '200' })).toBe('Status is 200')
+    expect(checkLabel({ kind: 'json_path', path: 'items.0.id', op: 'exists' })).toBe('items.0.id exists')
     expect(checkLabel({ kind: 'json_path', path: 'total', op: 'gt', value: '0' })).toBe('total is more than 0')
     expect(checkLabel({ kind: 'body_contains', value: 'Lamp' })).toBe('Reply contains “Lamp”')
   })
@@ -29,7 +29,7 @@ describe('Try one request checks', () => {
       { kind: 'json_path', op: 'exists', path: 'bad path!' },
     ], have)
     expect(out.map(item => checkLabel(item.check))).toEqual([
-      'items.0.id is in the reply', 'total is more than 0', 'Reply never contains “Internal Server Error”'])
+      'items.0.id exists', 'total is more than 0', 'Reply does not contain “Internal Server Error”'])
     expect(out[0].reason).toBe('each item has an id')
     expect(sameCheck({ kind: 'json_path', path: 'a', op: 'exists' }, { kind: 'json_path', path: 'a', op: 'exists' })).toBe(true)
   })

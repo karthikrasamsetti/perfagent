@@ -1,3 +1,4 @@
+import { copy } from '../../copy'
 import { useEffect, useId, useRef, useState } from 'react'
 import { requestJson } from '../../api/client'
 import { editPlan, getReviewState, useReviewState } from '../../workspace/planStore'
@@ -85,13 +86,13 @@ function ProposalEditor({ id, plan, originalDraft, bar }: { id: string, plan: Pl
       <textarea ref={field} id={askId} rows={1} maxLength={2000} value={instruction} onChange={e => setInstruction(e.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey || !event.shiftKey)) { event.preventDefault(); if (instruction.trim() && !busy) void propose() } }}
         placeholder="For example: run 100 requests per second for 10 minutes, or check order_id after checkout" />
-      <button type="submit" className="btn" disabled={busy || !instruction.trim()}>{busy ? 'Preparing…' : 'Preview changes'}</button>
+      <button type="submit" className="btn" disabled={busy || !instruction.trim()}>{busy ? 'Preparing…' : copy.askAi}</button>
     </form>
     {result}
   </div>
-  return <details className="card"><summary>Ask AI to change this plan</summary>
+  return <details className="card"><summary>{copy.askAi}</summary>
     <label className="field">Requested change<textarea maxLength={2000} value={instruction} onChange={e => setInstruction(e.target.value)} placeholder="Add a check for order_id after checkout" /></label>
-    <button type="button" className="btn ghost" disabled={busy || !instruction.trim()} onClick={propose}>{busy ? 'Preparing proposal…' : 'Preview changes'}</button>
+    <button type="button" className="btn ghost" disabled={busy || !instruction.trim()} onClick={propose}>{busy ? 'Preparing proposal…' : copy.askAi}</button>
     {originalDraft && <button className="btn ghost" disabled={busy} onClick={compareDraft}>Changes from the AI draft</button>}
     <p role="status">{message}</p>
     {proposal && <><ul>{proposal.changes.map((change,i) => <li key={i}>{change.label}</li>)}</ul>

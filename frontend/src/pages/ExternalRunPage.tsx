@@ -1,3 +1,4 @@
+import { runVerdict, verdictLabel } from '../copy'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { ApiError, requestJson } from '../api/client'
@@ -69,6 +70,7 @@ function RunDetail({ endpoint }: { endpoint: string }) {
 
   const stage = stageOf(run)
   const config = run.configuration
+  const outcome = stage === 'ready' ? runVerdict(run.report_verdict) : undefined
   const reportPath = run.report_id ? `/projects/${run.project_id}/runs/${run.report_id}` : ''
   const canRetry = document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed' &&
     ['tracking_failed', 'import_failed'].includes(run.status)
@@ -86,8 +88,8 @@ function RunDetail({ endpoint }: { endpoint: string }) {
           <p className="run-hero-kicker">{run.provider}{run.release ? ' · ' + run.release : ''}</p>
           <h2 id="runHeroTitle">{config.test || 'External load test'}</h2>
         </div>
-        <span className={'pill ' + (stage === 'ready' ? 'pass' : stage === 'attention' ? 'fail' : 'ghost')}>
-          {statusLabels[run.status] || run.status}
+        <span className={'pill ' + (outcome === 'pass' || outcome === 'fail' ? outcome : stage === 'attention' ? 'fail' : 'ghost')}>
+          {outcome ? verdictLabel(outcome) : statusLabels[run.status] || run.status}
         </span>
       </div>
       <RunStepper run={run} />

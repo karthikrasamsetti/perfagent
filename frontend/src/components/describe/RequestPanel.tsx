@@ -1,3 +1,4 @@
+import { copy } from '../../copy'
 /* One request in the new Describe page (P3): where each body value comes from (layout A
  * with the per-user preview of layout C), checks from a real reply (layout 2), and More.
  * Sources become plan tokens: ${column}, ${randomEmail}, ${uuid}, ${randomInt(a,b)},
@@ -65,7 +66,7 @@ export function RequestPanel({ step, index, earlierPaths, data, target, onChange
       <h3 id={'dsPanelTitle' + index}><code>{step.method}</code> {step.path}</h3>
       <div className="btnrow">
         <button type="button" className="btn ghost sm" disabled={!canTry || busy || !target} title={canTry ? (target ? '' : 'Add the site address first') : 'DELETE is sent only in the test. Verify sends every request once.'}
-          onClick={() => dialog.current?.showModal()}>{busy ? 'Sending…' : 'Try one request'}</button>
+          onClick={() => dialog.current?.showModal()}>{busy ? 'Sending…' : copy.tryRequest}</button>
         <button type="button" className="btn ghost sm" onClick={onClose}>Close</button>
       </div>
     </div>
@@ -104,7 +105,7 @@ export function RequestPanel({ step, index, earlierPaths, data, target, onChange
         : <><p className="ds-label">Reply</p>
           {tryError ? <p className="note err" role="alert">{tryError}</p>
             : <p className="hint">{canTry ? 'Try one request to see what is sent and what the site replies, then add checks from the reply or ask the AI to suggest them.' : 'DELETE is sent only in the test. Verify sends every request once.'}</p>}
-          {canTry && <div className="btnrow"><button type="button" className="btn sm" disabled={busy || !target} onClick={() => dialog.current?.showModal()}>{busy ? 'Sending…' : 'Try one request'}</button></div>}</>}
+        </>}
       </div>
       <div><p className="ds-label">Checks on this request</p>
         <ul className="ds-check-list">{step.checks.map((check, i) => <li key={i}>{checkLabel(check)}

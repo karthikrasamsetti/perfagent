@@ -4,6 +4,10 @@
 
 **Picking up after 4 December 2026?** Start with the [short Claude Code handoff](development/claude-handoff.md) for the current status, pending work, and a copy-ready prompt. The notes below retain the earlier project history.
 
+## UI refinement batch 4
+
+`frontend/src/copy.ts` holds shared action labels, response-check wording and run verdicts. External run APIs include `report_verdict` from the saved result. CI pipeline conclusions and report readiness describe pipeline progress separately from the load-test verdict. [UI refinement plan](status/plan-ui-refinement.md)
+
 ## UI refinement batch 3
 
 The compact header puts Search, Help and theme controls under More. Review shortcuts scroll on small screens, and Describe wraps request values in a scrollable table. Successful request samples supply their observed status to the check editor. `frontend/src/format.ts` provides shared measurement formatting for React and the workspace controller. AI settings unwrap provider errors to identify refused credentials. [UI refinement plan](status/plan-ui-refinement.md)

@@ -27,7 +27,7 @@ export function ExternalTelemetry({ sample, live = true }: { sample?: TelemetryS
       <div><dt>Throughput</dt><dd>{formatNumber(sample.rps)} req/s</dd></div>
       <div><dt>Sample p95</dt><dd>{formatDuration(sample.p95)}</dd></div>
       <div><dt>HTTP errors</dt><dd>{formatPercent(sample.err)}</dd></div>
-      <div><dt>Active VUs</dt><dd>{sample.active_vus ?? 'Unavailable'}</dd></div>
+      <div><dt>Active virtual users</dt><dd>{sample.active_vus ?? 'Unavailable'}</dd></div>
     </dl>
   </section>
 }

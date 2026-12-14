@@ -1,3 +1,4 @@
+import { copy } from '../copy'
 import { Link } from 'react-router'
 import { demoRelease, demoReportPath, demoTestPath } from '../demo/fixtures'
 import { Icon } from '../components/Icon'
@@ -23,7 +24,7 @@ export function HomePage() {
               {demo ? <Link className="btn" to={demoTestPath + '?step=3'}>
                 <Icon name="shield" /> Try the checkout test
               </Link> : <button type="button" className="btn" onClick={() => openHomeAction('create')}>
-                <Icon name="add" /> Create a test
+                <Icon name="add" /> {copy.createTest}
               </button>}
               {!demo && <a className="btn ghost" id="homeGuided" href="/guided">Guided test in three steps</a>}
               <Link className="btn ghost" to="/projects"><Icon name="projects" /> Open projects</Link>
