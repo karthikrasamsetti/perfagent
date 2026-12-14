@@ -81,6 +81,11 @@ export function CommandPalette() {
     setStatus('')
   }, [])
 
+  const shortcuts = useRef<HTMLDialogElement>(null)
+  const openShortcuts = useCallback(() => {
+    if (!shortcuts.current?.open) shortcuts.current?.showModal()
+  }, [])
+
   const open = useCallback(() => {
     if (!dialog.current || dialog.current.open) return
     setQuery(''); setActive(0)
@@ -91,11 +96,22 @@ export function CommandPalette() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); open() }
+      if (event.defaultPrevented || event.isComposing || shortcuts.current?.open) return
+      if (event.key === '?' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat &&
+          !document.querySelector('dialog[open], :popover-open') &&
+          !(event.target instanceof HTMLElement && (event.target.isContentEditable ||
+            event.target.closest('input, textarea, select, [role="textbox"]')))) {
+        if (document.documentElement.dataset.tour === 'true') return
+        event.preventDefault()
+        openShortcuts()
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        open()
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open])
+  }, [open, openShortcuts])
 
   const results = useMemo(() => entries
     .map(entry => ({ entry, rank: score(entry, query) }))
@@ -135,7 +151,19 @@ export function CommandPalette() {
         </ul>
         {!results.length && <p className="hint command-palette-empty">Nothing matches “{query}”. Try a project, test or release name.</p>}
         <p className="hint command-palette-status" role="status">{status || 'Enter opens · ↑ ↓ move · Esc closes'}</p>
+        <button className="btn ghost sm" type="button" aria-keyshortcuts="?" onClick={openShortcuts}>Keyboard shortcuts</button>
       </div>
+    </dialog>
+    <dialog ref={shortcuts} className="card shortcuts-dialog" aria-labelledby="shortcutsTitle">
+      <DialogClose onClose={() => shortcuts.current?.close()} />
+      <h2 id="shortcutsTitle">Keyboard shortcuts</h2>
+      <dl>
+        <div><dt><kbd>{isMac ? '⌘K' : 'Ctrl K'}</kbd></dt><dd>Open workspace search</dd></div>
+        <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move through search results</dd></div>
+        <div><dt><kbd>Enter</kbd></dt><dd>Open the selected result</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Close search or this sheet</dd></div>
+        <div><dt><kbd>?</kbd></dt><dd>Open this sheet from the workspace</dd></div>
+      </dl>
     </dialog>
   </>
 }

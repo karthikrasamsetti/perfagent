@@ -9,7 +9,9 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import and_, case, func, or_, select, update
 
+from perfagent.ai_budget import month_start, monthly_cap, spend_this_month
 from perfagent.api.docs import doc
+from perfagent.api.organizations import membership
 from perfagent.api.project_access import project_grants
 from perfagent.db import AuditRow, PlanRow, RunResultRow, ScriptRow, get_session
 from perfagent.db.models import ExternalRunRow, MembershipRow, ProjectRow, UserRow
@@ -136,6 +138,7 @@ def _membership(request):
 @router.get(PATH, **doc("GET", PATH))
 def notifications(request: Request, since: datetime | None = None, limit: int = Query(30, ge=1, le=30)):
     grants = project_grants(request)
+    member = membership(request)
     stamp = func.coalesce(ExternalRunRow.updated_at, ExternalRunRow.created_at)
     audit_query = (
         select(
@@ -211,7 +214,18 @@ def notifications(request: Request, since: datetime | None = None, limit: int = 
             response["seen_at"] = _iso(
                 session.scalar(select(MembershipRow.notifications_seen_at).where(*_membership(request)))
             )
-        return response
+    if grants is not None:
+        response["preference_scope"] = f"{member['org_id']}:{member['user_id']}"
+    if member["role"] in {"admin", "owner"} and (grants is None or getattr(grants, "whole_organization", False)):
+        cap = monthly_cap(member["org_id"])
+        if cap:
+            spent = spend_this_month()
+            if spent >= cap * 0.9:
+                response["budget_warning"] = {
+                    "key": f"{member['org_id']}:{month_start():%Y-%m}",
+                    "percent": int(spent / cap * 100),
+                }
+    return response
 
 
 class Seen(BaseModel):

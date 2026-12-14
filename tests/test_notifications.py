@@ -180,3 +180,19 @@ def test_seen_only_moves_forward_and_is_scoped_to_member_and_organization(hosted
     assert hosted("GET", "/api/notifications", "founder", acme).json()["seen_at"] == first
     assert hosted("GET", "/api/notifications", "dana", acme).json()["seen_at"] is None
     assert hosted("GET", "/api/notifications", "founder", other).json()["seen_at"] is None
+
+
+def test_ai_budget_warning_starts_at_ninety_percent_for_admins(setup, monkeypatch):
+    from perfagent.api import notifications
+
+    client, *_ = setup
+    monkeypatch.setattr(notifications, "monthly_cap", lambda _: 100)
+    monkeypatch.setattr(notifications, "spend_this_month", lambda: 89.99)
+    assert "budget_warning" not in client.get("/api/notifications").json()
+    monkeypatch.setattr(notifications, "spend_this_month", lambda: 90)
+    assert client.get("/api/notifications").json()["budget_warning"]["percent"] == 90
+
+    monkeypatch.setattr(
+        notifications, "membership", lambda _: {"org_id": "local", "role": "viewer", "user_id": "viewer"}
+    )
+    assert "budget_warning" not in client.get("/api/notifications").json()

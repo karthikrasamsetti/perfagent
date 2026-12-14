@@ -753,6 +753,9 @@ async function main(){
    await check('Done restores the original mobile workspace and focuses More', "!document.querySelector('.guided-tour-overlay') && document.activeElement.id === 'headerMore' && !document.documentElement.dataset.tour");
    await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
    await check('Starts at Home with the main navigation selected', "document.getElementById('view-home').classList.contains('show')&&document.querySelector('[data-view=home]').getAttribute('aria-current')==='page'");
+   await evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{key:'?',shiftKey:true,bubbles:true}))");
+   await check('Question mark opens the keyboard shortcuts sheet', "document.querySelector('dialog.shortcuts-dialog').open && document.querySelector('dialog.shortcuts-dialog').textContent.includes('Open workspace search')");
+   await evaluate("document.querySelector('dialog.shortcuts-dialog').close()");
    await evaluate("document.querySelector('.workspace-account summary').focus()");
    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});
    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
@@ -1940,6 +1943,9 @@ async function main(){
  await evaluate(`Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async url=>{window.fixtureCopiedLink=url}}});
    document.querySelector('.report-header .run-link button').click()`);
  await check('Report copy action provides a canonical workspace link', "window.fixtureCopiedLink===location.origin+'/projects/project-a/runs/saved-a' && document.querySelector('.report-header .run-link-status').textContent==='Link copied'");
+ await evaluate(`(()=>{const meta=document.querySelector('meta[name="perfagent-access-mode"]');meta.dataset.smokeAccess=meta.content;meta.content='managed';document.querySelector('.report-header .run-link button').click()})()`);
+ await check('Hosted report sharing explains the existing project access requirement', "document.getElementById('reportShareAccess')?.textContent.includes('access to this project') && window.fixtureCopiedLink===location.origin+'/projects/project-a/runs/saved-a'");
+ await evaluate(`(()=>{const meta=document.querySelector('meta[name="perfagent-access-mode"]');meta.content=meta.dataset.smokeAccess;delete meta.dataset.smokeAccess;document.querySelector('.report-header .run-link button').click()})()`);
  await evaluate(`currentPlanId='plan-b';document.querySelector('.step[data-step="2"]').click()`);await pause(250);
  await check('Report workflow Review opens the report’s test', "currentPlanId==='plan-a'&&document.querySelector('#panel2.show')!==null");
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/runs/saved-a'});await pause(600);
@@ -2092,6 +2098,11 @@ async function main(){
  await check('Runs page does not repeat an imported CI report as a separate row', "[...document.querySelectorAll('#view-runs.show tbody a')].filter(link=>link.getAttribute('href').endsWith('/runs/saved-a')).length===1");
  await check('Sidebar marks Runs as the current page', "document.querySelector('.sb-item[data-view=runs]').getAttribute('aria-current')==='page'");
  await capture('runs-list');
+ await evaluate(`(()=>{const d=document.querySelector('.runs-saved-filters');d.open=true;
+   const verdict=d.querySelector('[aria-label="Filter by verdict"]');verdict.value='fail';verdict.dispatchEvent(new Event('change',{bubbles:true}));
+   const name=d.querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(name,'Failed runs');name.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+ await evaluate("document.querySelector('.runs-saved-filters button[type=submit]').click()");
+ await check('Runs saves the selected verdict as a reusable project filter', "document.querySelector('[aria-label=\"Saved Runs view\"]').value==='Failed runs' && Array.from(document.querySelectorAll('.runs-table .status-chip')).every(chip=>chip.textContent==='Failed')");
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/tests/plan-a'});await pause(600);
  await check('Verify avoids applying planned load numbers to edited scripts', "!document.getElementById('verifyExecutionSummary').textContent.includes('Planned duration') && document.getElementById('verifyExecutionStatus').textContent.includes('own execution settings')");
  await evaluate("document.getElementById('editBtn').click();const editor=document.getElementById('scriptEdit');editor.value+='\\n// pending edit';editor.dispatchEvent(new Event('input',{bubbles:true}))");
@@ -2442,6 +2453,11 @@ async function main(){
   await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
   await evaluate("[...document.querySelectorAll('.notification-filters button')].find(button=>button.textContent==='Git').click()");
   await check('The Git filter leaves only Git saves',"document.querySelectorAll('.notification-list li').length===1&&document.querySelector('.notification-list li').textContent.includes('Committed to main')");
+  await evaluate("document.querySelector('.notification-panel footer details').open=true");
+  await waitFor("!!document.querySelector('[aria-label=\"Run notifications\"]')");
+  await evaluate(`(()=>{const field=document.querySelector('[aria-label="Run notifications"]');field.value='failures';field.dispatchEvent(new Event('change',{bubbles:true}));[...document.querySelectorAll('.notification-filters button')].find(button=>button.textContent==='All').click()})()`);
+  await check('Project notification preferences hide successful runs without hiding failures', "document.querySelectorAll('.notification-list li').length===2 && document.querySelector('.notification-list').textContent.includes('Product search failed')");
+  await evaluate(`(()=>{const field=document.querySelector('[aria-label="Run notifications"]');field.value='all';field.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('.notification-panel footer details').open=false})()`);
   await evaluate("document.querySelector('.notification-panel header button').click()");
   await check('Mark all read clears the notification badge',bell+".getAttribute('aria-label')==='Notifications, 0 unread'&&!"+bell+".querySelector('.notification-count')");
   checks.push({name:'Local read state is kept without a server write',result:notificationSeen===null});
