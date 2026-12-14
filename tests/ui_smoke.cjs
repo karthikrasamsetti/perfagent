@@ -2438,7 +2438,7 @@ async function main(){
   await capture('batch-2-running-status');
   await check('Home links local k6 runs from In progress', "([...document.querySelectorAll('.home-queue-group')].find(group=>group.querySelector('h4').textContent==='In progress')?.querySelector('a[href*=fixture-home-run]')?.textContent||'').includes('Local workspace lifecycle')");
   await check('Home includes a completed tracked CI result once', `document.querySelectorAll('.home-queue-group a[href="/projects/project-a/runs/saved-a"]').length===1`);
-  await check('Home shows the load verdict for a completed pipeline', "document.querySelector('.home-queue-group a[href$=\"/runs/saved-a\"]').textContent.includes('Passed')");
+  await check('Home shows the load verdict for a completed pipeline', "document.querySelector('.home-queue-group a[href$=\"/runs/saved-a\"]').closest('li').querySelector('.status-chip').textContent==='Passed'");
   homeRunStage='ready';
   await evaluate("document.dispatchEvent(new Event('visibilitychange'))");await pause(350);
   await check('Home moves a finished local run to Latest results on return', `document.querySelectorAll('.home-queue-group a[href*=fixture-home-run]').length===1&&!!document.querySelector('.home-queue-group a[href="/projects/project-a/runs/fixture-home-run"]')`);
