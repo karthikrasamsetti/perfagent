@@ -35,7 +35,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 from fastapi import Depends, FastAPI, Form, HTTPException, Query, Request, Response, UploadFile
@@ -933,26 +933,21 @@ async def describe_import(file: UploadFile) -> dict:
     except ValueError:
         raise HTTPException(422, "Use an import target without credentials or query parameters.") from None
     origin = f"{base.scheme}://{base.netloc}" if base.netloc else ""
-    requests = []
+    requests, reasons = [], []
     for endpoint in result.endpoints[:100]:
         headers = {key.lower(): value for key, value in endpoint.headers.items()}
-        if (
-            endpoint.method not in {"GET", "POST"}
-            or endpoint.secret_headers
-            or endpoint.query_params
-            or endpoint.files
-            or endpoint.body_format not in {None, "json"}
-            or any(key.lower() not in {"content-type", "accept"} for key in endpoint.headers)
-            or headers.get("accept", "*/*") not in {"*/*", "application/json"}
-            or headers.get("content-type", "application/json").split(";")[0] != "application/json"
-        ):
+        reason = _quick_import_blocker(endpoint, headers)
+        if reason:
+            reasons.append(f"{endpoint.method} {endpoint.path}: {reason}")
             continue
         body = endpoint.example_body
         safe_body = redact(body).text if body else body
+        # Quick start keeps the query in the path ("/search?q=shoes") and splits it when drafting.
+        query = "?" + urlencode(endpoint.query_params) if endpoint.query_params else ""
         requests.append(
             {
                 "method": endpoint.method,
-                "path": base.path.rstrip("/") + endpoint.path,
+                "path": base.path.rstrip("/") + endpoint.path + query,
                 "body": safe_body,
                 "body_redacted": safe_body != body,
             }
@@ -960,9 +955,36 @@ async def describe_import(file: UploadFile) -> dict:
     if not requests:
         raise HTTPException(
             422,
-            "This request needs the advanced editor. Quick import supports GET or JSON POST without credentials, custom headers or query parameters.",
+            "This request needs the advanced editor. Quick import supports GET or JSON POST without credentials or custom headers."
+            + (" " + reasons[0] + "." if reasons else ""),
         )
-    return {"target": origin, "requests": requests, "skipped": len(result.endpoints) - len(requests)}
+    return {
+        "target": origin,
+        "requests": requests,
+        "skipped": len(result.endpoints) - len(requests),
+        "skipped_reasons": reasons[:5],
+    }
+
+
+_SECRET_QUERY = re.compile(r"token|secret|password|passwd|api[_-]?key|apikey|auth|signature|sig$|session", re.I)
+
+
+def _quick_import_blocker(endpoint, headers: dict[str, str]) -> str:
+    """Why Quick start cannot take this request as it is, or "" when it can."""
+    if endpoint.method not in {"GET", "POST"}:
+        return "only GET and POST can be added here; use the Manual form"
+    if endpoint.secret_headers or any(_SECRET_QUERY.search(name) for name in endpoint.query_params):
+        return "it carries a credential; add a test account under Test data instead"
+    if endpoint.files or endpoint.body_format not in {None, "json"}:
+        return "its body is not JSON; use the Manual form"
+    if any(key not in {"content-type", "accept"} for key in headers) or headers.get("accept", "*/*") not in {
+        "*/*",
+        "application/json",
+    }:
+        return "it sends custom headers; use the Manual form"
+    if headers.get("content-type", "application/json").split(";")[0] != "application/json":
+        return "its body is not JSON; use the Manual form"
+    return ""
 
 
 _URL_IN_TEXT = re.compile(r"https?://[^\s,'\"<>]+")

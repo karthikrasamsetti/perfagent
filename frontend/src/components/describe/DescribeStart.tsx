@@ -24,7 +24,7 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 type Step = PanelStep
 const newStep = (method: Method, path: string, body = ''): Step => ({ method, path, body, sources: {}, checks: [], headers: [], why: {} })
 type Found = { ok: boolean, text: string }
-type Imported = { target: string, requests: { method: string, path: string, body?: unknown, body_redacted?: boolean }[], skipped: number }
+type Imported = { target: string, requests: { method: string, path: string, body?: unknown, body_redacted?: boolean }[], skipped: number, skipped_reasons?: string[] }
 type Notes = { rate?: number | string | null, question?: string }
 type Card = 'question' | 'requests' | 'data' | 'traffic' | 'must'
 
@@ -218,6 +218,8 @@ export function DescribeStart() {
         nextSteps = result.requests.map(r => newStep((METHODS.includes(r.method as Method) ? r.method : 'GET') as Method,
           r.path, r.body == null ? '' : JSON.stringify(r.body, null, 2)))
         notes.push({ ok: true, text: `Read ${file ? file.name : 'the cURL commands'}: ${plural(nextSteps.length, 'request')}` + (result.skipped ? `, ${result.skipped} skipped` : '') })
+        // Say which request was left out and why, instead of only a count.
+        for (const reason of result.skipped_reasons || []) notes.push({ ok: false, text: 'Skipped ' + reason + '.' })
         if (result.requests.some(r => r.body_redacted)) notes.push({ ok: false, text: 'Some body values were hidden because they looked secret. Put safe test values in before trying.' })
       }
       const urls = (value.match(/https?:\/\/[^\s,'"]+/g) || []).map(u => u.replace(/[.:;,)\]]+$/, ''))

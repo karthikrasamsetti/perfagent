@@ -43,8 +43,9 @@ Practice accounts: `user001@practice.test` to `user200@practice.test`. Every one
    curl http://127.0.0.1:8010/products/1
    ```
 
-3. Select **Read input**.
-   - [ ] Three requests are listed, and a test name is suggested.
+3. A URL or cURL is read as soon as you paste it; you do not need **Read input** (that button is for notes).
+   - [ ] "Read the cURL commands: 3 requests" shows, and a test name is suggested.
+   - [ ] `/search?q=shoes` is kept with its query. If anything is skipped, a line says which request and why.
 4. Select **Try them on my site**.
    - [ ] Each request shows what was sent and the reply, marked **Confirmed on your site**.
    - [ ] Select a reply field to add a check. Use **Ask AI to suggest checks** if you like.
@@ -109,7 +110,7 @@ Practice accounts: `user001@practice.test` to `user200@practice.test`. Every one
    ```
 
 2. Under **A test account for signing in**, enter `user001@practice.test` / `Practice-123` and select **Use this account**.
-3. Select **Read input**, then **Try them on my site**.
+3. Select **Read input** (notes need it), then **Try them on my site**.
    - [ ] The login works and the token is reused.
    - [ ] The cart ID and product ID come from earlier replies, not made-up values.
 4. Review, approve, and run it with **Requests per second** `2`.
