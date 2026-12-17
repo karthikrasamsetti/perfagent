@@ -39,6 +39,10 @@ OAUTH_TOKEN = re.compile(r"(?:^|/)oauth2?(?:/v[0-9.]+)?/token(?:/|$)", re.I)
 REFRESH = re.compile(r"refresh", re.I)
 SIGN_UP = re.compile(r"(signup|sign-up|register|registration)", re.I)
 TOKEN_FIELDS = ("access_token", "accessToken", "token", "jwt", "id_token", "idToken")
+# Where sites usually sign in, tried in order when a request needs sign-in, an account was
+# given and none of the tester's requests signs in. A path named in the reply comes first.
+SIGN_IN_PATHS = ("/auth/login", "/login", "/api/login", "/api/auth/login", "/signin", "/sessions")
+SIGN_IN_HINT = re.compile(r"(/[\w./-]*(?:login|log-in|signin|sign-in|session|authenticate|token)[\w./-]*)", re.I)
 SECRET_KEY = re.compile(r"pass(word)?|secret|token|api[-_]?key|authorization|cookie|jwt|session", re.I)
 UNIQUE_FIELD = re.compile(r"(^|_)(email|username|user_name|login|phone|mobile|slug|handle)$", re.I)
 PARAM = re.compile(r"{([^}]+)}")
@@ -85,6 +89,7 @@ class _Endpoint:
     body_tokens: dict = field(default_factory=dict)  # field path -> token used in the journey
     deferred: bool = False
     success_status: int = 200
+    discovered: bool = False  # a sign-in PerfAgent found itself, not one the tester gave
 
 
 def _a(word: str) -> str:
@@ -222,6 +227,8 @@ class Explorer:
         # email and idempotency key next time and the site would reject them as duplicates.
         self.rng = random.SystemRandom()
         self.writes_ok = req.allow_writes and req.site_kind in ("test", "staging")
+        self.sign_in_candidates: list[str] | None = None  # built on the first 401 that needs one
+        self.next_sign_in: _Endpoint | None = None
 
     # ---------------------------------------------------------------- planning
     def _queue(self) -> list[_Endpoint]:
@@ -394,10 +401,38 @@ class Explorer:
             verb = "Signed in" if ep.rank == 0 else "Created" if status == 201 else "Accepted"
         return f"{verb} ({status})" + ("; " + ", ".join(notes) if notes else "") + "."
 
+    def _account_body(self) -> dict:
+        account = self.req.account
+        user = account.get("email") or account.get("username") or account.get("login") or account.get("user") or ""
+        key = "email" if "@" in user else "username"
+        return {key: user, "password": account.get("password", "")}
+
+    def _can_sign_in(self, message: str) -> bool:
+        """True when a sign-in is queued or can be: the tester's own, or one found on the site."""
+        if any(ep.rank == 0 for ep in self._queued):
+            return True
+        if not self.req.account or not self.req.account.get("password"):
+            return False
+        if self.sign_in_candidates is None:
+            found = [m.rstrip(".") for m in SIGN_IN_HINT.findall(message)]
+            hinted = [m for m in found if not SIGN_UP.search(m) and not REFRESH.search(m)]
+            self.sign_in_candidates = list(dict.fromkeys([*hinted[:1], *SIGN_IN_PATHS]))
+        return self._queue_next_sign_in()
+
+    def _queue_next_sign_in(self) -> bool:
+        if "token" in self.captured or not self.sign_in_candidates:
+            return False
+        endpoint = _Endpoint("POST", self.sign_in_candidates.pop(0), self._account_body(), 0, discovered=True)
+        self._queued.append(endpoint)
+        self.next_sign_in = endpoint
+        return True
+
     def _fix(self, ep: _Endpoint, status: int, reply) -> str | None:
         """Change the request so the next try can work; None when no rule applies."""
         message = _message(reply)
         if status == 401 and "token" not in self.captured:
+            if not self._can_sign_in(message):
+                return None
             ep.deferred = True
             return "Needs sign-in; trying again after signing in."
         if status == 400:
@@ -437,11 +472,20 @@ class Explorer:
     # ---------------------------------------------------------------- the loop
     def run(self) -> dict:
         queue = self._queue()
+        self._queued = list(queue)
         pending = list(queue)
         while pending and self.sent < MAX_REQUESTS:
             ep = pending.pop(0)
             ep.tries += 1
             status, reply, record = self._send(ep)
+            if ep.discovered and not (status is not None and 200 <= status < 300):
+                # Not this site's sign-in: say so quietly and try the next usual place, if any.
+                record["outcome"] = f"Not the sign-in here ({'HTTP ' + str(status) if status else 'no reply'})."
+                self._queued.remove(ep)
+                if self._queue_next_sign_in():
+                    pending.insert(0, self.next_sign_in)
+                    self.next_sign_in = None
+                continue
             if status is None and not record:
                 # Needs a value from a reply that has not come yet: wait for the others once.
                 if not ep.deferred and pending:
@@ -460,13 +504,23 @@ class Explorer:
                 continue
             fix = self._fix(ep, status, reply) if ep.tries < MAX_TRIES else None
             record["outcome"] = fix or self._why(status, reply)
+            if self.next_sign_in is not None:
+                pending.insert(0, self.next_sign_in)
+                self.next_sign_in = None
             if fix:
                 if ep.deferred:
                     pending.append(ep)
                 else:
                     pending.insert(0, ep)
             else:
-                self.failed.append({"method": ep.method, "path": ep.path, "reason": self._why(status, reply)})
+                reason = self._why(status, reply)
+                if status == 401 and "token" not in self.captured:
+                    reason += (
+                        " Give a test account with its password, or add the site's sign-in request."
+                        if not (self.req.account and self.req.account.get("password"))
+                        else " Signing in with the test account did not work: add the site's sign-in request."
+                    )
+                self.failed.append({"method": ep.method, "path": ep.path, "reason": reason})
         if pending:
             for ep in pending:
                 self.not_tried.append(
@@ -503,7 +557,8 @@ class Explorer:
         if not self.worked:
             return None
         steps = []
-        for ep in self.worked:
+        # A sign-in found partway through still runs first in the test, so every later step has its token.
+        for ep in sorted(self.worked, key=lambda e: e.rank != 0):
             if REFRESH.search(ep.path):
                 continue  # a refresh token works once, so repeating it would fail
             sign_in = ep.rank == 0

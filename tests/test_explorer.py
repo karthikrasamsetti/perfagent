@@ -206,3 +206,28 @@ def test_try_signs_in_from_the_attached_data_file_after_a_reload(setup, shop):  
     # The journey sends the data-file columns, never the stored password itself.
     assert sign_in["body"] == {"email": "${email}", "password": "${password}"}
     assert client.post("/api/explore", json=body | {"data_file_id": "missing"}).status_code == 404
+
+
+def test_a_request_that_needs_sign_in_finds_the_login_with_the_account(shop):  # noqa: F811
+    """Regression from real use: only GETs and an account were given, so /search got 401 three times."""
+    endpoints = [
+        {"method": "GET", "path": "/products"},
+        {"method": "GET", "path": "/search", "query_params": {"q": "shoes"}},
+        {"method": "GET", "path": "/products/1"},
+    ]
+    result = _explore(shop, endpoints=endpoints, allow_writes=False)
+    assert result["failed"] == []
+    steps = result["journey"]["steps"]
+    assert steps[0]["name"] == "sign in" and steps[0]["path"] == "/auth/login" and steps[0]["once_per_user"]
+    assert _step(result, "GET /search")["headers"]["Authorization"] == "Bearer ${token}"
+    assert "Practice-123" not in json.dumps(result["records"])
+    # The reply named /auth/login, so no other sign-in path was tried first.
+    assert result["requests_sent"] == 5
+
+
+def test_without_a_password_sign_in_is_not_promised(shop):  # noqa: F811
+    endpoints = [{"method": "GET", "path": "/search", "query_params": {"q": "shoes"}}]
+    result = _explore(shop, endpoints=endpoints, account={"email": "user001@practice.test"})
+    assert result["requests_sent"] == 1
+    assert "Give a test account with its password" in result["failed"][0]["reason"]
+    assert not any("trying again after signing in" in r["outcome"] for r in result["records"])
