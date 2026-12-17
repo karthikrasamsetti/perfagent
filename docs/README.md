@@ -20,6 +20,7 @@ Images and diagrams live in separate places: screenshots of the app in [`screens
 | [Local setup](getting-started/local-setup.md) | Install, configure `.env`, start the app and the practice shop, and fix common problems |
 | [Your database](getting-started/database.md) | Know where your data lives, choose SQLite or PostgreSQL, back up and reset |
 | [Hands-on testing guide](getting-started/testing-guide.md) | Try the sample project, then every main feature against a safe local site |
+| [Hands-on UI check](getting-started/ui-check-practice-shop.md) | A tick-box run through the new UI (toasts, bell, Home, Runs, report) and every way to create a test, on the practice shop |
 
 ## Using PerfAgent
 
