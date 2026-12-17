@@ -18,7 +18,7 @@ from perfagent.evaluation.describe_set import (
     run_describe_set,
 )
 
-RULES_FLOOR = 0.95  # the word match without AI; raise it when Describe gets better
+RULES_FLOOR = 0.98  # the word match without AI; raise it when Describe gets better
 
 
 def test_request_key_blanks_parameters():

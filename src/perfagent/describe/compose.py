@@ -22,12 +22,60 @@ from perfagent.explorer import NEVER, OAUTH_TOKEN, REFRESH, SECRET_KEY, SIGN_IN,
 from perfagent.importers.endpoints import ImportedEndpoint
 
 PARAM = re.compile(r"(?<!\$)\{([^}]+)\}")
+ADMIN = re.compile(r"(^|/)admin(/|$)", re.I)
 SERVICE = re.compile(r"(^|/)(health|healthz|ready|readyz|live|livez|ping|metrics|status|version|stats)(/|$|\.)", re.I)
 UNIQUE_HEADER = re.compile(r"idempot|request-?id|correlation-?id|nonce", re.I)
 EMAIL = re.compile(r"^[^@\s]+@([^@\s]+)$")
 SAFE_EMAIL_DOMAIN = re.compile(r"(\.test|\.example|\.invalid|\.localhost|(^|\.)example\.(com|org|net))$", re.I)
 VIEW_WORDS = re.compile(r"\b(view|views|open|opens|detail|details|look|looks|see|sees|read|reads|status|track)\b", re.I)
 EDIT_WORDS = re.compile(r"\b(update|updates|edit|edits|change|changes|rename)\b", re.I)
+SIGN_OUT_WORDS = re.compile(r"\b(sign|log)(s|ged|ging)?[\s-]*(out|off)\b", re.I)
+SIGN_OUT = re.compile(r"(^|/)(logout|log-out|signout|sign-out|logoff)(/|$)", re.I)
+# Words in an operation's description that say nothing about what users do.
+DESCRIPTION_STOP = {
+    "the",
+    "an",
+    "one",
+    "all",
+    "of",
+    "to",
+    "by",
+    "for",
+    "and",
+    "or",
+    "in",
+    "on",
+    "out",
+    "with",
+    "from",
+    "its",
+    "their",
+    "your",
+    "this",
+    "that",
+    "list",
+    "get",
+    "create",
+    "new",
+    "add",
+    "update",
+    "delete",
+    "remove",
+    "set",
+    "sign",
+    "signed",
+    "log",
+    "logged",
+    "user",
+    "users",
+    "admin",
+    "name",
+    "id",
+    "data",
+    "info",
+    "item",
+    "detail",
+}
 MAX_STEPS = 12
 MAX_CATALOGUE = 150
 
@@ -99,6 +147,23 @@ def _is_sign_in(ep: ImportedEndpoint) -> bool:
         and not OAUTH_TOKEN.search(ep.path)
         and not REFRESH.search(ep.path)
     )
+
+
+def _description_words(ep: ImportedEndpoint) -> list[str]:
+    words = re.findall(r"[a-zA-Z]{3,}", ep.description or "")
+    return [_stem(w) for w in words if w.lower() not in DESCRIPTION_STOP and _stem(w) not in DESCRIPTION_STOP]
+
+
+def _own_param_path(path: str) -> str:
+    """The path with parent parameters made literal: /repos/{owner}/{repo}/issues ranks as a list."""
+    head, _, last = path.rstrip("/").rpartition("/")
+    return PARAM.sub("x", head) + "/" + last
+
+
+def _parent_of(parent: ImportedEndpoint, child: ImportedEndpoint) -> bool:
+    """GET /repos/{owner}/{repo} is the item that /repos/{owner}/{repo}/issues lives under."""
+    base = parent.path.rstrip("/")
+    return parent.method == "GET" and bool(PARAM.search(base.rsplit("/", 1)[-1])) and child.path.startswith(base + "/")
 
 
 def leave_out_reason(ep: ImportedEndpoint) -> str | None:
@@ -178,8 +243,13 @@ def choose_by_words(notes: str, catalogue: list[tuple[int, ImportedEndpoint]]) -
     for index, ep in catalogue:
         if _is_sign_in(ep):
             continue  # added later when something needs it
+        if SIGN_OUT.search(ep.path):
+            chosen.append(ChosenStep(index=index, why="Your notes say users sign out."))
+            continue
         segments = _plain_segments(ep.path)
         hits = _matches(words, segments) | (_matches(synonyms, segments) if ep.method == "GET" else set())
+        if ep.method == "GET":  # "read their profile" names GET .../userinfo by its description
+            hits |= _matches(words | synonyms, _description_words(ep))
         if not hits:
             continue
         has_param = bool(PARAM.search(ep.path))
@@ -253,12 +323,22 @@ def _order(picks: list[_Pick]) -> list[_Pick]:
             and pick.body_uses & other.path_uses
             and not (pick.ep.method == "GET" and other.ep.method == "GET")
         ]
+        deps += [other for other in picks if other is not pick and _parent_of(other.ep, pick.ep)]
         value = 1 + max((level(d, seen | {key}) for d in deps), default=0)
         depth[key] = value
         return value
 
     # Same depth: lists before creates before changes (the explorer's ranking), then the chosen order.
-    return sorted(picks, key=lambda p: (level(p), _rank(p.ep.method, p.ep.path, True), p.order))
+    # Signing out ends the journey.
+    return sorted(
+        picks,
+        key=lambda p: (
+            bool(SIGN_OUT.search(p.ep.path)),
+            level(p),
+            _rank(p.ep.method, _own_param_path(p.ep.path), True),
+            p.order,
+        ),
+    )
 
 
 def _wire_body(body, *, sign_in: bool, ids: set[str], needs: dict[str, str], path: str = ""):
@@ -336,8 +416,11 @@ def compose(endpoints: list[ImportedEndpoint], notes: str, *, provider=None, bas
     """Pick, order and wire a journey from an API description for what the notes describe."""
     left_out: list[dict] = []
     catalogue: list[tuple[int, ImportedEndpoint]] = []
+    signs_out = bool(SIGN_OUT_WORDS.search(_kept_clauses(notes)))
     for index, ep in enumerate(endpoints[:MAX_CATALOGUE]):
         reason = leave_out_reason(ep)
+        if reason and signs_out and ep.method == "POST" and SIGN_OUT.search(ep.path) and not ADMIN.search(ep.path):
+            reason = None  # the notes say users sign out
         if reason:
             left_out.append({"method": ep.method, "path": ep.path, "summary": ep.description, "reason": reason})
         else:
