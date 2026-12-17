@@ -492,8 +492,8 @@ function addEndpoint(method="GET",path="",body="", evidence=null){
   d.innerHTML=`<select>${["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS"].map(m=>`<option ${m===method?'selected':''}>${m}</option>`).join('')}</select>
     <input placeholder="/path" aria-label="Endpoint path" />
     <input class="bodyInput" aria-label="JSON request body" placeholder='body JSON e.g. {"user":"demo"}' />
-    <button class="iconbtn gbtn" type="button" aria-label="Edit request body" title="Edit request body" onclick="openBodyEditor(this)">⋯</button>
-    <button class="iconbtn" type="button" aria-label="Remove endpoint" onclick="this.parentElement.remove()">×</button>
+    <button class="iconbtn gbtn" type="button" aria-label="Edit request body" title="Edit request body" data-act="body-editor">⋯</button>
+    <button class="iconbtn" type="button" aria-label="Remove endpoint" data-act="remove-parent">×</button>
     <div class="endpoint-try" style="grid-column:1 / -1">
       <button class="btn ghost sm" type="button" data-try-endpoint>${copy.tryRequest}</button>
       <ul class="endpoint-checks" aria-label="Checks from tried replies"></ul>
@@ -666,7 +666,7 @@ function toggleGenMenu(btn){
   const menu=document.createElement('div'); menu.className='genmenu';
   menu.innerHTML = '<div class="genmenu-h">Insert dynamic value — each request gets a fresh one</div>' +
     GENERATORS.map(([tok,label])=>
-      `<div class="genmenu-item" onmousedown="insertGen(event,this,'${tok.replace(/'/g,"\\'")}')">`+
+      `<div class="genmenu-item" data-act="insert-gen" data-token="${esc(tok)}">`+
       `<code>${tok}</code><span>${label}</span></div>`).join('');
   document.body.appendChild(menu);
   const r=btn.getBoundingClientRect();
@@ -1746,10 +1746,10 @@ function renderDataCard(){
   card.innerHTML='<div class="dfile"><div class="dfile-head"><b>'+esc(dataFileInfo.filename)+'</b>'+
     '<span class="muted">'+(dataFileInfo.row_count||0).toLocaleString()+' rows · '+cols.length+' column'+(cols.length===1?'':'s')+'</span>'+
     '<div class="spacer"></div>'+
-    '<button class="btn ghost sm" onclick="document.getElementById(\'dataFile\').click()">Replace</button>'+
-    '<button class="btn danger sm" onclick="removeDataFile()">Remove</button></div>'+table+
+    '<button class="btn ghost sm" data-act="pick-data-file">Replace</button>'+
+    '<button class="btn danger sm" data-act="remove-data-file">Remove</button></div>'+table+
     '<div class="dfile-mode"><label for="rowMode" style="margin:0">Use the rows</label>'+
-    '<select id="rowMode" onchange="dataRowMode=this.value;renderDataCard();renderSummary()">'+
+    '<select id="rowMode" data-act="row-mode">'+
       ROW_MODES.map(m=>'<option value="'+m[0]+'" '+(m[0]===dataRowMode?'selected':'')+'>'+m[1]+'</option>').join('')+'</select></div>'+
     (dataRowMode==='unique' ? '<div class="muted" style="font-size:11.5px;margin-top:6px">With more than one journey, each journey gets its own share of the rows. '+(dataFileInfo.row_count||0).toLocaleString()+' rows allow that many journey runs in total.</div>' : '')+
     (tool && tool!=='k6' ? '<div class="note warn" style="margin-top:8px">Data files are only built into k6 scripts. A '+esc(tool)+' script will not read this file.</div>' : '')+
@@ -1796,7 +1796,7 @@ async function previewRequests(){
     const j=await fetchPreview();
     let h='<div class="pv"><div style="display:flex;align-items:center;gap:8px"><b>What will be sent</b>'+
       '<span class="muted" style="font-size:12px">sample values — nothing was sent to the target</span><div class="spacer"></div>'+
-      '<button class="btn ghost sm" style="padding:3px 9px" onclick="document.getElementById(\'previewBox\').style.display=\'none\'">Close</button></div>';
+      '<button class="btn ghost sm" style="padding:3px 9px" data-act="close-preview">Close</button></div>';
     if(planModel.auth) h+='<p class="hint">The sign-in helper requests a token during verification and execution. Credentials are hidden from this preview.</p>';
     j.steps.forEach(s=>{
       h+='<div class="pv-step"><div style="font-size:12.5px"><span class="stp-m '+esc(s.method)+'">'+esc(s.method)+'</span> <b>'+esc(s.path)+'</b> <span class="muted">· '+esc(s.scenario)+'</span>'+
@@ -1857,24 +1857,24 @@ function thresholdRow(t,ti){
     el.className='rule';
     const pct=rule[2]==='%';
     const shown=pct ? +(t.value*100).toFixed(4) : t.value;
-    el.innerHTML=`<select aria-label="Rule" onchange="setRuleMetric(${ti},this.value)">
+    el.innerHTML=`<select aria-label="Rule" data-act="rule-metric" data-rule="${ti}">
         ${RULES.map(r=>`<option value="${r[0]}" ${r[0]===t.metric?'selected':''}>${r[1]}</option>`).join('')}</select>
-      <input type="number" step="any" min="0" value="${shown}" aria-label="Limit" oninput="setRuleValue(${ti},this.value)"/>
+      <input type="number" step="any" min="0" value="${shown}" aria-label="Limit" data-act="rule-value" data-rule="${ti}"/>
       <span class="unit">${pct?'%':'ms'}</span>
-      <button class="iconbtn" title="Remove this rule" onclick="delThreshold(${ti})">×</button>`;
+      <button class="iconbtn" title="Remove this rule" data-act="delete-rule" data-rule="${ti}">×</button>`;
     return addRuleScope(el,t);
   }
   // anything unusual (a custom metric, or a "greater than" rule) keeps the full editor
   el.className='thr';
   const metrics=RULES.map(r=>r[0]);
   el.innerHTML=`
-    <select onchange="planModel.thresholds[${ti}].metric=this.value;renderPlanForm()">
+    <select data-act="plan-rule-metric" data-rule="${ti}">
       ${metrics.map(m=>`<option ${m===t.metric?'selected':''}>${m}</option>`).join('')}
       ${metrics.includes(t.metric)?'':`<option selected>${esc(t.metric)}</option>`}</select>
-    <select onchange="planModel.thresholds[${ti}].op=this.value;renderPlanForm()">
+    <select data-act="plan-rule-op" data-rule="${ti}">
       ${["<","<=",">",">="].map(o=>`<option ${o===t.op?'selected':''}>${o}</option>`).join('')}</select>
-    <input type="number" step="any" value="${t.value}" oninput="planModel.thresholds[${ti}].value=parseFloat(this.value);renderSummary()"/>
-    <button class="iconbtn" onclick="delThreshold(${ti})">×</button>`;
+    <input type="number" step="any" value="${t.value}" data-act="plan-rule-value" data-rule="${ti}"/>
+    <button class="iconbtn" data-act="delete-rule" data-rule="${ti}">×</button>`;
   return addRuleScope(el,t);
 }
 function setRuleMetric(ti,metric){
@@ -2256,7 +2256,7 @@ function showSaved(id, saved, section){
   if(!saved){ el.hidden=true; el.style.display='none'; el.innerHTML=''; return; }
   el.hidden=false; el.style.display='';
   el.innerHTML=(section==='git'?'The destination from the last save is filled in. ':'· saved details loaded — just enter your token · ')+
-    `<a href="#" onclick="forgetIntegrations('${section}');return false">${section==='git'?'Forget it':'Forget saved details'}</a>`;
+    `<a href="#" data-act="forget-integrations" data-section="${esc(section)}">${section==='git'?'Forget it':'Forget saved details'}</a>`;
 }
 async function forgetIntegrations(section){
   if(!confirm(`Forget the saved ${section==='git'?'Git':'Jenkins'} details for this plan (and the last-used defaults)? Tokens were never saved.`)) return;
@@ -2551,13 +2551,13 @@ async function gitBrowse(){
 function renderGitScan(){
   const out=document.getElementById('impResults'); let h='';
   gitScan.frameworks.forEach((f,fi)=>{
-    h+=`<h3 style="margin:16px 0 4px;font-size:14px">${esc(f.name)} <button class="btn ghost sm" onclick="importWholeFramework(${fi})">Import / sync all tests</button> <span class="pill ghost">${esc(f.tool)}</span> ${f.path!==f.name?`<span class="muted" style="font-weight:400">${esc(f.path)}</span>`:''}</h3>
+    h+=`<h3 style="margin:16px 0 4px;font-size:14px">${esc(f.name)} <button class="btn ghost sm" data-act="import-framework" data-framework="${fi}">Import / sync all tests</button> <span class="pill ghost">${esc(f.tool)}</span> ${f.path!==f.name?`<span class="muted" style="font-weight:400">${esc(f.path)}</span>`:''}</h3>
       <table><thead><tr><th>Test</th><th>Target</th><th>Load</th><th>Needs</th><th>Status</th><th></th></tr></thead><tbody>`;
     f.tests.forEach((t,ti)=>{
       const load=t.error?'':`${esc(t.profile)} · ${t.peak_users} users · ${t.duration_seconds}s`;
       const needs=[...(t.required_secrets||[]).map(x=>''+esc(x)), t.data_file?(''+esc(t.data_file)+(t.data_committed?'':' (not in Git)')):''].filter(Boolean).join('<br>')||'—';
       const status=t.error?`<span class="pill fail">invalid</span>`:(t.edited_in_git?`<span class="pill na" title="loadtest.js was changed by hand in Git">edited in Git</span>`:`<span class="pill pass">ok</span>`);
-      const action=t.error?`<span class="muted">${esc(t.error)}</span>`:`<button class="btn ghost sm" onclick="gitImportStart(${fi},${ti})">Import</button>`;
+      const action=t.error?`<span class="muted">${esc(t.error)}</span>`:`<button class="btn ghost sm" data-act="git-import-start" data-framework="${fi}" data-test="${ti}">Import</button>`;
       h+=`<tr class="histrow"><td><b>${esc(t.test)}</b></td><td>${esc(t.target_base_url||'')}</td><td>${load}</td><td>${needs}</td><td>${status}</td><td>${action}</td></tr>
           <tr id="impRow_${fi}_${ti}" style="display:none"><td colspan="6"></td></tr>`;
     });
@@ -2567,7 +2567,7 @@ function renderGitScan(){
     h+=`<h3 style="margin:16px 0 4px;font-size:14px">Other load-test scripts</h3>
       <table><thead><tr><th>Path</th><th>Tool</th><th>Size</th><th></th></tr></thead><tbody>`+
       gitScan.other_scripts.map((o,i)=>`<tr class="histrow"><td><code class="k">${esc(o.path)}</code></td><td>${esc(o.tool)}</td><td>${(o.size/1024).toFixed(1)} KB</td>
-        <td><button class="btn ghost sm" onclick="gitViewScript(${i})">View</button></td></tr>`).join('')+'</tbody></table>';
+        <td><button class="btn ghost sm" data-act="git-view-script" data-script="${i}">View</button></td></tr>`).join('')+'</tbody></table>';
   }
   if(!gitScan.frameworks.length && !gitScan.other_scripts.length)
     h='<div class="note info">No PerfAgent frameworks or load-test scripts were found on this branch.</div>';
@@ -2581,8 +2581,8 @@ function gitImportStart(fi,ti){
   cell.innerHTML=`<div style="padding:8px 0">${secrets?'<p class="hint">This test needs secrets that were never stored in Git. Enter them now, or add them later under Custom headers.</p>'+secrets:''}
      ${t.edited_in_git?'<div class="note warn">loadtest.js was edited directly in Git. PerfAgent rebuilds the script from the plan, so those hand edits will not be imported.</div>':''}
      ${t.data_file&&!t.data_committed?`<div class="note warn">Test data '${esc(t.data_file)}' is not in Git; upload it in Step 1 before generating.</div>`:''}
-     <div class="btnrow"><button class="btn sm" onclick="gitImport(${fi},${ti})">Import as plan</button>
-     <button class="btn ghost sm" onclick="this.closest('tr').style.display='none'">Cancel</button></div></div>`;
+     <div class="btnrow"><button class="btn sm" data-act="git-import" data-framework="${fi}" data-test="${ti}">Import as plan</button>
+     <button class="btn ghost sm" data-act="hide-row">Cancel</button></div></div>`;
   row.style.display='';
 }
 async function gitImport(fi,ti){
@@ -4264,7 +4264,7 @@ async function loadRuns(background=false){
       `<td>${formatCount(r.requests||0)}</td>`+
       `<td>${formatPercent((r.error_rate||0)*100)}</td>`+
       `<td>${formatDuration(r.p95_ms)}</td>`+
-      `<td>${r.has_report?`<button class="btn sec sm" onclick="openSavedReport('${r.run_id}')">Open report</button>`:''}</td></tr>`
+      `<td>${r.has_report?`<button class="btn sec sm" data-act="open-report" data-run="${esc(r.run_id)}">Open report</button>`:''}</td></tr>`
     ).join('') || '<tr><td colspan="8" class="muted">No runs yet — run a test to see it here.</td></tr>';
   }catch(e){if(currentProject?.project_id===projectId){
     loading.fail('Run history could not be loaded.');
@@ -4339,7 +4339,7 @@ async function loadPlans(background=false){
   loading.body.innerHTML=j.plans.map(p=>
     `<tr class="histrow"><td>${new Date(asUtc(p.created_at)).toLocaleString()}</td><td>${esc(p.target)}</td>
      <td>${esc(p.goal||'')}</td><td>${p.script_count}</td>
-     <td><button class="btn ghost sm" onclick="openPlan('${p.plan_id}')">Open</button></td></tr>`).join('');
+     <td><button class="btn ghost sm" data-act="open-plan" data-plan="${esc(p.plan_id)}">Open</button></td></tr>`).join('');
   }catch(e){
     if(currentProject?.project_id!==project?.project_id)return;
     loading.fail(e.message);
@@ -4683,7 +4683,7 @@ function addHeader(k="",v=""){
   const d=document.createElement('div'); d.className='endpoint'; d.style.gridTemplateColumns='1fr 1.3fr 34px';
   d.innerHTML=`<input aria-label="Header name" placeholder="Header name e.g. Authorization" value="${esc(k)}"/>
     <input aria-label="Header value" type="password" placeholder="Header value" value="${esc(v)}"/>
-    <button class="iconbtn" onclick="this.parentElement.remove();renderConnCount()">×</button>`;
+    <button class="iconbtn" data-act="remove-connection">×</button>`;
   d.addEventListener('change',renderConnCount);
   d.addEventListener('input',renderSummary);
   document.getElementById('headersList').appendChild(d);
@@ -6541,6 +6541,7 @@ export async function initialize(){
  initialized=true;
  routeMuted=true;
  workspaceEvents=new AbortController();
+ listenForActions(workspaceEvents.signal);
  const properties={"projects":{configurable:true,get:()=>projects,set:value=>{projects=value;}},
 "currentProject":{configurable:true,get:()=>currentProject,set:value=>{currentProject=value;}},
 "editingProjectId":{configurable:true,get:()=>editingProjectId,set:value=>{editingProjectId=value;}},
@@ -6653,6 +6654,50 @@ initConversation();
 loadSlaProfiles();
 loadTraces();
 }
+// Generated rows name what they do in data-act, and one listener runs it. Inline
+// onclick= attributes would need script-src 'unsafe-inline' in the page's policy.
+const ACTIONS={
+  click:{
+    'body-editor':el=>openBodyEditor(el),
+    'remove-parent':el=>el.parentElement.remove(),
+    'pick-data-file':()=>document.getElementById('dataFile').click(),
+    'remove-data-file':()=>removeDataFile(),
+    'close-preview':()=>{document.getElementById('previewBox').style.display='none';},
+    'delete-rule':el=>delThreshold(Number(el.dataset.rule)),
+    'forget-integrations':(el,event)=>{event.preventDefault();forgetIntegrations(el.dataset.section);},
+    'import-framework':el=>importWholeFramework(Number(el.dataset.framework)),
+    'git-import-start':el=>gitImportStart(Number(el.dataset.framework),Number(el.dataset.test)),
+    'git-view-script':el=>gitViewScript(Number(el.dataset.script)),
+    'git-import':el=>gitImport(Number(el.dataset.framework),Number(el.dataset.test)),
+    'hide-row':el=>{el.closest('tr').style.display='none';},
+    'open-report':el=>openSavedReport(el.dataset.run),
+    'open-plan':el=>openPlan(el.dataset.plan),
+    'remove-connection':el=>{el.parentElement.remove();renderConnCount();},
+  },
+  change:{
+    'row-mode':el=>{dataRowMode=el.value;renderDataCard();renderSummary();},
+    'rule-metric':el=>setRuleMetric(Number(el.dataset.rule),el.value),
+    'plan-rule-metric':el=>{planModel.thresholds[Number(el.dataset.rule)].metric=el.value;renderPlanForm();},
+    'plan-rule-op':el=>{planModel.thresholds[Number(el.dataset.rule)].op=el.value;renderPlanForm();},
+  },
+  input:{
+    'rule-value':el=>setRuleValue(Number(el.dataset.rule),el.value),
+    'plan-rule-value':el=>{planModel.thresholds[Number(el.dataset.rule)].value=parseFloat(el.value);renderSummary();},
+  },
+  mousedown:{
+    'insert-gen':(el,event)=>insertGen(event,el,el.dataset.token),
+  },
+};
+function listenForActions(signal){
+  for(const [type,actions] of Object.entries(ACTIONS)){
+    document.addEventListener(type,event=>{
+      const el=event.target instanceof Element?event.target.closest('[data-act]'):null;
+      const action=el&&actions[el.dataset.act];
+      if(action)action(el,event);
+    },{capture:true,signal});
+  }
+}
+
 export function dispose(){
   releaseChartResize.disconnect();
   releaseChartRedraw=null;

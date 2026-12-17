@@ -1,5 +1,9 @@
 ﻿// Real Edge UI checks with fixture APIs. No external load is generated.
 const http=require('http'),fs=require('fs'),os=require('os'),path=require('path'),{spawn}=require('child_process');
+// The workspace's real policies (api/browser_security.py; tests/test_response_headers.py keeps them equal),
+// so a handler the policy would block fails this smoke run.
+const CSP_TAIL="style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
+const WORKSPACE_CSP="default-src 'self'; script-src 'self'; "+CSP_TAIL, LEGACY_CSP="default-src 'self'; script-src 'self' 'unsafe-inline'; "+CSP_TAIL;
 const spaMode=process.env.PERFAGENT_UI_MODE!=='legacy';
 const webRoot=path.resolve('src/perfagent/web/spa');
 const html=fs.readFileSync(spaMode?path.join(webRoot,'index.html'):'src/perfagent/web/index.html');
@@ -59,7 +63,7 @@ async function main(){
   }
   if(pathname==='/fixture-dashboard'){res.setHeader('Content-Type','text/html');res.end('<title>Service dashboard</title><h1>Service dashboard</h1>');return;}
   if(pathname==='/api/metrics'){res.setHeader('Content-Type','text/plain');res.end('# HELP perfagent_requests_total Requests issued\n');return;}
-  if(!pathname.startsWith('/api/')){res.setHeader('Content-Type','text/html');res.end(pathname==='/legacy'?fs.readFileSync('src/perfagent/web/index.html'):html);return;}
+  if(!pathname.startsWith('/api/')){res.setHeader('Content-Type','text/html');res.setHeader('Content-Security-Policy',pathname==='/legacy'?LEGACY_CSP:WORKSPACE_CSP);res.end(pathname==='/legacy'?fs.readFileSync('src/perfagent/web/index.html'):html);return;}
   if(pathname==='/api/projects/project-a/ci-results'&&req.method==='POST'){
    let raw='';for await(const chunk of req)raw+=chunk;
    const ok=raw.includes('name="plan_id"')&&raw.includes('plan-a')&&raw.includes('filename="ci-summary.json"');
@@ -445,7 +449,7 @@ async function main(){
  let pages;for(let i=0;i<100;i++){try{pages=await(await fetch('http://127.0.0.1:'+debugPort+'/json')).json();break;}catch{await pause(100);}}
  if(!pages)throw Error('Browser debugging unavailable');
  ws=new WebSocket(pages.find(p=>p.type==='page').webSocketDebuggerUrl);await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
- ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id){const item=pending.get(m.id);pending.delete(m.id);if(item)m.error?item.reject(m.error):item.resolve(m.result);}else if(m.method==='Page.javascriptDialogOpening'){errors.push(m.params.message);void send('Page.handleJavaScriptDialog',{accept:false});}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);else if(m.method==='Runtime.consoleAPICalled'&&m.params.type==='error')errors.push(m.params.args.map(arg=>arg.value||arg.description||'').join(' '));};
+ ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id){const item=pending.get(m.id);pending.delete(m.id);if(item)m.error?item.reject(m.error):item.resolve(m.result);}else if(m.method==='Page.javascriptDialogOpening'){errors.push(m.params.message);void send('Page.handleJavaScriptDialog',{accept:false});}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);else if(m.method==='Log.entryAdded'&&/Content Security Policy/.test(m.params.entry.text))errors.push(m.params.entry.text);else if(m.method==='Runtime.consoleAPICalled'&&m.params.type==='error')errors.push(m.params.args.map(arg=>arg.value||arg.description||'').join(' '));};
  // A browser call that never answers fails the run with the last check's name instead of hanging it.
  const stepLimit=Number(process.env.PERFAGENT_UI_STEP_TIMEOUT_MS||60000);
  send=(method,params={},sessionId)=>new Promise((resolve,reject)=>{const id=++sequence;
@@ -487,7 +491,7 @@ async function main(){
    fs.mkdirSync(directory,{recursive:true});
    fs.writeFileSync(path.join(directory,name+'.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
  }
- await send('Runtime.enable');await send('Page.enable');
+ await send('Runtime.enable');await send('Page.enable');await send('Log.enable');
  // Checks run in the light theme whatever the machine's appearance; dark mode has its own checks.
  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'}]});
  await send('Emulation.setFocusEmulationEnabled',{enabled:true});
