@@ -46,8 +46,10 @@ Practice accounts: `user001@practice.test` to `user200@practice.test`. Every one
 3. A URL or cURL is read as soon as you paste it; you do not need **Read input** (that button is for notes).
    - [ ] "Read the cURL commands: 3 requests" shows, and a test name is suggested.
    - [ ] `/search?q=shoes` is kept with its query. If anything is skipped, a line says which request and why.
-4. Select **Try them on my site**.
-   - [ ] Each request shows what was sent and the reply, marked **Confirmed on your site**.
+4. Select **Try them on my site**. Choose **Test**, and enter `user001@practice.test` / `Practice-123` (the shop's search needs sign-in).
+   - [ ] `/search` first gets 401, then PerfAgent signs in at `POST /auth/login` and `/search` works: 5 requests sent, 3 worked, none failed.
+   - [ ] **The journey PerfAgent built** starts with **sign in**. Select **Keep these steps**.
+   - [ ] Each request shows what was sent and the reply. The password and token are hidden.
    - [ ] Select a reply field to add a check. Use **Ask AI to suggest checks** if you like.
 5. Set **Requests per second** to `5`. Then select **Review test plan**.
    - [ ] Review opens. No "Saved" message appears just for moving here.
