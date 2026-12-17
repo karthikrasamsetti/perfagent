@@ -6,6 +6,8 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ### Added
 
+- **Long and busy runs no longer slow down.** Response times are kept exactly up to 10,000 per series, then in a fixed histogram accurate to within 0.5%. At 2 million requests a live refresh takes 1 ms and 31 MB, where it took 858 ms and 601 MB and kept growing.
+- PerfAgent raises the open-files limit for k6, so a few hundred users no longer fail with "too many open files" on a Mac. **Before you run** has a new **This machine** row. It estimates memory and connections for the planned users and warns when this machine cannot drive them.
 - Real-app acceptance: `real-world/docker-compose.yml` starts OWASP Juice Shop, Gitea, Keycloak and (optionally) Saleor on this machine, bound to 127.0.0.1. [The real-app check](docs/getting-started/real-world-check.md) walks through each one, and [the plan](docs/status/plan-real-world-acceptance.md) sets the bar before 0.6.0.
 
 ### Fixed

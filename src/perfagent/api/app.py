@@ -180,6 +180,7 @@ from perfagent.runner.admission import admission_checks
 from perfagent.runner.browser_binary import BROWSER_MISSING, find_browser
 from perfagent.runner.isolated_validation import validate_isolated
 from perfagent.runner.k6_runner import RunCapacityExceeded
+from perfagent.runner.load_machine import load_machine_check, raise_open_file_limit, total_memory_mb
 from perfagent.runner.validator import preflight_script, validate_script
 from perfagent.tenancy import OrganizationContext, current_org_id
 from perfagent.tracing import AISubject
@@ -2544,6 +2545,15 @@ def execution_readiness(script_id: str) -> dict:
                     "ok": bool(browser_path),
                     "detail": browser_path or BROWSER_MISSING,
                 }
+            )
+        if not blocked and script.tool == "k6":
+            checks.append(
+                load_machine_check(
+                    model.load_profile.peak_users,
+                    model.browser_vus,
+                    open_files=raise_open_file_limit(),
+                    memory_mb=total_memory_mb(),
+                )
             )
         if blocked:
             settings = access.get_settings()

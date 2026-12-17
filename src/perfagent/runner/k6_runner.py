@@ -31,7 +31,9 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from time import perf_counter as _clock
 
+from perfagent import fastjson
 from perfagent.config import get_settings
 from perfagent.contracts.load_model import LoadModel
 from perfagent.contracts.script_files import write_side_files
@@ -44,6 +46,7 @@ from perfagent.runner.admission import admission_checks, https_origin
 from perfagent.runner.browser_binary import BROWSER_MISSING, find_browser
 from perfagent.runner.docker_worker import docker_worker
 from perfagent.runner.k6_binary import K6Unavailable, ensure_k6, find_k6, k6_ready_or_provisionable
+from perfagent.runner.load_machine import raise_open_file_limit
 from perfagent.runner.managed_egress import ManagedEgress
 from perfagent.runner.process_environment import k6_process_environment
 from perfagent.runner.worker_protocol import WORKER_SUMMARY_TYPE
@@ -386,6 +389,7 @@ def _run_worker(run: RunState, content: str, max_seconds: int) -> None:
         str(script_path),
     ]
 
+    raise_open_file_limit()  # k6 needs about one open file per virtual user
     try:
         run.run_start_ts = time.time()
         proc = subprocess.Popen(
@@ -528,6 +532,9 @@ def _collect_run(
 def _stream_metrics(run: RunState, proc: subprocess.Popen, sink: MetricsSink | None = None) -> None:
     stream_start = time.monotonic()
     last_snapshot = stream_start - 1
+    # Refresh at most 4 times a second, and never spend more than about 5% of the
+    # reading time on refreshing, so a busy run cannot fall behind k6's output.
+    refresh_every = 0.25
     first_throttle_recorded = False
     planned = (run.metadata or {}).get("duration_seconds")
     window_seconds = max(5.0, planned / 200) if type(planned) in (int, float) and planned > 0 else 5.0
@@ -537,7 +544,7 @@ def _stream_metrics(run: RunState, proc: subprocess.Popen, sink: MetricsSink | N
         if not line:
             continue
         try:
-            obj = json.loads(line)
+            obj = fastjson.loads(line)
         except json.JSONDecodeError:
             # Not a JSON metric point — treat as a human log line (defensive).
             _append_log(run, line)
@@ -555,9 +562,11 @@ def _stream_metrics(run: RunState, proc: subprocess.Popen, sink: MetricsSink | N
         # refresh the public snapshot at most ~4x/sec
         now = time.monotonic()
         first_throttle = run._agg.throttled > 0 and not first_throttle_recorded
-        if now - last_snapshot > 0.25 or first_throttle:
+        if now - last_snapshot > refresh_every or first_throttle:
             first_throttle_recorded |= first_throttle
+            cost_from = _clock()
             run.snapshot = run._agg.snapshot()
+            refresh_every = max(0.25, 20 * (_clock() - cost_from))
             if sink:
                 on_aggregator_snapshot(sink, run.snapshot)
             run.samples.append(
