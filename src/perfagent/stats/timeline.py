@@ -24,8 +24,13 @@ from datetime import datetime
 
 import numpy as np
 
+from perfagent.stats.samples import Samples
+
 MAX_BUCKETS = 120
 MAX_ENDPOINTS = 20
+# Exact values per bucket before they fold into a histogram: keeps a long run's 120
+# buckets x 21 endpoint series to a few tens of MB at most.
+BUCKET_EXACT_LIMIT = 1_000
 OTHER_ENDPOINTS = "(other endpoints)"
 
 _TIMELINE_METRICS = {
@@ -61,7 +66,7 @@ class _Bucket:
     )
 
     def __init__(self) -> None:
-        self.durations: list[float] = []
+        self.durations = Samples(BUCKET_EXACT_LIMIT)
         self.requests = 0
         self.failed = 0
         self.errors: Counter = Counter()
@@ -76,7 +81,7 @@ class _Bucket:
         self.cache: dict | None = None
 
     def merge(self, other: _Bucket) -> None:
-        self.durations.extend(other.durations)
+        self.durations.merge(other.durations)
         self.requests += other.requests
         self.failed += other.failed
         self.errors.update(other.errors)
@@ -88,20 +93,22 @@ class _Bucket:
         self.checks_failed += other.checks_failed
         self.iterations += other.iterations
         for name, (durations, requests) in other.endpoints.items():
-            mine = self.endpoints.setdefault(name, [[], 0])
-            mine[0].extend(durations)
+            mine = self.endpoint(name)
+            mine[0].merge(durations)
             mine[1] += requests
         self.cache = None
 
     def endpoint(self, name: str) -> list:
-        return self.endpoints.setdefault(name, [[], 0])
+        entry = self.endpoints.get(name)
+        if entry is None:
+            entry = self.endpoints[name] = [Samples(BUCKET_EXACT_LIMIT), 0]
+        return entry
 
     def stats(self) -> dict:
         if self.cache is None:
-            values = np.asarray(self.durations, dtype=float) if self.durations else None
             p50, p95, p99 = (
-                (round(float(v), 2) for v in np.percentile(values, [50, 95, 99]))
-                if values is not None
+                (round(v, 2) for v in self.durations.percentiles([50, 95, 99]))
+                if self.durations
                 else (None, None, None)
             )
             self.cache = {
@@ -109,7 +116,7 @@ class _Bucket:
                 "p95": p95,
                 "p99": p99,
                 "endpoints": {
-                    name: (requests, round(float(np.percentile(durations, 95)), 2) if durations else None)
+                    name: (requests, round(durations.percentile(95), 2) if durations else None)
                     for name, (durations, requests) in self.endpoints.items()
                 },
             }
@@ -271,10 +278,14 @@ def latency_histogram(durations, max_bins: int = 24) -> dict | None:
     requests than the last bin are counted in ``over`` (with ``max_ms``), so one extreme
     outlier does not flatten the rest of the chart.
     """
-    values = np.asarray(durations, dtype=float)
-    if not values.size:
+    if not isinstance(durations, Samples):
+        samples = Samples(exact_limit=len(durations) if hasattr(durations, "__len__") else 10_000)
+        for value in durations:
+            samples.append(value)
+        durations = samples
+    if not durations:
         return None
-    low, high = float(values.min()), float(np.percentile(values, 99))
+    low, high = durations.min, durations.percentile(99)
     span = max(high - low, 1e-3)
     raw = span / max(1, max_bins - 1)
     power = 10 ** np.floor(np.log10(raw))
@@ -283,13 +294,12 @@ def latency_histogram(durations, max_bins: int = 24) -> dict | None:
     # Floating-point multiplication can put a bucket boundary above the minimum.
     start = min(low, float(np.floor(low / step) * step))
     bins = max(1, min(max_bins, int(np.floor((high - start) / step)) + 1))
-    end = start + bins * step
-    counts, _ = np.histogram(values[values < end], bins=bins, range=(start, end))
+    counts, over = durations.histogram(start, step, bins)
     return {
         "start_ms": round(start, 6),
         "bin_ms": step,
-        "counts": [int(c) for c in counts],
-        "over": int((values >= end).sum()),
-        "max_ms": round(float(values.max()), 2),
-        "total": int(values.size),
+        "counts": counts,
+        "over": over,
+        "max_ms": round(durations.max, 2),
+        "total": len(durations),
     }

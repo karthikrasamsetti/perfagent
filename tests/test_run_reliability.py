@@ -242,7 +242,7 @@ def test_readiness_does_not_send_traffic_and_metrics_track_dropped(setup):
     client, _, _, script_id, _ = setup
     result = client.get(f"/api/scripts/{script_id}/readiness")
     assert result.status_code == 200 and result.json()["smoke_supported"]
-    assert len(result.json()["checks"]) == 4
+    assert len(result.json()["checks"]) == 5  # with "This machine"
     from perfagent.stats import Aggregator
 
     agg = Aggregator()
@@ -1035,7 +1035,7 @@ def test_first_throttle_in_batched_k6_output_is_retained(monkeypatch):
 def test_readiness_lists_journeys_and_the_latest_smoke_for_this_version(setup):
     client, engine, _, script_id, _ = setup
     body = client.get(f"/api/scripts/{script_id}/readiness").json()
-    assert [check["key"] for check in body["checks"]] == ["engine", "target", "data", "version"]
+    assert [check["key"] for check in body["checks"]] == ["engine", "target", "data", "version", "machine"]
     assert body["smoke"] is None and all(journey["tried"] is False for journey in body["journeys"])
     with Session(engine) as s:
         snapshot = s.get(ScriptSnapshotRow, script_id)

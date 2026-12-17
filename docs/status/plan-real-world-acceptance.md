@@ -72,7 +72,7 @@ Then turn each tier A app into a new case under `src/perfagent/evaluation/cases/
 
 ## 3a. Scale: what limits one run today
 
-Measured on 17 December 2026 on a 10-core, 16 GB Mac. The benchmark fed k6-style results into PerfAgent's reader with no servers and no traffic. Rerun the measurement after S1.
+Measured on 17 December 2026 on a 10-core, 16 GB Mac, before S1. The figures below are the limits S1 and S2 fixed (see the tracker). The benchmark fed k6-style results into PerfAgent's reader with no servers and no traffic. Rerun the measurement after S1.
 
 | Part | Today | Limit |
 | --- | --- | --- |
@@ -125,19 +125,23 @@ Measured on 17 December 2026 on a 10-core, 16 GB Mac. The benchmark fed k6-style
 - Security: the secret store and the DNS pin are done, ZAP reports no high alerts, and the dependency scans are clean or each item is explained.
 - Then release 0.6.0. Hosted mode still waits for staging and the outside test.
 
-## 5. Results
+## 5. Tracker
 
-Fill in as each step finishes.
+Done, next and left, in priority order. Update this table whenever an item changes.
 
-| Step | Date | Result |
-| --- | --- | --- |
-| R1 Juice Shop | | |
-| R1 Gitea | | |
-| R1 Keycloak | | |
-| R1 Saleor | | |
-| R2 public sites | | |
-| R3 counts | | |
-| R4 AI scores | | |
-| R5 security | | |
-| R6 one machine | 2026-12-17 | Before S1: the live summary slows past ~1M requests per run (369 ms per refresh, 349 MB) and keeps growing; see 3a |
-| R7 staging | | |
+| # | Item | Status | Who | Notes |
+| --- | --- | --- | --- | --- |
+| S1 | Constant-memory live summary | **Done** 17 Dec | Claude | `stats/samples.py`: exact up to 10,000 values per series, then a log histogram within 0.5%. At 2 million requests a refresh went from 858 ms and 601 MB to 1 ms and 31 MB. The refresh also backs off when it gets expensive, and k6 output is parsed with orjson |
+| S2a | Raise the open-files limit for k6 | **Done** 17 Dec | Claude | `runner/load_machine.py`; up to 65,536, or 10,240 if refused |
+| S2b | "This machine" row before a run | **Done** 17 Dec | Claude | Verify → Before you run. It estimates memory and connections for the planned users, and warns without blocking |
+| S2c | Load machine's CPU and memory during the run; say in the report when the load machine was the bottleneck | **Next** | Claude | |
+| R1 | Real apps in Docker (Juice Shop, Gitea, Keycloak, Saleor) | **In progress** | Owner runs the guide, Claude fixes | [real-world-check.md](../getting-started/real-world-check.md) |
+| S3 | Split one test over several machines (k6 execution segments as CI jobs) | Planned | Claude | After S2c |
+| R2 | Public practice sites, one user | Waiting | Owner | Part 5 of the guide |
+| R3 | Report count matches Juice Shop's own count | Waiting | Owner | Part 1 of the guide |
+| S4 / R6 | Measure the real limit at 1,000, 2,000 and 5,000 users on Juice Shop | Waiting | Owner | Needs R1's Juice Shop setup |
+| R4 | AI evaluation with the real key; real apps as new cases | Planned | Owner runs, Claude adds cases | |
+| R5 | Security: secret store, DNS pin, ZAP scan, dependency scans | Planned | Claude, with the owner's 7 secret-store answers | |
+| C1 | Pilot on one client's test environment, cross-checked with their tool | Later | Owner | After R1–R3 |
+| R7 | Company staging app | Later | Owner | |
+| F1–F8 | Client features in 3b (APM, browser journeys, regions, client report, test data at scale, bot protection and single sign-on, share link, secret store) | Later | | In 3b order |

@@ -16,8 +16,7 @@ from __future__ import annotations
 import time
 from collections import Counter, defaultdict
 
-import numpy as np
-
+from perfagent.stats.samples import Samples
 from perfagent.stats.timeline import Timeline, latency_histogram
 
 _HTTP_PHASES = {
@@ -46,7 +45,9 @@ _WS_TRENDS = {"ws_connecting": "connect", "ws_reply_time": "reply", "ws_session_
 
 class Aggregator:
     def __init__(self) -> None:
-        self._durations: list[float] = []  # http_req_duration values (ms)
+        # http_req_duration values (ms); bounded memory however long the run
+        self._durations = Samples()
+        self._window = Samples()  # since the last latency_window()
         self._steady_requests = None
         self._steady_buckets = Counter()
         self._journey_buckets = defaultdict(Counter)
@@ -80,9 +81,8 @@ class Aggregator:
         self._checks_by_scope: dict[tuple[str, str], list[int]] = {}
         self._failed_checks_by_scope = Counter()
         self._failure_examples = defaultdict(dict)
-        self._phases: dict[str, dict[str, list[float]]] = {}
+        self._phases: dict[str, dict[str, Samples]] = {}
         self.throttled = 0  # HTTP 429 responses (rate limited)
-        self._window_from = 0
         self._window_started = self._start
         # per-interval series for the run charts (R5)
         self._timeline = Timeline()
@@ -118,7 +118,7 @@ class Aggregator:
         if metric in ("http_req_duration", "http_req_failed", "errors"):
             for key in tags:
                 if key.startswith("pa_tag_"):
-                    t = self._by_tag.setdefault(key, {"durations": [], "count": 0, "failed": 0, "errors": 0})
+                    t = self._by_tag.setdefault(key, {"durations": Samples(), "count": 0, "failed": 0, "errors": 0})
                     if metric == "http_req_duration":
                         t["durations"].append(float(value))
                         t["count"] += 1
@@ -127,7 +127,8 @@ class Aggregator:
 
         if metric == "http_req_duration":
             self._durations.append(float(value))
-            b = self._by_name.setdefault(name, {"durations": [], "count": 0, "failed": 0})
+            self._window.append(float(value))
+            b = self._by_name.setdefault(name, {"durations": Samples(), "count": 0, "failed": 0})
             status = str(tags.get("status", ""))
             if status == "0" or (
                 len(status) == 3 and status.isascii() and status.isdecimal() and 400 <= int(status) <= 599
@@ -139,7 +140,7 @@ class Aggregator:
             b["count"] += 1
 
         elif metric in _HTTP_PHASES:
-            self._phases.setdefault(name, {}).setdefault(metric, []).append(float(value))
+            self._phases.setdefault(name, {}).setdefault(metric, Samples()).append(float(value))
 
         elif metric in {"data_sent", "data_received"}:
             self._traffic_bytes[metric] += int(value)
@@ -174,7 +175,7 @@ class Aggregator:
         elif metric == "http_req_failed":
             if value:
                 self._http_failed += int(value)
-                b = self._by_name.setdefault(name, {"durations": [], "count": 0, "failed": 0})
+                b = self._by_name.setdefault(name, {"durations": Samples(), "count": 0, "failed": 0})
                 b["failed"] += int(value)
 
         elif metric == "errors":
@@ -206,7 +207,7 @@ class Aggregator:
 
     def _add_page_point(self, page: str, metric: str, value) -> None:
         entry = self._by_page.setdefault(
-            page, {"visits": 0, "failed": 0, **{short: [] for short in _PAGE_METRICS.values()}}
+            page, {"visits": 0, "failed": 0, **{short: Samples() for short in _PAGE_METRICS.values()}}
         )
         if metric == "page_visit_failed":
             entry["visits"] += 1
@@ -216,7 +217,8 @@ class Aggregator:
 
     def _add_ws_point(self, name: str, metric: str, value) -> None:
         entry = self._by_ws.setdefault(
-            name, {"sessions": 0, "failed": 0, "sent": 0, "received": 0, **{key: [] for key in _WS_TRENDS.values()}}
+            name,
+            {"sessions": 0, "failed": 0, "sent": 0, "received": 0, **{key: Samples() for key in _WS_TRENDS.values()}},
         )
         if metric == "ws_session_failed":
             entry["sessions"] += 1
@@ -230,7 +232,7 @@ class Aggregator:
             entry[_WS_TRENDS[metric]].append(float(value))
 
     def _add_grpc_point(self, name: str, metric: str, value) -> None:
-        entry = self._by_grpc.setdefault(name, {"calls": 0, "failed": 0, "durations": []})
+        entry = self._by_grpc.setdefault(name, {"calls": 0, "failed": 0, "durations": Samples()})
         if metric == "grpc_failed":
             entry["calls"] += 1
             entry["failed"] += int(bool(value))
@@ -285,7 +287,7 @@ class Aggregator:
 
             def pct(short: str, p: float, digits: int = 2, entry: dict = entry):
                 values = entry[short]
-                return round(float(np.percentile(values, p)), digits) if values else None
+                return round(values.percentile(p), digits) if values else None
 
             rows.append(
                 {
@@ -312,26 +314,25 @@ class Aggregator:
         now = time.time()
         if now - self._window_started < min_seconds:
             return None
-        window = self._durations[self._window_from :]
+        window = self._window
         result = {
             "seconds": round(now - self._window_started, 2),
             "requests": len(window),
             "p95": self._pctl(window, 95) if window else None,
         }
-        self._window_from, self._window_started = len(self._durations), now
+        self._window, self._window_started = Samples(), now
         return result
 
-    def _pctl(self, arr: list[float], p: float) -> float:
-        if not arr:
+    def _pctl(self, values: Samples, p: float) -> float:
+        if not values:
             return 0.0
-        return round(float(np.percentile(arr, p)), 2)
+        return round(values.percentile(p), 2)
 
     def snapshot(self) -> dict:
         elapsed = max(0.001, time.time() - self._start)
         durations = self._durations
         n = len(durations)
-        values = np.asarray(durations, dtype=float)
-        overall = np.percentile(values, [50, 90, 95, 99]) if n else [0.0] * 4
+        overall = durations.percentiles([50, 90, 95, 99]) if n else [0.0] * 4
         p50, p90, p95, p99 = (round(float(value), 2) for value in overall)
 
         # Error rate: the WORST of the available failure signals, so a failed
@@ -357,7 +358,7 @@ class Aggregator:
                     "name": name,
                     "timing_phases": {
                         phase.removeprefix("http_req_"): {
-                            "avg_ms": round(sum(values) / len(values), 2),
+                            "avg_ms": round(values.mean(), 2),
                             "p10_ms": self._pctl(values, 10),
                             "p95_ms": self._pctl(values, 95),
                         }
@@ -369,7 +370,7 @@ class Aggregator:
                     "failed": b["failed"],
                     "checks_failed": self._endpoint_check_failures.get(name),
                     "p95_ms": self._pctl(d, 95),
-                    "avg_ms": round(sum(d) / len(d), 2) if d else 0.0,
+                    "avg_ms": round(d.mean(), 2) if d else 0.0,
                 }
             )
 
@@ -382,8 +383,8 @@ class Aggregator:
                 "p90_ms": self._pctl(t["durations"], 90),
                 "p95_ms": self._pctl(t["durations"], 95),
                 "p99_ms": self._pctl(t["durations"], 99),
-                "avg_ms": round(sum(t["durations"]) / len(t["durations"]), 2) if t["durations"] else 0.0,
-                "max_ms": round(max(t["durations"]), 2) if t["durations"] else 0.0,
+                "avg_ms": round(t["durations"].mean(), 2) if t["durations"] else 0.0,
+                "max_ms": round(t["durations"].max, 2) if t["durations"] else 0.0,
             }
             for key, t in sorted(self._by_tag.items())
         ]
@@ -436,18 +437,18 @@ class Aggregator:
             "checks": checks,
             "latency": {
                 "samples": n,
-                "avg_ms": round(sum(durations) / n, 2) if n else 0.0,
+                "avg_ms": round(durations.mean(), 2) if n else 0.0,
                 "p50_ms": p50,
                 "p90_ms": p90,
                 "p95_ms": p95,
                 "p99_ms": p99,
-                "max_ms": round(max(durations), 2) if durations else 0.0,
+                "max_ms": round(durations.max, 2) if durations else 0.0,
             },
             "per_endpoint": per_endpoint,
             **({"per_tag": per_tag} if per_tag else {}),
             **({"per_page": self._page_rows()} if self._by_page else {}),
             **({"per_websocket": ws_rows} if (ws_rows := self._ws_rows()) else {}),
             **({"per_grpc": grpc_rows} if (grpc_rows := self._grpc_rows()) else {}),
-            "latency_histogram": latency_histogram(values) if n else None,
+            "latency_histogram": latency_histogram(durations) if n else None,
             "timeline": self._timeline.series(),
         }
