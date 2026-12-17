@@ -21,6 +21,10 @@ from perfagent.analyzer.trace import trace_html
 # (by its hash) and nothing else, like the full report, which allows no script at all.
 PRINT_SCRIPT = "document.querySelector('.print').addEventListener('click', function () { window.print(); });"
 PRINT_HASH = "sha256-" + base64.b64encode(hashlib.sha256(PRINT_SCRIPT.encode()).digest()).decode()
+SUMMARY_POLICY = (
+    f"default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src '{PRINT_HASH}'; "
+    "base-uri 'none'; form-action 'none'"
+)
 
 INTENT_QUESTIONS = {
     "peak": "Can the site handle its busiest time?",
@@ -93,7 +97,7 @@ def render_client_summary(payload: dict, evidence: dict, *, prepared_for: str, r
     figure = trace_html(capacity) if capacity else ""
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src '{PRINT_HASH}'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="{SUMMARY_POLICY}">
 <title>Performance summary · {esc(site)}</title>
 <style>
 :root {{ --ink:#172330; --muted:#54606e; --rule:#d8dfe6; --navy:#11192b; --violet:#5b45e0;

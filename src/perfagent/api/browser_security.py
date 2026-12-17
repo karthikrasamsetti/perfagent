@@ -16,16 +16,17 @@ def get_settings():
 
 _READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 
-# Pages may load scripts, styles, fonts and data only from PerfAgent itself, cannot be
-# framed, and cannot post forms elsewhere. Inline scripts stay allowed because the
-# workspace controller (frontend/src/workspace/controller.js, inside the React app too)
-# still writes about 60 inline onclick= handlers. Tried 17 Dec: script-src 'self' blocks
-# them in Chrome. Move them to addEventListener first, then drop 'unsafe-inline'.
-CONTENT_SECURITY_POLICY = (
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; "
-    "base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+# Pages may load scripts, styles, fonts and data only from PerfAgent itself, run no
+# inline script, cannot be framed, and cannot post forms elsewhere. The workspace's
+# generated rows use data-act and one listener (workspace/controller.js), not onclick=.
+# Inline styles stay allowed: React sets style attributes, and styles cannot run code.
+# Only the old /legacy page still has inline handlers; it sends LEGACY_CONTENT_SECURITY_POLICY.
+_POLICY_TAIL = (
+    "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
+    "connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
 )
+CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self'; " + _POLICY_TAIL
+LEGACY_CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline'; " + _POLICY_TAIL
 # Browser features the workspace never uses. The clipboard stays allowed (Copy link).
 PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 STRICT_TRANSPORT_SECURITY = "max-age=31536000; includeSubDomains"

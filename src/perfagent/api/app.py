@@ -66,7 +66,7 @@ from perfagent.api.ai_quality import router as ai_quality_router
 from perfagent.api.ai_settings import router as ai_settings_router
 from perfagent.api.assist_routes import router as assist_router
 from perfagent.api.azure_pipelines import router as azure_router
-from perfagent.api.browser_security import BrowserWriteProtection
+from perfagent.api.browser_security import LEGACY_CONTENT_SECURITY_POLICY, BrowserWriteProtection
 from perfagent.api.chat_routes import router as chat_router
 from perfagent.api.docs import API_DESCRIPTION, API_TITLE, TAGS, doc
 from perfagent.api.export_routes import router as export_router
@@ -347,13 +347,16 @@ def index():
         return RedirectResponse(frontend + "/", status_code=307)  # API-only backend
     if (_SPA_DIR / "index.html").is_file():
         return _spa_html()
-    return (_WEB_DIR / "index.html").read_text(encoding="utf-8")
+    return legacy_workspace()
 
 
 @app.get("/legacy", response_class=HTMLResponse, include_in_schema=False)
-def legacy_workspace() -> str:
-    """Preserved fallback during the React migration."""
-    return (_WEB_DIR / "index.html").read_text(encoding="utf-8")
+def legacy_workspace() -> HTMLResponse:
+    """Preserved fallback during the React migration. Its inline handlers need 'unsafe-inline'."""
+    return HTMLResponse(
+        (_WEB_DIR / "index.html").read_text(encoding="utf-8"),
+        headers={"Content-Security-Policy": LEGACY_CONTENT_SECURITY_POLICY},
+    )
 
 
 # ---------- API ----------
@@ -3257,7 +3260,7 @@ def run_report_download(run_id: str) -> HTMLResponse:
 @app.get("/api/runs/{run_id}/summary", response_class=HTMLResponse, **doc("GET", "/api/runs/{run_id}/summary"))
 def run_client_summary(run_id: str, client: str = "") -> HTMLResponse:
     """A one-page summary for the client, answer first; prints on one A4 page (G5)."""
-    from perfagent.analyzer.client_summary import render_client_summary
+    from perfagent.analyzer.client_summary import SUMMARY_POLICY, render_client_summary
 
     with get_session() as s:
         row = _saved_report(s, run_id)
@@ -3269,7 +3272,8 @@ def run_client_summary(run_id: str, client: str = "") -> HTMLResponse:
         payload = run_report(run_id)
     prepared_for = " ".join(client.split())[:80] or project_name or "Your team"
     page = render_client_summary(payload, report_evidence(payload), prepared_for=prepared_for, run_id=run_id)
-    return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+    # The page's own policy allows only its print script, by hash; the default would block it.
+    return HTMLResponse(page, headers={"Cache-Control": "no-store", "Content-Security-Policy": SUMMARY_POLICY})
 
 
 @app.get("/api/runs/{run_id}/guardrails", **doc("GET", "/api/runs/{run_id}/guardrails"))
