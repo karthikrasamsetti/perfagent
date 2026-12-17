@@ -393,6 +393,8 @@ def build_framework(
     _write(repo_root, f"{fw_rel}results/.gitkeep", "", result, overwrite=False)
     collector = Path(__file__).with_name("collect_k6.py").read_text(encoding="utf-8")
     _write(repo_root, f"{fw_rel}scripts/collect_k6.py", collector, result)
+    merger = Path(__file__).with_name("merge_k6.py").read_text(encoding="utf-8")
+    _write(repo_root, f"{fw_rel}scripts/merge_k6.py", merger, result)
     _write(repo_root, f"{fw_rel}scripts/run-tests.sh", templates.RUN_SH, result, executable=True)
     _write(repo_root, f"{fw_rel}scripts/run-tests.ps1", templates.RUN_PS1, result)
     _write(repo_root, f"{fw_rel}scripts/validate-tests.sh", templates.VALIDATE_SH, result, executable=True)

@@ -116,7 +116,8 @@ def test_publisher_returns_the_release_decision_for_the_pipeline(client):
 def gate_step(tmp_path):
     _build(tmp_path)
     workflow = yaml.safe_load((tmp_path / ".github/workflows/perf-fw.yml").read_text())
-    steps = workflow["jobs"]["performance"]["steps"]
+    # The gate runs once, in the job that merges every machine's results.
+    steps = workflow["jobs"]["results"]["steps"]
     [step] = [step for step in steps if step.get("name") == "PerfAgent release gate"]
     return step, [step.get("name") for step in steps]
 
@@ -216,13 +217,16 @@ def test_azure_records_the_workload_and_gates_on_the_published_result(tmp_path):
 
     _build(tmp_path)
     pipeline = yaml.safe_load((tmp_path / "fw/ci/azure-pipelines.yml").read_text())
-    steps = {step["displayName"]: step for step in pipeline["steps"] if "bash" in step}
+    performance, results = pipeline["jobs"]
+    steps = {step["displayName"]: step for step in performance["steps"] if "bash" in step}
     names = list(steps)
     workload = steps["Record workload identity"]
-    gate = steps["Publish result to PerfAgent and apply the release gate"]
-    assert (
-        names.index("Run performance tests") < names.index(workload["displayName"]) < names.index(gate["displayName"])
+    gate = next(
+        step
+        for step in results["steps"]
+        if step.get("displayName") == "Publish result to PerfAgent and apply the release gate"
     )
+    assert names.index("Run performance tests") < names.index(workload["displayName"])
     assert workload["condition"] == gate["condition"] == "succeededOrFailed()"
     assert WORKLOAD_SCRIPT.strip() in workload["bash"] and RELEASE_GATE_SCRIPT.strip() in gate["bash"]
     assert gate["env"]["PERFAGENT_RESULTS_URL"] == "$(PERFAGENT_PUBLISH_URL)"

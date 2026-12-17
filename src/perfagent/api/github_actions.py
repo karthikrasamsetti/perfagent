@@ -34,6 +34,7 @@ class DispatchBody(BaseModel):
 
 
 class LaunchBody(DispatchBody):
+    parts: int = Field(default=1, ge=1, le=20, description="Machines to split the load over.")
     expected_mapping: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     expected_commit: str | None = Field(default=None, pattern=r"^[0-9a-f]{40}$")
     script_id: str | None = Field(default=None, max_length=64)
@@ -246,12 +247,21 @@ def dispatch_github_run(plan_id: str, body: LaunchBody):
         raise HTTPException(409, "The Git ref moved after review. Recheck the committed workload before starting.")
     if not checked["ready"]:
         raise HTTPException(409, " ".join(checked["problems"]))
+    if body.parts > 1 and not checked.get("splits"):
+        raise HTTPException(
+            409,
+            "This workflow cannot split the load over several machines. Export the framework again, then retry.",
+        )
     repo = config["repository"]
     workflow = quote(config["workflow"], safe="")
     inputs = {"test": config["test"], "environment": config["environment"]}
     if body.release.strip():
         inputs["release"] = body.release.strip()
+    if body.parts > 1:
+        inputs["parts"] = str(body.parts)
     tracked = {**config, "reviewed_commit": checked["commit"], "uses_saved_connection": bool(connection)}
+    if body.parts > 1:
+        tracked["parts"] = body.parts
     if checked.get("pins_commit"):
         # The workflow checks out this exact commit, so a later push to the ref cannot change the workload.
         inputs["commit"] = tracked["pinned_commit"] = checked["commit"]

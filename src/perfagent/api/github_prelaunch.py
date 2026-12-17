@@ -114,11 +114,17 @@ def inspect_workload(plan_id, config, token, request, *, script_id=None):
         "ready": not problems,
         "problems": problems,
         "pins_commit": declares_commit_input(entries.get("Workflow")),
+        "splits": declares_input(entries.get("Workflow"), "parts"),
     }
 
 
 def declares_commit_input(entry) -> bool:
     """True when a workflow file (a GitHub contents entry) accepts a ``commit`` dispatch input."""
+    return declares_input(entry, "commit")
+
+
+def declares_input(entry, name: str) -> bool:
+    """True when a workflow file (a GitHub contents entry) accepts the dispatch input ``name``."""
     if not isinstance(entry, dict) or entry.get("encoding") != "base64" or not isinstance(entry.get("content"), str):
         return False
     try:
@@ -133,4 +139,4 @@ def declares_commit_input(entry) -> bool:
         return False
     dispatch = triggers.get("workflow_dispatch")
     inputs = dispatch.get("inputs") if isinstance(dispatch, dict) else None
-    return isinstance(inputs, dict) and "commit" in inputs
+    return isinstance(inputs, dict) and name in inputs

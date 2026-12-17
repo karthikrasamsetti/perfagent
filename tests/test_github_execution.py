@@ -402,3 +402,59 @@ def test_prelaunch_blocks_missing_files_stale_script_and_changed_ref(setup, monk
     missing_env, stale_script = False, True
     assert "not this test's current script" in client.post(route, json=payload).json()["detail"]
     assert all(method == "GET" for method, _, _ in requests)
+
+
+def test_a_run_can_be_split_over_machines_only_by_a_workflow_that_supports_it(setup, monkeypatch):
+    client, _, _, _, _ = setup
+    config = {
+        "repository": "example/performance",
+        "workflow": "perf-demo.yml",
+        "ref": "main",
+        "test": "checkout",
+        "environment": "qa",
+        "target": "http://127.0.0.1:8000",
+        "runner": "GitHub-hosted Ubuntu",
+        "workload": "One iteration against the fixture",
+        "artifact": "products_endpoint",
+    }
+    settings = SimpleNamespace(
+        perfagent_github_workflows={"plan": config}, perfagent_github_token=SecretStr("fixture-only")
+    )
+    monkeypatch.setattr(github_actions, "get_settings", lambda: settings)
+    splits = {"value": False}
+    monkeypatch.setattr(
+        github_actions,
+        "inspect_workload",
+        lambda *args, **kwargs: {"commit": "a" * 40, "ready": True, "problems": [], "splits": splits["value"]},
+    )
+    sent = []
+
+    def request(method, url, **kwargs):
+        if method == "POST":
+            sent.append(kwargs["json"])
+            return httpx.Response(200, json={"workflow_run_id": 43})
+        return httpx.Response(200, json={"state": "active"})
+
+    monkeypatch.setattr(github_actions.httpx, "request", request)
+    path = "/api/plans/plan/github-actions"
+    refused = client.post(path, json={"parts": 3})
+    assert refused.status_code == 409 and "Export the framework again" in refused.json()["detail"]
+    assert client.post(path, json={"parts": 21}).status_code == 422
+    splits["value"] = True
+    assert client.post(path, json={"parts": 3}).status_code == 200
+    assert sent[-1]["inputs"]["parts"] == "3"
+    assert client.post(path, json={}).status_code == 200
+    assert "parts" not in sent[-1]["inputs"]  # one machine sends nothing new, so older workflows still start
+
+
+def test_prelaunch_reports_whether_the_workflow_can_split():
+    import base64
+
+    from perfagent.api.github_prelaunch import declares_input
+
+    def entry(text):
+        return {"encoding": "base64", "content": base64.b64encode(text.encode()).decode()}
+
+    new = "on:\n  workflow_dispatch:\n    inputs:\n      parts:\n        default: '1'\n"
+    old = "on:\n  workflow_dispatch:\n    inputs:\n      test:\n        default: all\n"
+    assert declares_input(entry(new), "parts") and not declares_input(entry(old), "parts")

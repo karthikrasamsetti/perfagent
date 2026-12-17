@@ -57,6 +57,7 @@ class AzureWorkload(BaseModel):
 
 class AzureLaunch(AzureWorkload):
     pool: str = Field(min_length=1, max_length=120)
+    parts: int = Field(default=1, ge=1, le=20, description="Machines to split the load over.")
 
 
 class AzureFileCheck(AzureWorkload):
@@ -342,6 +343,7 @@ def launch_azure(project_id: str, plan_id: str, body: AzureLaunch):
         "ref": body.ref,
         "test": body.test,
         "pipeline_url": _base(connection) + "/_build",
+        **({"parts": body.parts} if body.parts > 1 else {}),
     }
     tracking_id = record_dispatch(plan_id, config, "")
     try:
@@ -356,6 +358,8 @@ def launch_azure(project_id: str, plan_id: str, body: AzureLaunch):
                     "test": body.test,
                     "environment": mapping["environment"],
                     "agentPool": body.pool,
+                    # Sent only when split, so pipelines exported before splitting still start.
+                    **({"parts": str(body.parts)} if body.parts > 1 else {}),
                 },
             },
         )

@@ -64,6 +64,20 @@ def test_azure_dispatch_and_import_after_browser_leaves(setup, monkeypatch, conc
     )
     assert launch.status_code == 200, launch.text
     assert calls[-1][2][0]["templateParameters"]["agentPool"] == "Linux Pool"
+    assert "parts" not in calls[-1][2][0]["templateParameters"]  # older pipelines keep starting
+    split = client.post(
+        path + "/plan/dispatch",
+        json={
+            "pipeline": 7,
+            "ref": "main",
+            "test": "checkout",
+            "pool": "Linux Pool",
+            "publisher": publisher["id"],
+            "parts": 4,
+        },
+    )
+    assert split.status_code == 200, split.text
+    assert calls[-1][2][0]["templateParameters"]["parts"] == "4"
     job = launch.json()
     raw = json.dumps(
         {

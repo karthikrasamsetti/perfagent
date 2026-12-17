@@ -15,6 +15,92 @@ from urllib import request
 from urllib.parse import urlsplit
 
 HOLD_BUCKETS = frozenset(str(index) for index in range(30))
+# Response times are also kept in a log histogram when a test is split over several
+# machines (PERFAGENT_PARTS > 1), so scripts/merge_k6.py can merge exact-enough
+# percentiles: bucket edges grow by 1%, so a percentile is within 0.5%.
+HIST_FLOOR = 0.001
+HIST_GROWTH = 1.01
+HIST_BINS = 2400
+TREND_AGGREGATIONS = ("avg", "min", "max", "med", "p(")
+
+
+class Histogram:
+    def __init__(self):
+        self.count = 0
+        self.total = 0.0
+        self.min = None
+        self.max = None
+        self.zeros = 0
+        self.bins = {}
+
+    def add(self, value):
+        self.count += 1
+        self.total += value
+        self.min = value if self.min is None else min(self.min, value)
+        self.max = value if self.max is None else max(self.max, value)
+        if value <= HIST_FLOOR:
+            self.zeros += 1
+        else:
+            index = min(HIST_BINS - 1, max(0, int(math.log(value / HIST_FLOOR) / math.log(HIST_GROWTH))))
+            self.bins[index] = self.bins.get(index, 0) + 1
+
+    def to_json(self):
+        return {
+            "count": self.count,
+            "total": round(self.total, 6),
+            "min": self.min,
+            "max": self.max,
+            "zeros": self.zeros,
+            "bins": {str(index): count for index, count in sorted(self.bins.items())},
+        }
+
+
+def parse_metric_key(key):
+    """'http_req_duration{name:GET /a,status:200}' -> ('http_req_duration', {'name': 'GET /a', 'status': '200'}),
+    split the way k6 itself reads a threshold's tag filter."""
+    if "{" not in key or not key.endswith("}"):
+        return key, {}
+    base, _, inner = key[:-1].partition("{")
+    tags = {}
+    for part in inner.split(","):
+        name, _, value = part.partition(":")
+        tags[name.strip()] = value.strip().strip("\"'")
+    return base.strip(), tags
+
+
+def segment_args(part, parts):
+    """k6 flags for machine `part` (1-based) of `parts`: an even share of every scenario.
+    k6 reads these only from the command line, not from K6_* environment variables."""
+    if parts <= 1:
+        return []
+    if not 1 <= part <= parts:
+        raise ValueError(f"PERFAGENT_PART must be 1 to {parts}")
+    sequence = ",".join(["0"] + [f"{index}/{parts}" for index in range(1, parts)] + ["1"])
+    start = "0" if part == 1 else f"{part - 1}/{parts}"
+    end = "1" if part == parts else f"{part}/{parts}"
+    return ["--execution-segment", f"{start}:{end}", "--execution-segment-sequence", sequence]
+
+
+def threshold_trend_keys(script, env):
+    """Metric keys whose thresholds read a trend (p(95), avg...), from `k6 inspect`. Empty when unknown."""
+    try:
+        out = subprocess.run(
+            ["k6", "inspect", "--include-system-env-vars", script],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        ).stdout
+        thresholds = json.loads(out).get("thresholds") or {}
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+        return {}
+    keys = {}
+    for key, rules in thresholds.items():
+        expressions = [rule if isinstance(rule, str) else (rule or {}).get("threshold", "") for rule in rules or []]
+        if any(str(expression).strip().startswith(TREND_AGGREGATIONS) for expression in expressions):
+            keys[key] = parse_metric_key(key)
+    return keys
 
 
 class Durations:
@@ -75,6 +161,9 @@ class Evidence:
         self.samples = []
         self.interval = 5
         self.omitted_labels = False
+        self.histogram = Histogram()
+        self.trend_keys = {}  # threshold key -> (metric, tag filter)
+        self.trend_histograms = {}
 
     def add(self, point):
         if point.get("type") != "Point":
@@ -84,6 +173,9 @@ class Evidence:
         if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 2**53:
             return
         tags = data.get("tags") or {}
+        for key, (base, wanted) in self.trend_keys.items():
+            if metric == base and all(str(tags.get(name, "")) == value for name, value in wanted.items()):
+                self.trend_histograms.setdefault(key, Histogram()).add(value)
         if metric == "steady_http_requests":
             key = label(tags.get("scenario"))
             bucket = tags.get("hold_bucket")
@@ -101,6 +193,7 @@ class Evidence:
         elif metric == "http_req_duration":
             self.durations.add(value)
             self.window.add(value)
+            self.histogram.add(value)
         elif metric == "vus":
             self.vus = int(value)
         elif metric == "dropped_iterations":
@@ -119,10 +212,19 @@ class Evidence:
             self.omitted_labels = True
             return
         item = self.endpoints.setdefault(
-            endpoint, {"durations": Durations(), "failed": 0, "checks_failed": None, "statuses": {}, "examples": {}}
+            endpoint,
+            {
+                "durations": Durations(),
+                "histogram": Histogram(),
+                "failed": 0,
+                "checks_failed": None,
+                "statuses": {},
+                "examples": {},
+            },
         )
         if metric == "http_req_duration":
             item["durations"].add(value)
+            item["histogram"].add(value)
             status = str(tags.get("status", ""))
             if status == "0" or (
                 len(status) == 3 and status.isascii() and status.isdecimal() and 100 <= int(status) <= 599
@@ -181,7 +283,15 @@ class Evidence:
             self.interval *= 2
         self.samples.append(sample)
 
-    def finish(self):
+    def histograms(self):
+        """Mergeable response times, written only when the test is split over several machines."""
+        return {
+            "http_req_duration": self.histogram.to_json(),
+            "endpoints": {name: item["histogram"].to_json() for name, item in self.endpoints.items()},
+            "thresholds": {key: histogram.to_json() for key, histogram in self.trend_histograms.items()},
+        }
+
+    def finish(self, parts=1):
         self.record(self.sample())
         endpoints = []
         for name, item in self.endpoints.items():
@@ -214,6 +324,7 @@ class Evidence:
             ],
             "sampled_percentiles": self.durations.count > len(self.durations.values),
             "checks": [{"name": name, **counts, "total": sum(counts.values())} for name, counts in self.checks.items()],
+            **({"histograms": self.histograms()} if parts > 1 else {}),
         }
 
 
@@ -255,6 +366,15 @@ def main():
             target=telemetry_sender, args=(url, token, pipeline, test, environment, pending), daemon=True
         ).start()
     evidence = Evidence()
+    try:
+        parts = max(1, int(env.get("PERFAGENT_PARTS", "1") or 1))
+        part = int(env.get("PERFAGENT_PART", "1") or 1)
+        segments = segment_args(part, parts)
+    except ValueError as error:
+        print(f"Cannot split the test: {error}", file=sys.stderr)
+        return 2
+    if parts > 1:
+        evidence.trend_keys = threshold_trend_keys(f"tests/{test}/loadtest.js", env)
     # k6 writes JSON points to stdout. stderr remains attached to the pipeline log.
     process = subprocess.Popen(
         [
@@ -267,6 +387,7 @@ def main():
             "avg,min,med,max,p(90),p(95),p(99)",
             "--summary-export",
             str(output),
+            *segments,
             f"tests/{test}/loadtest.js",
         ],
         env=env,
@@ -291,7 +412,7 @@ def main():
         status = process.wait()
     if output.is_file():
         summary = json.loads(output.read_bytes())
-        summary["perfagent_evidence"] = evidence.finish()
+        summary["perfagent_evidence"] = evidence.finish(parts)
         temp = output.with_suffix(".tmp")
         temp.write_text(json.dumps(summary, allow_nan=False))
         temp.replace(output)

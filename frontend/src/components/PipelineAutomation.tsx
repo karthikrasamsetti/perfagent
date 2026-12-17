@@ -2,6 +2,7 @@ import { notify } from './Toasts'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { requestJson } from '../api/client'
+import { MachineCount } from './MachineCount'
 
 type Azure = { organization?: string; project?: string; pipelines?: {id:number; name:string}[] }
 type Publisher = {id:string; provider:string; plan_id:string; name:string; target:string; environment:string}
@@ -127,7 +128,7 @@ export function AzureRun({projectId,planId,scriptId}: {projectId:string;planId:s
     setBusy(true)
     const values=Object.fromEntries(new FormData(event.currentTarget))
     try {
-      const result=await requestJson<{tracking_id:string}>(root+'/azure-pipelines/'+planId+'/dispatch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...values,pipeline:Number(values.pipeline)})})
+      const result=await requestJson<{tracking_id:string}>(root+'/azure-pipelines/'+planId+'/dispatch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...values,pipeline:Number(values.pipeline),parts:Number(values.parts||1)})})
       const path = '/projects/'+projectId+'/external-runs/'+result.tracking_id
       notify({ kind: 'success', text: 'Run started' })   // the run page opens next
       void navigate(path)
@@ -144,6 +145,7 @@ export function AzureRun({projectId,planId,scriptId}: {projectId:string;planId:s
         {pools.hint && <small>{pools.hint}</small>}</label>
     </div>
     <label>Committed test folder<input name="test" required /></label>
+    <MachineCount id="azureParts" name="parts" />
     <label>Result publisher<select required name="publisher" defaultValue=""><option value="">Select publisher</option>{publishers.map(p=><option key={p.id} value={p.id}>{p.name} · {p.environment} · {p.target}</option>)}</select></label>
     {!publishers.length && <Link to={'/projects/'+projectId+'/integrations?setup=azure'}>Set up an Azure result publisher for this test</Link>}
     <p className="hint">Use the PerfAgent Azure pipeline template and configure its publisher URL and token in Azure.</p>
