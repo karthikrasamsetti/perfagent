@@ -10,6 +10,10 @@ Expectations a case may list (all optional):
   grounding            the grounding checks from ``evaluate_plan`` (no invented requests,
                        target kept, every request covered, the user's checks and rules kept)
   no_blocking_findings review (``planner/review.py``) finds nothing that blocks approval
+  blocking_findings    [code, ...] review blocks approval for exactly these reasons (the
+                       input really needs the tester, e.g. a personal token)
+  own_bodies           every supplied body is sent by a step on its address (requests that
+                       share an address, like GraphQL operations, keep their own body)
   captures             [var, ...] each value is captured before the first request that uses it
   auth_header          var: an Authorization header sends ``${var}``
   checks_on_writes     every POST/PUT/PATCH/DELETE has at least one response check
@@ -52,6 +56,8 @@ STRESS_OVERSHOOT = 1.3  # the stress profile deliberately pushes past the reques
 KNOWN_EXPECTATIONS = (
     "grounding",
     "no_blocking_findings",
+    "blocking_findings",
+    "own_bodies",
     "captures",
     "auth_header",
     "checks_on_writes",
@@ -352,6 +358,20 @@ def _check_order(model: LoadModel, order: list[str]) -> Check:
     return Check("step_order", False, "no journey runs " + " → ".join(order) + " in that order")
 
 
+def _check_own_bodies(model: LoadModel, request: PlanRequest) -> Check:
+    missing = [
+        f"{ep.method.value} {ep.path} ({ep.description or 'no name'})"
+        for ep in request.endpoints
+        if ep.example_body is not None
+        and not any(
+            step.method == ep.method and step.path == ep.path and step.body == ep.example_body
+            for sc in model.scenarios
+            for step in sc.steps
+        )
+    ]
+    return Check("own_bodies", not missing, "each request sends its own body" if not missing else "; ".join(missing))
+
+
 def _check_max_scenarios(model: LoadModel, limit: int) -> Check:
     count = len(model.scenarios)
     return Check("max_scenarios", count <= limit, f"{count} journey(s), at most {limit}")
@@ -386,6 +406,19 @@ def score_plan(model: LoadModel, case: EvalCase) -> list[Check]:
                 "nothing blocks approval" if not errors else "; ".join(f.message for f in errors[:3]),
             )
         )
+    if expect.get("blocking_findings") is not None:
+        wanted = set(expect["blocking_findings"])
+        found = {f.code for f in blocking(review_plan(model))}
+        checks.append(
+            Check(
+                "blocking_findings",
+                found == wanted,
+                f"blocks for {', '.join(sorted(found)) or 'nothing'}"
+                + ("" if found == wanted else f"; expected {', '.join(sorted(wanted)) or 'nothing'}"),
+            )
+        )
+    if expect.get("own_bodies"):
+        checks.append(_check_own_bodies(model, request))
     checks += _check_captures(model, list(expect.get("captures") or []))
     if expect.get("auth_header"):
         checks.append(_check_auth_header(model, expect["auth_header"]))

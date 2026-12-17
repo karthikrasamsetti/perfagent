@@ -7,7 +7,7 @@ guard rails, stay inside the LoadModel schema — AND automatically set up corre
 
 from __future__ import annotations
 
-from perfagent.planner.spec import EndpointSpec, PlanRequest
+from perfagent.planner.spec import EndpointSpec, PlanRequest, endpoint_step_name
 
 SYSTEM_PROMPT = """\
 You are a performance-testing planner. Given a target and its endpoints, you draft \
@@ -110,8 +110,17 @@ def build_user_prompt(request: PlanRequest) -> str:
         lines.append(f"Schedule {request.target_iteration_rate} journey starts per second in total.")
     lines.append("")
     lines.append("Endpoints:")
+    addresses = [(e.method, e.path) for e in request.endpoints]
+    shared = {address for address in addresses if addresses.count(address) > 1}
+    if shared:
+        lines.append(
+            "  (Some requests share a method and address but send different bodies. Give each "
+            "its own step, named exactly as its [step name], and keep its own body.)"
+        )
     for e in request.endpoints:
         desc = f" - {e.description}" if e.description else ""
+        if (e.method, e.path) in shared:
+            desc += f" [step name: {endpoint_step_name(e)}]"
         body = f" (example body: {e.example_body})" if e.example_body else ""
         lines.append(f"  {e.method.value} {e.path}{desc}{body}")
         lines += [f"      {line}" for line in evidence_lines(e)]

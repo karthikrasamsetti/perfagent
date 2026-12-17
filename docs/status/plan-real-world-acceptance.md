@@ -10,7 +10,7 @@ Hands-on guide: [real-world-check.md](../getting-started/real-world-check.md). A
 | --- | --- | --- |
 | Building tests | 1,575 backend tests; real k6 against the practice shop (sign-in, chaining, uploads, XML); the shop's own counts match the report | Any site we did not write: real sign-in (JWT in nested JSON, cookies with CSRF, OAuth), large real OpenAPI files, browser-recorded HAR, GraphQL on a real server, odd error replies |
 | Safety | Load only to verified sites in hosted mode; writes need approval in exploring; secrets hidden from the AI | Behaviour with real traffic and real secrets in HAR files |
-| Security | Own review on 11 Dec: 4 high findings, all fixed; rate limits | Secret store (finding 10); DNS rebinding window on verified sites; rate limits per process only; no outside scan or test |
+| Security | Own review on 11 Dec: 4 high findings, all fixed; rate limits; ZAP baseline scan with no failures (17 Dec); verified sites pin the checked address | Secret store (finding 10); rate limits per process only; no outside penetration test |
 | Our own speed | Before/after numbers in [app-speed-2026-12.md](app-speed-2026-12.md) | How many virtual users one machine drives before the load generator is the bottleneck |
 | AI quality | Evaluation sets for plan, describe, report and verify; AI judge | Regular scores with the real model; cases taken from real APIs |
 | Hosted and CI | Built and tested with simulations | Live GitHub and Azure runs; hosted sign-in; staging |
@@ -131,7 +131,7 @@ Done, next and left, in priority order. Update this table whenever an item chang
 
 | # | Item | Status | Who | Notes |
 | --- | --- | --- | --- | --- |
-| S1 | Constant-memory live summary | **Done** 17 Dec | Claude | `stats/samples.py`: exact up to 10,000 values per series, then a log histogram within 0.5%. At 2 million requests a refresh went from 858 ms and 601 MB to 1 ms and 31 MB. The refresh also backs off when it gets expensive, and k6 output is parsed with orjson |
+| S1 | Constant-memory live summary | **Done** 17 Dec | Claude | `stats/samples.py`: exact up to 10,000 values per series, then a log histogram within 0.5%. At 2 million requests a refresh went from 858 ms and 601 MB to 1 ms and 31 MB. The refresh also backs off when it gets expensive |
 | S2a | Raise the open-files limit for k6 | **Done** 17 Dec | Claude | `runner/load_machine.py`; up to 65,536, or 10,240 if refused |
 | S2b | "This machine" row before a run | **Done** 17 Dec | Claude | Verify → Before you run. It estimates memory and connections for the planned users, and warns without blocking |
 | S2c | Load machine's CPU and memory during the run; say in the report when the load machine was the bottleneck | **Done** 17 Dec | Claude | `LoadMachineMonitor` samples k6 with `ps` and the machine's load average every 5 s. The live run line shows the load machine's CPU. Two full readings in a row (85% of all cores, load ≥ 1 per core, or 85% of memory) add the high finding "The load machine was the bottleneck" to the report |
@@ -142,8 +142,13 @@ Done, next and left, in priority order. Update this table whenever an item chang
 | R3 | Report count matches Juice Shop's own count | Waiting | Owner | Part 1 of the guide |
 | S4 / R6 | Measure the real limit at 1,000, 2,000 and 5,000 users on Juice Shop | Waiting | Owner | Needs R1's Juice Shop setup |
 | S5 | Split local runs over your own runner machines (no CI) | Later | Claude | Only if needed; CI splitting covers most cases |
-| R4 | AI evaluation with the real key; real apps as new cases | Planned | Owner runs, Claude adds cases | |
-| R5 | Security: secret store, DNS pin, ZAP scan, dependency scans | Planned | Claude, with the owner's 7 secret-store answers | |
+| R4a | Real apps as plan evaluation cases | **Done** 17 Dec | Claude | Cases 12–15 (Juice Shop, Gitea, Keycloak, Saleor). They found a real bug: requests that share an address (every GraphQL operation is POST `/graphql/`) all got the last one's body. Fixed with one matcher (`planner/spec.step_endpoints`: by step name, then by order) used everywhere; AI drafts that merge such requests are sent back. Captures now bind a reply field whose name is exactly the value (`authentication.bid`, `data.tokenCreate.token`). New expectations `own_bodies` and `blocking_findings`. Rules planner: 100% over all 15 cases |
+| R4b | Every evaluation set with the real AI key, `--save` | Waiting | Owner | Commands in R4 above |
+| R5a | Scans: ZAP baseline, pip-audit, npm audit, bandit | **Done** 17 Dec | Claude | ZAP baseline on a scratch server: 0 failures, 63 passes, 5 header warnings. Fixed: every reply now sends `Permissions-Policy`, `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` (checked in Chrome on the real app). Still open: `script-src 'unsafe-inline'`, because the workspace controller writes about 60 inline `onclick=` handlers. A strict policy was tried and Chrome blocked them, so they move to event listeners first (R5e). Left as is: inline styles (React style attributes; styles cannot run code) and `Cross-Origin-Embedder-Policy` (adds risk, protects nothing we load). pip-audit: only orjson's 4 advisories (no fix released); our code no longer imports orjson and `tests/test_fastjson_safety.py` keeps it that way. bandit clean, npm audit 0 |
+| R5b | Pin the checked address for verified sites | **Done** (already) | Claude | `api/targets.fetch_proof` connects to the address it checked, with SNI; managed egress does the same. The old note about a rebinding window was out of date |
+| R5c | Secret store (finding 10) | Waiting | Owner answers 7 questions, then Claude | [secret-store-plan.md](../development/secret-store-plan.md) |
+| R5d | Outside penetration test | Later | Owner | Before hosting for clients |
+| R5e | Drop `script-src 'unsafe-inline'` | Next | Claude | Move the ~60 inline `onclick=` handlers in `frontend/src/workspace/controller.js` to listeners, then use `script-src 'self'` and check every screen in Chrome for blocked handlers |
 | C1 | Pilot on one client's test environment, cross-checked with their tool | Later | Owner | After R1–R3 |
 | R7 | Company staging app | Later | Owner | |
 | F1–F8 | Client features in 3b (APM, browser journeys, regions, client report, test data at scale, bot protection and single sign-on, share link, secret store) | Later | | In 3b order |

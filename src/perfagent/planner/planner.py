@@ -14,6 +14,8 @@ Flow:
 
 from __future__ import annotations
 
+from collections import Counter
+
 from perfagent.contracts.artifacts import PlanArtifact
 from perfagent.contracts.load_model import (
     GRPC_METRICS,
@@ -27,7 +29,7 @@ from perfagent.contracts.load_model import (
 from perfagent.planner.evidence import apply_evidence, frequent_journey
 from perfagent.planner.profile import build_profile
 from perfagent.planner.prompts import SYSTEM_PROMPT, build_user_prompt
-from perfagent.planner.spec import PlanRequest
+from perfagent.planner.spec import PlanRequest, endpoint_step_name, step_endpoints
 from perfagent.providers.base import LLMProvider
 
 
@@ -132,10 +134,10 @@ def _sanitize_thresholds(model: LoadModel) -> LoadModel:
 
 def _apply_endpoint_inputs(model: LoadModel, request: PlanRequest) -> None:
     """Restore explicit bodies and response checks after guarded planning."""
-    endpoints = {(ep.method, ep.path): ep for ep in request.endpoints}
+    matched = step_endpoints(model.scenarios, request.endpoints)
     for scenario in model.scenarios:
         for step in scenario.steps:
-            endpoint = endpoints[(step.method, step.path)]
+            endpoint = matched[id(step)]
             step.headers.update(endpoint.headers)
             step.query_params.update(endpoint.query_params)
             if endpoint.example_body is not None:
@@ -176,9 +178,16 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
     if request.target_request_rate is not None:
         # Schedule the explicit endpoint sequence as one iteration.
         journey = model.scenarios[0]
-        steps = {(step.method, step.path): step for scenario in model.scenarios for step in scenario.steps}
+        matched = step_endpoints(model.scenarios, request.endpoints)
+        by_endpoint: dict[int, object] = {}
+        by_address: dict[tuple, object] = {}
+        for scenario in model.scenarios:
+            for step in scenario.steps:
+                by_address.setdefault((step.method, step.path), step)
+                if id(step) in matched:
+                    by_endpoint.setdefault(id(matched[id(step)]), step)
         journey.steps = [
-            steps[(endpoint.method, endpoint.path)].model_copy(
+            by_endpoint.get(id(endpoint), by_address[(endpoint.method, endpoint.path)]).model_copy(
                 update={
                     **({"body": endpoint.example_body} if endpoint.example_body is not None else {}),
                     **(
@@ -263,11 +272,14 @@ class DraftEndpointMismatch(ValueError):
 def draft_plan(request: PlanRequest, provider: LLMProvider) -> PlanArtifact:
     user = build_user_prompt(request)
     expected = {(ep.method.value, ep.path) for ep in request.endpoints}
+    needed = Counter((ep.method.value, ep.path) for ep in request.endpoints)
     feedback = ""
     for _ in range(2):
         model = provider.structured(response_model=LoadModel, system=SYSTEM_PROMPT, user=user + feedback)
         actual = {step for scenario in model.scenarios for step in _step_signature(scenario)}
-        if actual == expected:
+        drafted = Counter(step for scenario in model.scenarios for step in _step_signature(scenario))
+        merged = sorted(key for key, count in needed.items() if drafted[key] < count)
+        if actual == expected and not merged:
             model = _apply_deterministic_controls(model, request)
             for scenario, weight in zip(model.scenarios, model.normalised_weights(), strict=True):
                 scenario.weight = weight
@@ -275,14 +287,12 @@ def draft_plan(request: PlanRequest, provider: LLMProvider) -> PlanArtifact:
         missing = ", ".join(f"{method} {path}" for method, path in sorted(expected - actual))
         unexpected = ", ".join(f"{method} {path}" for method, path in sorted(actual - expected))
         feedback = f"\nEndpoint coverage mismatch. Missing: {missing or 'none'}. Unexpected: {unexpected or 'none'}."
+        if merged:
+            feedback += " Keep one step for each supplied request, even when requests share an address: " + ", ".join(
+                f"{method} {path} needs {needed[(method, path)]} steps" for method, path in merged
+            )
+            feedback += "."
     raise DraftEndpointMismatch(feedback.strip())
-
-
-def _step_name(endpoint) -> str:
-    if endpoint.description and endpoint.description.strip():
-        return endpoint.description.strip()[:80]
-    path = endpoint.path.split("?")[0].strip("/") or "home"
-    return f"{endpoint.method.value} {path}"[:80]
 
 
 def draft_plan_without_ai(request: PlanRequest) -> PlanArtifact:
@@ -298,7 +308,7 @@ def draft_plan_without_ai(request: PlanRequest) -> PlanArtifact:
     seen: dict[str, int] = {}
     steps = []
     for endpoint in request.endpoints:
-        name = _step_name(endpoint)
+        name = endpoint_step_name(endpoint)
         seen[name] = seen.get(name, 0) + 1
         steps.append(
             Step(

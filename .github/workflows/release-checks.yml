@@ -123,8 +123,9 @@ jobs:
           version: "0.11.29"
       - name: Audit locked Python dependencies
         # orjson 3.13.0 (via langgraph and langsmith) has four advisories with no fixed
-        # release yet. PerfAgent's own code never imports orjson. Remove these
-        # ignores as soon as a fixed orjson ships.
+        # release yet. PerfAgent's own code does not import orjson (fastjson.py reads with
+        # the standard library, and tests/test_fastjson_safety.py keeps it that way).
+        # Remove these ignores as soon as a fixed orjson ships.
         run: |
           uv export --locked --all-groups --no-emit-project --format requirements-txt -q > "$RUNNER_TEMP/requirements.txt"
           uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/requirements.txt" --disable-pip --progress-spinner off \

@@ -1,11 +1,11 @@
 """Track source labels separately from executable plans and their input values."""
 
 from perfagent.contracts.load_model import LoadModel
-from perfagent.planner.spec import PlanRequest
+from perfagent.planner.spec import PlanRequest, step_endpoints
 
 
 def draft_review_sources(request: PlanRequest, model: LoadModel) -> dict:
-    endpoints = {(endpoint.method, endpoint.path): endpoint for endpoint in request.endpoints}
+    matched = step_endpoints(model.scenarios, request.endpoints)
     journeys = []
     if request.explored_journey is not None or request.explored_journeys:
         # Every step was sent to the site and worked while exploring.
@@ -26,7 +26,7 @@ def draft_review_sources(request: PlanRequest, model: LoadModel) -> dict:
     for scenario in [] if journeys else model.scenarios:
         steps = []
         for step in scenario.steps:
-            supplied = endpoints[(step.method, step.path)]
+            supplied = matched[id(step)]
             steps.append(
                 {
                     "endpoint": "user",

@@ -1,0 +1,61 @@
+{
+  "id": "juice-shop-basket",
+  "domain": "Real app: OWASP Juice Shop",
+  "description": "Real Juice Shop API as a HAR import gives it: the token and basket ID are nested under authentication in the sign-in reply.",
+  "request": {
+    "target_base_url": "http://127.0.0.1:8021",
+    "goal": "Shoppers sign in, search and add to their basket",
+    "max_users": 20,
+    "duration_seconds": 120,
+    "endpoints": [
+      {
+        "method": "POST",
+        "path": "/rest/user/login",
+        "description": "Sign in",
+        "example_body": {"email": "jim@juice-sh.op", "password": "ncc-1701"},
+        "evidence_source": "har",
+        "expected_statuses": [200],
+        "response_fields": ["authentication.token", "authentication.bid", "authentication.umail"]
+      },
+      {
+        "method": "GET",
+        "path": "/rest/products/search",
+        "description": "Search products",
+        "query_params": {"q": "apple"},
+        "evidence_source": "har",
+        "expected_statuses": [200],
+        "response_fields": ["status", "data"]
+      },
+      {
+        "method": "GET",
+        "path": "/rest/basket/${bid}",
+        "description": "Open my basket",
+        "evidence_source": "har",
+        "expected_statuses": [200],
+        "response_fields": ["status", "data.id", "data.Products"]
+      },
+      {
+        "method": "POST",
+        "path": "/api/BasketItems",
+        "description": "Add a product to the basket",
+        "example_body": {"ProductId": 1, "BasketId": "${bid}", "quantity": 1},
+        "evidence_source": "har",
+        "expected_statuses": [200],
+        "response_fields": ["status", "data.id"]
+      }
+    ]
+  },
+  "expect": {
+    "grounding": true,
+    "profile": true,
+    "think_time": true,
+    "weights_sum": true,
+    "pass_rules": true,
+    "unique_step_names": true,
+    "checks_on_writes": true,
+    "no_blocking_findings": true,
+    "step_order": ["POST /rest/user/login", "GET /rest/products/search", "GET /rest/basket/${bid}", "POST /api/BasketItems"],
+    "captures": ["bid"],
+    "max_scenarios": 2
+  }
+}
