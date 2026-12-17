@@ -15,20 +15,40 @@ export function formatCount(value: unknown, missing = 'Unavailable') {
 
 export function formatDuration(ms: unknown, missing = 'Unavailable') {
   if (!isMeasurement(ms)) return missing
+  // Decide ms or s after rounding, so 999.996 ms reads "1.0 s", not "1,000 ms".
   const abs = Math.abs(ms)
-  return (ms < 0 ? '−' : '') + (abs >= 1000 ? oneDecimal.format(abs / 1000) + ' s' : measurement.format(abs) + ' ms')
+  const rounded = Number(abs.toFixed(2))
+  const text = rounded >= 1000 ? oneDecimal.format(rounded / 1000) + ' s' : measurement.format(rounded) + ' ms'
+  return (ms < 0 && rounded !== 0 ? '−' : '') + text
 }
 
-/** The value is in percentage points. Multiply fractions by 100 before calling. */
+const twoSignificant = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 2 })
+
+/**
+ * The value is in percentage points. Multiply fractions by 100 before calling.
+ * A non-zero rate never reads "0%": 3 failures in 10,000 requests is 0.03%.
+ */
 export function formatPercent(value: unknown, missing = 'Unavailable') {
   if (!isMeasurement(value)) return missing
-  const magnitude = oneDecimal.format(Math.abs(value))
-  return (value < 0 && magnitude !== '0' ? '−' : '') + magnitude + '%'
+  const abs = Math.abs(value)
+  if (abs === 0) return '0%'
+  const sign = value < 0 ? '−' : ''
+  if (abs < 0.01) return (value < 0 ? '>−' : '<') + '0.01%'
+  return sign + (abs < 1 ? twoSignificant.format(abs) : oneDecimal.format(abs)) + '%'
+}
+
+/** An axis label: compact from 1,000 ("2.5K", "10K"), otherwise as many decimals as the tick step has. */
+export function formatTick(value: number, step: number) {
+  if (Math.abs(value) >= 1000) return new Intl.NumberFormat('en-US', { notation: 'compact', maximumSignificantDigits: 3 }).format(value)
+  const decimals = Math.min(6, (String(Number(step.toPrecision(6))).split('.')[1] || '').length)
+  return new Intl.NumberFormat('en-US', { maximumFractionDigits: decimals }).format(value)
 }
 
 export function formatChange(value: unknown, unit = '') {
   if (!isMeasurement(value)) return 'Unavailable'
   const magnitude = Math.abs(value)
+  // A change under 0.01 points is no change worth a sign.
+  if (unit === '%' && magnitude < 0.01) return '0%'
   const result = unit === '%' ? formatPercent(magnitude)
     : unit === 'ms' ? formatDuration(magnitude)
     : unit === 'requests' ? formatCount(magnitude) : oneDecimal.format(magnitude) + (unit ? ' ' + unit : '')

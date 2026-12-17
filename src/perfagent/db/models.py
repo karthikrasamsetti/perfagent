@@ -142,6 +142,7 @@ class ProjectRow(TenantMixin, Base):
 
 class ExternalRunRow(TenantMixin, Base):
     __tablename__ = "external_runs"
+    __table_args__ = (Index("ix_external_runs_org_finished", "org_id", "finished_at"),)
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
@@ -162,6 +163,8 @@ class ExternalRunRow(TenantMixin, Base):
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # Commit the provider actually tested, when known; compared with the reviewed commit.
     run_commit: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # Set once, when the provider's conclusion is first stored; import retries do not move it.
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class CiPublisherRow(TenantMixin, Base):

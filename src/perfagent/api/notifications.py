@@ -139,7 +139,7 @@ def _membership(request):
 def notifications(request: Request, since: datetime | None = None, limit: int = Query(30, ge=1, le=30)):
     grants = project_grants(request)
     member = membership(request)
-    stamp = func.coalesce(ExternalRunRow.updated_at, ExternalRunRow.created_at)
+    stamp = ExternalRunRow.finished_at
     audit_query = (
         select(
             AuditRow,
@@ -181,7 +181,7 @@ def notifications(request: Request, since: datetime | None = None, limit: int = 
             ExternalRunRow.configuration["provider"].as_string(),
         )
         .join(ProjectRow, ProjectRow.id == ExternalRunRow.project_id)
-        .where(ExternalRunRow.conclusion.is_not(None), ExternalRunRow.conclusion != "")
+        .where(ExternalRunRow.conclusion.is_not(None), ExternalRunRow.conclusion != "", stamp.is_not(None))
     )
     if since is not None:
         audit_query = audit_query.where(AuditRow.created_at > _utc(since))

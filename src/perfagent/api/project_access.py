@@ -16,6 +16,7 @@ _WORKSPACE_ROUTES = {
     # These handlers apply feed-wide project filters and membership scope themselves.
     ("GET", "/api/notifications"),
     ("POST", "/api/notifications/seen"),
+    ("GET", "/api/home/queue"),
     ("GET", "/api/traces"),
     ("GET", "/api/usage/total"),
     # Evaluation scores hold no project data; AI cost reads the organization-scoped audit table.

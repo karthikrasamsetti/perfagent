@@ -6,7 +6,7 @@ import { resolveRoute } from '../routing/routes'
 import {
   allowsNotification, defaultProjectPreference, loadProjectPreferences, saveProjectPreferences,
   consumeStartedRun, desktopKey, fetchNotifications, filterNotifications, isUnread, laterSeen,
-  markNotificationsSeen, mergeNotifications, newRunAlerts, readPreference, seenKey, writePreference,
+  markNotificationsSeen, mergeNotifications, newRunAlerts, readItems, readOne, readPreference, rememberRead, seenKey, writePreference,
   type NotificationFilter, type NotificationItem, type ProjectNotificationPreference,
 } from '../workspace/notifications'
 import { followWorkspaceUpdates, publishWorkspaceUpdate } from '../workspace/updates'
@@ -21,8 +21,11 @@ function showDesktop(item: NotificationItem) {
   try {
     const alert = new Notification(item.title, { body: item.detail, tag: item.id })
     alert.onclick = () => {
-      window.focus()
-      window.location.assign(item.link)
+      // Links outside PerfAgent (Jenkins, GitHub) open in a new tab instead of replacing the workspace.
+      if (item.link.startsWith('/projects/')) {
+        window.focus()
+        window.location.assign(item.link)
+      } else window.open(item.link, '_blank', 'noopener')
       alert.close()
     }
   } catch { /* Some browsers expose the API but cannot send page notifications. */ }
@@ -59,7 +62,9 @@ function WorkspaceNotifications() {
   const [projectError, setProjectError] = useState(false)
   const [budget, setBudget] = useState<{ key: string; percent: number }>()
   const allowedItems = items.filter(item => allowsNotification(item, preferences))
-  const unread = allowedItems.filter(item => isUnread(item, seen)).length
+  const [opened, setOpened] = useState(readItems)
+  const unreadItems = allowedItems.filter(item => isUnread(item, seen) && !opened.has(item.id))
+  const unread = unreadItems.length
 
   useEffect(() => {
     if (!editingPreferences) return
@@ -118,7 +123,12 @@ function WorkspaceNotifications() {
           setError('')
           const activeRoute = resolveRoute(window.location.href)
           if (previous && document.visibilityState === 'hidden' && allowed()) {
-            newRunAlerts(previous, next).filter(item => allowsNotification(item, stored)).forEach(showDesktop)
+            for (const item of newRunAlerts(previous, next).filter(entry => allowsNotification(entry, stored))) {
+              showDesktop(item)
+              // The desktop alert already told the user; no toast follows when they come back.
+              const report = resolveRoute(item.link)
+              if (report.kind === 'report' && report.runId) consumeStartedRun(report.runId)
+            }
           }
           if (document.visibilityState !== 'visible') return
           for (const item of next) {
@@ -188,7 +198,7 @@ function WorkspaceNotifications() {
       <header>
         <h2 id="notificationsHeading" tabIndex={-1}>Notifications</h2>
         <button type="button" className="btn ghost sm" disabled={!unread}
-          onClick={() => void readThrough(allowedItems[0]?.created_at)}>Mark all read</button>
+          onClick={() => { rememberRead(new Set(), items); setOpened(new Set()); void readThrough(allowedItems[0]?.created_at) }}>Mark all read</button>
       </header>
       <div className="notification-filters" role="group" aria-label="Notification filter">
         {filters.map(value => <button className="btn ghost sm" type="button" key={value}
@@ -198,7 +208,7 @@ function WorkspaceNotifications() {
       {budget && <p className="note warn">Monthly AI budget is {budget.percent}% used. <Link to="/activity" onClick={() => panel.current?.hidePopover()}>Open Activity</Link></p>}
       {visible.length > 0 ? <ul className="notification-list">
         {visible.map(item => {
-          const current = isUnread(item, seen)
+          const current = isUnread(item, seen) && !opened.has(item.id)
           const rerun = item.kind === 'run' && resolveRoute(item.link).kind === 'report'
           const content = <>
             <span className="notification-mark" aria-label={levelLabels[item.level]}>{marks[item.level]}</span>
@@ -206,7 +216,12 @@ function WorkspaceNotifications() {
             <time dateTime={item.created_at}>{relativeTime(item.created_at)}</time>
           </>
           const read = () => {
-            if (current) void readThrough(item.created_at)
+            if (current) {
+              const result = readOne(item, unreadItems, opened)
+              rememberRead(result.opened, items)
+              setOpened(result.opened)
+              if (result.marker) void readThrough(result.marker)
+            }
             panel.current?.hidePopover()
           }
           return <li key={item.id} data-level={item.level} data-unread={current}>

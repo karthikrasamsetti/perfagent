@@ -21,7 +21,7 @@ import { analyzePlan, sortFindings } from './reviewModel'
 import { checklistState, isHosted, launchNote, smokeDetail } from './readinessChecklist'
 import { diagnosisHtml, diffCounts, diffHtml, replyHtml, scriptDiff } from './verifyFix'
 import { TEST_INTENTS, intentQuestion, intentTemplateText, isReplaceableRequirementText, isTestIntent } from './testIntents'
-import { formatChange, formatCount, formatDuration, formatNumber, formatPercent, formatRuleOperator, measurementTicks, urlParts } from '../format'
+import { formatChange, formatCount, formatDuration, formatNumber, formatPercent, formatRuleOperator, formatTick, measurementTicks, urlParts } from '../format'
 import { workspaceTabTitle, cleanValidationLog, countLabel, dateRangeProblem, durationLabel, localDay, runOptionLabel, scriptLoadSummary, testOptionLabels } from './wording'
 
 let projects=[],currentProject=null,editingProjectId=null,newTestName='',importAfterProject=false,newTestAfterProject=false,savedWorkloads=[];
@@ -2996,7 +2996,7 @@ function _lineChart(canvas, series, opts={}){
     const y=sy(value);
     x.strokeStyle=tc('--pa-rule-soft'); x.lineWidth=1; x.beginPath(); x.moveTo(pad,y); x.lineTo(W-6,y); x.stroke();
     x.fillStyle=tc('--pa-text-3'); x.textAlign='right';
-    x.fillText(formatNumber(value),pad-5,y+3);
+    x.fillText(formatTick(value,ticks[1]||1),pad-5,y+3);
     x.textAlign='left';
   }
   if(opts.domain){
@@ -3141,7 +3141,7 @@ function renderSmokeAi(){
   // A run keeps no replies: when requests failed, Verify once (one user, replies kept) and ask
   // about that journey. When only a speed rule failed, the run's own numbers are the evidence.
   box.innerHTML=show?'<button type="button" class="btn ghost sm" data-verify-diagnose="smoke">'+
-    (outcome.failedRequests?'Verify and ask AI':copy.askAi)+'</button>'+
+    (outcome.failedRequests?'Verify and ask AI':copy.askAiWhy)+'</button>'+
     (outcome.failedRequests?'<p class="hint">A smoke run keeps no replies, so this sends each journey once more with one user to see them.</p>':'')+
     '<div class="verify-ai-out" aria-live="polite"></div>':'';
 }
@@ -4259,9 +4259,9 @@ async function loadRuns(background=false){
       `<tr><td>${new Date(asUtc(r.created_at)).toLocaleString()}</td>`+
       `<td>${sdVerdict(r.verdict,r.status)}</td>`+
       `<td>${esc(r.target||'')}</td><td><b>${esc(r.test_name||r.goal||'Unnamed test')}</b><br>${esc(r.script_name||'Not recorded')}<br><span class="muted">${esc(r.mode||'full')} | ${esc(r.endpoint_summary||'')}</span></td>`+
-      `<td>${(r.requests||0).toLocaleString()}</td>`+
+      `<td>${formatCount(r.requests||0)}</td>`+
       `<td>${formatPercent((r.error_rate||0)*100)}</td>`+
-      `<td>${(r.p95_ms||0)} ms</td>`+
+      `<td>${formatDuration(r.p95_ms)}</td>`+
       `<td>${r.has_report?`<button class="btn sec sm" onclick="openSavedReport('${r.run_id}')">Open report</button>`:''}</td></tr>`
     ).join('') || '<tr><td colspan="8" class="muted">No runs yet — run a test to see it here.</td></tr>';
   }catch(e){if(currentProject?.project_id===projectId){
@@ -5149,7 +5149,7 @@ async function doPreflight(){
           (journey.completed?'':'<p>Journey did not complete.</p>')+fixNote(journey.fix)+
           '<ol class="verify-requests">'+requests.join('')+'</ol>'+
           checkList(checks)+
-          (journey.ok?'':'<div class="verify-ai" data-journey-ai="'+journeyIndex+'"><button type="button" class="btn ghost" data-verify-diagnose="'+journeyIndex+'">'+copy.askAi+'</button>'+
+          (journey.ok?'':'<div class="verify-ai" data-journey-ai="'+journeyIndex+'"><button type="button" class="btn ghost" data-verify-diagnose="'+journeyIndex+'">'+copy.askAiWhy+'</button>'+
             '<div class="verify-ai-out" aria-live="polite"></div></div>')+
           '<p class="hint">Failed replies are shown from their start, with data-file values, secrets and personal data hidden. They are not saved.</p></details>';
       }).join('')+'</div>';

@@ -486,6 +486,146 @@ def _active_local_runs(session, project_id: str | None) -> list[dict]:
     return activity
 
 
+HOME_WINDOW_DAYS = 7
+HOME_LIMIT = 20
+
+
+@app.get("/api/home/queue", **doc("GET", "/api/home/queue"))
+def home_queue(request: Request) -> dict:
+    """What Home lists: recent results, runs to fix, drafts, Git differences and push failures.
+
+    One bounded query per source, filtered on the server to the projects the caller can read,
+    so Home neither loads every run nor needs organization-wide routes.
+    """
+    from datetime import timedelta
+
+    from perfagent.api.notifications import _restrict
+    from perfagent.api.project_access import project_grants
+    from perfagent.api.projects import is_imported_result_plan
+    from perfagent.db.models import AuditRow, ProjectRow
+
+    grants = project_grants(request)
+    readable = (
+        None
+        if grants is None or getattr(grants, "whole_organization", False)
+        else {key for key, role in grants.items() if role in {"viewer", "editor"}}
+    )
+    cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=HOME_WINDOW_DAYS)
+
+    def run_item(row, project_id):
+        report = fastjson.loads(row.report_json or "{}")
+        return {
+            "run_id": row.id,
+            "project_id": project_id,
+            "test_name": saved_identity(row, None, report=report)["test_name"],
+            "target": row.target_base_url,
+            "verdict": row.verdict,
+            "status": row.run_status,
+            "created_at": row.created_at.isoformat(),
+        }
+
+    def runs(*conditions, limit):
+        query = (
+            select(RunResultRow, PlanRow.project_id)
+            .join(PlanRow, PlanRow.id == RunResultRow.plan_id)
+            .join(ProjectRow, ProjectRow.id == PlanRow.project_id)
+            .where(RunResultRow.report_json != "", *conditions)
+        )
+        query = _restrict(query, ProjectRow.id, grants)
+        return query.order_by(RunResultRow.created_at.desc(), RunResultRow.id.desc()).limit(limit)
+
+    with get_session() as s:
+        recent = [run_item(row, project) for row, project in s.execute(runs(limit=8))]
+        attention = [
+            run_item(row, project)
+            for row, project in s.execute(
+                runs(
+                    RunResultRow.created_at >= cutoff,
+                    (RunResultRow.verdict != "pass") | (RunResultRow.run_status == "error"),
+                    RunResultRow.run_status != "stopped",
+                    limit=HOME_LIMIT,
+                )
+            )
+        ]
+        has_script = select(ScriptRow.id).where(ScriptRow.plan_id == PlanRow.id).exists()
+        draft_query = _restrict(
+            select(PlanRow).join(ProjectRow, ProjectRow.id == PlanRow.project_id).where(~has_script),
+            ProjectRow.id,
+            grants,
+        ).order_by(PlanRow.created_at.desc())
+        drafts = [
+            {
+                "plan_id": plan.id,
+                "project_id": plan.project_id,
+                "test_name": _stored_test_name(plan.load_model_json) or plan.goal or "Test " + plan.id[:8],
+                "created_at": plan.created_at.isoformat(),
+            }
+            for plan in s.scalars(draft_query.limit(HOME_LIMIT * 2))
+            if not is_imported_result_plan(plan)
+        ][:HOME_LIMIT]
+
+        checks = (
+            "git.github_files_match",
+            "git.github_files_differ",
+            "git.azure_files_match",
+            "git.azure_files_differ",
+        )
+        check_query = _restrict(
+            select(AuditRow.action, AuditRow.entity_id, AuditRow.created_at, PlanRow)
+            .join(PlanRow, (AuditRow.entity == "plan") & (PlanRow.id == AuditRow.entity_id))
+            .join(ProjectRow, ProjectRow.id == PlanRow.project_id)
+            .where(AuditRow.action.in_(checks)),
+            ProjectRow.id,
+            grants,
+        ).order_by(AuditRow.created_at.desc(), AuditRow.id.desc())
+        latest_check: dict = {}
+        for action, plan_id, created_at, plan in s.execute(check_query.limit(200)):
+            latest_check.setdefault((action.split("_")[0], plan_id), (action, created_at, plan))
+        git_differs = [
+            {
+                "plan_id": plan.id,
+                "provider": key[0].removeprefix("git."),
+                "project_id": plan.project_id,
+                "test_name": _stored_test_name(plan.load_model_json) or plan.goal or "Test " + plan.id[:8],
+                "created_at": created_at.isoformat(),
+            }
+            for key, (action, created_at, plan) in latest_check.items()
+            if action.endswith("_differ")
+        ][:HOME_LIMIT]
+
+        push_query = _restrict(
+            select(AuditRow.action, AuditRow.created_at, PlanRow.project_id)
+            .join(ScriptRow, (AuditRow.entity == "script") & (ScriptRow.id == AuditRow.entity_id))
+            .join(PlanRow, PlanRow.id == ScriptRow.plan_id)
+            .join(ProjectRow, ProjectRow.id == PlanRow.project_id)
+            .where(AuditRow.action.in_(("git.pushed", "git.push_unchanged", "git.push_auth_failed"))),
+            ProjectRow.id,
+            grants,
+        ).order_by(AuditRow.created_at.desc(), AuditRow.id.desc())
+        latest_push: dict = {}
+        for action, created_at, project in s.execute(push_query.limit(200)):
+            latest_push.setdefault(project, (action, created_at))
+        push_failures = [
+            {"project_id": project, "created_at": created_at.isoformat()}
+            for project, (action, created_at) in latest_push.items()
+            if action == "git.push_auth_failed"
+        ]
+
+        active = (
+            [run for run in _active_local_runs(s, None) if readable is None or run["project_id"] in readable]
+            if not managed_execution_blocked()
+            else []
+        )
+    return {
+        "recent": recent,
+        "attention": attention,
+        "drafts": drafts,
+        "git_differs": git_differs,
+        "push_failures": push_failures,
+        "active_runs": active,
+    }
+
+
 class SlaProfileBody(BaseModel):
     name: str
     thresholds: list[dict]
@@ -2469,8 +2609,8 @@ def _latest_smoke(s, plan_id: str, workload_version: str | None) -> dict | None:
                 "finished_at": row.created_at.isoformat(),
                 "failed_rules": [
                     {key: rule.get(key) for key in ("metric", "op", "target", "step", "journey")}
-                    for rule in (report.get("verdict") or {}).get("checks", [])
-                    if rule.get("passed") is False
+                    for rule in (report.get("verdict") or {}).get("checks") or []
+                    if isinstance(rule, dict) and rule.get("passed") is False
                 ],
                 "requests": row.requests,
                 "error_rate": row.error_rate,

@@ -4,6 +4,16 @@
 
 **Picking up after 4 December 2026?** Start with the [short Claude Code handoff](development/claude-handoff.md) for the current status, pending work, and a copy-ready prompt. The notes below retain the earlier project history.
 
+## UI refinement review fixes (17 December 2026)
+
+Branch `ui/review-fixes`, after a review of batches 2–6:
+- `format.ts`: `formatPercent` never rounds a non-zero rate to 0% (two significant digits under 1%, `<0.01%` below that); `formatTick(value, step)` labels chart axes; `formatDuration` picks ms or s after rounding.
+- `GET /api/home/queue` in `app.py`: recent (8), attention (20, last 7 days, not passed or errored, not stopped), drafts, latest Git check per provider, latest push result per project and active local runs, each filtered with `project_grants` through `notifications._restrict`. Registered in `project_access._WORKSPACE_ROUTES` and `docs.py`. `HomeQueue.tsx` uses it plus `/api/projects` and `/api/external-runs`.
+- `copy.ts`: `runVerdict` returns `'error'` ("Run error", fail tone) for crashed runs; Home and Runs compare verdict values, not labels. Named AI buttons (`askAiWhy`, `askAiChecks`, `askAiData`, `askAiImprove`, `askAiChange`).
+- `ExternalRunRow.finished_at` (migration `0026`, backfilled, indexed with `org_id`) is set once by `update_run` when a conclusion is stored; notifications order and filter by it. Migration `0025` downgrade uses `batch_alter_table`.
+- Notification bell: per-item read ids in `perfagent.notifications.read` until every unread item is open; external desktop-alert links open a new tab; a desktop alert consumes the started-run marker.
+- Checks: ruff, pytest 1,572, Vitest 167, smoke 577.
+
 ## UI refinement batch 6, items 6–10
 
 The notification bell stores per-project preferences in this browser and namespaces hosted preferences by organization and member. The feed returns the 90% budget warning only for authorized admins and owners. Saved Runs filters are browser-local and project-scoped. The workspace supports a keyboard shortcuts sheet and hosted report links explain the existing project access requirement. [UI refinement plan](status/plan-ui-refinement.md)

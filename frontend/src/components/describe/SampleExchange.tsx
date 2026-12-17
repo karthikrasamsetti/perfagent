@@ -69,7 +69,7 @@ export function SampleExchange({ sample, error, method, path, probing, expectedS
       </div>
       {onSuggest && sample.response_preview != null && <div className="sample-ai-checks">
         <button type="button" className="btn ghost sm" disabled={disabled || suggesting} onClick={onSuggest}>
-          {suggesting ? 'Asking AI…' : copy.askAi}</button>
+          {suggesting ? 'Asking AI…' : copy.askAiChecks}</button>
         <p className="hint">AI sees the reply's field names with values masked, never secrets. It only suggests; you choose.</p>
         {aiChecks && (aiChecks.length
           ? <div className="btnrow" aria-label="Checks suggested by AI">{aiChecks.map(field => <button key={field} type="button" className="btn ghost sm"

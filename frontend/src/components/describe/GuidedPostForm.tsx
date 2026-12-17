@@ -467,7 +467,7 @@ export function GuidedPostForm() {
         <summary>{copy.askAi}</summary>
         <label>Sanitized example response<textarea value={responseDraft} maxLength={12000} rows={3} onChange={event => { setResponseDraft(event.target.value); setSuggested([]) }} /></label>
         <p className="hint">This sends the example response through the redaction filter to your configured AI provider.</p>
-        <button type="button" className="btn ghost sm" disabled={!responseDraft.trim() || suggesting} onClick={() => void suggestChecks()}>{suggesting ? 'Looking for fields…' : copy.askAi}</button>
+        <button type="button" className="btn ghost sm" disabled={!responseDraft.trim() || suggesting} onClick={() => void suggestChecks()}>{suggesting ? 'Looking for fields…' : copy.askAiChecks}</button>
         {suggested.length > 0 && <div className="btnrow">{suggested.map(path => <button key={path} type="button" className="btn ghost sm" onClick={() => { markEdited(); setResponseField(path) }}>Use {path}</button>)}</div>}
       </details>
     </fieldset>
