@@ -312,6 +312,12 @@ RUN_SH = (
 """
     + _SH_SETUP
     + r"""
+# Split over several machines (CI sets PERFAGENT_PART of PERFAGENT_PARTS): each machine
+# runs an even share through the collector, and only machine 1 sends live telemetry.
+if [ "${PERFAGENT_PARTS:-1}" != 1 ]; then
+  export PERFAGENT_COLLECT_EVIDENCE=1
+  if [ "${PERFAGENT_PART:-1}" != 1 ]; then unset PERFAGENT_TELEMETRY_URL PERFAGENT_TELEMETRY_TOKEN; fi
+fi
 status=0
 for t in $TESTS; do
   if [ ! -f "tests/$t/loadtest.js" ]; then

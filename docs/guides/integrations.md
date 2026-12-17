@@ -225,6 +225,24 @@ Before GitHub dispatch, Verify resolves the ref to a commit and checks the workf
 3. In Integrations, create an Azure result publisher for the saved test, actual environment and target. Set `PERFAGENT_PUBLISH_URL` and the secret `PERFAGENT_PUBLISH_TOKEN` in Azure pipeline variables. The URL must be HTTPS and reachable by the selected runner. A Microsoft-hosted runner cannot reach a developer laptop’s localhost. A self-hosted runner with a private route is an alternative.
 4. In **Verify → Start load test → Azure Pipelines**, select the pipeline, branch, committed test folder, agent pool and publisher. PerfAgent lists branches of the pipeline's Azure Repos repository and the agent pools available to the project. Listing pools needs the Agent Pools (Read) PAT scope; without it, type the pool name. Pipelines that build a GitHub repository also need the branch typed. Confirm that the committed environment file points to the intended target. Run follows the Azure job, then links the published report, including on a threshold failure.
 
+## Split the load over several machines
+
+One runner can only drive so many users. In the **Where should k6 run?** dialog, GitHub Actions and Azure Pipelines have a **Machines** field (1 to 20). Each machine runs an even share of every journey's users and requests, using k6's execution segments.
+
+**How it works:**
+- A results job merges the machines' results into the usual `perf-results-<framework>` artifact, so PerfAgent imports it like any other run.
+- Counts, error rates and checks add up exactly.
+- Response-time percentiles come from merged histograms, within 0.5%.
+- Pass rules are judged again on the merged numbers.
+- Unique test-data rows stay unique across machines.
+- If a machine sends no result, the merge fails and names that machine.
+- Only machine 1 sends live telemetry, so the live view shows one machine's share until the run finishes.
+
+**Limits:**
+- Workflows exported before this change run on one machine. Export the framework again to split.
+- Jenkins and GitLab still run on one machine.
+- The merge script is `scripts/merge_k6.py` in the exported framework (standard library only). You can also run it yourself: `python3 scripts/merge_k6.py <folder of part folders> results`.
+
 ## Runner evidence and optional live metrics
 
 Re-export your framework to include the standard-library Python collector. The GitHub and Azure templates run it alongside k6, preserve k6 failure status, and include bounded timeline, endpoint timing and response-check evidence in the summary. Older artifacts remain aggregate-only. The collector retains a bounded latency sample for percentile estimates; full-summary threshold outcomes come from k6.

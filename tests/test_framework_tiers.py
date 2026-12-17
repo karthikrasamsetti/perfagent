@@ -123,7 +123,10 @@ def test_azure_pipeline_validates_before_running_with_secrets(tmp_path):
     params = {p["name"]: p for p in pipeline["parameters"]}
     assert {"test", "environment", "agentPool", "tier"} <= set(params)
     assert params["tier"]["default"] == "load" and params["tier"]["values"] == ["load", "smoke"]
-    steps = [s for s in pipeline["steps"] if "bash" in s]
+    assert params["parts"]["default"] == 1 and params["parts"]["type"] == "number"
+    performance, results = pipeline["jobs"]
+    assert performance["strategy"]["parallel"] == "${{ parameters.parts }}"
+    steps = [s for s in performance["steps"] if "bash" in s]
     names = [s["displayName"] for s in steps]
     validate = steps[names.index("Validate scripts (k6 inspect, no traffic)")]
     run = steps[names.index("Run performance tests")]
@@ -131,6 +134,60 @@ def test_azure_pipeline_validates_before_running_with_secrets(tmp_path):
     for step in (validate, run):
         assert step["env"]["PERF_HEADER_AUTHORIZATION"] == "$(PERF_HEADER_AUTHORIZATION)"
         assert step["env"]["PERF_TIER"] == "${{ parameters.tier }}"
+    assert run["env"]["PERFAGENT_PART"] == "$(System.JobPositionInPhase)"
+    part_artifact = next(s for s in performance["steps"] if s.get("task") == "PublishPipelineArtifact@1")
+    assert part_artifact["inputs"]["artifact"] == "perf-results-fw-part-$(System.JobPositionInPhase)"
+    # The results job merges the parts, publishes the one artifact PerfAgent imports, and gates.
+    assert results["dependsOn"] == "performance" and results["condition"] == "succeededOrFailed()"
+    names = [s.get("displayName") for s in results["steps"]]
+    assert names.index("Merge the results") < names.index("Publish result to PerfAgent and apply the release gate")
+    assert results["steps"][-1]["inputs"]["artifact"] == "perf-results-fw"
+
+
+def test_github_workflow_splits_over_machines_and_merges(tmp_path):
+    _build(tmp_path)
+    workflow = yaml.safe_load((tmp_path / ".github/workflows/perf-fw.yml").read_text())
+    assert workflow[True]["workflow_dispatch"]["inputs"]["parts"]["default"] == "1"
+    jobs = workflow["jobs"]
+    assert list(jobs) == ["plan", "performance", "results"]
+    performance = jobs["performance"]
+    assert performance["strategy"]["matrix"]["part"] == "${{ fromJSON(needs.plan.outputs.parts) }}"
+    assert performance["strategy"]["fail-fast"] is False
+    assert performance["env"]["PERFAGENT_PART"] == "${{ matrix.part }}"
+    upload = next(step for step in performance["steps"] if step.get("uses", "").startswith("actions/upload-artifact"))
+    assert upload["with"]["name"] == "perf-results-fw-part-${{ matrix.part }}"
+    assert not any("release gate" in step.get("name", "") for step in performance["steps"])
+    results = jobs["results"]
+    assert results["needs"] == ["plan", "performance"]
+    names = [step.get("name", "") for step in results["steps"]]
+    assert names.index("Merge the results") < names.index("Upload k6 results") < names.index("PerfAgent release gate")
+    final = results["steps"][names.index("Upload k6 results")]
+    assert final["with"]["name"] == "perf-results-fw" and final["if"] == "always()"
+    assert (tmp_path / "fw/scripts/merge_k6.py").is_file()
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="POSIX sh not available (Windows)")
+def test_plan_job_accepts_one_to_twenty_machines(tmp_path):
+    _build(tmp_path)
+    workflow = yaml.safe_load((tmp_path / ".github/workflows/perf-fw.yml").read_text())
+    script = workflow["jobs"]["plan"]["steps"][0]["run"]
+    for parts, ok, expected in (
+        ("1", True, "[1]"),
+        ("3", True, "[1,2,3]"),
+        ("0", False, ""),
+        ("21", False, ""),
+        ("x", False, ""),
+    ):
+        output = tmp_path / f"out-{parts}"
+        output.write_text("")
+        done = subprocess.run(
+            ["sh", "-c", script],
+            env={"PARTS": parts, "GITHUB_OUTPUT": str(output), "PATH": "/usr/bin:/bin"},
+            capture_output=True,
+        )
+        assert (done.returncode == 0) is ok
+        if ok:
+            assert f"parts={expected}" in output.read_text()
 
 
 def test_jenkins_and_gitlab_validate_too(tmp_path):

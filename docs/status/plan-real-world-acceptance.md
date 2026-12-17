@@ -136,10 +136,12 @@ Done, next and left, in priority order. Update this table whenever an item chang
 | S2b | "This machine" row before a run | **Done** 17 Dec | Claude | Verify → Before you run. It estimates memory and connections for the planned users, and warns without blocking |
 | S2c | Load machine's CPU and memory during the run; say in the report when the load machine was the bottleneck | **Done** 17 Dec | Claude | `LoadMachineMonitor` samples k6 with `ps` and the machine's load average every 5 s. The live run line shows the load machine's CPU. Two full readings in a row (85% of all cores, load ≥ 1 per core, or 85% of memory) add the high finding "The load machine was the bottleneck" to the report |
 | R1 | Real apps in Docker (Juice Shop, Gitea, Keycloak, Saleor) | **In progress** | Owner runs the guide, Claude fixes | [real-world-check.md](../getting-started/real-world-check.md) |
-| S3 | Split one test over several machines (k6 execution segments as CI jobs) | **Next** | Claude | |
+| S3 | Split one test over several machines (k6 execution segments as CI jobs) | **Built** 17 Dec; live pipeline check waiting | Claude built; owner runs one live GitHub or Azure run | **Machines** (1–20) in the run dialog. GitHub runs a job matrix and Azure runs `strategy: parallel`, then a results job merges with `scripts/merge_k6.py` into the usual artifact. Real k6 split into 2 parts gives exactly the same counts as 1 machine. Note: k6 1.3 ignores `K6_EXECUTION_SEGMENT`, so the collector passes the flags itself |
+| S3-live | One real GitHub run with Machines = 2 | **Next** | Owner | Export the framework again first |
 | R2 | Public practice sites, one user | Waiting | Owner | Part 5 of the guide |
 | R3 | Report count matches Juice Shop's own count | Waiting | Owner | Part 1 of the guide |
 | S4 / R6 | Measure the real limit at 1,000, 2,000 and 5,000 users on Juice Shop | Waiting | Owner | Needs R1's Juice Shop setup |
+| S5 | Split local runs over your own runner machines (no CI) | Later | Claude | Only if needed; CI splitting covers most cases |
 | R4 | AI evaluation with the real key; real apps as new cases | Planned | Owner runs, Claude adds cases | |
 | R5 | Security: secret store, DNS pin, ZAP scan, dependency scans | Planned | Claude, with the owner's 7 secret-store answers | |
 | C1 | Pilot on one client's test environment, cross-checked with their tool | Later | Owner | After R1–R3 |

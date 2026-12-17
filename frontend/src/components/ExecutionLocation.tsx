@@ -3,6 +3,7 @@ import { notify } from './Toasts'
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { AzureRun, RegressionSchedule } from './PipelineAutomation'
 import { GitHubWorkflow } from './GitHubWorkflow'
+import { MachineCount } from './MachineCount'
 import { Link, useNavigate } from 'react-router'
 import { Icon } from './Icon'
 import { createPortal } from 'react-dom'
@@ -12,7 +13,7 @@ import { azureRunnerAvailable, githubRepository, runnerProject, preferredProject
 
 type Configuration = Record<'repository' | 'workflow' | 'ref' | 'test' | 'environment' | 'target' | 'runner' | 'workload' | 'artifact', string>
 type CommittedWorkload = {
-  commit: string; script_id: string | null; script_identity: 'matched' | 'different' | 'unavailable'; ready: boolean; pins_commit?: boolean
+  commit: string; script_id: string | null; script_identity: 'matched' | 'different' | 'unavailable'; ready: boolean; pins_commit?: boolean; splits?: boolean
   files: { label: string; path: string; present: boolean }[]; problems: string[]
 }
 type Job = { tracking_id?: string; run_id: number | null; url: string; status: string; conclusion?: string; receipt?: string }
@@ -62,6 +63,7 @@ function RunOptions({ planId }: { planId: string }) {
   const [access, setAccess] = useState('')
   const [job, setJob] = useState<Job | null>(null)
   const [release, setRelease] = useState('')
+  const [parts, setParts] = useState(1)
   const [status, setStatus] = useState('')
   const [report, setReport] = useState<Report | null>(null)
   const [busy, setBusy] = useState(false)
@@ -181,7 +183,7 @@ function RunOptions({ planId }: { planId: string }) {
     try {
       await checkCurrentApproval()
       const result = await requestJson<Job>(endpoint, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ release: label, expected_commit: review.commit, script_id: review.script_id }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ release: label, expected_commit: review.commit, script_id: review.script_id, parts }),
       })
       publishWorkspaceUpdate({kind:'runs',projectId:project?.project_id})
       if (result.tracking_id && project) {
@@ -261,6 +263,8 @@ function RunOptions({ planId }: { planId: string }) {
                 <button type="button" className="btn ghost sm" onClick={() => { recheck.current = true; setReview(null); setReviewAttempt(n => n + 1) }}>Recheck files</button>
               </section>
               {project && <RegressionSchedule projectId={project.project_id} planId={planId} commit={review?.ready && review.script_identity === 'matched' ? review.commit : undefined} scriptId={scriptId} />}
+              <MachineCount id="githubParts" value={parts} onChange={setParts} disabled={review ? !review.splits : false}
+                note={review && !review.splits ? 'This workflow runs on one machine. Export the framework again to split the load.' : undefined} />
               <p className="hint">Release label: uses the value entered on Verify.</p>
               <p role="status">{status}</p>
             </div>}

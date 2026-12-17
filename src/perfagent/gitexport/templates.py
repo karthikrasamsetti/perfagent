@@ -205,6 +205,11 @@ on:
         required: false
         default: load
         type: string
+      parts:
+        description: "Machines to split the load over (1 to 20). Each runs an even share; the results job merges them."
+        required: false
+        default: "1"
+        type: string
   # Uncomment to run on every pull request that touches the framework:
   # pull_request:
   #   paths: ["@@FW@@/**"]
@@ -213,9 +218,30 @@ on:
   #   - cron: "30 20 * * *"
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+      count: ${{ steps.parts.outputs.count }}
+    steps:
+      - name: Choose the machines
+        id: parts
+        env:
+          PARTS: ${{ inputs.parts || '1' }}
+        run: |
+          case "$PARTS" in ''|*[!0-9]*) echo "parts must be a number from 1 to 20" >&2; exit 2 ;; esac
+          if [ "$PARTS" -lt 1 ] || [ "$PARTS" -gt 20 ]; then echo "parts must be from 1 to 20" >&2; exit 2; fi
+          echo "count=$PARTS" >> "$GITHUB_OUTPUT"
+          echo "parts=[$(seq 1 "$PARTS" | paste -sd, -)]" >> "$GITHUB_OUTPUT"
+
   performance:
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
     defaults:
       run:
         working-directory: @@FW@@
@@ -224,6 +250,8 @@ jobs:
       PERF_ENV: ${{ inputs.environment || 'dev' }}
       CI_RELEASE: ${{ inputs.release || inputs.commit || github.sha }}
       PERF_TIER: ${{ inputs.tier || 'load' }}
+      PERFAGENT_PART: ${{ matrix.part }}
+      PERFAGENT_PARTS: ${{ needs.plan.outputs.count }}
 @@SECRETS@@    steps:
       - uses: actions/checkout@v4
         with:
@@ -248,6 +276,40 @@ jobs:
         if: always()
         run: |
 @@WORKLOAD@@
+
+      - name: Upload this machine's k6 results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-results-@@FW@@-part-${{ matrix.part }}
+          path: @@FW@@/results/
+
+  # Merges every machine's results into one (a single machine's are copied unchanged),
+  # so PerfAgent imports perf-results-@@FW@@ the same way however many machines ran.
+  results:
+    needs: [plan, performance]
+    if: ${{ always() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: @@FW@@
+    env:
+      TEST: ${{ inputs.test || 'all' }}
+      CI_RELEASE: ${{ inputs.release || inputs.commit || github.sha }}
+      PERF_TIER: ${{ inputs.tier || 'load' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit || github.ref }}
+
+      - name: Download every machine's results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: perf-results-@@FW@@-part-*
+          path: @@FW@@/parts
+
+      - name: Merge the results
+        run: python3 scripts/merge_k6.py parts results
 
       - name: Upload k6 results
         if: always()
@@ -415,7 +477,7 @@ pipeline {
 
 
 def azure(ctx: dict) -> str:
-    secrets = "".join(f"      {s}: $({s})\n" for s in ctx["secrets"])
+    secrets = "".join(f"          {s}: $({s})\n" for s in ctx["secrets"])
     install = _sub(_INSTALL_K6, **ctx) + "\nsudo mv /tmp/@@K6_DIR@@/k6 /usr/local/bin/k6\nk6 version"
     body = """\
 # Managed by PerfAgent - regenerated on every export of the '@@FW@@' framework.
@@ -443,83 +505,131 @@ parameters:
     values:
       - load
       - smoke
+  - name: parts
+    displayName: "Machines to split the load over (1 to 20). Each runs an even share; the results job merges them."
+    type: number
+    default: 1
 
-pool:
+variables:
   ${{ if eq(parameters.agentPool, 'Microsoft-hosted') }}:
-    vmImage: ubuntu-latest
-  ${{ else }}:
-    name: ${{ parameters.agentPool }}
+    perfagentVmImage: ubuntu-latest
 
-steps:
-  - checkout: self
+jobs:
+  - job: performance
+    displayName: Performance tests
+    timeoutInMinutes: 120
+    strategy:
+      parallel: ${{ parameters.parts }}
+    pool:
+      ${{ if eq(parameters.agentPool, 'Microsoft-hosted') }}:
+        vmImage: ubuntu-latest
+      ${{ else }}:
+        name: ${{ parameters.agentPool }}
+    steps:
+      - checkout: self
 
-  - bash: |
+      - bash: |
+          if [ "${{ parameters.parts }}" -lt 1 ] || [ "${{ parameters.parts }}" -gt 20 ]; then echo "parts must be from 1 to 20" >&2; exit 2; fi
 @@INSTALL@@
-    displayName: Install k6 @@K6_VERSION@@ (pinned, checksum-verified)
+        displayName: Install k6 @@K6_VERSION@@ (pinned, checksum-verified)
 
-  - bash: sh scripts/validate-tests.sh "$TEST" "$PERF_ENV" "$PERF_TIER"
-    displayName: Validate scripts (k6 inspect, no traffic)
-    workingDirectory: @@FW@@
-    env:
-      TEST: ${{ parameters.test }}
-      PERF_ENV: ${{ parameters.environment }}
-      PERF_TIER: ${{ parameters.tier }}
+      - bash: sh scripts/validate-tests.sh "$TEST" "$PERF_ENV" "$PERF_TIER"
+        displayName: Validate scripts (k6 inspect, no traffic)
+        workingDirectory: @@FW@@
+        env:
+          TEST: ${{ parameters.test }}
+          PERF_ENV: ${{ parameters.environment }}
+          PERF_TIER: ${{ parameters.tier }}
 @@SECRETS@@
 
-  - bash: |
-      export CI_RUN_URL=$(python3 -c 'import os,urllib.parse as u; print(os.environ["SYSTEM_COLLECTIONURI"].rstrip("/")+"/"+u.quote(os.environ["SYSTEM_TEAMPROJECT"],safe="")+"/_build/results?buildId="+os.environ["BUILD_BUILDID"])')
-      sh scripts/run-tests.sh "$TEST" "$PERF_ENV" "$PERF_TIER"
-    displayName: Run performance tests
-    workingDirectory: @@FW@@
-    env:
-      TEST: ${{ parameters.test }}
-      PERF_ENV: ${{ parameters.environment }}
-      PERF_TIER: ${{ parameters.tier }}
-      PERFAGENT_COLLECT_EVIDENCE: "1"
-      PERFAGENT_TELEMETRY_URL: $(PERFAGENT_TELEMETRY_URL)
-      PERFAGENT_TELEMETRY_TOKEN: $(PERFAGENT_PUBLISH_TOKEN)
+      - bash: |
+          export CI_RUN_URL=$(python3 -c 'import os,urllib.parse as u; print(os.environ["SYSTEM_COLLECTIONURI"].rstrip("/")+"/"+u.quote(os.environ["SYSTEM_TEAMPROJECT"],safe="")+"/_build/results?buildId="+os.environ["BUILD_BUILDID"])')
+          sh scripts/run-tests.sh "$TEST" "$PERF_ENV" "$PERF_TIER"
+        displayName: Run performance tests
+        workingDirectory: @@FW@@
+        env:
+          TEST: ${{ parameters.test }}
+          PERF_ENV: ${{ parameters.environment }}
+          PERF_TIER: ${{ parameters.tier }}
+          PERFAGENT_PART: $(System.JobPositionInPhase)
+          PERFAGENT_PARTS: ${{ parameters.parts }}
+          PERFAGENT_COLLECT_EVIDENCE: "1"
+          PERFAGENT_TELEMETRY_URL: $(PERFAGENT_TELEMETRY_URL)
+          PERFAGENT_TELEMETRY_TOKEN: $(PERFAGENT_PUBLISH_TOKEN)
 @@SECRETS@@
 
-  - bash: |
+      - bash: |
 @@WORKLOAD@@
-    displayName: Record workload identity
-    condition: succeededOrFailed()
-    workingDirectory: @@FW@@
-    env:
-      TEST: ${{ parameters.test }}
-      PERF_ENV: ${{ parameters.environment }}
-      PERF_TIER: ${{ parameters.tier }}
+        displayName: Record workload identity
+        condition: succeededOrFailed()
+        workingDirectory: @@FW@@
+        env:
+          TEST: ${{ parameters.test }}
+          PERF_ENV: ${{ parameters.environment }}
+          PERF_TIER: ${{ parameters.tier }}
 
-  # Sends the result to PerfAgent and applies the release gate: the step fails when the release
-  # is Blocked (set the variable PERFAGENT_GATE_STRICT to true to fail on Needs evidence too).
-  # Needs the variable PERFAGENT_PUBLISH_URL and the secret variable PERFAGENT_PUBLISH_TOKEN.
-  - bash: |
-      case "$PERFAGENT_RESULTS_URL" in https://*) ;; *) echo "Result publishing is not configured."; exit 0 ;; esac
-      export CI_RUN_URL=$(python3 -c 'import os,urllib.parse as u; print(os.environ["SYSTEM_COLLECTIONURI"].rstrip("/")+"/"+u.quote(os.environ["SYSTEM_TEAMPROJECT"],safe="")+"/_build/results?buildId="+os.environ["BUILD_BUILDID"])')
+      - task: PublishPipelineArtifact@1
+        displayName: Publish this machine's k6 results
+        condition: always()
+        inputs:
+          targetPath: @@FW@@/results
+          artifact: perf-results-@@FW@@-part-$(System.JobPositionInPhase)
+
+  # Merges every machine's results into one (a single machine's are copied unchanged),
+  # so PerfAgent imports perf-results-@@FW@@ the same way however many machines ran.
+  - job: results
+    displayName: Merge results and release gate
+    dependsOn: performance
+    condition: succeededOrFailed()
+    pool:
+      ${{ if eq(parameters.agentPool, 'Microsoft-hosted') }}:
+        vmImage: ubuntu-latest
+      ${{ else }}:
+        name: ${{ parameters.agentPool }}
+    steps:
+      - checkout: self
+
+      - task: DownloadPipelineArtifact@2
+        displayName: Download every machine's results
+        inputs:
+          buildType: current
+          itemPattern: perf-results-@@FW@@-part-*/**
+          targetPath: $(Build.SourcesDirectory)/@@FW@@/parts
+
+      - bash: python3 scripts/merge_k6.py parts results
+        displayName: Merge the results
+        workingDirectory: @@FW@@
+
+      # Sends the result to PerfAgent and applies the release gate: the step fails when the release
+      # is Blocked (set the variable PERFAGENT_GATE_STRICT to true to fail on Needs evidence too).
+      # Needs the variable PERFAGENT_PUBLISH_URL and the secret variable PERFAGENT_PUBLISH_TOKEN.
+      - bash: |
+          case "$PERFAGENT_RESULTS_URL" in https://*) ;; *) echo "Result publishing is not configured."; exit 0 ;; esac
+          export CI_RUN_URL=$(python3 -c 'import os,urllib.parse as u; print(os.environ["SYSTEM_COLLECTIONURI"].rstrip("/")+"/"+u.quote(os.environ["SYSTEM_TEAMPROJECT"],safe="")+"/_build/results?buildId="+os.environ["BUILD_BUILDID"])')
 @@GATE@@
-    displayName: Publish result to PerfAgent and apply the release gate
-    condition: succeededOrFailed()
-    workingDirectory: @@FW@@
-    env:
-      TEST: ${{ parameters.test }}
-      PERF_TIER: ${{ parameters.tier }}
-      CI_RELEASE: $(Build.SourceVersion)
-      PERFAGENT_RESULTS_URL: $(PERFAGENT_PUBLISH_URL)
-      PERFAGENT_RESULTS_TOKEN: $(PERFAGENT_PUBLISH_TOKEN)
-      PERFAGENT_GATE_STRICT: $(PERFAGENT_GATE_STRICT)
+        displayName: Publish result to PerfAgent and apply the release gate
+        condition: succeededOrFailed()
+        workingDirectory: @@FW@@
+        env:
+          TEST: ${{ parameters.test }}
+          PERF_TIER: ${{ parameters.tier }}
+          CI_RELEASE: $(Build.SourceVersion)
+          PERFAGENT_RESULTS_URL: $(PERFAGENT_PUBLISH_URL)
+          PERFAGENT_RESULTS_TOKEN: $(PERFAGENT_PUBLISH_TOKEN)
+          PERFAGENT_GATE_STRICT: $(PERFAGENT_GATE_STRICT)
 
-  - task: PublishPipelineArtifact@1
-    displayName: Publish k6 results
-    condition: always()
-    inputs:
-      targetPath: @@FW@@/results
-      artifact: perf-results-@@FW@@
+      - task: PublishPipelineArtifact@1
+        displayName: Publish k6 results
+        condition: always()
+        inputs:
+          targetPath: @@FW@@/results
+          artifact: perf-results-@@FW@@
 """
     out = (
-        body.replace("@@INSTALL@@", _indent(install, 6))
+        body.replace("@@INSTALL@@", _indent(install, 10))
         .replace("@@SECRETS@@\n", secrets)
-        .replace("@@WORKLOAD@@", _indent(WORKLOAD_SCRIPT.rstrip("\n"), 6))
-        .replace("@@GATE@@", _indent(RELEASE_GATE_SCRIPT.rstrip("\n"), 6))
+        .replace("@@WORKLOAD@@", _indent(WORKLOAD_SCRIPT.rstrip("\n"), 10))
+        .replace("@@GATE@@", _indent(RELEASE_GATE_SCRIPT.rstrip("\n"), 10))
     )
     return _sub(out, fw=ctx["fw"], k6_version=ctx["k6_version"], k6_dir=ctx["k6_tar"].removesuffix(".tar.gz"))
 
