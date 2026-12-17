@@ -1286,6 +1286,13 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         returns="What remains saved: `plan_id`, `git`, `jenkins`, `saved`.",
     ),
     # ----------------------------------------------------------- Observability
+    ("GET", "/api/home/queue"): _e(
+        "Observability",
+        "List Home work items",
+        "Read recent results, runs to fix, unapproved drafts, Git differences and push failures in readable projects.",
+        "read",
+        returns="Bounded lists for the Home queue, each filtered to readable projects.",
+    ),
     ("GET", "/api/notifications"): _e(
         "Observability",
         "List notifications",

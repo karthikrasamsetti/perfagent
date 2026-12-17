@@ -43,6 +43,10 @@ function buildEntries(projects: Project[], plans: Plan[], runs: Run[]): Entry[] 
 }
 
 /** Lower is better; null when the query does not match. */
+// Older Safari and Firefox throw on :popover-open; there, open dialogs are the only overlay to check.
+const popoverOpenSelector = typeof CSS !== 'undefined' && CSS.supports?.('selector(:popover-open)')
+  ? 'dialog[open], :popover-open' : 'dialog[open]'
+
 export function score(entry: Pick<Entry, 'label' | 'detail'>, query: string): number | null {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return 0
@@ -98,7 +102,7 @@ export function CommandPalette() {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || shortcuts.current?.open) return
       if (event.key === '?' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat &&
-          !document.querySelector('dialog[open], :popover-open') &&
+          !document.querySelector(popoverOpenSelector) &&
           !(event.target instanceof HTMLElement && (event.target.isContentEditable ||
             event.target.closest('input, textarea, select, [role="textbox"]')))) {
         if (document.documentElement.dataset.tour === 'true') return

@@ -4,6 +4,18 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ## Unreleased (develop)
 
+### Fixed
+
+- **Review of the UI refinement batches:**
+  - Error rates under 1% keep two significant digits, so 3 failures in 10,000 requests reads 0.03%, never 0%.
+  - Chart axis labels take their decimals from the tick step and use 2.5K or 10K from 1,000, so small error-rate axes no longer all read 0 and large latency labels fit.
+  - Home reads one bounded endpoint, `GET /api/home/queue`, filtered on the server to readable projects. It no longer reloads 100 runs, every plan and the activity log every 10 seconds, and hosted users now see their drafts, Git differences and push problems.
+  - A run that crashed shows **Run error**, not a red "Inconclusive", on Home and Runs, and the Runs Inconclusive filter no longer includes it.
+  - A finished GitHub or Azure run keeps the time it finished (new `finished_at`), so import retries no longer bring its notification back as unread.
+  - Opening one notification marks only that one read. Desktop alerts for Jenkins or GitHub open in a new tab, and no toast repeats a desktop alert.
+  - Each AI button says what it asks for: "Ask AI why it failed", "Ask AI to suggest checks", "Ask AI to fill in values", "Ask AI for improvements" and "Ask AI to change the plan".
+  - Pipeline runs in the Runs list show their test duration. Durations just under a second read "1 s". The `?` shortcut works on older Safari and Firefox. A saved report with empty checks no longer breaks the readiness check.
+
 ### Added
 
 - Set project notification preferences, open keyboard shortcuts with `?`, and save project Runs filters. Admins get a warning at 90% of the monthly AI budget. Hosted report links explain who can open them.

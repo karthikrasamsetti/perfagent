@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allowsNotification, filterNotifications, isUnread, laterSeen, mergeNotifications, newRunAlerts, type NotificationItem } from './notifications'
+import { allowsNotification, filterNotifications, isUnread, laterSeen, mergeNotifications, newRunAlerts, readOne, type NotificationItem } from './notifications'
 
 const item = (id: string, kind: NotificationItem['kind'], created_at: string): NotificationItem => ({
   id, kind, created_at, level: 'ok', title: id, detail: '', link: '/projects/example', project_id: 'example',
@@ -51,4 +51,19 @@ it('applies per-project run and Git preferences independently', () => {
   expect(allowsNotification(failure, preferences)).toBe(true)
   expect(allowsNotification(git, preferences)).toBe(false)
   expect(allowsNotification({ ...success, project_id: 'different' }, preferences)).toBe(true)
+})
+
+it('opening one notification marks only that one read until every unread item is open', () => {
+  const newest = item('c', 'run', '2026-12-08T12:00:03Z')
+  const middle = item('b', 'git', '2026-12-08T12:00:02Z')
+  const oldest = item('a', 'run', '2026-12-08T12:00:01Z')
+  const unread = [newest, middle, oldest]
+  const first = readOne(middle, unread, new Set())
+  expect([...first.opened]).toEqual(['b'])
+  expect(first.marker).toBe('')
+  const second = readOne(newest, unread, first.opened)
+  expect(second.marker).toBe('')
+  const last = readOne(oldest, unread, second.opened)
+  expect(last.marker).toBe('2026-12-08T12:00:03Z')
+  expect(last.opened.size).toBe(0)
 })

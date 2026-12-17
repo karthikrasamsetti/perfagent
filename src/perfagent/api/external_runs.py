@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from starlette.concurrency import run_in_threadpool
 
 from perfagent import fastjson
@@ -49,9 +49,13 @@ def record_dispatch(plan_id, config, release):
 def update_run(tracking_id, **changes):
     if not tracking_id:
         return
+    now = _now()
+    if changes.get("conclusion"):
+        # The first conclusion fixes when the run finished; later updates keep it.
+        changes.setdefault("finished_at", func.coalesce(ExternalRunRow.finished_at, now))
     with get_session() as session:
         session.execute(
-            update(ExternalRunRow).where(ExternalRunRow.id == tracking_id).values(updated_at=_now(), **changes)
+            update(ExternalRunRow).where(ExternalRunRow.id == tracking_id).values(updated_at=now, **changes)
         )
         session.commit()
 
@@ -122,8 +126,18 @@ def _public(row, report_verdict=None, report_metrics=None):
     }
 
 
+def _elapsed(report_json):
+    """The test's own duration from its saved report, as the single-run page shows it."""
+    try:
+        return (fastjson.loads(report_json or "{}").get("snapshot") or {}).get("elapsed_s")
+    except ValueError:
+        return None
+
+
 def _list(project_id=None, limit=100):
-    query = select(ExternalRunRow, RunResultRow.verdict, RunResultRow.p95_ms, RunResultRow.error_rate).outerjoin(
+    query = select(
+        ExternalRunRow, RunResultRow.verdict, RunResultRow.p95_ms, RunResultRow.error_rate, RunResultRow.report_json
+    ).outerjoin(
         RunResultRow,
         (RunResultRow.id == ExternalRunRow.report_id)
         & (RunResultRow.org_id == ExternalRunRow.org_id)
@@ -135,8 +149,14 @@ def _list(project_id=None, limit=100):
         rows = session.execute(query.order_by(ExternalRunRow.created_at.desc(), ExternalRunRow.id.desc()).limit(limit))
         return {
             "runs": [
-                _public(row, verdict, {"p95_ms": p95, "error_rate": errors} if verdict is not None else None)
-                for row, verdict, p95, errors in rows
+                _public(
+                    row,
+                    verdict,
+                    {"p95_ms": p95, "error_rate": errors, "duration_s": _elapsed(report)}
+                    if verdict is not None
+                    else None,
+                )
+                for row, verdict, p95, errors, report in rows
             ]
         }
 

@@ -84,7 +84,7 @@ return <>
 </div>
 <div className={"btnrow"} style={{"marginTop": "12px"} as CSSProperties}>
 <button className={"btn"} onClick={handlers.h113} id={"suggestBtn"}>
-{copy.askAi}
+{copy.askAiChecks}
 </button>
 </div>
 </div>

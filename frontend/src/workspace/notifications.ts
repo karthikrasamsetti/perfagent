@@ -44,6 +44,32 @@ export function isUnread(item: NotificationItem, seen: string) {
   return timeKey(item.created_at) > timeKey(seen)
 }
 
+export const readKey = 'perfagent.notifications.read'
+
+/** Items opened one at a time, newer than the seen marker. Kept per browser, capped. */
+export function readItems(): Set<string> {
+  try {
+    const value = JSON.parse(readPreference(readKey) || '[]')
+    return new Set(Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [])
+  } catch { return new Set() }
+}
+
+export function rememberRead(ids: Set<string>, current: NotificationItem[]) {
+  // Only ids still in the feed are worth keeping; the seen marker covers everything older.
+  const live = new Set(current.map(item => item.id))
+  writePreference(readKey, JSON.stringify([...ids].filter(id => live.has(id)).slice(-60)))
+}
+
+/**
+ * Opening one item marks only that item read. Once every unread item is open, the seen
+ * marker moves to the newest one, so the list of opened ids never grows without bound.
+ */
+export function readOne(item: NotificationItem, unread: NotificationItem[], opened: Set<string>) {
+  const next = new Set(opened).add(item.id)
+  const allOpen = unread.every(entry => next.has(entry.id))
+  return { opened: allOpen ? new Set<string>() : next, marker: allOpen ? unread[0]?.created_at ?? '' : '' }
+}
+
 export function mergeNotifications(previous: NotificationItem[], latest: NotificationItem[]) {
   const entries = new Map([...previous, ...latest].map(item => [item.id, item]))
   return [...entries.values()].sort((a, b) => timeKey(b.created_at).localeCompare(timeKey(a.created_at)) ||

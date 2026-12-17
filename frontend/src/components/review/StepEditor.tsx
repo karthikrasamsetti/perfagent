@@ -239,7 +239,7 @@ export function StepEditor({ state, si, sti, insight }: Props) {
         <button type="button" className="btn ghost sm" onClick={() => editStep(current => {
           current.assertions = [...(current.assertions || []), { kind: 'status', op: 'eq', path: '', value: '200' }]
         })}>+ Add check</button>
-        <button type="button" className="btn ghost sm" onClick={() => openSuggestChecks(si, sti)}>{copy.askAi}</button>
+        <button type="button" className="btn ghost sm" onClick={() => openSuggestChecks(si, sti)}>{copy.askAiChecks}</button>
       </div>
       {origin.checks && <small className="review-source">Checks · {origin.checks}</small>}
     </div>

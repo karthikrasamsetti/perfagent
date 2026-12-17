@@ -114,7 +114,7 @@ function RunsList({ projectId }: { projectId: string }) {
         key: 'local:' + run.run_id, when: run.created_at, test: run.test_name || run.goal || 'Unnamed test',
         runner: run.mode === 'external' ? 'Imported CI result' : run.mode === 'smoke' ? 'Local · smoke' : 'Local',
         target: [run.target, run.environment].filter(Boolean).join(' · '), release: run.release_label || '',
-        stage: verdict, label: verdictLabel(run.verdict, run.status), detail: verdict === 'attention' ? 'Run error' : undefined,
+        stage: verdict, label: verdictLabel(run.verdict, run.status),
         href: run.has_report ? savedRunPath(projectId, run.run_id) : '',
         active: false, p95_ms: run.p95_ms, error_rate: run.error_rate, duration_s: run.duration_s,
       }
@@ -132,7 +132,7 @@ function RunsList({ projectId }: { projectId: string }) {
 
   const visible = rows.filter(row =>
     (filter === 'all' || (filter === 'active' ? row.active : row.stage === 'attention')) &&
-    (verdict === 'any' || row.stage === verdict || verdict === 'inconclusive' && row.stage === 'attention' && row.label === 'Inconclusive') &&
+    (verdict === 'any' || row.stage === verdict) &&
     matchesRunPeriod(row.when, period))
   const counts = { active: rows.filter(row => row.active).length, attention: rows.filter(row => row.stage === 'attention').length }
 

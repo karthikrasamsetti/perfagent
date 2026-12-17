@@ -82,7 +82,7 @@ export function PlanImprovements() {
       </div>
       <div className="btnrow">
         <button type="button" className="btn ghost sm" disabled={!!busy} onClick={() => void load(false)}>{busy === 'rules' ? 'Checking…' : 'Check for improvements'}</button>
-        <button type="button" className="btn ghost sm" disabled={!!busy} onClick={() => void load(true)}>{busy === 'ai' ? 'Asking AI…' : copy.askAi}</button>
+        <button type="button" className="btn ghost sm" disabled={!!busy} onClick={() => void load(true)}>{busy === 'ai' ? 'Asking AI…' : copy.askAiImprove}</button>
       </div>
     </div>
     {message && <p role="status" className="hint">{message}</p>}

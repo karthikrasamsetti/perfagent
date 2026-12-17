@@ -9,21 +9,28 @@ export const copy = {
   createTest: 'Create test',
   tryRequest: 'Try one request',
   askAi: 'Ask AI',
+  // Each AI button says what it asks for; "Ask AI" alone stays for section headings.
+  askAiWhy: 'Ask AI why it failed',
+  askAiChecks: 'Ask AI to suggest checks',
+  askAiData: 'Ask AI to fill in values',
+  askAiImprove: 'Ask AI for improvements',
+  askAiChange: 'Ask AI to change the plan',
   saveDraft: 'Save draft',
   restoreDraft: 'Restore draft',
   demo: 'Try the demo',
   reportReady: 'Report ready',
 } as const
 
-export type Verdict = 'pass' | 'fail' | 'inconclusive' | 'running' | 'stopped'
+export type Verdict = 'pass' | 'fail' | 'inconclusive' | 'running' | 'stopped' | 'error'
 
 const verdicts: Record<Verdict, string> = {
-  pass: 'Passed', fail: 'Failed', inconclusive: 'Inconclusive', running: 'Running', stopped: 'Stopped',
+  pass: 'Passed', fail: 'Failed', inconclusive: 'Inconclusive', running: 'Running', stopped: 'Stopped', error: 'Run error',
 }
 
 export function runVerdict(verdict?: string | null, status?: string | null): Verdict {
   if (status === 'stopped' || verdict === 'stopped') return 'stopped'
-  if (status === 'error') return 'inconclusive'
+  // A run that crashed has no verdict; it is its own outcome, not an inconclusive one.
+  if (status === 'error') return 'error'
   if (status === 'running' || verdict === 'running') return 'running'
   return verdict === 'pass' || verdict === 'fail' ? verdict : 'inconclusive'
 }
@@ -38,7 +45,8 @@ const checkOperators: Record<string, string> = {
 
 export function responseCheckLabel({ kind, op, path, value }: { kind: string; op?: string; path?: string; value?: string | number }) {
   if (kind === 'status') return 'Status is ' + (value ?? '')
-  if (kind === 'response_time') return 'Response time under ' + formatDuration(Number(value))
+  if (kind === 'response_time') return value == null || value === '' || !Number.isFinite(Number(value))
+    ? 'Response time check (no limit set)' : 'Response time under ' + formatDuration(Number(value))
   if (kind === 'json_path') {
     if (op === 'exists') return path + ' exists'
     const operator = op || 'eq'
@@ -51,5 +59,5 @@ export function responseCheckLabel({ kind, op, path, value }: { kind: string; op
 
 export function verdictTone(verdict?: string | null, status?: string | null) {
   const outcome = runVerdict(verdict, status)
-  return outcome === 'pass' || outcome === 'fail' ? outcome : 'na'
+  return outcome === 'pass' || outcome === 'fail' ? outcome : outcome === 'error' ? 'fail' : 'na'
 }

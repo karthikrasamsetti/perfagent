@@ -16,4 +16,5 @@ def upgrade():
 
 
 def downgrade():
-    op.drop_column("memberships", "notifications_seen_at")
+    with op.batch_alter_table("memberships") as batch:
+        batch.drop_column("notifications_seen_at")

@@ -45,6 +45,7 @@ def _seed(name, org="local"):
                     configuration={"provider": "GitHub Actions", "repository": "org/repo"},
                     release="",
                     updated_at=datetime(2026, 12, 8, 12, 0, 10),
+                    finished_at=datetime(2026, 12, 8, 12, 0, 10),
                 ),
                 ExternalRunRow(
                     id=name + "-azure",
@@ -55,6 +56,7 @@ def _seed(name, org="local"):
                     configuration={"provider": "Azure Pipelines"},
                     release="",
                     updated_at=datetime(2026, 12, 8, 12, 0, 9),
+                    finished_at=datetime(2026, 12, 8, 12, 0, 9),
                     detail="fixture-secret",
                 ),
                 ExternalRunRow(
@@ -196,3 +198,29 @@ def test_ai_budget_warning_starts_at_ninety_percent_for_admins(setup, monkeypatc
         notifications, "membership", lambda _: {"org_id": "local", "role": "viewer", "user_id": "viewer"}
     )
     assert "budget_warning" not in client.get("/api/notifications").json()
+
+
+def test_a_pipeline_run_keeps_its_finish_time_through_import_retries(setup):
+    from perfagent.api.external_runs import update_run
+
+    client, *_ = setup
+    _seed("shop")
+    with get_session() as session:
+        session.add(
+            ExternalRunRow(
+                id="retried", project_id="shop", plan_id="shop", configuration={}, release="", phase="in_progress"
+            )
+        )
+        session.commit()
+    update_run("retried", phase="completed", conclusion="success")
+    with get_session() as session:
+        finished = session.get(ExternalRunRow, "retried").finished_at
+    assert finished is not None
+    update_run("retried", phase="import_failed", conclusion="success")
+    update_run("retried", phase="report_ready", conclusion="success")
+    with get_session() as session:
+        row = session.get(ExternalRunRow, "retried")
+        assert row.finished_at == finished
+        assert row.updated_at >= finished
+    item = next(item for item in client.get("/api/notifications").json()["items"] if item["id"] == "pipeline:retried")
+    assert item["created_at"].startswith(finished.isoformat()[:19])

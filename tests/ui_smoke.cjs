@@ -415,6 +415,18 @@ async function main(){
      {...releaseDecision,comparison:releaseComparison}};
   else if(p==='/api/traces')data={traces:[{created_at:'2026-11-19T11:01:00Z',step:'plan',model:'fixture-model',total_tokens:820,
    prompt_tokens:600,completion_tokens:220,latency_ms:430,redactions:1,status:'ok'}]};
+  else if(p==='/api/home/queue'){
+   const active={run_id:'fixture-home-run',plan_id:'plan-a',project_id:'project-a',created_at:liveFixtureStart||'2026-12-04T10:00:00Z',
+    active_vus:38,test_name:'Local workspace lifecycle',target:'http://fixture.test',stage:homeRunStage,verdict:'pass',status:'finished'};
+   const records=(homeRunStage==='ready'?[active,...runs]:runs).filter(r=>r.project_id);
+   const saved=r=>({run_id:r.run_id,project_id:r.project_id,test_name:r.test_name,target:r.target,verdict:r.verdict,status:r.status||'finished',created_at:r.created_at});
+   const week=Date.now()-7*24*3600*1000;
+   data={recent:records.slice(0,8).map(saved),
+    attention:records.filter(r=>Date.parse(r.created_at)>=week&&(r.verdict!=='pass'||r.status==='error')).map(saved),
+    drafts:[],push_failures:[],
+    git_differs:[{plan_id:'plan-a',provider:'github',project_id:'project-a',test_name:(runs.find(r=>r.plan_id==='plan-a')||{}).test_name||'Saved test',created_at:new Date().toISOString()}],
+    active_runs:homeRunStage&&homeRunStage!=='ready'?[active]:[]};
+  }
   else if(p==='/api/audit')data={events:[
    {created_at:'2026-11-19T11:06:00Z',action:'release.baseline_approved',target:'https://shop.example.test',summary:'Approved the staging baseline'},
    {created_at:'2026-11-19T11:04:00Z',action:'run.finished',target:'https://shop.example.test',summary:'Recorded a completed workload',link:'/projects/project-a/runs/saved-a',link_label:'Open report'},
@@ -1730,7 +1742,7 @@ async function main(){
    await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
    await evaluate("window.__planBeforeFix=JSON.parse(JSON.stringify(planModel));currentScriptId='script-fail';_scriptEdited=false;document.getElementById('scriptOut').textContent='// before\\nconst body = { qty: 1 };\\n';document.getElementById('preflightBtn').disabled=false;document.getElementById('preflightBtn').click()");
    await waitFor("!!document.querySelector('#preflightResult [data-verify-diagnose]')");
-   await check('A failed journey shows the masked reply and offers to ask the AI why', "document.querySelector('#preflightResult .verify-reply pre').textContent.includes('product_id: Field required')&&document.querySelector('#preflightResult [data-verify-diagnose]').textContent==='Ask AI'");
+   await check('A failed journey shows the masked reply and offers to ask the AI why', "document.querySelector('#preflightResult .verify-reply pre').textContent.includes('product_id: Field required')&&document.querySelector('#preflightResult [data-verify-diagnose]').textContent==='Ask AI why it failed'");
    await evaluate("document.querySelector('#preflightResult [data-verify-diagnose]').click()");
    await waitFor("!!document.querySelector('#preflightResult .verify-ai-result')");
    await check('The AI diagnosis says what kind of problem it is, quotes the evidence and previews the plan change', "(()=>{const r=document.querySelector('#preflightResult .verify-ai-result');return r.dataset.kind==='test'&&r.textContent.includes('The test needs a change')&&r.querySelector('.verify-ai-evidence').textContent.includes('product_id')&&r.querySelector('.verify-ai-changes').textContent.includes('product_id added')&&!!r.querySelector('[data-verify-apply]')})()");
@@ -1755,7 +1767,7 @@ async function main(){
    verifyFixCalls.length=0;
    await evaluate("verifyFixNotice=null;currentPlanId='plan-smoke-rules';currentScriptId='script-a';rememberSmoke({mode:'smoke',status:'finished',plan_id:'plan-smoke-rules',run_id:'smoke-run-2',saved_result_id:'smoke-run-2',snapshot:{requests:40,error_rate:0},verdict:{overall_passed:false,checks:[{metric:'p95_ms',op:'<',target:300,passed:false}]}})");
    await check('Verify names the failed latency rule and links to the smoke report', "document.querySelector('[data-item=smoke] .verify-check-detail').textContent.includes('p95 latency < 300 ms') && document.querySelector('[data-item=smoke] a')?.pathname.endsWith('/runs/smoke-run-2')");
-   await waitFor("document.querySelector('#verifySmokeAi [data-verify-diagnose=smoke]')?.textContent==='Ask AI'");
+   await waitFor("document.querySelector('#verifySmokeAi [data-verify-diagnose=smoke]')?.textContent==='Ask AI why it failed'");
    await evaluate("document.querySelector('#verifySmokeAi [data-verify-diagnose]').click()");
    await waitFor("!!document.querySelector('#verifySmokeAi .verify-ai-result')");
    await check('A smoke test that only missed a speed rule is diagnosed from the run, with no test change', "(()=>{const r=document.querySelector('#verifySmokeAi .verify-ai-result');return r.dataset.kind==='app'&&r.textContent.includes('What to do:')&&!r.querySelector('[data-verify-apply]')})()");
@@ -2305,7 +2317,7 @@ async function main(){
   checks.push({name:'Try one request sends the request once with its body',result:(()=>{const last=tryRequests[tryRequests.length-1];return tryRequests.length===triesBefore+1&&last.confirmed===true&&last.method==='POST'&&last.body?.quantity!==undefined})()});
   await evaluate("[...document.querySelectorAll('.ds-panel .try-check-chip')].find(b=>b.textContent.includes('id exists')).click()");await pause(50);
   await check('Clicking a field in the reply adds a check', "[...document.querySelectorAll('.ds-check-list li')].some(li=>li.textContent.includes('id exists'))");
-  await evaluate("[...document.querySelectorAll('.ds-panel .try-exchange button')].find(b=>b.textContent==='Ask AI').click()");
+  await evaluate("[...document.querySelectorAll('.ds-panel .try-exchange button')].find(b=>b.textContent==='Ask AI to suggest checks').click()");
   await waitFor("!!document.querySelector('.ds-panel .try-suggestions')");
   await check('The AI suggests checks with reasons, leaving out the ones already added', "(()=>{const items=[...document.querySelectorAll('.ds-panel .try-suggestions li')];return items.length===1&&items[0].textContent.includes('status is confirmed')&&items[0].textContent.includes('did not go through')})()");
   if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('.ds-panel .try-exchange').scrollIntoView({block:'start'})");await capture('describe-try-exchange');}
