@@ -1,0 +1,36 @@
+{
+  "id": "juice-shop-checkout",
+  "domain": "Real app: OWASP Juice Shop",
+  "endpoints": [
+    {"method": "POST", "path": "/rest/user/login", "description": "Sign in", "needs_auth": false,
+     "example_body": {"email": "jim@juice-sh.op", "password": "secret"}},
+    {"method": "GET", "path": "/rest/user/whoami", "description": "The signed-in user", "needs_auth": true},
+    {"method": "GET", "path": "/api/Products", "description": "All products", "needs_auth": false},
+    {"method": "GET", "path": "/rest/products/search", "description": "Search products by name", "needs_auth": false},
+    {"method": "GET", "path": "/api/Products/{id}", "description": "One product", "needs_auth": false},
+    {"method": "GET", "path": "/rest/basket/{bid}", "description": "The user's basket", "needs_auth": true},
+    {"method": "POST", "path": "/api/BasketItems", "description": "Add a product to the basket", "needs_auth": true,
+     "example_body": {"ProductId": 1, "BasketId": "1", "quantity": 1}},
+    {"method": "DELETE", "path": "/api/BasketItems/{id}", "description": "Remove an item from the basket", "needs_auth": true},
+    {"method": "POST", "path": "/rest/basket/{bid}/checkout", "description": "Place the order", "needs_auth": true},
+    {"method": "POST", "path": "/api/Feedbacks", "description": "Send feedback", "needs_auth": false,
+     "example_body": {"comment": "Nice", "rating": 5}},
+    {"method": "GET", "path": "/rest/admin/application-version", "description": "Application version", "needs_auth": false}
+  ],
+  "notes": "Shoppers sign in, search for a product, add it to their basket and check out.",
+  "expect": {
+    "requests": [
+      "POST /rest/user/login",
+      "GET /rest/products/search",
+      "POST /api/BasketItems",
+      "POST /rest/basket/{bid}/checkout"
+    ],
+    "optional": [
+      "GET /rest/user/whoami",
+      "GET /api/Products",
+      "GET /api/Products/{id}",
+      "GET /rest/basket/{bid}"
+    ],
+    "never": ["DELETE /api/BasketItems/{id}", "POST /api/Feedbacks"]
+  }
+}

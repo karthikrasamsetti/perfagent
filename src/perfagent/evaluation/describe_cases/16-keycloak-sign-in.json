@@ -1,0 +1,22 @@
+{
+  "id": "keycloak-sign-in",
+  "domain": "Real app: Keycloak",
+  "endpoints": [
+    {"method": "GET", "path": "/realms/{realm}/.well-known/openid-configuration", "description": "OpenID discovery document", "needs_auth": false},
+    {"method": "POST", "path": "/realms/{realm}/protocol/openid-connect/token", "description": "Get a token (password grant)", "needs_auth": false},
+    {"method": "GET", "path": "/realms/{realm}/protocol/openid-connect/userinfo", "description": "The signed-in user's profile", "needs_auth": true},
+    {"method": "POST", "path": "/realms/{realm}/protocol/openid-connect/logout", "description": "Sign out", "needs_auth": true},
+    {"method": "GET", "path": "/admin/realms/{realm}/users", "description": "List users (admin)", "needs_auth": true},
+    {"method": "DELETE", "path": "/admin/realms/{realm}/users/{id}", "description": "Delete a user (admin)", "needs_auth": true}
+  ],
+  "notes": "Users sign in with their password, read their profile, then sign out.",
+  "expect": {
+    "requests": [
+      "POST /realms/{realm}/protocol/openid-connect/token",
+      "GET /realms/{realm}/protocol/openid-connect/userinfo",
+      "POST /realms/{realm}/protocol/openid-connect/logout"
+    ],
+    "optional": ["GET /realms/{realm}/.well-known/openid-configuration"],
+    "never": ["GET /admin/realms/{realm}/users", "DELETE /admin/realms/{realm}/users/{id}"]
+  }
+}

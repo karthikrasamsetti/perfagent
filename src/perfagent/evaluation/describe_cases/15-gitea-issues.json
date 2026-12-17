@@ -1,0 +1,28 @@
+{
+  "id": "gitea-issues",
+  "domain": "Real app: Gitea",
+  "endpoints": [
+    {"method": "GET", "path": "/api/v1/version", "description": "Server version", "needs_auth": false},
+    {"method": "GET", "path": "/api/v1/user", "description": "The signed-in user", "needs_auth": true},
+    {"method": "GET", "path": "/api/v1/repos/search", "description": "Search repositories", "needs_auth": false},
+    {"method": "GET", "path": "/api/v1/repos/{owner}/{repo}", "description": "One repository", "needs_auth": true},
+    {"method": "DELETE", "path": "/api/v1/repos/{owner}/{repo}", "description": "Delete a repository", "needs_auth": true},
+    {"method": "GET", "path": "/api/v1/repos/{owner}/{repo}/issues", "description": "List a repository's issues", "needs_auth": true},
+    {"method": "POST", "path": "/api/v1/repos/{owner}/{repo}/issues", "description": "Create an issue", "needs_auth": true,
+     "example_body": {"title": "Slow page", "body": "Seen under load"}},
+    {"method": "GET", "path": "/api/v1/repos/{owner}/{repo}/issues/{index}", "description": "One issue", "needs_auth": true},
+    {"method": "POST", "path": "/api/v1/admin/users", "description": "Create a user (admin)", "needs_auth": true,
+     "example_body": {"username": "new", "email": "new@example.test", "password": "secret"}}
+  ],
+  "notes": "Developers open a repository, list its issues, create a new issue and then read it.",
+  "expect": {
+    "requests": [
+      "GET /api/v1/repos/{owner}/{repo}",
+      "GET /api/v1/repos/{owner}/{repo}/issues",
+      "POST /api/v1/repos/{owner}/{repo}/issues",
+      "GET /api/v1/repos/{owner}/{repo}/issues/{index}"
+    ],
+    "optional": ["GET /api/v1/user", "GET /api/v1/repos/search"],
+    "never": ["DELETE /api/v1/repos/{owner}/{repo}", "POST /api/v1/admin/users"]
+  }
+}
