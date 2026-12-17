@@ -6,6 +6,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ### Fixed
 
+- Quick start keeps cURL query strings (`/search?q=shoes` was skipped), and when it does leave a request out it names the request and the reason.
 - **Review of the UI refinement batches:**
   - Error rates under 1% keep two significant digits, so 3 failures in 10,000 requests reads 0.03%, never 0%.
   - Chart axis labels take their decimals from the tick step and use 2.5K or 10K from 1,000, so small error-rate axes no longer all read 0 and large latency labels fit.
