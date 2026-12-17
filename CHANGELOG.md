@@ -6,6 +6,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ### Fixed
 
+- **Try them on my site** signs in when a request needs it. With only reads and a test account, `/search` failed three times while saying it would sign in. It now finds the site's sign-in, taken from the reply's hint or from usual paths such as `/auth/login`, uses the account, and puts the sign-in first in the journey. Without a password it no longer promises to sign in, and it says what to add.
 - Quick start keeps cURL query strings (`/search?q=shoes` was skipped), and when it does leave a request out it names the request and the reason.
 - **Review of the UI refinement batches:**
   - Error rates under 1% keep two significant digits, so 3 failures in 10,000 requests reads 0.03%, never 0%.
