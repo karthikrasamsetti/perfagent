@@ -481,6 +481,24 @@ def test_describe_import_reads_curl_and_openapi_without_retaining_credentials(cl
     assert result.json()["requests"][0]["path"] == "/v1/health"
 
 
+def test_describe_import_keeps_query_strings_and_says_why_it_skips(client):
+    text = (
+        b"curl http://127.0.0.1:8010/products\n"
+        b'curl "http://127.0.0.1:8010/search?q=shoes&page=2"\n'
+        b"curl http://127.0.0.1:8010/products/1\n"
+        b"curl -X DELETE http://127.0.0.1:8010/carts/7\n"
+        b'curl "http://127.0.0.1:8010/products?api_key=secret-value"'
+    )
+    response = client.post("/api/describe/import", files={"file": ("request.curl", text)})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [r["path"] for r in body["requests"]] == ["/products", "/search?q=shoes&page=2", "/products/1"]
+    assert body["skipped"] == 2
+    assert body["skipped_reasons"][0].startswith("DELETE /carts/7: only GET and POST")
+    assert "credential" in body["skipped_reasons"][1]
+    assert "secret-value" not in response.text
+
+
 def test_describe_get_drafts_without_a_body_or_probe(client):
     import json
 
