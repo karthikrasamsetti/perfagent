@@ -134,9 +134,9 @@ Done, next and left, in priority order. Update this table whenever an item chang
 | S1 | Constant-memory live summary | **Done** 17 Dec | Claude | `stats/samples.py`: exact up to 10,000 values per series, then a log histogram within 0.5%. At 2 million requests a refresh went from 858 ms and 601 MB to 1 ms and 31 MB. The refresh also backs off when it gets expensive, and k6 output is parsed with orjson |
 | S2a | Raise the open-files limit for k6 | **Done** 17 Dec | Claude | `runner/load_machine.py`; up to 65,536, or 10,240 if refused |
 | S2b | "This machine" row before a run | **Done** 17 Dec | Claude | Verify → Before you run. It estimates memory and connections for the planned users, and warns without blocking |
-| S2c | Load machine's CPU and memory during the run; say in the report when the load machine was the bottleneck | **Next** | Claude | |
+| S2c | Load machine's CPU and memory during the run; say in the report when the load machine was the bottleneck | **Done** 17 Dec | Claude | `LoadMachineMonitor` samples k6 with `ps` and the machine's load average every 5 s. The live run line shows the load machine's CPU. Two full readings in a row (85% of all cores, load ≥ 1 per core, or 85% of memory) add the high finding "The load machine was the bottleneck" to the report |
 | R1 | Real apps in Docker (Juice Shop, Gitea, Keycloak, Saleor) | **In progress** | Owner runs the guide, Claude fixes | [real-world-check.md](../getting-started/real-world-check.md) |
-| S3 | Split one test over several machines (k6 execution segments as CI jobs) | Planned | Claude | After S2c |
+| S3 | Split one test over several machines (k6 execution segments as CI jobs) | **Next** | Claude | |
 | R2 | Public practice sites, one user | Waiting | Owner | Part 5 of the guide |
 | R3 | Report count matches Juice Shop's own count | Waiting | Owner | Part 1 of the guide |
 | S4 / R6 | Measure the real limit at 1,000, 2,000 and 5,000 users on Juice Shop | Waiting | Owner | Needs R1's Juice Shop setup |

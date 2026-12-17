@@ -46,7 +46,7 @@ from perfagent.runner.admission import admission_checks, https_origin
 from perfagent.runner.browser_binary import BROWSER_MISSING, find_browser
 from perfagent.runner.docker_worker import docker_worker
 from perfagent.runner.k6_binary import K6Unavailable, ensure_k6, find_k6, k6_ready_or_provisionable
-from perfagent.runner.load_machine import raise_open_file_limit
+from perfagent.runner.load_machine import LoadMachineMonitor, raise_open_file_limit
 from perfagent.runner.managed_egress import ManagedEgress
 from perfagent.runner.process_environment import k6_process_environment
 from perfagent.runner.worker_protocol import WORKER_SUMMARY_TYPE
@@ -95,6 +95,7 @@ class RunState:
     samples: list[dict] = field(default_factory=list)
     metadata: dict = field(default_factory=dict)
     _proc: subprocess.Popen | None = None
+    _monitor: LoadMachineMonitor | None = None
     _managed: ManagedWorkerOptions | None = None
     _stop_egress: Callable[[], None] | None = None
     _stop_requested: bool = False
@@ -417,7 +418,18 @@ def _run_worker(run: RunState, content: str, max_seconds: int) -> None:
         run.ended_at = time.time()
         return
 
-    run.status = _collect_run(run, proc, max_seconds, summary_path)
+    # Was this machine, and not the site, the limit? Sampled every few seconds.
+    run._monitor = LoadMachineMonitor(proc.pid)
+    run._monitor.start()
+    try:
+        run.status = _collect_run(run, proc, max_seconds, summary_path)
+    finally:
+        run._monitor.stop()
+
+
+def _with_load_machine(run: RunState, snapshot: dict) -> dict:
+    summary = run._monitor.summary() if run._monitor else None
+    return {**snapshot, "load_machine": summary} if summary else snapshot
 
 
 def _run_managed_worker(run: RunState, content: str, policy: ManagedWorkerOptions) -> None:
@@ -503,7 +515,9 @@ def _collect_run(
             run.summary_metrics = metrics
     except (OSError, ValueError, KeyError, TypeError):
         pass
-    run.snapshot = run._agg.snapshot()
+    if run._monitor:
+        run._monitor.stop()
+    run.snapshot = _with_load_machine(run, run._agg.snapshot())
     if run._deadline_reached or (run._managed and proc.returncode == 124):
         status = "stopped"
         run.message = f"The run stopped after reaching the {max_seconds}-second execution limit."
@@ -565,7 +579,7 @@ def _stream_metrics(run: RunState, proc: subprocess.Popen, sink: MetricsSink | N
         if now - last_snapshot > refresh_every or first_throttle:
             first_throttle_recorded |= first_throttle
             cost_from = _clock()
-            run.snapshot = run._agg.snapshot()
+            run.snapshot = _with_load_machine(run, run._agg.snapshot())
             refresh_every = max(0.25, 20 * (_clock() - cost_from))
             if sink:
                 on_aggregator_snapshot(sink, run.snapshot)

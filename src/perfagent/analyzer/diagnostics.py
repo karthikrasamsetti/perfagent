@@ -66,6 +66,21 @@ def diagnose(snapshot: dict, peak_users: int | None = None) -> Diagnostics:
             )
         )
 
+    # ---- the load machine itself was the limit (S2c) ----
+    machine = snapshot.get("load_machine") or {}
+    if machine.get("busy"):
+        findings.append(
+            Finding(
+                "high",
+                "The load machine was the bottleneck",
+                f"During the run {machine.get('busy_reason') or 'the load machine was full'}. "
+                f"k6 averaged {machine.get('avg_cpu_pct')}% of the machine's CPU and peaked at "
+                f"{machine.get('peak_memory_mb')} MB of memory, so response times and throughput "
+                "may describe the load machine rather than the site.",
+                "Run again with fewer users on this machine, on a bigger machine, or split over several machines.",
+            )
+        )
+
     # ---- per-endpoint analysis: slowest + most errored ----
     if eps:
         # slowest by p95 (fall back to avg)

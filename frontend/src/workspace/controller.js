@@ -2884,6 +2884,8 @@ async function pollRun(existing){
     const runScope=[j.mode==='smoke'?'Smoke test':'Full workload'];
     if(j.target)runScope.push(j.target);
     if(planned.duration_seconds)runScope.push(planned.duration_seconds+' s planned');
+    const machine=s.load_machine;
+    if(machine)runScope.push((machine.busy?'Load machine full: ':'Load machine ')+'CPU '+Math.round(machine.avg_cpu_pct)+'%, peak '+Math.round(machine.peak_cpu_pct)+'%');
     document.getElementById('liveRunScope').textContent=runScope.join(' · ');
     document.getElementById('mRps').textContent=(s.rps??0)+(planned.requests_per_second?' / '+planned.requests_per_second:'');
     document.getElementById('mActiveVus').textContent=(s.active_vus??'—')+' / '+(planned.peak_users??'—');
