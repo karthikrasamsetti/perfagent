@@ -237,3 +237,42 @@ class PlanRequest(BaseModel):
         if not (v.startswith("http://") or v.startswith("https://")):
             raise ValueError("target_base_url must start with http:// or https://")
         return v.rstrip("/")
+
+
+def endpoint_step_name(endpoint: EndpointSpec) -> str:
+    """The step name a plan gives this endpoint: its description, or method and path."""
+    if endpoint.description and endpoint.description.strip():
+        return endpoint.description.strip()[:80]
+    path = endpoint.path.split("?")[0].strip("/") or "home"
+    return f"{endpoint.method.value} {path}"[:80]
+
+
+_REPEAT_SUFFIX = re.compile(r" \(\d+\)$")
+
+
+def step_endpoints(scenarios: list[Scenario], endpoints: list[EndpointSpec]) -> dict[int, EndpointSpec]:
+    """Which supplied endpoint each step came from, keyed by ``id(step)``.
+
+    Several requests can share a method and address (GraphQL sends every operation as
+    POST /graphql). Looking them up by method and address alone gives every such step
+    the last request's body. A step is matched by its name first; when the name does not
+    tell, the n-th step on an address in a journey is the n-th request on that address.
+    Steps whose address the user never supplied are left out.
+    """
+    groups: dict[tuple[str, str], list[EndpointSpec]] = {}
+    for endpoint in endpoints:
+        groups.setdefault((endpoint.method.value, endpoint.path), []).append(endpoint)
+    out: dict[int, EndpointSpec] = {}
+    for scenario in scenarios:
+        used: dict[tuple[str, str], int] = {}
+        for step in scenario.steps:
+            key = (step.method.value, step.path)
+            group = groups.get(key)
+            if not group:
+                continue
+            base = _REPEAT_SUFFIX.sub("", step.name or "")
+            named = [endpoint for endpoint in group if endpoint_step_name(endpoint) == base]
+            position = used.get(key, 0)
+            used[key] = position + 1
+            out[id(step)] = named[0] if len(named) == 1 else group[min(position, len(group) - 1)]
+    return out

@@ -1,0 +1,79 @@
+{
+  "id": "gitea-issues",
+  "domain": "Real app: Gitea",
+  "description": "Three operations picked from Gitea's real Swagger 2.0 file; the API token is a fixed header from test data.",
+  "request": {
+    "target_base_url": "http://127.0.0.1:8022",
+    "goal": "Developers search repositories, list issues and open new ones",
+    "max_users": 10,
+    "duration_seconds": 60,
+    "endpoints": [
+      {
+        "method": "GET",
+        "path": "/api/v1/repos/search",
+        "description": "Search for repositories",
+        "query_params": {
+          "q": "perf"
+        },
+        "headers": {
+          "Authorization": "token ${gitea_token}"
+        },
+        "evidence_source": "openapi",
+        "expected_statuses": [
+          200
+        ],
+        "response_fields": [
+          "ok",
+          "data"
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/repos/perfadmin/perf-demo/issues",
+        "description": "List a repository's issues",
+        "headers": {
+          "Authorization": "token ${gitea_token}"
+        },
+        "evidence_source": "openapi",
+        "expected_statuses": [
+          200
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/repos/perfadmin/perf-demo/issues",
+        "description": "Create an issue",
+        "headers": {
+          "Authorization": "token ${gitea_token}"
+        },
+        "example_body": {
+          "title": "Load test ${uuid}",
+          "body": "Created by PerfAgent"
+        },
+        "evidence_source": "openapi",
+        "expected_statuses": [
+          201
+        ],
+        "response_fields": [
+          "id",
+          "number",
+          "title",
+          "state"
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "grounding": true,
+    "profile": true,
+    "think_time": true,
+    "weights_sum": true,
+    "pass_rules": true,
+    "unique_step_names": true,
+    "checks_on_writes": true,
+    "max_scenarios": 3,
+    "blocking_findings": [
+      "unresolved_value"
+    ]
+  }
+}

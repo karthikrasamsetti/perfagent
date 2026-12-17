@@ -12,7 +12,7 @@ from __future__ import annotations
 from perfagent.contracts.load_model import LoadModel
 from perfagent.plan_summary import duration_text, seconds_text, threshold_text
 from perfagent.planner.evidence import FREQUENT_JOURNEY
-from perfagent.planner.spec import PlanRequest
+from perfagent.planner.spec import PlanRequest, step_endpoints
 
 _ORIGIN = {"openapi": "the OpenAPI spec", "postman": "the Postman collection", "har": "the recording"}
 _DEFAULT_RULES = {("p95_ms", "<=", 500.0), ("error_rate", "<", 0.05)}
@@ -98,7 +98,7 @@ def _load_items(request: PlanRequest, model: LoadModel) -> list[dict]:
 def plan_assumptions(request: PlanRequest, model: LoadModel, drafted_by: str = "rules") -> list[dict]:
     """A list of {text, source: you|inferred|default, field?} for the Review screen."""
     ai = drafted_by == "ai"
-    endpoints = {(ep.method.value, ep.path): ep for ep in request.endpoints}
+    matched = step_endpoints(model.scenarios, request.endpoints)
     items = [_item(f"Traffic goes to {model.target_base_url}.", "you", "target_base_url")]
     if model.environment:
         items.append(_item(f"Environment “{model.environment}”.", "you", "environment"))
@@ -161,17 +161,15 @@ def plan_assumptions(request: PlanRequest, model: LoadModel, drafted_by: str = "
             )
 
     # Bodies and checks, once per distinct request.
-    seen: set[tuple[str, str]] = set()
+    seen: set[int] = set()
     user_bodies = user_checks = default_checks = ai_bodies = 0
     for si, scenario in enumerate(model.scenarios):
         for sti, step in enumerate(scenario.steps):
             key = (step.method.value, step.path)
-            if key in seen:
+            endpoint = matched.get(id(step))
+            if endpoint is None or id(endpoint) in seen:
                 continue
-            seen.add(key)
-            endpoint = endpoints.get(key)
-            if endpoint is None:
-                continue
+            seen.add(id(endpoint))
             if endpoint.example_body is not None:
                 user_bodies += 1
             elif step.body is not None:
@@ -199,7 +197,7 @@ def plan_assumptions(request: PlanRequest, model: LoadModel, drafted_by: str = "
                     )
                 )
             for extract in step.extract or []:
-                items.append(_capture_item(extract, step, endpoints, si, sti))
+                items.append(_capture_item(extract, step, request.endpoints, si, sti))
     if user_bodies:
         items.append(
             _item(f"Request bodies for {user_bodies} request{'s' if user_bodies != 1 else ''} are yours.", "you")
@@ -267,7 +265,7 @@ def _check_text(assertion) -> str:
 def _capture_item(extract, step, endpoints, si: int, sti: int) -> dict:
     field = f"scenarios[{si}].steps[{sti}].extract"
     where = f"{'header' if extract.source == 'header' else 'field'} “{extract.path}”"
-    for endpoint in endpoints.values():
+    for endpoint in endpoints:
         for link in endpoint.correlations or []:
             if link.var == extract.var and link.from_path == step.path and link.from_method == step.method:
                 origin = _ORIGIN.get(endpoint.evidence_source or "", "the import")

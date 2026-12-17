@@ -10,10 +10,15 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 - PerfAgent raises the open-files limit for k6, so a few hundred users no longer fail with "too many open files" on a Mac. **Before you run** has a new **This machine** row. It estimates memory and connections for the planned users and warns when this machine cannot drive them.
 - During a run PerfAgent samples k6's CPU and memory and the machine's load. The live run line shows the load machine's CPU, and when the machine stayed full the report says **The load machine was the bottleneck**, so a slow result is not blamed on the site.
 - **Split a test over several machines** (GitHub Actions and Azure Pipelines). The run dialog has a **Machines** field (1 to 20). Each machine runs an even share. A results job merges them into the usual artifact, with exact counts, percentiles within 0.5% and pass rules judged again. Export the framework again to use it.
+- Four real-app cases in the plan evaluation set (Juice Shop, Gitea, Keycloak, Saleor GraphQL), and two new expectations: `own_bodies` and `blocking_findings`.
 - Real-app acceptance: `real-world/docker-compose.yml` starts OWASP Juice Shop, Gitea, Keycloak and (optionally) Saleor on this machine, bound to 127.0.0.1. [The real-app check](docs/getting-started/real-world-check.md) walks through each one, and [the plan](docs/status/plan-real-world-acceptance.md) sets the bar before 0.6.0.
 
 ### Fixed
 
+- **Requests on the same address keep their own body.** GraphQL sends every operation as POST `/graphql/`, and every such step got the last operation's body. Bodies, checks, captures, Review labels and the plan's assumptions now follow each request, matched by step name and then by order. An AI draft that merges such requests is sent back.
+- A value is captured from a reply field with exactly its name, even without an `_id`-style suffix: Juice Shop's basket `bid` from `authentication.bid`, Saleor's `token` from `data.tokenCreate.token`.
+- Every reply sends `Permissions-Policy`, `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` (from an OWASP ZAP baseline scan, which found no failures).
+- PerfAgent no longer reads JSON with orjson: its 3.13.0 release has four open advisories with no fix. The standard library reads k6 output and stored reports instead.
 - **Try them on my site** signs in when a request needs it. With only reads and a test account, `/search` failed three times while saying it would sign in. It now finds the site's sign-in, taken from the reply's hint or from usual paths such as `/auth/login`, uses the account, and puts the sign-in first in the journey. Without a password it no longer promises to sign in, and it says what to add.
 - Quick start keeps cURL query strings (`/search?q=shoes` was skipped), and when it does leave a request out it names the request and the reason.
 - **Review of the UI refinement batches:**

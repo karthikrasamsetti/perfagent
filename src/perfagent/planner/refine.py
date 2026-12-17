@@ -150,6 +150,22 @@ def _contains_redaction(value) -> bool:
     return False
 
 
+def _by_step(model, value) -> dict:
+    """A value per step, by method, address and name, then by method and address.
+    Requests can share an address (GraphQL), so the name tells them apart first."""
+    out: dict = {}
+    for scenario in model.scenarios:
+        for step in scenario.steps:
+            out.setdefault((step.method, step.path, step.name), value(step))
+            out.setdefault((step.method, step.path), value(step))
+    return out
+
+
+def _lookup(table: dict, step):
+    key = (step.method, step.path, step.name)
+    return table[key] if key in table else table.get((step.method, step.path))
+
+
 def apply_refine_controls(base: LoadModel, proposed: LoadModel, instruction: str = "") -> tuple[LoadModel, list[str]]:
     """Code decides: keep what the AI may not change, and say what was corrected."""
     notes: list[str] = []
@@ -164,19 +180,19 @@ def apply_refine_controls(base: LoadModel, proposed: LoadModel, instruction: str
             for mine, theirs in zip(model.scenarios, base.scenarios, strict=False):
                 mine.name = theirs.name
     if "header" not in asked:
-        before = {(step.method, step.path): step.headers for scenario in base.scenarios for step in scenario.steps}
+        before = _by_step(base, lambda step: step.headers)
         for scenario in model.scenarios:
             for step in scenario.steps:
-                if (step.method, step.path) in before:
-                    step.headers = dict(before[(step.method, step.path)])
+                if (found := _lookup(before, step)) is not None:
+                    step.headers = dict(found)
 
     if not re.search(r"\bthink|\bpause|\bwait|\bdelay|\bsleep", asked):
         # Think time is changed on purpose only: the AI otherwise "adds realistic pauses".
-        paused = {(step.method, step.path): step.think_time for scenario in base.scenarios for step in scenario.steps}
+        paused = _by_step(base, lambda step: step.think_time)
         for scenario in model.scenarios:
             for step in scenario.steps:
-                if (step.method, step.path) in paused:
-                    step.think_time = paused[(step.method, step.path)]
+                if (step.method, step.path, step.name) in paused or (step.method, step.path) in paused:
+                    step.think_time = _lookup(paused, step)
 
     if _host(model.target_base_url) != _host(base.target_base_url):
         notes.append(f"The AI tried to change the target to {model.target_base_url}; kept {base.target_base_url}.")

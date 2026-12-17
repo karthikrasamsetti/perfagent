@@ -1,0 +1,76 @@
+{
+  "id": "saleor-graphql",
+  "domain": "Real app: Saleor",
+  "description": "Real GraphQL shop: three different operations on the one /graphql/ address, the token at data.tokenCreate.token.",
+  "request": {
+    "target_base_url": "http://127.0.0.1:8024",
+    "goal": "Shoppers sign in, browse products and see their account",
+    "max_users": 20,
+    "duration_seconds": 120,
+    "endpoints": [
+      {
+        "method": "POST",
+        "path": "/graphql/",
+        "description": "Sign in (tokenCreate mutation)",
+        "example_body": {
+          "query": "mutation { tokenCreate(email: \"admin@example.com\", password: \"admin\") { token errors { message } } }"
+        },
+        "evidence_source": "har",
+        "expected_statuses": [
+          200
+        ],
+        "response_fields": [
+          "data.tokenCreate.token",
+          "data.tokenCreate.errors"
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/graphql/",
+        "description": "Browse products",
+        "example_body": {
+          "query": "{ products(first: 10, channel: \"default-channel\") { edges { node { id name } } } }"
+        },
+        "evidence_source": "har",
+        "expected_statuses": [
+          200
+        ],
+        "response_fields": [
+          "data.products.edges"
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/graphql/",
+        "description": "My account",
+        "headers": {
+          "Authorization": "Bearer ${token}"
+        },
+        "example_body": {
+          "query": "{ me { email } }"
+        },
+        "evidence_source": "har",
+        "expected_statuses": [
+          200
+        ],
+        "response_fields": [
+          "data.me.email"
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "grounding": true,
+    "profile": true,
+    "think_time": true,
+    "weights_sum": true,
+    "pass_rules": true,
+    "unique_step_names": true,
+    "no_blocking_findings": true,
+    "captures": [
+      "token"
+    ],
+    "max_scenarios": 2,
+    "own_bodies": true
+  }
+}

@@ -18,12 +18,16 @@ _READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 # Pages may load scripts, styles, fonts and data only from PerfAgent itself, cannot be
 # framed, and cannot post forms elsewhere. Inline scripts stay allowed because the
-# workspace still uses inline event handlers; removing them allows a stricter policy.
+# workspace controller (frontend/src/workspace/controller.js, inside the React app too)
+# still writes about 60 inline onclick= handlers. Tried 17 Dec: script-src 'self' blocks
+# them in Chrome. Move them to addEventListener first, then drop 'unsafe-inline'.
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; "
     "base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
 )
+# Browser features the workspace never uses. The clipboard stays allowed (Copy link).
+PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 STRICT_TRANSPORT_SECURITY = "max-age=31536000; includeSubDomains"
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
@@ -86,6 +90,10 @@ class BrowserWriteProtection:
                 response_headers["X-Content-Type-Options"] = "nosniff"
                 response_headers["X-Frame-Options"] = "DENY"
                 response_headers["Referrer-Policy"] = "same-origin"
+                response_headers["Permissions-Policy"] = PERMISSIONS_POLICY
+                # Other sites cannot hold a handle to our window or embed our files.
+                response_headers["Cross-Origin-Opener-Policy"] = "same-origin"
+                response_headers["Cross-Origin-Resource-Policy"] = "same-site"
                 content_type = response_headers.get("content-type", "")
                 if content_type.startswith("application/json"):
                     response_headers["Cache-Control"] = "no-store"

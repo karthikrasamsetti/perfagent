@@ -18,11 +18,13 @@ import re
 
 from perfagent.contracts.load_model import Assertion, Extract, LoadModel, Scenario, Step
 from perfagent.generator.generators import is_generator
-from perfagent.planner.spec import EndpointSpec, PlanRequest
+from perfagent.planner.spec import EndpointSpec, PlanRequest, step_endpoints
 
 
-def _endpoint_map(request: PlanRequest) -> dict[tuple[str, str], EndpointSpec]:
-    return {(ep.method.value, ep.path): ep for ep in request.endpoints}
+def _endpoint_map(model: LoadModel, request: PlanRequest):
+    """A lookup from a step to the supplied endpoint it came from (or None)."""
+    matched = step_endpoints(model.scenarios, request.endpoints)
+    return lambda step: matched.get(id(step))
 
 
 def _producer(steps: list[Step], before: int, method: str, path: str) -> Step | None:
@@ -34,11 +36,11 @@ def _producer(steps: list[Step], before: int, method: str, path: str) -> Step | 
 
 def apply_correlations(model: LoadModel, request: PlanRequest) -> None:
     """Add the captures (and header templates) that detected correlations need."""
-    endpoints = _endpoint_map(request)
+    endpoint_of = _endpoint_map(model, request)
     headers = dict(model.headers or {})
     for scenario in model.scenarios:
         for index, step in enumerate(scenario.steps):
-            endpoint = endpoints.get((step.method.value, step.path))
+            endpoint = endpoint_of(step)
             for link in (endpoint.correlations or []) if endpoint else []:
                 if link.used_in == "header" and link.field and link.header_value:
                     if not any(name.lower() == link.field.lower() for name in headers):
@@ -53,10 +55,10 @@ def apply_correlations(model: LoadModel, request: PlanRequest) -> None:
 
 def apply_evidence_checks(model: LoadModel, request: PlanRequest) -> None:
     """Status and field checks from expected statuses and response fields."""
-    endpoints = _endpoint_map(request)
+    endpoint_of = _endpoint_map(model, request)
     for scenario in model.scenarios:
         for step in scenario.steps:
-            endpoint = endpoints.get((step.method.value, step.path))
+            endpoint = endpoint_of(step)
             if endpoint is None or endpoint.assertions is not None:
                 continue
             status = endpoint.success_status()
@@ -159,6 +161,19 @@ def _id_capture(var: str, base: str, step: Step, fields: list[str]) -> Extract:
     return Extract(var=var, path="id", inferred=True)
 
 
+def _exact_producer(var: str, earlier: list[Step], endpoint_of) -> tuple[Step, str] | None:
+    """The latest earlier request whose known reply has a field named exactly ``var``
+    (``bid`` from ``authentication.bid``, ``token`` from ``data.tokenCreate.token``).
+    The field has evidence, so the capture is bound, not marked as a guess."""
+    for step in reversed(earlier):
+        if not step.is_http or var in _uses(step):
+            continue
+        for field in _known_fields(step, endpoint_of(step)):
+            if re.sub(r"\[\d*\]$", "", field.split(".")[-1]) == var:
+                return step, field
+    return None
+
+
 def _producer_for(var: str, earlier: list[Step]) -> Step | None:
     if var.lower() in _TOKEN_VARS:
         sign_ins = [s for s in earlier if s.is_http and _SIGN_IN.search(s.path.split("?")[0])]
@@ -188,7 +203,10 @@ def _keep_tester_flow(model: LoadModel, order: dict) -> None:
     def keys(sc):
         return [(st.method.value, st.path) for st in sc.steps]
 
-    if any([k for k in keys(sc) if k in order] == flow for sc in model.scenarios):
+    def first_seen(sc):
+        return list(dict.fromkeys(k for k in keys(sc) if k in order))
+
+    if any(first_seen(sc) == flow for sc in model.scenarios):
         return
     found = {k: st for sc in model.scenarios for st, k in zip(sc.steps, keys(sc), strict=True)}
     if any(k not in found for k in flow):
@@ -201,7 +219,7 @@ def _keep_tester_flow(model: LoadModel, order: dict) -> None:
     target.steps.sort(key=lambda st: order.get((st.method.value, st.path), len(order)))
 
 
-def _restore_tester_order(scenario: Scenario, order: dict) -> None:
+def _restore_tester_order(scenario: Scenario, rank) -> None:
     """If a journey sends a value before the step that captures it, put its requests back
     in the order the tester gave them (requests the tester did not list keep their place
     after them). A journey that already works is left alone."""
@@ -214,14 +232,15 @@ def _restore_tester_order(scenario: Scenario, order: dict) -> None:
             break
         seen.update(e.var for e in step.extract or [])
     if broken:
-        scenario.steps.sort(key=lambda st: order.get((st.method.value, st.path), len(order)))
+        scenario.steps.sort(key=rank)
 
 
 def infer_captures(model: LoadModel, request: PlanRequest) -> None:
     """Capture each ${value} that nothing supplies, from the earlier request that returns it."""
-    endpoints = _endpoint_map(request)
     columns = set(model.data_file.fields) if model.data_file else set()
-    order = {(ep.method.value, ep.path): i for i, ep in enumerate(request.endpoints)}
+    order: dict[tuple[str, str], int] = {}
+    for i, ep in enumerate(request.endpoints):
+        order.setdefault((ep.method.value, ep.path), i)
     passes_values = any(
         not is_generator(var)
         for ep in request.endpoints
@@ -229,23 +248,34 @@ def infer_captures(model: LoadModel, request: PlanRequest) -> None:
     )
     if passes_values:  # a chain of requests, not independent ones
         _keep_tester_flow(model, order)
+    endpoint_of = _endpoint_map(model, request)
+    position = {id(ep): i for i, ep in enumerate(request.endpoints)}
+
+    def rank(step: Step) -> int:
+        endpoint = endpoint_of(step)
+        return position[id(endpoint)] if endpoint is not None else len(position)
+
     for scenario in model.scenarios:
-        _restore_tester_order(scenario, order)
+        _restore_tester_order(scenario, rank)
         available = set(columns)
         for index, step in enumerate(scenario.steps):
             for var in _uses(step):
                 if var in available or is_generator(var):
                     continue
-                producer = _producer_for(var, scenario.steps[:index])
-                if producer is None:
-                    continue  # Review reports it as a value with no source
-                endpoint = endpoints.get((producer.method.value, producer.path))
-                fields = _known_fields(producer, endpoint)
-                capture = (
-                    _token_capture(var, fields)
-                    if var.lower() in _TOKEN_VARS
-                    else _id_capture(var, _base_noun(var) or var, producer, fields)
-                )
+                exact = _exact_producer(var, scenario.steps[:index], endpoint_of)
+                if exact is not None:
+                    producer, field = exact
+                    capture = Extract(var=var, path=_clean(field))
+                else:
+                    producer = _producer_for(var, scenario.steps[:index])
+                    if producer is None:
+                        continue  # Review reports it as a value with no source
+                    fields = _known_fields(producer, endpoint_of(producer))
+                    capture = (
+                        _token_capture(var, fields)
+                        if var.lower() in _TOKEN_VARS
+                        else _id_capture(var, _base_noun(var) or var, producer, fields)
+                    )
                 producer.extract.append(capture)
                 if (
                     capture.pick == "value"
@@ -255,10 +285,10 @@ def infer_captures(model: LoadModel, request: PlanRequest) -> None:
                     producer.assertions.append(Assertion(kind="json_path", op="exists", path=capture.path))
                 available.add(var)
             available.update(extract.var for extract in step.extract or [])
-    _sign_in_token(model, endpoints)
+    _sign_in_token(model, endpoint_of)
 
 
-def _sign_in_token(model: LoadModel, endpoints) -> None:
+def _sign_in_token(model: LoadModel, endpoint_of) -> None:
     """A sign-in followed by other requests usually returns a token they must send. Capture
     it when nothing else carries authentication; the planner then adds the Authorization
     header. Sites that use a session cookie instead can drop it in Review."""
@@ -270,8 +300,7 @@ def _sign_in_token(model: LoadModel, endpoints) -> None:
     for scenario in model.scenarios:
         for step in scenario.steps[:-1]:
             if step.method.value == "POST" and _SIGN_IN.search(step.path.split("?")[0]):
-                endpoint = endpoints.get((step.method.value, step.path))
-                capture = _token_capture("token", _known_fields(step, endpoint))
+                capture = _token_capture("token", _known_fields(step, endpoint_of(step)))
                 step.extract.append(capture)
                 if not any(a.kind == "json_path" for a in step.assertions):
                     step.assertions.append(Assertion(kind="json_path", op="exists", path=capture.path))

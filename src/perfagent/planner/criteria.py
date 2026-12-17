@@ -207,11 +207,13 @@ def link_success_criteria(
     tighten_rules lets an explicit statement replace a planner-chosen default limit.
     Pass False when the tester supplied the pass rules themselves.
     """
-    fields_by_step = {}
-    for endpoint in endpoints or ():
-        for _, step in _steps(model):
-            if step.method == endpoint.method and step.path == endpoint.path and endpoint.response_fields:
-                fields_by_step[id(step)] = list(endpoint.response_fields)
+    from perfagent.planner.spec import step_endpoints
+
+    fields_by_step = {
+        step_id: list(endpoint.response_fields)
+        for step_id, endpoint in step_endpoints(model.scenarios, list(endpoints or ())).items()
+        if endpoint.response_fields
+    }
     created: list[str] = []
     criteria = []
     for raw in statements:
