@@ -70,6 +70,51 @@ Then turn each tier A app into a new case under `src/perfagent/evaluation/cases/
 
 **R7. Tier C.** The owner picks the staging app. Verify it in PerfAgent, then run the full flow.
 
+## 3a. Scale: what limits one run today
+
+Measured on 17 December 2026 on a 10-core, 16 GB Mac. The benchmark fed k6-style results into PerfAgent's reader with no servers and no traffic. Rerun the measurement after S1.
+
+| Part | Today | Limit |
+| --- | --- | --- |
+| Reading k6's results | Every request arrives as about 13 JSON lines on k6's output; PerfAgent parses about 35,000 requests per second on one core | Not the first limit |
+| Live summary (`stats/aggregator.py`) | Every response time is kept in Python lists (overall, per request, and 7 timing phases), and the live summary re-reads all of them up to 4 times a second | 250,000 requests: 112 ms per refresh, 112 MB. 1 million: 369 ms, 349 MB. 2 million: 858 ms, 601 MB, still growing. **Beyond about 1 million requests per run, the live view lags and memory grows by about 300 MB per million.** That is 1,000 requests per second for about 17 minutes, so a 1-hour soak at that rate is at risk |
+| Open files | k6 needs at least one connection per virtual user. PerfAgent does not raise the open-files limit for k6, and a macOS terminal often starts at 256 | Above a few hundred virtual users, k6 can fail with "too many open files", depending on how the server was started |
+| k6 itself | Roughly 1–5 MB per virtual user for API scripts (k6's own guidance) | 1,000 virtual users fit on this machine. Several thousand need a bigger machine or more machines |
+| Where load comes from | One machine, or one CI job, per run | No way yet to split one test over several machines |
+
+**Scale work, in order:**
+- **S1. Constant-memory live summary.** Replace the stored lists with fixed-size histograms, so memory and refresh time stay flat however long the run. Keep k6's own end-of-run summary for exact final percentiles. Drop the timing-phase lines that the report does not use.
+- **S2. Load-machine safety.**
+  - Raise the open-files limit for k6.
+  - Before a run, estimate memory and connections for the planned virtual users, and warn when this machine cannot drive them.
+  - During the run, show the load machine's CPU and memory. When it, and not the site, was the bottleneck, say so in the report.
+- **S3. Split a test over several machines.** k6 supports execution segments (`--execution-segment`). Start N segments as N jobs in the GitHub or Azure pipelines we already drive (a job matrix), or on N runner machines, then merge their results into one report. This is the cheapest path to tens of thousands of virtual users.
+- **S4. Measure the real limit** (R6) on Juice Shop with 1,000, 2,000 and 5,000 virtual users after S1 and S2.
+
+## 3b. Ready for a client project
+
+**Before the first client:**
+- R1–R3 above pass.
+- S1 and S2 are done.
+- **A pilot on one client's test environment.** An experienced tester checks every script, and the same test runs in the client's existing tool (JMeter or similar) to confirm the numbers agree.
+- **Paperwork kept with each project:**
+  - written permission;
+  - the environment (test, not live, unless agreed);
+  - time windows and contacts;
+  - test accounts and data;
+  - notice to the client's hosting or CDN provider where they require it;
+  - the load machines' addresses, for the client's firewall or bot protection to allow.
+
+**Features that make PerfAgent stronger for clients, after S1–S3:**
+1. Server-side cause: Datadog, New Relic, Dynatrace and Azure Monitor next to the existing Grafana and Prometheus.
+2. Multi-step browser journeys (sign in, search, buy) alongside the existing single-page speed checks.
+3. Load from several regions (follows S3).
+4. A client-ready report: company logo, PDF, and an executive summary page.
+5. Test data at scale: thousands of unique accounts from a file or generated, with a check before the run that there are enough.
+6. Bot protection and single sign-on handling: documented bypass headers, MFA test accounts, session reuse.
+7. Run comparison across releases for a client (exists), plus a shareable read-only link for the client.
+8. The secret store, so client credentials never sit in plans.
+
 ## 4. When we can say "confident"
 
 - Every tier A app: a test built in at least two ways runs Verify, smoke and a load test with no failures we cannot explain.
@@ -94,5 +139,5 @@ Fill in as each step finishes.
 | R3 counts | | |
 | R4 AI scores | | |
 | R5 security | | |
-| R6 one machine | | |
+| R6 one machine | 2026-12-17 | Before S1: the live summary slows past ~1M requests per run (369 ms per refresh, 349 MB) and keeps growing; see 3a |
 | R7 staging | | |
