@@ -4,6 +4,10 @@
 
 **Picking up after 4 December 2026?** Start with the [short Claude Code handoff](development/claude-handoff.md) for the current status, pending work, and a copy-ready prompt. The notes below retain the earlier project history.
 
+## Real-app acceptance (17 December 2026, started)
+
+The owner asked whether PerfAgent is proven on real sites. It is not: every end-to-end proof used sites we built. [plan-real-world-acceptance.md](status/plan-real-world-acceptance.md) lists what is proven and what is not, and sets the bar before 0.6.0. `real-world/docker-compose.yml` runs Juice Shop (8021), Gitea (8022), Keycloak (8023, realm in `real-world/keycloak/`) and Saleor (8024, `--profile shop`), all on 127.0.0.1. The compose file was checked with `docker compose config` but not yet started here; the owner starts it. The owner works through [real-world-check.md](getting-started/real-world-check.md) and pastes the notes table; each bug gets a reproducing test before its fix. Public practice sites (Petstore, restful-booker, QuickPizza) get one user only. 0.6.0 waits for this.
+
 ## UI refinement review fixes (17 December 2026)
 
 Branch `ui/review-fixes`, after a review of batches 2–6:

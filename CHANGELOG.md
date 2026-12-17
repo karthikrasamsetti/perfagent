@@ -4,6 +4,10 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ## Unreleased (develop)
 
+### Added
+
+- Real-app acceptance: `real-world/docker-compose.yml` starts OWASP Juice Shop, Gitea, Keycloak and (optionally) Saleor on this machine, bound to 127.0.0.1. [The real-app check](docs/getting-started/real-world-check.md) walks through each one, and [the plan](docs/status/plan-real-world-acceptance.md) sets the bar before 0.6.0.
+
 ### Fixed
 
 - **Try them on my site** signs in when a request needs it. With only reads and a test account, `/search` failed three times while saying it would sign in. It now finds the site's sign-in, taken from the reply's hint or from usual paths such as `/auth/login`, uses the account, and puts the sign-in first in the journey. Without a password it no longer promises to sign in, and it says what to add.

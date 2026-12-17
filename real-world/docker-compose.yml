@@ -1,0 +1,85 @@
+# Real open-source apps to test PerfAgent against on this machine.
+# Guide: docs/getting-started/real-world-check.md
+#
+# Every port is bound to 127.0.0.1 only. OWASP Juice Shop is deliberately
+# insecure: never expose it to a network.
+#
+#   docker compose -f real-world/docker-compose.yml up -d            # Juice Shop, Gitea, Keycloak
+#   docker compose -f real-world/docker-compose.yml --profile shop up -d saleor-db   # Saleor: see the guide
+#   docker compose -f real-world/docker-compose.yml down             # stop (keeps data)
+#   docker compose -f real-world/docker-compose.yml down -v          # stop and delete these apps' data only
+#
+# Ports: 8021 Juice Shop, 8022 Gitea, 8023 Keycloak, 8024 Saleor.
+# (PerfAgent uses 5173, 8080, 8010, 8011 and 8091; these stay clear of them.)
+
+name: perfagent-real-world
+
+services:
+  juice-shop:
+    image: bkimminich/juice-shop:latest
+    ports:
+      - "127.0.0.1:8021:3000"
+    restart: unless-stopped
+
+  gitea:
+    image: gitea/gitea:1.22
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__server__HTTP_PORT: "3000"
+      GITEA__server__ROOT_URL: http://127.0.0.1:8022/
+      GITEA__server__DISABLE_SSH: "true"
+      GITEA__service__DISABLE_REGISTRATION: "false"
+      GITEA__api__ENABLE_SWAGGER: "true"
+    volumes:
+      - gitea-data:/data
+    ports:
+      - "127.0.0.1:8022:3000"
+    restart: unless-stopped
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: Practice-123
+      KC_HTTP_PORT: "8080"
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    ports:
+      - "127.0.0.1:8023:8080"
+    restart: unless-stopped
+
+  # Optional and heavier (GraphQL shop). Start it with --profile shop; the
+  # guide has the one-time database setup.
+  saleor-db:
+    image: postgres:16-alpine
+    profiles: ["shop"]
+    environment:
+      POSTGRES_USER: saleor
+      POSTGRES_PASSWORD: saleor
+      POSTGRES_DB: saleor
+    volumes:
+      - saleor-db:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  saleor-api:
+    image: ghcr.io/saleor/saleor:3.20
+    profiles: ["shop"]
+    depends_on:
+      - saleor-db
+    environment:
+      DATABASE_URL: postgres://saleor:saleor@saleor-db/saleor
+      SECRET_KEY: practice-only-not-a-secret
+      ALLOWED_HOSTS: localhost,127.0.0.1,saleor-api
+      ALLOWED_CLIENT_HOSTS: localhost,127.0.0.1
+      DEFAULT_CHANNEL_SLUG: default-channel
+    ports:
+      - "127.0.0.1:8024:8000"
+    restart: unless-stopped
+
+volumes:
+  gitea-data:
+  saleor-db:

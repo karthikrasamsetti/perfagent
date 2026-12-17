@@ -21,6 +21,7 @@ Images and diagrams live in separate places: screenshots of the app in [`screens
 | [Your database](getting-started/database.md) | Know where your data lives, choose SQLite or PostgreSQL, back up and reset |
 | [Hands-on testing guide](getting-started/testing-guide.md) | Try the sample project, then every main feature against a safe local site |
 | [Hands-on UI check](getting-started/ui-check-practice-shop.md) | A tick-box run through the new UI (toasts, bell, Home, Runs, report) and every way to create a test, on the practice shop |
+| [Real-app check](getting-started/real-world-check.md) | Test PerfAgent against real open-source apps in Docker (Juice Shop, Gitea, Keycloak, Saleor) and, with one user only, public practice sites |
 
 ## Using PerfAgent
 
@@ -59,6 +60,7 @@ Images and diagrams live in separate places: screenshots of the app in [`screens
 | [Feature tracker](status/feature-tracker.md) | Every feature, its status and how it was verified (the single status source) |
 | [Roadmap](status/roadmap.md) | What comes next and what is waiting on others |
 | [Organizations plan](status/plan-redesign-and-organizations.md) | Hosted execution and sign-in still to do (the redesign part is done) |
+| [Real-app acceptance plan](status/plan-real-world-acceptance.md) | What is proven and what is not, the real apps to test, and the bar for "confident" before 0.6.0 |
 | [Real-world testing plan](status/plan-real-world-testing.md) | Guided flow, complex endpoints, browser tests and the runner machine |
 | [Describe usability](status/describe-usability.md) | Making Describe work in real use: what is done, what is open |
 | [Cleanup audit](status/cleanup-audit.md) | Repository cleanup: done, kept on purpose, still open |
