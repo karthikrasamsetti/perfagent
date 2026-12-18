@@ -13,6 +13,7 @@ import { plannedLoadArea } from './plannedLoad'
 import { resolveRoute } from '../routing/routes'
 import { maxTrafficBytes, summarizeTraffic } from './trafficSummary'
 import { renderCapacityReport } from './capacityReport'
+import { SOURCE_LABELS, serverChart } from './serverChart'
 import { stateFromPlan } from '../components/describe/describeRead'
 import { renderReportTrace } from './reportTrace'
 import { hasRunCharts, renderRunCharts } from './runCharts'
@@ -3463,11 +3464,18 @@ function renderReport(j){
       dgEl.style.display='block';
       const measurement=value=>Number.isFinite(value)?Number(value.toPrecision(4)).toString():'Unavailable';
       const baselineMinutes=Math.round((dg.server_metrics?.baseline_seconds||120)/60);
+      const server=dg.server_metrics||{};
       const serviceRows=serviceMetrics.map(metric=>`<tr><th scope="row">${esc(metric.name)}${metric.unit?` (${esc(metric.unit)})`:''}</th>
-        <td>${measurement(metric.baseline_mean)}</td><td>${measurement(metric.run_mean)}</td><td>${measurement(metric.run_peak)}</td></tr>`).join('');
-      const serviceTable=serviceRows?`<h3>Service metrics</h3><div class="table-scroll" tabindex="0" role="region" aria-label="Service metrics">
+        <td>${measurement(metric.baseline_mean)}</td><td>${measurement(metric.run_mean)}</td><td>${measurement(metric.run_peak)}</td></tr>`+
+        (metric.error?`<tr><td colspan="4" class="hint">${esc(metric.error)}</td></tr>`:'')).join('');
+      const source=SOURCE_LABELS[server.source]||'';
+      const refresh=dg.server_metrics&&j.saved_result_id?
+        `<button class="btn ghost sm" type="button" data-act="refresh-server-metrics" data-run="${esc(j.saved_result_id)}">Refresh server metrics</button>`:'';
+      const serviceTable=serviceRows||refresh?`<div class="server-metrics-source"><h3>Service metrics${source?' from '+esc(source):''}</h3>${refresh}</div>`+
+        ((server.errors||[]).length?`<p class="note warn">${esc(server.errors.join(' '))}</p>`:'')+
+        (serviceRows?`<div class="table-scroll" tabindex="0" role="region" aria-label="Service metrics">
         <table><thead><tr><th>Metric</th><th>Before run (${baselineMinutes} min)</th><th>During run</th><th>Peak</th></tr></thead>
-        <tbody>${serviceRows}</tbody></table></div>`:'';
+        <tbody>${serviceRows}</tbody></table></div>`:'')+serverChart(server,j.snapshot?.timeline):'';
       dgEl.innerHTML=
         serviceTable+(dg.findings||[]).map(f=>{
           return `<div class="finding ${f.severity}"><div class="ttl">${esc(f.title)} <span class="sevdot ${f.severity}">${f.severity}</span></div>`+
@@ -6673,6 +6681,7 @@ const ACTIONS={
     'hide-row':el=>{el.closest('tr').style.display='none';},
     'open-report':el=>openSavedReport(el.dataset.run),
     'open-plan':el=>openPlan(el.dataset.plan),
+    'refresh-server-metrics':el=>void refreshServerMetrics(el),
     'remove-connection':el=>{el.parentElement.remove();renderConnCount();},
   },
   change:{
@@ -6689,6 +6698,17 @@ const ACTIONS={
     'insert-gen':(el,event)=>insertGen(event,el,el.dataset.token),
   },
 };
+async function refreshServerMetrics(button){
+  button.disabled=true;button.textContent='Refreshing…';
+  try{
+    await requestJson('/api/runs/'+encodeURIComponent(button.dataset.run)+'/server-metrics/refresh',{method:'POST'});
+    await openSavedReport(button.dataset.run);
+    notify({kind:'success',text:'Server metrics refreshed'});
+  }catch(error){
+    button.disabled=false;button.textContent='Refresh server metrics';
+    showError('Server metrics could not be refreshed: '+error.message);
+  }
+}
 function listenForActions(signal){
   for(const [type,actions] of Object.entries(ACTIONS)){
     document.addEventListener(type,event=>{

@@ -8,6 +8,7 @@ import { Icon } from '../components/Icon'
 import { githubRepository, monLoad } from '../workspace/controller'
 import { subscribeConnections } from '../components/ExecutionLocation'
 import { PipelineDemo } from '../components/PipelineDemo'
+import { ServerMetricsConnection, type ServerMetricsStatus } from '../components/ServerMetrics'
 import { pushAccessPath, pushAccessSentence, type PushAccess } from '../components/ProjectPushAccess'
 
 const providers = { azure: 'Azure DevOps', github: 'GitHub Actions', gitlab: 'GitLab CI', jenkins: 'Jenkins', custom: 'Custom CI' } as const
@@ -23,7 +24,7 @@ const runPaths: { value: RunPath; title: string; description: string; capability
   { value: 'results', provider: 'jenkins', title: 'Jenkins', description: 'Send results from an existing Jenkins job.', capability: 'Result publishing' },
   { value: 'results', provider: 'custom', title: 'Custom CI', description: 'Publish results from another CI system.', capability: 'Result publishing' },
   { value: 'vm', title: 'VM or self-hosted runner', description: 'Run k6 on your infrastructure and send the report here.', capability: 'Result publishing' },
-  { value: 'monitoring', title: 'Grafana and Prometheus', description: 'Link a monitoring dashboard to the project.', capability: 'Monitoring' },
+  { value: 'monitoring', title: 'Server metrics', description: "Compare each test with the server's own response time, CPU and database time.", capability: 'Monitoring' },
   { value: 'boards', title: 'Azure Boards and Jira', description: 'See the status of issue-tracker integrations.', capability: 'Planned' },
   { value: 'local', title: 'Local k6', description: 'Run on the machine hosting PerfAgent.', capability: 'Ready to use' },
 ]
@@ -78,7 +79,8 @@ export function IntegrationsPage() {
         </div>
         {project && <>
           {local ? <>
-            <ExecutionSetup key={project.project_id + location.search} project={project} setup={new URLSearchParams(location.search).get('setup')} />
+            <ExecutionSetup key={project.project_id + location.search} project={project} setup={new URLSearchParams(location.search).get('setup')}
+              local={document.querySelector('meta[name="perfagent-access-mode"]')?.getAttribute('content') !== 'managed'} />
           </> : <>
             <RepositoryConnection project={project} />
             <p className="note info">Execution connections and publisher setup are available in the local workspace.</p>
@@ -122,7 +124,7 @@ function RepositoryConnection({ project }: { project: Project }) {
 type Connection = { state: 'Connected' | 'Not set up' | 'Needs attention'; account?: string }
 const notSetUp: Connection = { state: 'Not set up' }
 
-function ExecutionSetup({ project, setup }: { project: Project; setup: string | null }) {
+function ExecutionSetup({ project, setup, local }: { project: Project; setup: string | null; local: boolean }) {
   const connectedRepo = useSyncExternalStore(subscribeConnections, githubRepository)
   const provider = setup && Object.hasOwn(providers, setup) ? setup as keyof typeof providers : undefined
   const [picked, setPath] = useState<RunPath | undefined>(() => setup === 'vm' ? 'vm' : setup === 'github' ? 'github' :
@@ -134,6 +136,7 @@ function ExecutionSetup({ project, setup }: { project: Project; setup: string | 
   const [azure, setAzure] = useState<Connection>(notSetUp)
   const [publisherState, setPublisherState] = useState<{ accounts: Publisher[]; unavailable: boolean }>({ accounts: [], unavailable: false })
   const [engine, setEngine] = useState<Connection>(notSetUp)
+  const [serverMetrics, setServerMetrics] = useState<ServerMetricsStatus>(notSetUp)
   useEffect(() => {
     const controller = new AbortController()
     requestJson<{ k6: boolean }>('/api/run/available', { signal: controller.signal }).then(status => {
@@ -152,6 +155,7 @@ function ExecutionSetup({ project, setup }: { project: Project; setup: string | 
       return { state: 'Connected', account }
     }
     if (option.value === 'monitoring') {
+      if (serverMetrics.state !== 'Not set up') return serverMetrics
       const monitors = monLoad()
       return monitors.length ? { state: 'Connected', account: monitors.map((item: { tool: string }) => item.tool).join(', ') } : notSetUp
     }
@@ -185,11 +189,14 @@ function ExecutionSetup({ project, setup }: { project: Project; setup: string | 
     {path === 'repository' && (
       <RepositoryConnection project={project} />
     )}
-    {path === 'monitoring' && <section className="card">
-      <h3>Monitoring dashboards</h3>
-      <p>Add a Grafana or Prometheus dashboard link from Monitoring.</p>
-      <Link className="btn ghost sm" to="/monitoring">Open Monitoring</Link>
-    </section>}
+    <div hidden={path !== 'monitoring'}>
+      <ServerMetricsConnection projectId={project.project_id} local={local} onStatus={setServerMetrics} />
+      <section className="card">
+        <h3>Monitoring dashboards</h3>
+        <p>Keep links to the project's Grafana or other dashboards in Monitoring.</p>
+        <Link className="btn ghost sm" to="/monitoring">Open Monitoring</Link>
+      </section>
+    </div>
     {path === 'boards' && <section className="card">
       <h3>Azure Boards and Jira</h3>
       <p>Issue-tracker connections are planned. Azure Pipelines result publishing is available from its own card.</p>

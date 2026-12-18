@@ -184,6 +184,7 @@ export function createDemoBackend(origin = location.origin, now = Date.now) {
     if (path === '/api/tools') return json({ tools: ['k6'] })
     if (path === '/api/chat/config') return json({ enabled: false })
     if (path === '/api/run/available') return json({ k6: true })
+    if (path.endsWith('/apm') && method === 'GET') return json({ connected: false })
     if (path === '/api/usage/total') return json({ total_tokens: 0, total_cost_usd: 0 })
     if (path === '/api/sla') return json({ profiles: [] })
     if (path === '/api/traces') return json({ traces: [] })

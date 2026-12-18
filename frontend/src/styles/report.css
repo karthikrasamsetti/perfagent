@@ -115,3 +115,21 @@
 .report-result .run-guard-flags li { display: grid; gap: 4px; padding: 8px 12px; border-left: 3px solid var(--amber-line); background: var(--amber-l); border-radius: 4px; }
 .report-result .run-guard-kind { font-weight: 600; color: var(--amber); font-size: 12.5px; }
 .report-result .run-guard-flags q { color: var(--pa-ink); font-family: var(--pa-font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
+
+/* Server metrics chart (F1): line colours come from the chart tokens, so both themes work. */
+.server-chart { margin: var(--pa-space-3) 0 0; }
+.server-chart figcaption { font-weight: 650; font-size: 13px; margin-bottom: var(--pa-space-1); }
+.server-chart svg { width: 100%; height: auto; display: block; font-size: 11px; }
+.server-chart text { fill: var(--pa-text-3); font-variant-numeric: tabular-nums; }
+.server-chart .server-axis { stroke: var(--pa-rule); }
+.server-line { fill: none; stroke-width: 2; }
+.server-line.client, .server-key.client { --line: var(--pa-chart-p95); }
+.server-line.server, .server-key.server { --line: var(--pa-chart-sent); }
+.server-line.cpu, .server-key.cpu { --line: var(--pa-chart-0); }
+.server-line { stroke: var(--line); }
+.server-line.cpu { stroke-dasharray: 5 4; }
+.server-keys { display: flex; flex-wrap: wrap; gap: var(--pa-space-4); font-size: 12px; color: var(--pa-text-2); }
+.server-key { display: inline-flex; align-items: center; gap: var(--pa-space-2); }
+.server-key::before { content: ''; width: 16px; border-top: 2px solid var(--line); }
+.server-key.cpu::before { border-top-style: dashed; }
+.server-metrics-source { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pa-space-3); }

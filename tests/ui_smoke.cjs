@@ -8,7 +8,7 @@ const spaMode=process.env.PERFAGENT_UI_MODE!=='legacy';
 const webRoot=path.resolve('src/perfagent/web/spa');
 const html=fs.readFileSync(spaMode?path.join(webRoot,'index.html'):'src/perfagent/web/index.html');
 const gitExports=[];
-let gitExportOutcome='committed', azureConnected=false, azureRecheckMatches=true;
+let gitExportOutcome='committed', azureConnected=false, azureRecheckMatches=true, apmSaved=null;const apmBodies=[];
 const azureRechecks=[];
 const projects=[{project_id:'project-a',name:'Commerce',description:'Shop tests',framework_name:'commerce',repo_url:'https://github.com/org/shop.git',branch:'performance',target_url:'http://fixture.test',environment:'staging',tests:3,last_run:{verdict:'fail',at:'2026-11-30T10:00:00'}},{project_id:'project-b',name:'Payments',description:'Invoice tests',framework_name:'payments',branch:'main',environment:'staging',tests:1}];
 const runs=[
@@ -206,6 +206,14 @@ async function main(){
   }else if(p==='/api/projects/project-a/ci-publishers'){
    data=req.method==='POST'?{...body,id:'fixture-publisher',token:'fixture-publish-token',last_run_id:null}
      :{publishers:azureConnected?[{id:'b'.repeat(32),name:'Azure result',provider:'azure',plan_id:'plan-a',target:'http://fixture.test',environment:'qa'}]:[]};
+  }else if(p==='/api/projects/project-a/apm/test'){
+   apmBodies.push(body);
+   data={ok:true,errors:[],metrics:Object.keys(body.config?.queries||{}).map(key=>key==='cpu_pct'
+     ?{key,name:'CPU',unit:'%',points:15,last_value:41.5}:{key,name:'Server p95 response time',unit:'ms',points:0,last_value:null,error:'The query returned no series.'})};
+  }else if(p==='/api/projects/project-a/apm'){
+   if(req.method==='PUT'){apmBodies.push(body);apmSaved={connected:true,vendor:'prometheus',label:'Prometheus',config:body.config,saved_keys:body.keys?.token?['token']:[]};}
+   if(req.method==='DELETE')apmSaved=null;
+   data=apmSaved||{connected:false};
   }else if(p==='/api/projects/project-a/azure-pipelines'){
    data=azureConnected?{organization:'fixture',project:'Perf',pipelines:[{id:7,name:'Perf pipeline'}]}:{};
   }else if(p==='/api/projects/project-a/azure-pipelines/branches'){
@@ -1620,6 +1628,27 @@ async function main(){
        && row.cells[2].textContent==='Unavailable';
    } finally { renderReport(fixture); }
  })()`);
+ await check('Report compares client and server response times by minute', `(()=>{
+   const fixture=${JSON.stringify(report)};
+   fixture.saved_result_id=reportContext.savedId;
+   const perMinute=values=>values.map((value,minute)=>({minute,value}));
+   renderReport({...fixture,snapshot:{...fixture.snapshot,timeline:{points:[0,1,2,3].map(m=>({t:m*60+30,p95:[120,180,640,700][m],requests:50}))}},
+     diagnostics:{server_metrics:{source:'prometheus',baseline_seconds:120,errors:['Memory: the query returned no series.'],metrics:[
+       {key:'latency_p95_ms',name:'Server p95 response time',unit:'ms',baseline_mean:90,run_mean:420,run_peak:610,per_minute:perMinute([95,150,600,610])},
+       {key:'cpu_pct',name:'CPU',unit:'%',baseline_mean:12,run_mean:70,run_peak:96,per_minute:perMinute([20,55,94,96])}]},
+       findings:[{severity:'high',title:'The server was the bottleneck',detail:'Minute 4: server p95 610 ms, CPU 96%.'}]}});
+   const section=document.getElementById('diagnostics');
+   const button=section.querySelector('[data-act=refresh-server-metrics]');
+   return section.querySelector('.server-metrics-source h3')?.textContent==='Service metrics from Prometheus'
+     &&button?.dataset.run===String(reportContext.savedId)
+     &&section.querySelectorAll('.server-chart polyline').length===3
+     &&section.querySelector('.server-chart svg').getAttribute('aria-label').includes('CPU')
+     &&section.querySelector('.note.warn')?.textContent.includes('no series');
+ })()`);
+ await evaluate("document.getElementById('reportDiagnosisDetails').open=true;document.getElementById('diagnostics').scrollIntoView({block:'start',behavior:'instant'})");await pause(400);
+ await capture('report-server-metrics');
+ await evaluate("document.getElementById('reportDiagnosisDetails').open=false");
+ await evaluate(`(()=>{const fixture=${JSON.stringify(report)};fixture.saved_result_id=reportContext.savedId;renderReport(fixture);return true})()`);
  await check('Report charts share a selected sample and preserve missing values', `(()=>{
    drawTsChart([{t:10,rps:12,p95:135,dropped_iterations:2},{t:30,rps:15,p95:210,err:0,dropped_iterations:4}],
      [{label:'Ramp up',start_s:0,end_s:15}],{elapsed_s:10,count:2});
@@ -1920,6 +1949,32 @@ async function main(){
  await evaluate("document.querySelector('#projectForm a[href$=integrations]').click()");await pause(450);
  await check('Project settings opens its scoped Integrations page',"location.pathname==='/projects/project-a/integrations'&&document.querySelector('#view-integrations.show')!==null&&document.getElementById('integrationsProject').value==='project-a'");
  await check('Integrations keeps test workflow configuration in Verify', "!document.getElementById('githubConnectTest') && !document.getElementById('githubConnectFolder')");
+ await evaluate("document.querySelector('input[name=integrationRunPath][value=monitoring]').click()");
+ await check('Server metrics card offers Prometheus and the standard measures', `(()=>{
+   const card=document.querySelector('.server-metrics');
+   return card&&!card.closest('[hidden]')&&document.getElementById('apmSource').value==='prometheus'
+     &&document.getElementById('apmMetric-0').value==='latency_p95_ms'&&document.getElementById('apmMetric-1').value==='cpu_pct'
+     &&document.getElementById('apmToken').type==='password';
+ })()`);
+ await evaluate(`(()=>{
+   const set=(id,value)=>{const input=document.getElementById(id);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));};
+   set('apmUrl','https://prometheus.fixture.test');set('apmQuery-0','histogram_quantile(0.95, rate(http_seconds_bucket[1m]))*1000');
+   set('apmQuery-1','avg(rate(process_cpu_seconds_total[1m]))*100');set('apmToken','fixture-prom-token');
+   document.querySelector('.server-metrics button[value=test]').click();
+ })()`);await pause(300);
+ await check('Server metrics test shows points per measure and the reason for a missing one', `(()=>{
+   const items=[...document.querySelectorAll('.server-metrics-results li')];
+   return items.length===2&&items[0].dataset.state==='missing'&&items[0].textContent.includes('no series')
+     &&items[1].dataset.state==='ok'&&items[1].textContent.includes('15 points, latest 41.5%');
+ })()`);
+ await capture('integration-server-metrics');
+ await evaluate("document.querySelector('.server-metrics button[value=save]').click()");await pause(300);
+ await check('Saving server metrics sends the key once and shows the connection', `(()=>{
+   return document.querySelector('.server-metrics .connected-repository')?.textContent.includes('Prometheus')
+     &&!document.querySelector('.server-metrics form')
+     &&document.querySelector('input[name=integrationRunPath][value=monitoring]').closest('label').textContent.includes('Connected');
+ })()`);
+ await check('Server metrics requests carried the queries and the token', String(apmBodies.length===2&&apmBodies.every(b=>b.vendor==='prometheus'&&b.keys.token==='fixture-prom-token'&&Boolean(b.config.queries.cpu_pct))));
  await evaluate("document.querySelector('input[name=integrationRunPath][value=github]').click()");
  await capture('integration-setup');
  await evaluate("document.querySelector('input[name=integrationRunPath][value=vm]').click();document.querySelector('.integration-publishers details').open=true;document.getElementById('publisherName').value='QA pipeline';document.getElementById('publisherTest').value='plan-a';document.getElementById('publisherTarget').value='http://fixture.test';document.getElementById('publisherEnvironment').value='staging';document.querySelector('.integration-publisher-form button[type=submit]').click()");
@@ -1941,7 +1996,7 @@ async function main(){
  await check('Successful GitHub validation enables Save without connecting the repository', "document.getElementById('githubAccessToken').form.querySelector('[role=status]')?.textContent.includes('Connection successful') && !document.querySelector('button[value=save]').disabled && !document.getElementById('githubConnectTest')");
  await evaluate("document.querySelector('button[value=save]').click()");
  await pause(180);
- await check('Saved repository shows connected state with credentials closed', "!document.getElementById('githubAccessToken') && document.querySelector('.connected-repository').textContent.includes('org/shop')");
+ await check('Saved repository shows connected state with credentials closed', "!document.getElementById('githubAccessToken') && Array.from(document.querySelectorAll('.connected-repository')).some(line=>line.textContent.includes('org/shop'))");
  await check('Integrations names the connected GitHub account and unconfigured providers', "document.querySelector('.integration-capability[data-state=Connected]') && Array.from(document.querySelectorAll('.integration-capability')).some(badge=>badge.textContent.includes('Connected · org/shop')) && document.querySelector('.integration-capability[data-state=\"Not set up\"]')!==null");
 
  githubAppAvailable=false;
