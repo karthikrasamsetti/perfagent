@@ -2851,7 +2851,8 @@ const METRIC_LABELS={p50_ms:'p50',p90_ms:'p90',p95_ms:'p95',p99_ms:'p99',avg_ms:
   fcp_p75_ms:'First paint p75',ttfb_p75_ms:'First byte p75',cls_p75:'Layout shift p75',page_error_rate:'Failed page visits',
   ws_connect_p95_ms:'WebSocket connect p95',ws_connect_p99_ms:'WebSocket connect p99',ws_reply_p95_ms:'WebSocket reply p95',
   ws_session_error_rate:'Failed WebSocket sessions',
-  grpc_p95_ms:'gRPC call p95',grpc_p99_ms:'gRPC call p99',grpc_error_rate:'Failed gRPC calls'};
+  grpc_p95_ms:'gRPC call p95',grpc_p99_ms:'gRPC call p99',grpc_error_rate:'Failed gRPC calls',
+  journey_p95_ms:'Journey p95',journey_error_rate:'Failed journeys',step_p75_ms:'Step p75',step_p95_ms:'Step p95'};
 let inFlightRunPoll=null;
 async function pollRun(existing){
   const runId=currentRunId, timer=pollTimer;
@@ -3665,7 +3666,7 @@ const SD_COLS=[
   ['avg_ms','Avg'],['rps','RPS'],['environment','Environment'],['release_label','Release'],['mode','Mode'],
 ];
 // A pass rule's limit as people read it: rates as percentages, timings in ms, scores (CLS) bare.
-const RATE_METRICS=['error_rate','checks_rate','page_error_rate','ws_session_error_rate','grpc_error_rate'];
+const RATE_METRICS=['error_rate','checks_rate','page_error_rate','ws_session_error_rate','grpc_error_rate','journey_error_rate'];
 function ruleValueText(metric,value){
   if(RATE_METRICS.includes(metric))return Number((value*100).toPrecision(15))+'%';
   return String(metric).endsWith('_ms')?value+' ms':String(value);
@@ -6194,9 +6195,16 @@ function renderReportDetails(j){
       .map(value=>'<td>'+esc(value??'Unavailable')+'</td>').join('')+'</tr>').join('');
   const grpcTable=grpcRows?'<h3 id="reportGrpc">gRPC calls</h3><p class="hint">Each call counts once in the error rate, beside the HTTP requests.</p><div class="table-scroll"><table class="report-grpc"><thead><tr><th scope="col">Step</th><th scope="col">Calls</th><th scope="col">Failed</th><th scope="col">p50</th><th scope="col">p95</th><th scope="col">p99</th></tr></thead><tbody>'+grpcRows+'</tbody></table></div>':'';
   const pageTable=pageRows?'<h3 id="reportPageSpeed">Page speed</h3><p class="hint">Pages opened in Chrome while the load ran; 75th percentile of the visits.</p><div class="table-scroll"><table class="report-page-speed"><thead><tr><th scope="col">Page</th><th scope="col">Visits</th><th scope="col">Largest paint</th><th scope="col">First paint</th><th scope="col">First byte</th><th scope="col">Layout shift</th><th scope="col">Failed visits</th></tr></thead><tbody>'+pageRows+'</tbody></table></div>':'';
+  const flowRows=(snap.per_flow||[]).map(flow=>'<tr class="report-flow"><th scope="row">'+esc(flow.name||flow.journey)+'</th>'+
+    [flow.runs?flow.failed+' of '+flow.runs:'Unavailable',formatThreshold('journey_p95_ms',flow.p75_ms),formatThreshold('journey_p95_ms',flow.p95_ms),
+      formatThreshold('lcp_p75_ms',flow.lcp_p75_ms)].map(value=>'<td>'+esc(value)+'</td>').join('')+'</tr>'+
+    (flow.steps||[]).map(step=>'<tr class="report-flow-step"><td>'+esc(step.name||step.step)+'</td>'+
+      [step.count+' done',formatThreshold('step_p75_ms',step.p75_ms),formatThreshold('step_p95_ms',step.p95_ms),'']
+        .map(value=>'<td>'+esc(value)+'</td>').join('')+'</tr>').join('')).join('');
+  const flowTable=flowRows?'<h3 id="reportBrowserJourneys">Browser journeys</h3><p class="hint">Journeys walked in Chrome while the load ran. Journey time leaves out the pauses between steps; a step that failed is not timed.</p><div class="table-scroll"><table class="report-browser-journeys"><thead><tr><th scope="col">Journey and steps</th><th scope="col">Failed</th><th scope="col">p75</th><th scope="col">p95</th><th scope="col">Largest paint p75</th></tr></thead><tbody>'+flowRows+'</tbody></table></div>':'';
   const thresholdList=j.evidence?.thresholds||[...(j.verdict?.checks||[])].sort((a,b)=>
     (a.passed===false?0:a.passed==null?1:2)-(b.passed===false?0:b.passed==null?1:2));
-  const rules=thresholdList.map(c=>'<tr><td>'+esc((METRIC_LABELS[c.metric]||c.metric)+(c.page?' · '+c.page:'')+(/^(ws|grpc)_/.test(String(c.metric))&&c.step?' · '+c.step:''))+'</td><td>'+esc(c.target==null?'':formatRuleOperator(c.op)+' '+formatThreshold(c.metric,c.target))+'</td><td>'+esc(formatThreshold(c.metric,c.actual))+'</td><td>'+(c.passed===true?'Pass':c.passed===false?'Fail':'Inconclusive')+'</td></tr>').join('');
+  const rules=thresholdList.map(c=>'<tr><td>'+esc((METRIC_LABELS[c.metric]||c.metric)+(c.page?' · '+c.page:'')+(c.browser_journey?' · '+c.browser_journey:'')+(c.browser_step?' · '+c.browser_step:'')+(/^(ws|grpc)_/.test(String(c.metric))&&c.step?' · '+c.step:''))+'</td><td>'+esc(c.target==null?'':formatRuleOperator(c.op)+' '+formatThreshold(c.metric,c.target))+'</td><td>'+esc(formatThreshold(c.metric,c.actual))+'</td><td>'+(c.passed===true?'Pass':c.passed===false?'Fail':'Inconclusive')+'</td></tr>').join('');
   const measurements=[
     [lat.samples,'latency samples'], [snap.iterations,'completed iterations'], [x.script_edited?null:x.planned_iterations,'planned iterations'],
     [snap.iterations_per_second,'achieved iterations/s'], [snap.dropped_iterations,'dropped iterations'],
@@ -6242,7 +6250,7 @@ function renderReportDetails(j){
     <div class="table-scroll"><table>
       <thead><tr><th scope="col">Endpoint</th><th scope="col">Requests</th><th scope="col">HTTP failures</th><th scope="col">Failed response checks</th><th scope="col">HTTP status counts</th><th scope="col">p95</th></tr></thead>
       <tbody>${endpointRows}</tbody>
-    </table></div>`:''}${wsTable}${grpcTable}${pageTable}${journeyTable}${timing}`;
+    </table></div>`:''}${wsTable}${grpcTable}${pageTable}${flowTable}${journeyTable}${timing}`;
   const selector=document.getElementById('reportEndpointMetric');
   if(selector){
     const ranking=document.getElementById('reportEndpointRanking');

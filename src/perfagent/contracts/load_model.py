@@ -47,6 +47,16 @@ def page_key(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
 
 
+def journey_names(model: LoadModel | None) -> dict[str, tuple[str, dict[str, str]]]:
+    """Each browser journey's k6 tag value -> (its name, {step tag value: step name})."""
+    if model is None or model.browser is None:
+        return {}
+    return {
+        page_key(journey.name): (journey.name, {page_key(name): name for name in journey.step_names()})
+        for journey in model.browser.journeys
+    }
+
+
 def page_names(model: LoadModel | None) -> dict[str, str]:
     """Each browser page's k6 tag value -> its name in the plan."""
     if model is None or model.browser is None:

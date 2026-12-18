@@ -70,6 +70,7 @@ class Aggregator:
         self._by_tag: dict[str, dict] = {}
         # per browser page (k6 scenario tag "pa_page") for page speed
         self._by_page: dict[str, dict] = {}
+        self._by_flow: dict[str, dict] = {}
         # per WebSocket step (k6 tag "name") and sessions overall, for the error rate
         self._by_ws: dict[str, dict] = {}
         self._ws_sessions = 0
@@ -101,8 +102,10 @@ class Aggregator:
             # out of the API throughput, error rate, checks and journeys.
             self._add_page_point(str(page), metric, value)
             return
-        if tags.get("pa_flow"):
-            # Browser journeys too: their numbers come from k6's summary, never the API figures.
+        flow = tags.get("pa_flow")
+        if flow:
+            # Browser journeys too: their own breakdown, never the API figures.
+            self._add_flow_point(str(flow), str(tags.get("pa_step") or ""), metric, value)
             return
         self._timeline.add_point(obj)
         if metric in _WS_TRENDS or metric in ("ws_session_failed", "ws_msgs_sent", "ws_msgs_received"):
@@ -217,6 +220,53 @@ class Aggregator:
             entry["failed"] += int(bool(value))
         elif metric in _PAGE_METRICS:
             entry[_PAGE_METRICS[metric]].append(float(value))
+
+    def _add_flow_point(self, flow: str, step: str, metric: str, value) -> None:
+        entry = self._by_flow.setdefault(
+            flow,
+            {
+                "runs": 0,
+                "failed": 0,
+                "duration": Samples(),
+                "steps": {},
+                **{s: Samples() for s in ("lcp", "fcp", "ttfb", "cls")},
+            },
+        )
+        if metric == "browser_journey_failed":
+            entry["runs"] += 1
+            entry["failed"] += int(bool(value))
+        elif metric == "browser_journey_duration":
+            entry["duration"].append(float(value))
+        elif metric == "browser_step_duration" and step:
+            entry["steps"].setdefault(step, Samples()).append(float(value))
+        elif metric in _PAGE_METRICS and _PAGE_METRICS[metric] in entry:
+            entry[_PAGE_METRICS[metric]].append(float(value))
+
+    def _flow_rows(self) -> list[dict]:
+        def pct(values: Samples, p: float, digits: int = 2):
+            return round(values.percentile(p), digits) if values else None
+
+        rows = []
+        for flow, entry in sorted(self._by_flow.items()):
+            rows.append(
+                {
+                    "journey": flow,
+                    "runs": entry["runs"],
+                    "failed": entry["failed"],
+                    "p75_ms": pct(entry["duration"], 75),
+                    "p95_ms": pct(entry["duration"], 95),
+                    "lcp_p75_ms": pct(entry["lcp"], 75),
+                    "fcp_p75_ms": pct(entry["fcp"], 75),
+                    "ttfb_p75_ms": pct(entry["ttfb"], 75),
+                    "cls_p75": pct(entry["cls"], 75, 4),
+                    # Steps in the order they first finished, which is the journey's own order.
+                    "steps": [
+                        {"step": step, "count": len(values), "p75_ms": pct(values, 75), "p95_ms": pct(values, 95)}
+                        for step, values in entry["steps"].items()
+                    ],
+                }
+            )
+        return rows
 
     def _add_ws_point(self, name: str, metric: str, value) -> None:
         entry = self._by_ws.setdefault(
@@ -450,6 +500,7 @@ class Aggregator:
             "per_endpoint": per_endpoint,
             **({"per_tag": per_tag} if per_tag else {}),
             **({"per_page": self._page_rows()} if self._by_page else {}),
+            **({"per_flow": self._flow_rows()} if self._by_flow else {}),
             **({"per_websocket": ws_rows} if (ws_rows := self._ws_rows()) else {}),
             **({"per_grpc": grpc_rows} if (grpc_rows := self._grpc_rows()) else {}),
             "latency_histogram": latency_histogram(durations) if n else None,
