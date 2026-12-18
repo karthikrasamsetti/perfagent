@@ -18,7 +18,7 @@ import re
 
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
-from perfagent.contracts.load_model import GRPC_STATUSES, LoadModel, page_key, tag_key
+from perfagent.contracts.load_model import GRPC_STATUSES, LoadModel, fill_source, page_key, tag_key
 from perfagent.contracts.script_files import embed_lines, proto_filename
 from perfagent.generator.generators import FAKER_HELPERS, UUID_IMPORT, needs_faker, needs_uuid_import
 from perfagent.generator.k6_corr import (
@@ -154,8 +154,35 @@ def _allocate(total: int, fractions: list[float]) -> list[int]:
     return values
 
 
+JOURNEY_METRIC_MAP = {
+    "journey_p95_ms": ("browser_journey_duration", "p(95)"),
+    "journey_error_rate": ("browser_journey_failed", "rate"),
+    "step_p75_ms": ("browser_step_duration", "p(75)"),
+    "step_p95_ms": ("browser_step_duration", "p(95)"),
+}
+JOURNEY_SUMMARY_METRICS = (
+    "browser_journey_duration",
+    "browser_journey_failed",
+    "browser_web_vital_lcp",
+    "browser_web_vital_fcp",
+    "browser_web_vital_ttfb",
+    "browser_web_vital_cls",
+)
+
+
 def _threshold_metric(model: LoadModel, th) -> tuple[str, str] | None:
     """The k6 metric key (with tag filter) and aggregation for one pass rule."""
+    if getattr(th, "browser_journey", ""):
+        flow = page_key(th.browser_journey)
+        if th.metric in JOURNEY_METRIC_MAP:
+            metric, agg = JOURNEY_METRIC_MAP[th.metric]
+        elif th.metric in PAGE_METRIC_MAP and th.metric != "page_error_rate":
+            metric, agg = PAGE_METRIC_MAP[th.metric]
+        else:
+            return None
+        if th.browser_step:
+            return f"{metric}{{pa_flow:{flow},pa_step:{page_key(th.browser_step)}}}", agg
+        return f"{metric}{{pa_flow:{flow}}}", agg
     if getattr(th, "page", ""):
         if th.metric not in PAGE_METRIC_MAP:
             return None
@@ -272,6 +299,12 @@ def _thresholds(model: LoadModel) -> list[dict]:
     for page in model.browser.pages if model.browser else []:
         for metric in PAGE_SUMMARY_METRICS:
             rules.setdefault(f"{metric}{{pa_page:{page_key(page.name)}}}", [])
+    for journey in model.browser.journeys if model.browser else []:
+        flow = page_key(journey.name)
+        for metric in JOURNEY_SUMMARY_METRICS:
+            rules.setdefault(f"{metric}{{pa_flow:{flow}}}", [])
+        for name in journey.step_names():
+            rules.setdefault(f"browser_step_duration{{pa_flow:{flow},pa_step:{page_key(name)}}}", [])
     out = []
     for metric, expressions in rules.items():
         if all(isinstance(item, str) for item in expressions):
@@ -1076,6 +1109,151 @@ def browser_page_js(model: LoadModel, page, meta: dict) -> str:
     return "\n".join(lines)
 
 
+def browser_journeys(model: LoadModel, taken: set[str]) -> list[dict]:
+    """One k6 browser scenario per journey; the pa_flow scenario tag labels its metrics."""
+    out = []
+    for index, journey in enumerate(model.browser.journeys if model.browser else []):
+        key = f"pa_flow_{index}"
+        while key in taken:
+            key += "_"
+        out.append({"key": key, "func_name": f"paFlow{index}", "tag": page_key(journey.name), "vus": journey.vus})
+    return out
+
+
+def _fill_value_js(value: str) -> str:
+    source, name = fill_source(value)
+    if source == "column":
+        return f"String(row[{json.dumps(name)}] ?? '')"
+    if source == "env":
+        return f"perfagentFillEnv({json.dumps(name)})"
+    return json.dumps(value)
+
+
+def _journey_step_js(step, timeout: int) -> list[str]:
+    """The body of one step's action. Every value enters the script through json.dumps."""
+    locator = f"page.locator({json.dumps(step.selector)})"
+    if step.kind == "goto":
+        return [
+            f"const res = await page.goto(BASE_URL + {json.dumps(step.path)}, {{ waitUntil: 'load', timeout: {timeout} }});",
+            "if (!res || res.status() >= 400) throw new Error('The page answered ' + (res ? 'HTTP ' + res.status() : 'nothing'));",
+            "await perfagentAwaitPaint(page);",
+        ]
+    if step.kind == "click" and step.navigates:
+        return [
+            "await Promise.all([",
+            f"  page.waitForNavigation({{ waitUntil: 'load', timeout: {timeout} }}),",
+            f"  {locator}.click({{ timeout: {timeout} }}),",
+            "]);",
+            "await perfagentAwaitPaint(page);",
+        ]
+    if step.kind == "click":
+        return [f"await {locator}.click({{ timeout: {timeout} }});"]
+    if step.kind == "fill":
+        lines = []
+        if fill_source(step.value)[0] == "text":
+            lines.append(f"await perfagentNoPlainPassword(page, {json.dumps(step.selector)}, {timeout});")
+        return lines + [f"await {locator}.fill({_fill_value_js(step.value)}, {{ timeout: {timeout} }});"]
+    if step.kind == "press":
+        return [f"await {locator}.press({json.dumps(step.key)}, {{ timeout: {timeout} }});"]
+    if step.kind == "wait_for":
+        return [f"await {locator}.waitFor({{ state: 'visible', timeout: {timeout} }});"]
+    return [f"await perfagentExpectText(page, {json.dumps(step.selector)}, {json.dumps(step.text)}, {timeout});"]
+
+
+def browser_journey_js(model: LoadModel, journey, meta: dict) -> str:
+    """Walk one journey in the browser: time each step, check the page stayed on the site."""
+    timeout = model.browser.timeout_seconds * 1000
+    pause = int(journey.think_seconds * 1000)
+    uses_row = any(step.kind == "fill" and fill_source(step.value)[0] == "column" for step in journey.steps)
+    lines = [
+        f"// Browser journey: {journey.name}",
+        f"export async function {meta['func_name']}() {{",
+        "  const page = await browser.newPage();",
+        "  let timed = 0;",
+        "  let failed = true;",
+    ]
+    if uses_row:
+        lines.append("  const row = DATA[(exec.vu.idInTest - 1) % DATA.length];  // one row per browser user")
+    lines += ["  try {", "    await perfagentSameOriginStrict(page);"]
+    for index, (name, step) in enumerate(zip(journey.step_names(), journey.steps, strict=True)):
+        if index and pause:
+            lines.append(f"    await page.waitForTimeout({pause});")
+        lines.append(f"    // Step {index + 1}: {name} ({step.kind})")
+        lines.append(
+            f"    timed += await perfagentStep(page, {meta['index']}, {index}, {json.dumps(name)}, "
+            f"{json.dumps(page_key(name))}, async () => {{"
+        )
+        lines += ["      " + line for line in _journey_step_js(step, timeout)]
+        lines.append("    });")
+    lines += [
+        "    failed = false;",
+        "  } catch (err) {",
+        "    failed = true;",
+        "  } finally {",
+        "    browserJourneyFailed.add(failed ? 1 : 0);",
+        "    if (!failed) browserJourneyDuration.add(timed);",
+        "    await page.close();",
+        "  }",
+        "}",
+    ]
+    return "\n".join(lines)
+
+
+JOURNEY_DECLS = """const browserStepDuration = new Trend('browser_step_duration', true);
+const browserJourneyDuration = new Trend('browser_journey_duration', true);
+const browserJourneyFailed = new Rate('browser_journey_failed');
+// Journeys type into the site, so they never run without the same-origin block.
+async function perfagentSameOriginStrict(page) {
+  if (typeof page.route !== 'function') {
+    throw new Error('This k6 cannot keep the browser on the site under test. Update k6 to run browser journeys.');
+  }
+  await perfagentSameOriginOnly(page);
+}
+function perfagentOnSite(url) {
+  const lower = String(url || '').toLowerCase();
+  return lower === PAGE_ORIGIN || lower.indexOf(PAGE_ORIGIN + '/') === 0 || lower.indexOf(PAGE_ORIGIN + '?') === 0;
+}
+function perfagentFillEnv(name) {
+  const value = __ENV[name];
+  if (value === undefined || value === '') throw new Error(name + ' is not set where PerfAgent runs.');
+  return value;
+}
+async function perfagentNoPlainPassword(page, selector, timeout) {
+  const type = await page.locator(selector).getAttribute('type', { timeout: timeout });
+  if (String(type || '').toLowerCase() === 'password') {
+    throw new Error('A password field needs a data column or an environment variable, not typed text.');
+  }
+}
+async function perfagentExpectText(page, selector, text, timeout) {
+  const element = page.locator(selector);
+  await element.waitFor({ state: 'visible', timeout: timeout });
+  const until = Date.now() + timeout;
+  for (;;) {
+    if (String((await element.textContent()) || '').indexOf(text) !== -1) return;
+    if (Date.now() > until) throw new Error('Text ' + JSON.stringify(text) + ' is not on the page.');
+    await page.waitForTimeout(250);
+  }
+}
+// Times one step; in a try run (PERFAGENT_VERIFY=1) it also prints one line per step.
+async function perfagentStep(page, journey, step, name, tag, action) {
+  const started = Date.now();
+  let error = '';
+  try {
+    await action();
+    if (!perfagentOnSite(page.url())) throw new Error('Left the site under test.');
+  } catch (err) {
+    error = String((err && err.message) || err).split('\\n')[0].slice(0, 300);
+  }
+  const ms = Date.now() - started;
+  if (!error) browserStepDuration.add(ms, { pa_step: tag });
+  if (__ENV.PERFAGENT_VERIFY === '1') {
+    console.log('PERFAGENT_STEP ' + JSON.stringify({ j: journey, s: step, ok: !error, ms: ms, error: error }));
+  }
+  if (error) throw new Error('Step ' + (step + 1) + ' ' + JSON.stringify(name) + ': ' + error);
+  return ms;
+}"""
+
+
 BROWSER_DECLS = """import { browser } from 'k6/browser';
 const pageVisitFailed = new Rate('page_visit_failed');
 const PAGE_ORIGIN = (BASE_URL.match(/^https?:\\/\\/[^/]+/i) || [BASE_URL])[0].toLowerCase();
@@ -1213,7 +1391,12 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     # Build as a list and join, so the uuid import is never overwritten by the
     # header declaration (that was a bug: a reassignment wiped the import).
     decl_parts = []
-    if needs_exec_import(model) or profile.request_hold:
+    journey_rows = any(
+        step.kind == "fill" and fill_source(step.value)[0] == "column"
+        for journey in (model.browser.journeys if model.browser else [])
+        for step in journey.steps
+    )
+    if needs_exec_import(model) or profile.request_hold or journey_rows:
         decl_parts.append(EXEC_IMPORT)
     if needs_uuid_import(model) and UUID_IMPORT:
         decl_parts.append(UUID_IMPORT)
@@ -1259,6 +1442,9 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         scenario_funcs += [
             browser_page_js(model, page, meta) for page, meta in zip(model.browser.pages, pages, strict=True)
         ]
+    flows = browser_journeys(model, {meta["key"] for meta in scenarios_meta} | {page["key"] for page in pages})
+    for index, (journey, meta) in enumerate(zip(model.browser.journeys if flows else [], flows, strict=True)):
+        scenario_funcs.append(browser_journey_js(model, journey, {**meta, "index": index}))
 
     template = _env.get_template("k6.js.j2")
     script = template.render(
@@ -1285,7 +1471,8 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         keep_cookies=per_user,
         basic_auth=bool(auth and auth.send_credentials == "basic"),
         browser_pages=pages,
-        browser_decls=BROWSER_DECLS if pages else "",
+        browser_journeys=flows,
+        browser_decls=(BROWSER_DECLS if pages or flows else "") + ("\n" + JOURNEY_DECLS if flows else ""),
     )
     files = proto_files(model)
     if not files:

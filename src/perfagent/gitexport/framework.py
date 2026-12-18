@@ -124,7 +124,15 @@ def render_export_script(model: LoadModel) -> tuple[str, dict[str, str], LoadMod
             export_headers[name] = value
             plan_headers[name] = value
 
-    render_model = model.model_copy(deep=True, update={"headers": export_headers})
+    # CI runners have no Chrome, so pages and browser journeys stay in PerfAgent (local runs).
+    render_model = model.model_copy(
+        deep=True,
+        update={
+            "headers": export_headers,
+            "browser": None,
+            "thresholds": [rule for rule in model.thresholds if not rule.page and not rule.browser_journey],
+        },
+    )
     portable_model = model.model_copy(deep=True)
     for si, scenario in enumerate(model.scenarios):
         for index, step in enumerate(scenario.steps):
@@ -160,6 +168,11 @@ def render_export_script(model: LoadModel) -> tuple[str, dict[str, str], LoadMod
         "// Exported by PerfAgent for CI/CD. Regenerate from PerfAgent rather than\n"
         "// editing by hand, so the script stays in step with its approved plan.\n"
     )
+    if model.browser:
+        header += (
+            "// Browser page and journey checks are left out: they need Chrome, so they run\n"
+            "// only when PerfAgent runs the test on its own machine.\n"
+        )
     script = header + script
     portable_data = model.data_file
     if portable_data is not None:

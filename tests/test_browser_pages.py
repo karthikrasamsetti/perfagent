@@ -231,7 +231,7 @@ def test_browser_path_reaches_k6_environment(tmp_path):
 def test_other_renderers_skip_pages_with_note():
     for tool in ("locust", "jmeter", "gatling"):
         _, script = render(_model(), tool)
-        assert "Page speed checks (browser pages and their pass rules) are only in the k6 script." in script
+        assert "Browser checks (pages, journeys and their pass rules) are only in the k6 script." in script
         assert "lcp_p75_ms" not in script and "/shop/1" not in script
 
 

@@ -170,3 +170,139 @@ def test_plan_diff_lists_added_changed_and_removed_journeys():
     assert ("browser.journeys.Browse", "added") in changes
     gone = {(c.path, c.kind) for c in diff_models(after, _model(journeys=[{**BUY, "name": "Browse"}], thresholds=[]))}
     assert ("browser.journeys.Buy", "removed") in gone
+
+
+# --- k6 script (batch 2) -------------------------------------------------------------------
+
+
+def _script(model: LoadModel) -> str:
+    from perfagent.generator import render
+
+    return render(model)[1]
+
+
+def test_each_journey_gets_its_own_browser_scenario_and_timed_steps():
+    script = _script(_model())
+    assert "pa_flow_0: {" in script and "tags: { pa_flow: 'buy' }," in script and "exec: 'paFlow0'," in script
+    assert 'timed += await perfagentStep(page, 0, 3, "Sign in", "sign_in", async () => {' in script
+    assert "page.waitForNavigation({ waitUntil: 'load', timeout: 30000 })" in script
+    assert script.count("await page.waitForTimeout(1000);") == 6  # one pause between each pair of steps
+    assert "\"browser_journey_duration{pa_flow:buy}\": ['p(95)<8000']" in script
+    assert "\"browser_step_duration{pa_flow:buy,pa_step:sign_in}\": ['p(95)<2000']" in script
+    assert "\"browser_web_vital_lcp{pa_flow:buy}\": ['p(75)<2500']" in script
+    assert '"browser_step_duration{pa_flow:buy,pa_step:step_6}": []' in script  # every step is summarised
+
+
+def test_journeys_never_run_without_the_same_origin_block():
+    script = _script(_model())
+    assert "await perfagentSameOriginStrict(page);" in script
+    assert "throw new Error('This k6 cannot keep the browser on the site under test." in script
+    assert "if (!perfagentOnSite(page.url())) throw new Error('Left the site under test.');" in script
+
+
+def test_values_reach_the_script_only_as_json_strings():
+    hostile = 'a"); globalThis.x = 1; ("'
+    journey = {
+        "name": "Odd",
+        "steps": [
+            {"kind": "goto", "path": "/shop?q=1"},
+            {"kind": "click", "selector": hostile},
+            {"kind": "fill", "selector": "#q", "value": "</script>'`x`"},
+            {"kind": "expect_text", "selector": "h1", "text": 'It\'s "done"'},
+        ],
+    }
+    script = _script(_model(journeys=[journey], thresholds=[]))
+    assert f"page.locator({json.dumps(hostile)}).click(" in script
+    assert json.dumps("</script>'`x`") in script
+    assert json.dumps('It\'s "done"') in script
+    assert hostile not in script.replace(json.dumps(hostile), "")
+
+
+def test_secrets_come_from_the_environment_or_the_data_file_and_text_cannot_fill_a_password():
+    script = _script(_model())
+    assert 'fill(perfagentFillEnv("PERF_FILL_SHOP_PASSWORD"),' in script
+    assert "fill(String(row[\"email\"] ?? ''), " in script
+    assert "const row = DATA[(exec.vu.idInTest - 1) % DATA.length];" in script
+    assert "import exec from 'k6/execution';" in script and "new SharedArray('data'" in script
+    # The guard runs before typed text only, never before a column or environment value.
+    assert script.count("await perfagentNoPlainPassword(") == 1
+    assert 'await perfagentNoPlainPassword(page, "#q", 30000);' in script
+
+
+def test_plans_without_journeys_render_without_journey_code():
+    model = LoadModel.model_validate({**BASE, "browser": {"pages": [{"name": "Home", "path": "/shop"}]}})
+    script = _script(model)
+    assert "perfagentStep" not in script and "browser_journey" not in script and "pa_flow" not in script
+    assert "paPage0" in script
+
+
+def test_k6_accepts_the_journey_script(tmp_path):
+    import shutil
+    import subprocess
+
+    k6 = shutil.which("k6")
+    if not k6:
+        pytest.skip("k6 is not installed")
+    (tmp_path / "loadtest.js").write_text(_script(_model()))
+    (tmp_path / "users.csv").write_text("email,password\na@b.test,x\n")
+    inspected = subprocess.run([k6, "inspect", "loadtest.js"], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert inspected.returncode == 0, inspected.stderr
+    assert json.loads(inspected.stdout)["scenarios"]["pa_flow_0"]["exec"] == "paFlow0"
+
+
+def test_journey_points_stay_out_of_the_api_numbers():
+    from perfagent.stats.aggregator import Aggregator
+
+    def point(metric, value, **tags):
+        return {
+            "type": "Point",
+            "metric": metric,
+            "data": {"time": "2026-12-18T00:00:00Z", "value": value, "tags": tags},
+        }
+
+    agg = Aggregator()
+    agg.add_point(point("http_reqs", 1, name="List", scenario="shop", status="200"))
+    agg.add_point(point("iterations", 1, scenario="shop"))
+    for metric in ("iterations", "browser_step_duration", "browser_journey_failed", "browser_http_req_duration"):
+        agg.add_point(point(metric, 1, pa_flow="buy", scenario="pa_flow_0", pa_step="sign_in"))
+    snap = agg.snapshot()
+    assert snap["iterations"] == 1 and snap["requests"] == 1
+    assert [journey["name"] for journey in snap["per_journey"]] == ["shop"]
+
+
+# --- runner and export (batch 3) ---------------------------------------------------------------
+
+
+def test_only_the_referenced_fill_variables_reach_k6(monkeypatch, tmp_path):
+    from perfagent.runner.process_environment import browser_fill_environment, k6_process_environment
+
+    monkeypatch.setenv("PERF_FILL_SHOP_PASSWORD", "s3cret-value")
+    monkeypatch.setenv("PERF_FILL_OTHER", "not-referenced")
+    monkeypatch.setenv("PERFAGENT_SECRET_KEY", "server-secret")
+    fills = browser_fill_environment(_model())
+    assert fills == {"PERF_FILL_SHOP_PASSWORD": "s3cret-value"}
+    env = k6_process_environment(tmp_path, fill_env={**fills, "PATH": "/evil"})
+    assert env["PERF_FILL_SHOP_PASSWORD"] == "s3cret-value"
+    assert "PERF_FILL_OTHER" not in env and "PERFAGENT_SECRET_KEY" not in env and env.get("PATH") != "/evil"
+    monkeypatch.delenv("PERF_FILL_SHOP_PASSWORD")
+    assert browser_fill_environment(_model()) == {}  # the step then fails with "is not set"
+    assert browser_fill_environment(LoadModel.model_validate(BASE)) == {}
+
+
+def test_ci_export_leaves_browser_checks_out_but_keeps_them_in_the_plan():
+    from perfagent.gitexport.framework import render_export_script
+
+    script, _secrets, portable = render_export_script(_model())
+    assert "k6/browser" not in script and "pa_flow" not in script and "browser_journey" not in script
+    assert "Browser page and journey checks are left out" in script
+    assert portable.browser and portable.browser.journeys[0].name == "Buy"
+    assert any(rule.browser_journey for rule in portable.thresholds)
+
+
+def test_hosted_mode_refuses_journeys():
+    from perfagent.runner.admission import admission_checks
+
+    checks = admission_checks(
+        _model(), {}, ["http://localhost:8010"], max_vus=50, max_seconds=600, max_requests_per_second=100
+    )
+    assert any(check["name"] == "Page speed" and not check["ok"] for check in checks)
