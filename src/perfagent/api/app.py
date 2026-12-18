@@ -3053,19 +3053,15 @@ def _finish_report(run_id: str) -> dict:
     telemetry = None if recovered else correlate(run.target, run.run_start_ts, run.run_end_ts)
     if telemetry:
         diagnostics["server_metrics"] = telemetry
+        baseline_minutes = round(telemetry.get("baseline_seconds", 120) / 60)
         for metric in telemetry["metrics"]:
             before, during = metric["baseline_mean"], metric["run_mean"]
             baseline_text = f"{before:.3g}" if before is not None else "unavailable"
             run_text = f"{during:.3g}" if during is not None else "unavailable"
-            diagnostics["findings"].append(
-                vars(
-                    Finding(
-                        "info",
-                        metric["name"],
-                        f"Two-minute baseline mean {baseline_text}. Run mean {run_text}.",
-                    )
-                )
-            )
+            detail = f"Mean over the {baseline_minutes} min before the run {baseline_text}. Run mean {run_text}."
+            if metric.get("error"):
+                detail += " " + metric["error"]
+            diagnostics["findings"].append(vars(Finding("info", metric["name"], detail)))
 
     # ----- baseline / regression: compare to the previous run of this plan -----
     cur_metrics = metrics_from_snapshot(run.snapshot)

@@ -34,6 +34,7 @@ def test_server_metrics_compare_two_minute_baseline_with_run(monkeypatch):
 
     from perfagent.config import Settings
     from perfagent.observability import correlation
+    from perfagent.observability.sources import prometheus
 
     settings = Settings(
         perfagent_observability_target="https://fixture.test",
@@ -47,29 +48,19 @@ def test_server_metrics_compare_two_minute_baseline_with_run(monkeypatch):
         assert float(request.url.params["start"]) == 880
         assert float(request.url.params["end"]) == 1020
         assert request.url.params["query"] == "service_cpu"
-        return httpx.Response(
-            200,
-            json={
-                "data": {
-                    "result": [
-                        {
-                            "values": [
-                                [879, "100"],
-                                [880, "20"],
-                                [970, "30"],
-                                [1000, "40"],
-                                [1020, "50"],
-                                [1021, "100"],
-                            ]
-                        }
-                    ]
-                }
-            },
-        )
+        values = [[879, "100"], [880, "20"], [970, "30"], [1000, "40"], [1020, "50"], [1021, "100"]]
+        return httpx.Response(200, json={"data": {"result": [{"values": values}]}})
 
-    transport = httpx.MockTransport(respond)
-    client = httpx.Client(transport=transport)
-    monkeypatch.setattr(correlation.httpx, "Client", lambda **kwargs: client)
+    real_source = prometheus.PrometheusSource
+    monkeypatch.setattr(
+        correlation,
+        "PrometheusSource",
+        lambda *args, **kwargs: real_source(*args, **kwargs, transport=httpx.MockTransport(respond)),
+    )
     assert correlation.correlate("https://unrelated.test", 1000, 1020) is None
     result = correlation.correlate("https://fixture.test", 1000, 1020)
-    assert result["metrics"] == [{"name": "CPU (%)", "baseline_mean": 25, "run_mean": 45}]
+    assert result["source"] == "prometheus" and result["baseline_seconds"] == 120
+    [metric] = result["metrics"]
+    assert (metric["name"], metric["baseline_mean"], metric["run_mean"], metric["run_peak"]) == ("CPU (%)", 25, 45, 50)
+    assert metric["per_minute"] == [{"minute": 0, "value": 45}]
+    assert result["errors"] == [] and result["pending"] is False

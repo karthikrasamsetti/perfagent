@@ -15,6 +15,10 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 - Four real-app cases in the plan evaluation set (Juice Shop, Gitea, Keycloak, Saleor GraphQL), and two new expectations: `own_bodies` and `blocking_findings`.
 - Real-app acceptance: `real-world/docker-compose.yml` starts OWASP Juice Shop, Gitea, Keycloak and (optionally) Saleor on this machine, bound to 127.0.0.1. [The real-app check](docs/getting-started/real-world-check.md) walks through each one, and [the plan](docs/status/plan-real-world-acceptance.md) sets the bar before 0.6.0.
 
+### Changed
+
+- Service metrics in the report show the peak during the run and the real length of the baseline. A failed query now says why, instead of showing an empty row. This is the groundwork for Datadog, New Relic, Dynatrace and Azure Monitor ([plan](docs/status/plan-f1-apm.md)).
+
 ### Fixed
 
 - **Requests on the same address keep their own body.** GraphQL sends every operation as POST `/graphql/`, and every such step got the last operation's body. Bodies, checks, captures, Review labels and the plan's assumptions now follow each request, matched by step name and then by order. An AI draft that merges such requests is sent back.
