@@ -380,6 +380,30 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Disable future scheduled dispatches for this project test.",
         "write",
     ),
+    ("GET", "/api/projects/{project_id}/apm"): _e(
+        "Integrations",
+        "Inspect server metrics settings",
+        "Read the project's monitoring source and settings. Keys are never returned, only which ones are saved.",
+        "read",
+    ),
+    ("PUT", "/api/projects/{project_id}/apm"): _e(
+        "Integrations",
+        "Connect server metrics",
+        "Save the project's monitoring source. Keys are sealed; omitted keys keep their saved values. Local mode only.",
+        "integrate",
+    ),
+    ("DELETE", "/api/projects/{project_id}/apm"): _e(
+        "Integrations",
+        "Disconnect server metrics",
+        "Remove the project's monitoring source and its keys. Saved reports keep their server metrics.",
+        "write",
+    ),
+    ("POST", "/api/projects/{project_id}/apm/test"): _e(
+        "Integrations",
+        "Test server metrics",
+        "Query the last 15 minutes with the given or saved settings and report points per metric. Saves nothing.",
+        "integrate",
+    ),
     ("GET", "/api/projects/{project_id}/azure-pipelines"): _e(
         "Integrations",
         "Inspect Azure Pipelines connection",

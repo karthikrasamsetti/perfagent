@@ -87,6 +87,7 @@ _ROUTES: dict[str, tuple[str, ...]] = {
         "/api/projects/{id}/azure-pipelines/{id}/recheck",
         "/api/scripts/{id}/export/git",
         "/api/organization/targets/{id}/verify",
+        "/api/projects/{id}/apm/test",
     ),
     "upload": (
         "/api/scripts/upload",
