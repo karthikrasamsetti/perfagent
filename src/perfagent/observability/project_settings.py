@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Literal
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -20,6 +21,8 @@ from perfagent.api.access import managed_execution_blocked
 from perfagent.db import get_session
 from perfagent.db.models import ProjectRow
 from perfagent.observability.sources import ServerMetricsSource
+from perfagent.observability.sources.datadog import SITES as DATADOG_SITES
+from perfagent.observability.sources.datadog import DatadogSource
 from perfagent.observability.sources.prometheus import PrometheusSource
 
 KEY = "apm"
@@ -33,14 +36,10 @@ def _http_url(value: str) -> str:
     return value.strip().rstrip("/")
 
 
-class PrometheusConfig(BaseModel):
-    url: str = Field(min_length=8, max_length=2048)
-    queries: dict[str, str]
+class QueriesConfig(BaseModel):
+    """Named queries in the vendor's own language; the name is a standard key or the tester's own."""
 
-    @field_validator("url")
-    @classmethod
-    def _url(cls, value: str) -> str:
-        return _http_url(value)
+    queries: dict[str, str]
 
     @field_validator("queries")
     @classmethod
@@ -58,6 +57,22 @@ class PrometheusConfig(BaseModel):
         return clean
 
 
+class PrometheusConfig(QueriesConfig):
+    url: str = Field(min_length=8, max_length=2048)
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, value: str) -> str:
+        return _http_url(value)
+
+
+DatadogSite = Literal[tuple(DATADOG_SITES)]  # type: ignore[valid-type]
+
+
+class DatadogConfig(QueriesConfig):
+    site: DatadogSite = "datadoghq.com"
+
+
 @dataclass(frozen=True)
 class Vendor:
     label: str
@@ -65,6 +80,10 @@ class Vendor:
     secrets: tuple[str, ...]  # credential names, all sealed
     required: tuple[str, ...]  # those that must be present
     build: Callable[[BaseModel, dict[str, SecretStr]], ServerMetricsSource]
+    key_labels: tuple[tuple[str, str], ...] = ()  # how each key is named to the tester
+
+    def key_label(self, name: str) -> str:
+        return dict(self.key_labels).get(name, name)
 
 
 VENDORS: dict[str, Vendor] = {
@@ -74,6 +93,14 @@ VENDORS: dict[str, Vendor] = {
         ("token",),
         (),
         lambda config, keys: PrometheusSource(config.url, config.queries, keys.get("token")),
+    ),
+    "datadog": Vendor(
+        "Datadog",
+        DatadogConfig,
+        ("api_key", "app_key"),
+        ("api_key", "app_key"),
+        lambda config, keys: DatadogSource(config.site, config.queries, keys["api_key"], keys["app_key"]),
+        (("api_key", "API key"), ("app_key", "application key")),
     ),
 }
 

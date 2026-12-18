@@ -86,6 +86,8 @@ def request_json(
                 )
             if 300 <= response.status_code < 400:
                 raise SourceError(f"{what} answered with a redirect, which PerfAgent does not follow.")
+            if response.status_code == 400:
+                raise SourceError(f"{what} refused the request (HTTP 400). Check the query.")
             if response.status_code >= 400:
                 raise SourceError(f"{what} answered HTTP {response.status_code}.")
             body = b""

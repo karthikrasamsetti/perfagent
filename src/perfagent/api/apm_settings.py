@@ -76,12 +76,14 @@ async def _parse(request: Request, saved: dict | None) -> tuple[str, dict, dict[
         if name not in spec.secrets:
             raise HTTPException(422, f"{spec.label} does not use a key called {str(name)[:40]}.")
         if not isinstance(value, str) or len(value) > MAX_KEY_LENGTH or any(c.isspace() for c in value.strip()):
-            raise HTTPException(422, f"{name}: enter the key as one line of text.")
+            raise HTTPException(422, f"{spec.key_label(name)}: enter the key as one line of text.")
         if value.strip():
             keys[name] = value.strip()
     missing = [name for name in spec.required if not keys.get(name)]
     if missing:
-        raise HTTPException(422, f"Enter the {', '.join(missing)} for {spec.label}.")
+        raise HTTPException(
+            422, f"Enter the {' and '.join(spec.key_label(name) for name in missing)} for {spec.label}."
+        )
     return vendor, config, keys
 
 
