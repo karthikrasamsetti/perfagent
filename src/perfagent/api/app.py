@@ -50,7 +50,7 @@ from starlette.convertors import Convertor, register_url_convertor
 from perfagent import __version__, audit, fastjson, tracing
 from perfagent.analyzer.baseline import compare, metrics_from_snapshot, no_baseline, refresh_baseline_display
 from perfagent.analyzer.capacity import stage_findings
-from perfagent.analyzer.diagnostics import Finding, diagnose
+from perfagent.analyzer.diagnostics import diagnose, server_findings
 from perfagent.analyzer.report_evidence import report_evidence, traffic_delivery
 from perfagent.analyzer.requirements import TRAFFIC_REF, approved_requirements, requirement_catalog
 from perfagent.analyzer.verdict import evaluate_k6_summary
@@ -2953,6 +2953,33 @@ def _saved_report(session, run_id):
     return row
 
 
+@app.post("/api/runs/{run_id}/server-metrics/refresh", **doc("POST", "/api/runs/{run_id}/server-metrics/refresh"))
+def refresh_server_metrics(run_id: str) -> dict:
+    """Fetch the run's server metrics again: monitoring data often arrives minutes late."""
+    with get_session() as s:
+        row = _saved_report(s, run_id)
+        if row is None or not row.report_json:
+            raise HTTPException(404, "This run has no saved report yet.")
+        payload = fastjson.loads(row.report_json)
+        plan = s.get(PlanRow, row.plan_id) if row.plan_id else None
+        project_id = plan.project_id if plan is not None else None
+        target, result_id = row.target_base_url, row.id
+    execution = payload.get("execution") or {}
+    telemetry = correlate(target, execution.get("run_start_ts"), execution.get("run_end_ts"), project_id=project_id)
+    if telemetry is None:
+        raise HTTPException(409, "No server metrics are set up for this test. Connect them in Integrations.")
+    diagnostics = dict(payload.get("diagnostics") or {})
+    _add_server_findings(diagnostics, telemetry, payload.get("snapshot") or {})
+    with get_session() as s:
+        row = s.get(RunResultRow, result_id, with_for_update=True)
+        stored = fastjson.loads(row.report_json)
+        stored["diagnostics"] = diagnostics
+        row.report_json = json.dumps(stored)
+        s.commit()
+    audit.record("run.server_metrics_refreshed", entity="run", entity_id=result_id, summary=telemetry["source"])
+    return {"server_metrics": telemetry, "findings": diagnostics["findings"]}
+
+
 @app.get("/api/runs/{run_id}/report", **doc("GET", "/api/runs/{run_id}/report"))
 def run_report(run_id: str) -> dict:
     with _report_lock:
@@ -2974,6 +3001,18 @@ def _save_completed_run(run_id: str) -> None:
     except Exception as error:
         # The report endpoint still retries finalization when opened.
         get_logger(__name__).warning("run.report_save_failed", run_id=run_id, error_type=type(error).__name__)
+
+
+def _add_server_findings(diagnostics: dict, telemetry: dict, snapshot: dict) -> None:
+    """Replace earlier server-metrics findings with ones for this telemetry, most severe first."""
+    titles = {"No server metrics for this run", "Server metrics are not conclusive", "Server metrics may be incomplete"}
+    titles |= {"The server was the bottleneck", "The delay is outside the measured service"}
+    titles |= {"The server's own error rate rose"}
+    kept = [f for f in diagnostics.get("findings", []) if f.get("title") not in titles]
+    found = [vars(f) for f in server_findings(telemetry, snapshot.get("timeline"), snapshot.get("load_machine"))]
+    order = {"high": 0, "medium": 1, "low": 2, "info": 3}
+    diagnostics["findings"] = sorted(kept + found, key=lambda f: order.get(f.get("severity"), 4))
+    diagnostics["server_metrics"] = telemetry
 
 
 def _run_project_id(script_id: str | None) -> str | None:
@@ -3069,15 +3108,7 @@ def _finish_report(run_id: str) -> dict:
     )
     if telemetry:
         diagnostics["server_metrics"] = telemetry
-        baseline_minutes = round(telemetry.get("baseline_seconds", 120) / 60)
-        for metric in telemetry["metrics"]:
-            before, during = metric["baseline_mean"], metric["run_mean"]
-            baseline_text = f"{before:.3g}" if before is not None else "unavailable"
-            run_text = f"{during:.3g}" if during is not None else "unavailable"
-            detail = f"Mean over the {baseline_minutes} min before the run {baseline_text}. Run mean {run_text}."
-            if metric.get("error"):
-                detail += " " + metric["error"]
-            diagnostics["findings"].append(vars(Finding("info", metric["name"], detail)))
+        _add_server_findings(diagnostics, telemetry, run.snapshot)
 
     # ----- baseline / regression: compare to the previous run of this plan -----
     cur_metrics = metrics_from_snapshot(run.snapshot)

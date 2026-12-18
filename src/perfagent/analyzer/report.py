@@ -74,6 +74,55 @@ def _timeline_charts(
     return '<div class="timeline-charts">' + "".join(charts) + "</div>"
 
 
+def _server_chart(server_metrics: dict | None, timeline: dict | None) -> str:
+    """Client p95 beside server p95 (ms, left scale) and CPU (%, right scale), minute by minute."""
+    from perfagent.analyzer.diagnostics import _client_minutes, _server_minutes
+
+    metrics = {m.get("key"): m for m in (server_metrics or {}).get("metrics") or []}
+    client = _client_minutes(timeline)
+    server = _server_minutes(metrics.get("latency_p95_ms"))
+    cpu = _server_minutes(metrics.get("cpu_pct"))
+    if not (server or cpu):
+        return ""
+    minutes = sorted(set(client) | set(server) | set(cpu))
+    first, last = minutes[0], max(minutes[-1], minutes[0] + 1)
+    width, height, left, right, top, bottom = 640, 180, 48, 40, 10, 24
+    ms_top = max([*client.values(), *server.values(), 1.0]) * 1.1
+
+    def x(minute: int) -> float:
+        return left + (minute - first) / (last - first) * (width - left - right)
+
+    def line(values: dict[int, float], scale: float, colour: str, dash: str = "") -> str:
+        points = " ".join(
+            f"{x(m):.1f},{top + (1 - v / scale) * (height - top - bottom):.1f}" for m, v in sorted(values.items())
+        )
+        extra = f' stroke-dasharray="{dash}"' if dash else ""
+        return f'<polyline fill="none" stroke="{colour}" stroke-width="2"{extra} points="{points}"/>' if points else ""
+
+    lines = line(client, ms_top, "#5545bb") + line(server, ms_top, "#0f6e56") + line(cpu, 100.0, "#a35f12", "5 4")
+    axis = (
+        f'<line x1="{left}" y1="{height - bottom}" x2="{width - right}" y2="{height - bottom}" stroke="#777"/>'
+        f'<text x="{left - 6}" y="{top + 8}" text-anchor="end">{ms_top:.4g} ms</text>'
+        f'<text x="{left - 6}" y="{height - bottom}" text-anchor="end">0</text>'
+        + (f'<text x="{width - right + 6}" y="{top + 8}">100%</text>' if cpu else "")
+        + f'<text x="{left}" y="{height - 6}">minute {first + 1}</text>'
+        f'<text x="{width - right}" y="{height - 6}" text-anchor="end">minute {last + 1}</text>'
+    )
+    keys = [("#5545bb", "", "Client p95")] if client else []
+    keys += [("#0f6e56", "", "Server p95")] if server else []
+    keys += [("#a35f12", "dashed", "CPU (right scale)")] if cpu else []
+    legend = "".join(
+        f'<span class="server-key {style}" style="border-color:{colour}">{label}</span>'
+        for colour, style, label in keys
+    )
+    summary = "Client and server response times by minute" + (", with the server's CPU" if cpu else "") + "."
+    return (
+        f'<figure class="server-chart"><figcaption>{summary}</figcaption>'
+        f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="{summary}" font-size="11" fill="#54606e">'
+        f"{axis}{lines}</svg><div>{legend}</div></figure>"
+    )
+
+
 def _release_section(decision: dict | None) -> str:
     if not decision:
         return ""
@@ -200,7 +249,7 @@ def render_report_html(
     service_section = (
         "<h2>Service metrics</h2><table><thead><tr><th>Metric</th>"
         f"<th>Before run ({baseline_minutes} min)</th><th>During run</th><th>Peak</th></tr></thead>"
-        f"<tbody>{service_rows}</tbody></table>"
+        f"<tbody>{service_rows}</tbody></table>" + _server_chart(server_metrics, snapshot.get("timeline"))
         if service_rows
         else ""
     )
@@ -551,6 +600,11 @@ def render_report_html(
   .kpi .v {{ font-size:22px; font-weight:700; color:#0a4f3e; }}
   .kpi .l {{ font-size:12px; color:#6b6a64; }}
   ul {{ margin:8px 0; }}
+  .server-chart {{ margin:12px 0 0; }} .server-chart svg {{ width:100%; height:auto; display:block; }}
+  .server-chart figcaption {{ font-weight:650; font-size:13px; }}
+  .server-key {{ display:inline-block; margin-right:14px; font-size:12px; padding-left:22px; position:relative; }}
+  .server-key::before {{ content:""; position:absolute; left:0; top:50%; width:16px; border-top:2px solid; border-color:inherit; }}
+  .server-key.dashed::before {{ border-top-style:dashed; }}
   .timeline-charts {{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }}
   .timeline-charts figure {{ margin:0; padding:12px; border:1px solid #e2e0d8; break-inside:avoid; }}
   .timeline-charts figcaption {{ font-weight:650; font-size:13px; }}

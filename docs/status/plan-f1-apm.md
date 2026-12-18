@@ -51,8 +51,8 @@ In hosted mode, a vendor's fixed API host is used as is. Any other address must 
 | --- | --- | --- |
 | 1 | `sources/{base,http,prometheus}.py`, `correlate` reworked (peak, per minute, pending, errors), report and SPA table show the real baseline length and the peak | **Done** 18 Dec |
 | 2 | Project settings API: GET/PUT/DELETE `/api/projects/{id}/apm`, POST `.../apm/test` (dry query over the last 15 min, at most once per 10 s), local only | **Done** 18 Dec |
-| 3 | Verdict findings, `POST /api/runs/{id}/server-metrics/refresh`, chart in the HTML report | Next |
-| 4 | Frontend: **Server metrics (APM)** card on Integrations, report section with refresh | |
+| 3 | Verdict findings, `POST /api/runs/{id}/server-metrics/refresh`, chart in the HTML report | **Done** 18 Dec |
+| 4 | Frontend: **Server metrics (APM)** card on Integrations, report section with refresh | Next |
 | 5–8 | Datadog, New Relic, Dynatrace, Azure: adapter, fixtures, form fields | |
 
 Tests never touch the network: each vendor gets recorded-shape fixtures (ok, empty, partial, 401, 429) served through `httpx.MockTransport`.

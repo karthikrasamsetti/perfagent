@@ -244,3 +244,159 @@ def diagnose(snapshot: dict, peak_users: int | None = None) -> Diagnostics:
     else:
         d.headline = "No critical issues detected"
     return d
+
+
+# ---------------------------------------------------------------- server metrics (F1)
+CLIENT_RISE = 0.30  # the client's worst minute is at least 30% slower than the start
+CPU_FULL_PCT = 85.0
+DB_RISE = 0.30
+
+
+def _client_minutes(timeline: dict | None) -> dict[int, float]:
+    """The client's p95 per minute from the run timeline (request-weighted over its buckets)."""
+    weighted: dict[int, list[float]] = {}
+    for point in (timeline or {}).get("points") or []:
+        p95, requests = point.get("p95"), point.get("requests") or 0
+        if p95 is None or not requests:
+            continue
+        sums = weighted.setdefault(int(point.get("t", 0) // 60), [0.0, 0.0])
+        sums[0] += p95 * requests
+        sums[1] += requests
+    return {minute: total / count for minute, (total, count) in weighted.items() if count}
+
+
+def _server_minutes(metric: dict | None) -> dict[int, float]:
+    return {
+        item["minute"]: item["value"]
+        for item in (metric or {}).get("per_minute") or []
+        if item.get("value") is not None
+    }
+
+
+def _early(minutes: dict[int, float]) -> float | None:
+    """The mean of the first quarter of the run's minutes (at least the first one)."""
+    if not minutes:
+        return None
+    ordered = sorted(minutes)
+    first = ordered[: max(1, len(ordered) // 4)]
+    return sum(minutes[m] for m in first) / len(first)
+
+
+def _number(value: float, unit: str = "") -> str:
+    text = f"{value:,.0f}" if abs(value) >= 100 else f"{value:.3g}"
+    return text + (f" {unit}" if unit == "ms" else unit if unit == "%" else "")
+
+
+def server_findings(server: dict | None, timeline: dict | None, load_machine: dict | None = None) -> list[Finding]:
+    """Was the server the bottleneck? Compares the client's worst minute with the server's
+    numbers for the same minute. Uses only the standard metric names (latency_p95_ms,
+    cpu_pct, db_time_ms, error_rate_pct); other queries are shown but not judged."""
+    if not server:
+        return []
+    metrics = {m.get("key"): m for m in server.get("metrics") or []}
+    with_data = [m for m in metrics.values() if m.get("per_minute")]
+    if not with_data:
+        reasons = list(server.get("errors") or []) + [m["error"] for m in metrics.values() if m.get("error")]
+        return [
+            Finding(
+                "info",
+                "No server metrics for this run",
+                "The monitoring returned no numbers for the run's time."
+                + (" " + " ".join(dict.fromkeys(reasons)) if reasons else ""),
+                "Check the connection in Integrations → Server metrics with Test connection.",
+            )
+        ]
+    if (load_machine or {}).get("busy"):
+        return [
+            Finding(
+                "info",
+                "Server metrics are not conclusive",
+                "The load machine was the bottleneck, so the server may not have received the planned load.",
+            )
+        ]
+    findings: list[Finding] = []
+    client = _client_minutes(timeline)
+    client_early = _early(client)
+    if client and client_early:
+        worst = max(client, key=client.get)
+        rise = client[worst] / client_early - 1
+        if rise >= CLIENT_RISE:
+            causes, evidence = [], []
+            latency = _server_minutes(metrics.get("latency_p95_ms"))
+            latency_early = _early(latency)
+            server_follows = False
+            if latency_early and worst in latency:
+                server_rise = latency[worst] / latency_early - 1
+                server_follows = server_rise >= rise / 2
+                evidence.append(
+                    f"server p95 went from {_number(latency_early, 'ms')} to {_number(latency[worst], 'ms')}"
+                )
+                if server_follows:
+                    causes.append("its own response time rose with the client's")
+            cpu = metrics.get("cpu_pct")
+            cpu_now = _server_minutes(cpu).get(worst)
+            cpu_mean = (cpu or {}).get("run_mean")
+            if cpu_now is not None or cpu_mean is not None:
+                evidence.append(f"CPU was {_number(cpu_now if cpu_now is not None else cpu_mean, '%')}")
+                if max(v for v in (cpu_now, cpu_mean) if v is not None) >= CPU_FULL_PCT:
+                    causes.append("its CPU was nearly full")
+            database = _server_minutes(metrics.get("db_time_ms"))
+            database_early = _early(database)
+            if database_early and worst in database:
+                evidence.append(
+                    f"database time went from {_number(database_early, 'ms')} to {_number(database[worst], 'ms')}"
+                )
+                if database[worst] / database_early - 1 >= DB_RISE:
+                    causes.append("its database time rose")
+            client_text = (
+                f"In minute {worst + 1} the client's p95 was {_number(client[worst], 'ms')}, "
+                f"{rise * 100:.0f}% above the start of the run ({_number(client_early, 'ms')})"
+            )
+            if causes:
+                findings.append(
+                    Finding(
+                        "high",
+                        "The server was the bottleneck",
+                        f"{client_text}; "
+                        + "; ".join(evidence)
+                        + ". The server slowed down: "
+                        + ", ".join(causes)
+                        + ".",
+                        "Look at the server's slowest operations and its CPU and database for that minute, "
+                        "then retest at the same load.",
+                    )
+                )
+            elif latency_early and worst in latency:
+                findings.append(
+                    Finding(
+                        "medium",
+                        "The delay is outside the measured service",
+                        f"{client_text}, while " + "; ".join(evidence) + ".",
+                        "Check what sits between the load and the service: network, load balancer, gateway, "
+                        "or a service the monitoring does not cover.",
+                    )
+                )
+    errors = metrics.get("error_rate_pct")
+    if errors and errors.get("run_peak") is not None:
+        before = errors.get("baseline_mean") or 0.0
+        if errors["run_peak"] >= max(1.0, before * 2):
+            findings.append(
+                Finding(
+                    "medium",
+                    "The server's own error rate rose",
+                    f"The server reported up to {_number(errors['run_peak'], '%')} errors during the run, "
+                    f"against {_number(before, '%')} before it.",
+                    "Check the server's error logs for that time.",
+                )
+            )
+    if server.get("pending"):
+        findings.append(
+            Finding(
+                "info",
+                "Server metrics may be incomplete",
+                "The monitoring had not yet reported the run's last minute. Monitoring data often arrives "
+                "a few minutes late.",
+                "Refresh the server metrics in a few minutes.",
+            )
+        )
+    return findings

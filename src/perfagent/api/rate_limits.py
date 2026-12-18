@@ -88,6 +88,7 @@ _ROUTES: dict[str, tuple[str, ...]] = {
         "/api/scripts/{id}/export/git",
         "/api/organization/targets/{id}/verify",
         "/api/projects/{id}/apm/test",
+        "/api/runs/{id}/server-metrics/refresh",
     ),
     "upload": (
         "/api/scripts/upload",
