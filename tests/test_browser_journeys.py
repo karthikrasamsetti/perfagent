@@ -306,3 +306,99 @@ def test_hosted_mode_refuses_journeys():
         _model(), {}, ["http://localhost:8010"], max_vus=50, max_seconds=600, max_requests_per_second=100
     )
     assert any(check["name"] == "Page speed" and not check["ok"] for check in checks)
+
+
+# --- results (batch 4) -------------------------------------------------------------------------
+
+
+def _flow_point(metric, value, **tags):
+    tags = {"pa_flow": "buy", "scenario": "pa_flow_0", **tags}
+    return {"type": "Point", "metric": metric, "data": {"time": "2026-12-18T00:00:00Z", "value": value, "tags": tags}}
+
+
+def _flow_snapshot():
+    from perfagent.stats.aggregator import Aggregator
+
+    agg = Aggregator()
+    for ms in (3000, 3400, 5200):
+        agg.add_point(_flow_point("browser_journey_duration", ms))
+        agg.add_point(_flow_point("browser_journey_failed", 0))
+        agg.add_point(_flow_point("browser_step_duration", ms / 3, pa_step="open_sign_in"))
+        agg.add_point(_flow_point("browser_step_duration", ms / 2, pa_step="sign_in"))
+    agg.add_point(_flow_point("browser_journey_failed", 1))
+    agg.add_point(_flow_point("browser_web_vital_lcp", 1500))
+    return agg.snapshot()
+
+
+def test_aggregator_builds_a_breakdown_per_journey_and_step():
+    [flow] = _flow_snapshot()["per_flow"]
+    assert flow["journey"] == "buy" and flow["runs"] == 4 and flow["failed"] == 1
+    assert flow["p95_ms"] == 5020.0 and flow["lcp_p75_ms"] == 1500.0
+    assert [(step["step"], step["count"]) for step in flow["steps"]] == [("open_sign_in", 3), ("sign_in", 3)]
+    assert flow["steps"][1]["p95_ms"] == 2510.0
+
+
+def test_live_verdict_reads_journey_and_step_rules():
+    from perfagent.analyzer.verdict import evaluate, threshold_label
+
+    verdict = evaluate(_model(), _flow_snapshot())
+    checks = {(c["metric"], c.get("browser_step", "")): c for c in verdict["checks"]}
+    assert checks[("journey_p95_ms", "")]["actual"] == 5020.0 and checks[("journey_p95_ms", "")]["passed"] is True
+    assert (
+        checks[("journey_error_rate", "")]["actual"] == 0.25 and checks[("journey_error_rate", "")]["passed"] is False
+    )
+    assert checks[("step_p95_ms", "Sign in")]["actual"] == 2510.0
+    assert threshold_label(checks[("step_p95_ms", "Sign in")]) == "Step p95 for step 'Sign in' of browser journey 'Buy'"
+    assert threshold_label(checks[("journey_error_rate", "")]) == "Failed journeys for browser journey 'Buy'"
+
+
+def test_k6_summary_rules_carry_the_plan_names():
+    from perfagent.analyzer.verdict import evaluate_k6_summary
+    from perfagent.contracts.load_model import journey_names
+
+    metrics = {
+        "browser_journey_failed{pa_flow:buy}": {
+            "type": "rate",
+            "values": {"rate": 0.25, "passes": 1, "fails": 3},
+            "thresholds": {"rate<0.05": {"ok": False}},
+        },
+        "browser_step_duration{pa_flow:buy,pa_step:sign_in}": {
+            "type": "trend",
+            "values": {"avg": 1800, "p(95)": 2510, "count": 3},
+            "thresholds": {"p(95)<2000": {"ok": False}},
+        },
+        "browser_journey_duration{pa_flow:buy}": {
+            "type": "trend",
+            "values": {"avg": 0, "p(95)": 0, "count": 0},
+            "thresholds": {"p(95)<8000": {"ok": True}},
+        },
+    }
+    checks = evaluate_k6_summary(metrics, {}, journey_names(_model()))["checks"]
+    by_metric = {check["metric"]: check for check in checks}
+    assert by_metric["journey_error_rate"] == {
+        "metric": "journey_error_rate",
+        "op": "<",
+        "target": 0.05,
+        "actual": 0.25,
+        "passed": False,
+        "reason": "",
+        "browser_journey": "Buy",
+    }
+    assert by_metric["step_p95_ms"]["browser_step"] == "Sign in" and by_metric["step_p95_ms"]["actual"] == 2510
+    # A journey that never finished has no time: k6 passes its rule on zeros, PerfAgent does not.
+    assert by_metric["journey_p95_ms"]["passed"] is None
+
+
+def test_report_has_a_browser_journeys_section_only_when_journeys_ran():
+    from perfagent.analyzer.narrator import Narrative
+    from perfagent.analyzer.report import render_report_html
+
+    narrative = Narrative(headline="ok", summary="ok", findings=[], recommendations=[])
+    kwargs = {"target": "http://localhost:8010", "tool": "k6", "verdict": {"checks": []}, "narrative": narrative}
+    snapshot = _flow_snapshot()
+    snapshot["per_flow"][0]["name"] = "Buy <script>"
+    snapshot["per_flow"][0]["steps"][1]["name"] = "Sign in"
+    html = render_report_html(snapshot=snapshot, **kwargs)
+    assert '<h2 id="browser-journeys">Browser journeys</h2>' in html
+    assert "Buy &lt;script&gt;" in html and "1 of 4" in html and "Sign in" in html
+    assert "browser-journeys" not in render_report_html(snapshot={}, **kwargs)

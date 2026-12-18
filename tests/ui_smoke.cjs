@@ -1628,6 +1628,21 @@ async function main(){
        && row.cells[2].textContent==='Unavailable';
    } finally { renderReport(fixture); }
  })()`);
+ await check('Report lists browser journeys with their steps and journey rules', `(()=>{
+   const fixture=${JSON.stringify(report)};
+   fixture.saved_result_id=reportContext.savedId;
+   try {
+     renderReport({...fixture,snapshot:{...fixture.snapshot,per_flow:[{journey:'buy',name:'Buy <b>now</b>',runs:4,failed:1,p75_ms:3200,p95_ms:5020,lcp_p75_ms:1500,
+       steps:[{step:'open',name:'Open sign in',count:3,p75_ms:1100,p95_ms:1700},{step:'sign_in',name:'Sign in',count:3,p75_ms:1600,p95_ms:2510}]}]},
+       verdict:{...fixture.verdict,checks:[{metric:'journey_error_rate',op:'<',target:0.05,actual:0.25,passed:false,browser_journey:'Buy <b>now</b>'}]}});
+     const table=document.querySelector('.report-browser-journeys');
+     const rows=[...table.querySelectorAll('tbody tr')];
+     const rule=[...document.querySelectorAll('td')].find(td=>td.textContent.startsWith('Failed journeys'));
+     return rows.length===3&&rows[0].querySelector('th').textContent==='Buy <b>now</b>'&&!table.querySelector('b')
+       &&rows[0].textContent.includes('1 of 4')&&rows[2].cells[0].textContent==='Sign in'&&rows[2].textContent.includes('3 done')
+       &&rule?.textContent==='Failed journeys · Buy <b>now</b>'&&rule.nextElementSibling.textContent.includes('5%');
+   } finally { renderReport(fixture); }
+ })()`);
  await check('Report compares client and server response times by minute', `(()=>{
    const fixture=${JSON.stringify(report)};
    fixture.saved_result_id=reportContext.savedId;

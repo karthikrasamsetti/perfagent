@@ -16,7 +16,14 @@ import re
 from decimal import Decimal
 
 from perfagent.analyzer.k6_summary import metric_values, threshold_result
-from perfagent.contracts.load_model import GRPC_METRICS, PAGE_METRICS, WS_METRICS, LoadModel, page_key
+from perfagent.contracts.load_model import (
+    GRPC_METRICS,
+    JOURNEY_METRICS,
+    PAGE_METRICS,
+    WS_METRICS,
+    LoadModel,
+    page_key,
+)
 
 # The metrics the verdict knows how to read from a snapshot.
 _KNOWN_METRICS = {
@@ -30,6 +37,7 @@ _KNOWN_METRICS = {
     "error_rate",
     "checks_rate",
     *PAGE_METRICS,
+    *JOURNEY_METRICS,
     *WS_METRICS,
     *GRPC_METRICS,
 }
@@ -124,6 +132,36 @@ def _page_value(snapshot: dict, page: str, metric: str) -> float | None:
     return entry.get(metric)
 
 
+def _flow_value(snapshot: dict, journey: str, step: str, metric: str) -> float | None:
+    """A browser journey value from the run's per-journey breakdown."""
+    entry = next((item for item in snapshot.get("per_flow") or [] if item.get("journey") == page_key(journey)), None)
+    if not entry:
+        return None
+    if metric == "journey_error_rate":
+        return min(1.0, (entry.get("failed") or 0) / entry["runs"]) if entry.get("runs") else None
+    if metric == "journey_p95_ms":
+        return entry.get("p95_ms")
+    if metric in ("step_p75_ms", "step_p95_ms"):
+        row = next((item for item in entry.get("steps") or [] if item.get("step") == page_key(step)), None)
+        return row.get(metric.removeprefix("step_")) if row else None
+    return entry.get(metric)
+
+
+# k6 metric and aggregation -> browser journey rule.
+_FLOW_RULES = {
+    ("browser_journey_duration", "p(95)"): "journey_p95_ms",
+    ("browser_journey_failed", "rate"): "journey_error_rate",
+    ("browser_step_duration", "p(75)"): "step_p75_ms",
+    ("browser_step_duration", "p(95)"): "step_p95_ms",
+    ("browser_web_vital_lcp", "p(75)"): "lcp_p75_ms",
+    ("browser_web_vital_lcp", "p(95)"): "lcp_p95_ms",
+    ("browser_web_vital_fcp", "p(75)"): "fcp_p75_ms",
+    ("browser_web_vital_ttfb", "p(75)"): "ttfb_p75_ms",
+    ("browser_web_vital_cls", "p(75)"): "cls_p75",
+}
+_FLOW_SUBMETRIC = re.compile(r"([A-Za-z0-9_]+)\{pa_flow:([^,{}]+)(?:,pa_step:([^,{}]+))?\}")
+
+
 def _ws_value(snapshot: dict, step: str, metric: str) -> float | None:
     """A WebSocket value for one step, or over every WebSocket session when step is empty."""
     rows = snapshot.get("per_websocket") or []
@@ -166,6 +204,10 @@ def _scope(th) -> dict:
         scope["step"] = th.step
     if getattr(th, "journey", ""):
         scope["journey"] = th.journey
+    if getattr(th, "browser_journey", ""):
+        scope["browser_journey"] = th.browser_journey
+    if getattr(th, "browser_step", ""):
+        scope["browser_step"] = th.browser_step
     return scope
 
 
@@ -198,6 +240,8 @@ def evaluate(model: LoadModel, snapshot: dict) -> dict:
         scope = _scope(th)
         if not known:
             actual = None
+        elif getattr(th, "browser_journey", ""):
+            actual = _flow_value(snapshot, th.browser_journey, th.browser_step, th.metric)
         elif th.metric in WS_METRICS:
             actual = _ws_value(snapshot, th.step, th.metric)
         elif th.metric in GRPC_METRICS:
@@ -290,15 +334,28 @@ def _no_samples(base: str, values: dict) -> bool:
     )
 
 
-def evaluate_k6_summary(metrics: dict, page_names: dict[str, str] | None = None) -> dict:
+def evaluate_k6_summary(
+    metrics: dict,
+    page_names: dict[str, str] | None = None,
+    journey_names: dict[str, tuple[str, dict[str, str]]] | None = None,
+) -> dict:
     """Read the exact threshold expressions and outcomes from k6's summary export.
 
-    page_names maps a page's k6 tag value to its name in the plan, so page rules carry
-    the name the tester gave the page."""
+    page_names maps a page's k6 tag value to its name in the plan, and journey_names a
+    browser journey's tag value to its name and step names, so rules carry the names the
+    tester gave them."""
     checks = []
     for metric, summary in metrics.items():
         values = metric_values(summary)
-        base, scope = _split_submetric(metric)
+        flow = _FLOW_SUBMETRIC.fullmatch(metric)
+        if flow:
+            base = flow.group(1)
+            journey, steps = (journey_names or {}).get(flow.group(2), (flow.group(2), {}))
+            scope = {"browser_journey": journey}
+            if flow.group(3):
+                scope["browser_step"] = steps.get(flow.group(3), flow.group(3))
+        else:
+            base, scope = _split_submetric(metric)
         if scope and "page" in scope:
             scope = {"page": (page_names or {}).get(scope["page"], scope["page"])}
         for expression, outcome in (summary.get("thresholds") or {}).items():
@@ -329,6 +386,8 @@ def evaluate_k6_summary(metrics: dict, page_names: dict[str, str] | None = None)
                 label = "error_rate"
             elif base == "checks" and aggregation == "rate":
                 label = "checks_rate"
+            elif scope and "browser_journey" in scope and (base, aggregation) in _FLOW_RULES:
+                label = _FLOW_RULES[(base, aggregation)]
             elif scope and "page" in scope and base in _PAGE_BASES and aggregation in ("p(75)", "p(95)"):
                 suffix = "_p75" if aggregation == "p(75)" else "_p95"
                 label = _PAGE_BASES[base] + suffix + ("" if base == "browser_web_vital_cls" else "_ms")
@@ -414,6 +473,10 @@ _PAGE_LABELS = {
     "ttfb_p75_ms": "TTFB p75",
     "cls_p75": "CLS p75",
     "page_error_rate": "Page error rate",
+    "journey_p95_ms": "Journey p95",
+    "journey_error_rate": "Failed journeys",
+    "step_p75_ms": "Step p75",
+    "step_p95_ms": "Step p95",
 }
 
 
@@ -429,6 +492,10 @@ def threshold_label(check: dict) -> str:
             else ("Check pass rate" if metric == "checks_rate" else metric.removesuffix("_ms"))
         )
     )
+    if check.get("browser_step"):
+        return f"{label} for step {check['browser_step']!r} of browser journey {check.get('browser_journey')!r}"
+    if check.get("browser_journey"):
+        return f"{label} for browser journey {check['browser_journey']!r}"
     if check.get("page"):
         return f"{label} for page {check['page']!r}"
     if check.get("tag"):
@@ -444,7 +511,14 @@ def threshold_label(check: dict) -> str:
 def format_threshold_value(metric: str, value: float | None) -> str:
     if value is None:
         return "Unavailable"
-    if metric in ("error_rate", "checks_rate", "page_error_rate", "ws_session_error_rate", "grpc_error_rate"):
+    if metric in (
+        "error_rate",
+        "checks_rate",
+        "page_error_rate",
+        "ws_session_error_rate",
+        "grpc_error_rate",
+        "journey_error_rate",
+    ):
         return f"{(Decimal(str(value)) * 100).normalize():f}%"
     number = f"{value:.8g}"
     return f"{number} ms" if metric.endswith("_ms") else number

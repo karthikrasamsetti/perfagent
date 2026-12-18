@@ -121,6 +121,7 @@ from perfagent.contracts.load_model import (
     LoadProfileType,
     RateStage,
     SuccessCriterion,
+    journey_names,
     page_names,
 )
 from perfagent.data import load_data
@@ -3052,8 +3053,18 @@ def _finish_report(run_id: str) -> dict:
     names = page_names(model)
     for row in (run.snapshot or {}).get("per_page") or []:
         row["name"] = names.get(row.get("page"), row.get("page"))
+    flows = journey_names(model)
+    for row in (run.snapshot or {}).get("per_flow") or []:
+        row["name"], steps = flows.get(row.get("journey"), (row.get("journey"), {}))
+        # Name each step as the plan does, and keep the plan's order (steps that never finished are left out).
+        order = list(steps)
+        row["steps"] = sorted(
+            row.get("steps") or [], key=lambda item: order.index(item["step"]) if item["step"] in order else len(order)
+        )
+        for item in row["steps"]:
+            item["name"] = steps.get(item["step"], item["step"])
     if run.summary_metrics is not None:
-        verdict = evaluate_k6_summary(run.summary_metrics, names)
+        verdict = evaluate_k6_summary(run.summary_metrics, names, journey_names(model))
     elif (
         run.run_start_ts is None
         and model

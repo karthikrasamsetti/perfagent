@@ -482,6 +482,30 @@ def render_report_html(
         if page_rows
         else ""
     )
+    flow_rows = ""
+    for flow in snapshot.get("per_flow") or []:
+        runs = flow.get("runs") or 0
+        failed = f"{cell(flow.get('failed'))} of {cell(runs)}" if runs else "Unavailable"
+        flow_rows += (
+            f'<tr class="flow"><th scope="row">{cell(flow.get("name") or flow.get("journey"))}</th>'
+            f"<td>{failed}</td><td>{latency(flow.get('p75_ms'))}</td><td>{latency(flow.get('p95_ms'))}</td>"
+            f"<td>{latency(flow.get('lcp_p75_ms'))}</td></tr>"
+        )
+        flow_rows += "".join(
+            f'<tr class="flow-step"><td>&nbsp;&nbsp;{cell(step.get("name") or step.get("step"))}</td>'
+            f"<td>{cell(step.get('count'))} done</td><td>{latency(step.get('p75_ms'))}</td>"
+            f"<td>{latency(step.get('p95_ms'))}</td><td></td></tr>"
+            for step in flow.get("steps") or []
+        )
+    flow_section = (
+        '<h2 id="browser-journeys">Browser journeys</h2>'
+        "<p>Journeys walked in a real browser while the load ran. Journey time leaves out the pauses between "
+        "steps; a step that failed is not timed.</p>"
+        "<table><thead><tr><th>Journey and steps</th><th>Failed</th><th>p75</th><th>p95</th><th>LCP p75</th>"
+        f"</tr></thead><tbody>{flow_rows}</tbody></table>"
+        if flow_rows
+        else ""
+    )
     ws_rows = "".join(
         f"<tr><td>{cell(w.get('step'))}</td><td>{cell(w.get('sessions'))}</td><td>{rate(w.get('error_rate'))}</td>"
         f"<td>{latency(w.get('connect_p95_ms'))}</td><td>{latency(w.get('connect_p99_ms'))}</td>"
@@ -691,6 +715,7 @@ def render_report_html(
 <tbody>{ep_rows or '<tr><td colspan="7">No per-endpoint data was recorded.</td></tr>'}</tbody></table>
 
 {page_section}
+{flow_section}
 {ws_section}
 {grpc_section}
 
