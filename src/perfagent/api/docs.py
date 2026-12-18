@@ -1022,6 +1022,16 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "errors and bad options. No request is sent to the target.",
         returns="`ok`, `status`, `message`, `detail`.",
     ),
+    ("POST", "/api/scripts/{script_id}/browser-try"): _e(
+        "Scripts",
+        "Try the browser journeys once",
+        "Walks each browser journey once in Chrome with one user, at most 120 seconds, on this "
+        "machine only. Data-file values and `PERF_FILL_*` values are hidden in the answer. "
+        "Nothing is kept: a failed step's screenshot comes back in the answer only.",
+        "run",
+        returns="`all_ok`, `message`, and per journey `ok`, `ms`, `error`, `steps` (`step`, `kind`, "
+        "`status` ok/failed/not_run, `ms`, `error`) and `screenshot` (PNG data URL of the failed step).",
+    ),
     ("POST", "/api/transactions"): _e(
         "Scripts",
         "Find the main transactions and the traffic mix",
