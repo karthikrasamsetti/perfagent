@@ -39,7 +39,7 @@ const releaseComparison={baseline:releaseSeries,candidate:candidateSeries,phases
  endpoints:[{name:'<img src=x onerror=alert(1)>',baseline_ms:100,candidate_ms:120}],
  baseline_metrics:{p95_ms:100,rps:20,error_percent:0},candidate_metrics:{p95_ms:120,rps:21,error_percent:0}};
 let savedReleasePolicy, fixtureRunStarts=0, lastCheck='';
-const profiles={},slaProfiles=[],workspaceDrafts=new Map();let guidedMultipart,guidedName='Guided sample',describeSamples=0,describeSampleFailure=false,lastSuggestChecks=null,lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;let sampleWorkspaceEmpty=false,sampleCalls=0;const verifyFixCalls=[],tryRequests=[];const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],readinessCalls=[],verifyOrder=[],pending=new Map();let sequence=0;
+const profiles={},slaProfiles=[],workspaceDrafts=new Map();let guidedMultipart,guidedName='Guided sample',describeSamples=0,describeSampleFailure=false,lastSuggestChecks=null,lastPlanRequest,lastExploreRequest,lastTransactionsRequest,lastReviewRequest,lastGenerateRequest,browser,ws,server,send;let sampleWorkspaceEmpty=false,sampleCalls=0;const verifyFixCalls=[],tryRequests=[];const browserTryCalls=[];const checks=[],errors=[],downloads=[],validationCalls=[],preflightCalls=[],readinessCalls=[],verifyOrder=[],pending=new Map();let sequence=0;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 let showScriptHistoryFixture=false, lastDescribeRead="";
 let dashboardRequests=0, dashboardDelay=0, homeRunStage=null, liveFixtureStart=null;
@@ -378,6 +378,7 @@ async function main(){
   else if(p==='/api/scripts/script-bad/readiness')data={checks:[{name:'Load engine',ok:true,detail:'k6 installed'},{name:'Target',ok:true,detail:'http://fixture.test'}],target:'http://fixture.test',
     execution:{generated:false,load_source:'script',duration_seconds:30,peak_users:3,arrival_rate:null,load_description:'Keeps 3 virtual users busy for 30s.'},smoke_supported:false,verification:null};
   else if(p==='/api/scripts/script-a/run'){fixtureRunStarts++;data={run_id:'fixture-live',status:'running'};}
+  else if(p.endsWith('/browser-try')&&req.method==='POST'){browserTryCalls.push(p);data={all_ok:false,message:'1 of 2 journeys failed. See the step.',script_id:'script-a',journeys:[{journey:'Buy',ok:true,ms:412,error:'',screenshot:null,steps:[{step:'Open sign in',kind:'goto',status:'ok',ms:300,error:''},{step:'Sign in',kind:'click',status:'ok',ms:112,error:''}]},{journey:'Search',ok:false,ms:null,error:'',screenshot:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',steps:[{step:'Open search',kind:'goto',status:'ok',ms:90,error:''},{step:'Missing button',kind:'click',status:'failed',ms:5000,error:'clicking on #nope: timed out'},{step:'Results',kind:'expect_text',status:'not_run',ms:null,error:''}]}]};}
   else if(p==='/api/preflight'&&body.script_id==='script-fail'){verifyFixCalls.push('preflight:script-fail');data={mode:'script',all_ok:false,message:'Verification failed. Review the request and response check results.',verified_at:1765450000,journeys:[{name:'Buy',completed:true,ok:false,checks:[{name:'Add to cart status ok',ok:false}],requests:[{name:'Products',method:'GET',status:200,ok:true,duration_ms:12},{name:'Add to cart',method:'POST',status:422,ok:false,duration_ms:9,fix:{title:'The site refused the request body',detail:'Compare the body with what the API expects.',where:'Review'},reply:{content_type:'application/json',body:'{\n  "detail": "product_id: Field required"\n}',truncated:false}}]}]};}
   else if(p==='/api/preflight'&&body.script_id==='script-fixed'){verifyFixCalls.push('preflight:script-fixed');data={mode:'script',all_ok:true,message:'Verification passed for 1 journey.',verified_at:1765450100,journeys:[{name:'Buy',completed:true,ok:true,checks:[],requests:[{name:'Add to cart',method:'POST',status:201,ok:true,duration_ms:9}]}]};}
   else if(p==='/api/preflight'&&body.script_id==='script-edited'){verifyFixCalls.push('preflight:script-edited');data={mode:'script',all_ok:false,message:'Verification failed. Review the request and response check results.',verified_at:1765450150,journeys:[{name:'Buy',completed:true,ok:false,checks:[{name:'Add to cart status ok',ok:false}],requests:[{name:'Add to cart',method:'POST',status:422,ok:false,duration_ms:9,fix:{title:'The site rejected what was sent',detail:'',where:'Review'},reply:{content_type:'application/json',body:'{"detail": "product_id: Field required"}',truncated:false}}]}]};}
@@ -992,6 +993,38 @@ async function main(){
        &&document.getElementById('reviewPagesOverview').textContent.includes('1 page opened in Chrome');
    }finally{planModel.thresholds=thresholds;if(browser)planModel.browser=browser;else delete planModel.browser;renderPlanForm();}
  })()`);
+ await check('Review adds a browser journey with typed steps, a hidden password and its own limits', `(()=>{
+   const thresholds=planModel.thresholds, browser=planModel.browser;
+   try{
+     planModel.thresholds=[...(thresholds||[])];delete planModel.browser;renderPlanForm();
+     const before=document.querySelectorAll('#thresholds > div:not(.note)').length;
+     const empty=document.getElementById('reviewJourneysOverview').textContent.startsWith('No journeys');
+     [...document.querySelectorAll('#journeysPanel button')].find(b=>b.textContent==='+ Add journey').click();
+     const journey=planModel.browser.journeys[0];
+     const rules=planModel.thresholds.filter(t=>t.browser_journey==='Journey 1').map(t=>t.metric).sort().join();
+     [...document.querySelectorAll('#journeysPanel button')].find(b=>b.textContent==='+ Add step').click();
+     const kind=document.querySelector('#journeysPanel select[aria-label="Step 2 action"]');
+     kind.value='fill';kind.dispatchEvent(new Event('change'));
+     const source=document.querySelector('#journeysPanel select[aria-label="Step 2 value source"]');
+     source.value='env';source.dispatchEvent(new Event('change'));
+     const name=document.querySelector('#journeysPanel input[aria-label="Step 2 hidden value name"]');
+     name.value='shop password';name.dispatchEvent(new Event('change'));
+     const step=planModel.browser.journeys[0].steps[1];
+     planModel.browser.pages=[{name:'Home page',path:'/'}];renderPlanForm();
+     [...document.querySelectorAll('#pagesPanel button')].find(b=>b.textContent==='Remove page').click();
+     const keptJourney=!!planModel.browser?.journeys?.length;
+     return empty&&journey.steps[0].kind==='goto'&&rules==='journey_error_rate,journey_p95_ms'
+       &&step.kind==='fill'&&step.value.endsWith('env:PERF_FILL_SHOP_PASSWORD}')&&!('path' in step)
+       &&document.querySelectorAll('#thresholds > div:not(.note)').length===before
+       &&document.getElementById('reviewJourneysOverview').textContent.includes('1 journey walked by 1 browser user')
+       &&document.querySelectorAll('#journeysPanel .journey-step').length===2&&keptJourney;
+   }finally{planModel.thresholds=thresholds;if(browser)planModel.browser=browser;else delete planModel.browser;renderPlanForm();}
+ })()`);
+ if(process.env.PERFAGENT_SCREENSHOT_DIR){
+   await evaluate("window.__journeyPlan={thresholds:planModel.thresholds,browser:planModel.browser,data:planModel.data_file};planModel.data_file={filename:'users.csv',fields:['email'],row_count:20};planModel.browser={pages:[],journeys:[{name:'Buy',steps:[{kind:'goto',name:'Open sign in',path:'/shop/login'},{kind:'fill',name:'Email',selector:'#email',value:'$'+'{email}'},{kind:'fill',name:'Password',selector:'#password',value:'$'+'{env:PERF_FILL_SHOP_PASSWORD}'},{kind:'click',name:'Sign in',selector:'button[type=submit]',navigates:true},{kind:'press',name:'Search',selector:'#q',key:'Enter'},{kind:'expect_text',name:'Results',selector:'h1',text:'Results for'}]}]};planModel.thresholds=[...(planModel.thresholds||[]),{metric:'journey_p95_ms',op:'<',value:8000,browser_journey:'Buy'}];renderPlanForm();const panel=document.getElementById('journeysPanel').closest('details');panel.open=true;panel.closest('section').scrollIntoView({block:'start'})");
+   await capture('review-journeys');
+   await evaluate("planModel.thresholds=window.__journeyPlan.thresholds;if(window.__journeyPlan.browser)planModel.browser=window.__journeyPlan.browser;else delete planModel.browser;if(window.__journeyPlan.data)planModel.data_file=window.__journeyPlan.data;else delete planModel.data_file;document.getElementById('journeysPanel').closest('details').open=false;renderPlanForm();window.scrollTo(0,0)");
+ }
  await check('Review blocks approval while a request value has no source', `(async()=>{
    const original=planModel.scenarios[0].steps[0].path;
    planModel.scenarios[0].steps[0].path='/items/${'$'}{missing}';
@@ -1780,6 +1813,21 @@ async function main(){
    if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('.verify-check')?.closest('section,.card')?.scrollIntoView({block:'start'})");await capture('verify-checklist');await evaluate("window.scrollTo(0,0)");}
    await check('Verify has one primary action and no repeated Ready details', "document.querySelectorAll('#panel3 .verify-card button.btn:not(.ghost):not(.sec):not(.danger)').length===1&&![...document.querySelectorAll('.verify-check[data-state=ready] .verify-check-detail')].some(el=>el.textContent==='Ready')");
    await check('Verify separates local checks from target traffic', "document.getElementById('validateBtn').closest('.verify-check').getAttribute('aria-labelledby')==='verifyLocalHeading'&&document.getElementById('preflightBtn').closest('.verify-check').getAttribute('aria-labelledby')==='verifyTrafficHeading'&&document.getElementById('runBtn').closest('.verify-launch')!==null");
+   await check('Verify hides Try in browser for a plan without journeys', "document.querySelector('.verify-checklist [data-item=browser]').hidden===true");
+   await evaluate("window.__planBefore=planModel;planModel={...(planModel||{}),browser:{pages:[],journeys:[{name:'Buy',steps:[{kind:'goto',path:'/'}]},{name:'Search',steps:[{kind:'goto',path:'/'}]}]}};renderReadinessChecklist();document.getElementById('browserTryBtn').click()");
+   await waitFor("!document.getElementById('browserTryResult').hidden");
+   await check('Try in browser lists each step, the failed step error and its screenshot, and stays optional', `(()=>{
+     const row=document.querySelector('.verify-checklist [data-item=browser]'), box=document.getElementById('browserTryResult');
+     const failed=box.querySelector('.verify-request.fail'), shot=box.querySelector('.browser-try-shot img');
+     return !row.hidden&&row.dataset.state==='fix'&&box.textContent.includes('1 of 2 journeys failed')&&
+       box.querySelectorAll('.verify-request').length===5&&box.querySelectorAll('.verify-request.skipped').length===1&&
+       failed.textContent.includes('Missing button')&&failed.textContent.includes('timed out')&&
+       !!shot&&shot.alt.includes('step 2 of Search')&&box.textContent.includes('Passed in 412 ms')&&
+       document.getElementById('verifyReadyPill').dataset.ready==='true';
+   })()`);
+   checks.push({name:'Try in browser posts once for the current script',result:browserTryCalls.length===1&&browserTryCalls[0]==='/api/scripts/script-a/browser-try'});
+   if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.querySelector('[data-item=browser]').scrollIntoView({block:'start'})");await capture('verify-try-in-browser');}
+   await evaluate("planModel=window.__planBefore;renderReadinessChecklist()");
    await pause(200);
    await evaluate("currentPlanId='plan-a';window.dispatchEvent(new Event('perfagent:verify-execution'))");await pause(250);
    await check('Verify states what the run will be judged against', "!!document.querySelector('#panel3 .release-context')&&document.querySelector('#panel3 .release-context').textContent.includes('No baseline yet')");

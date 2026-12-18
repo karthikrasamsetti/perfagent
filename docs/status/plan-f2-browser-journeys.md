@@ -1,5 +1,7 @@
 # F2: multi-step browser journeys
 
+Status: built (batches 1–7, 18 December 2026). A live check on a real site is still to do.
+
 Goal: besides timing single pages, a test can walk a real browser through a journey on the site under test, such as sign in, search, add to cart and buy, while the API load runs. The report shows how long each step took and how often the journey failed. It is part of [plan-real-world-acceptance.md](plan-real-world-acceptance.md) section 3b, item 2. The planner agent drafted the design on 18 Dec.
 
 ## What exists
@@ -59,7 +61,7 @@ Goal: besides timing single pages, a test can walk a real browser through a jour
 | 4 | Results: `per_flow` in the aggregator, verdict scopes, report and run view sections | Done |
 | 5 | Practice shop pages: sign in, search, add to cart, checkout (HTML, cookie session) | Done |
 | 6 | Try in browser: endpoint, step lines, screenshot, readiness check | Done |
-| 7 | Review UI: journeys editor with step rows, value source picker, limits, Try in browser | Next |
+| 7 | Review UI: journeys editor with step rows, value source picker, limits, Try in browser | Done |
 
 Each batch merges on its own with tests. Real k6 browser runs against the practice shop are skipped when k6 or Chrome is missing.
 

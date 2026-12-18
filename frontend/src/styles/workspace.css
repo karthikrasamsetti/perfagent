@@ -592,6 +592,25 @@
 .page-field span { font-size: 12px; font-weight: 600; color: var(--pa-text-2, var(--muted)); }
 .page-field input[type="number"] { font-variant-numeric: tabular-nums; }
 .page-users select { width: auto; }
+.journey-steps { list-style: none; counter-reset: journey-step; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.journey-step { counter-increment: journey-step; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 8px 12px; align-items: start;
+  padding: 10px 12px; border: 1px solid var(--pa-rule); border-radius: 8px; background: var(--pa-surface); }
+.journey-step::before { content: counter(journey-step); grid-row: 1 / span 2; align-self: start; padding-top: 6px; color: var(--pa-muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.journey-step-head { display: grid; grid-template-columns: minmax(120px, 160px) minmax(0, 1fr); gap: 8px 12px; align-items: end; }
+.journey-step-fields { grid-column: 2; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 12px; }
+.journey-step-fields:empty { display: none; }
+.journey-step-tools { grid-column: 3; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 4px; }
+.journey-step-fields .journey-value { grid-column: 1 / -1; }
+.journey-value-pair { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.journey-value-pair select { width: auto; flex: none; }
+.journey-value-pair input { flex: 1; min-width: 0; }
+.journey-value-pair code { font: 12px var(--pa-font-mono); color: var(--pa-muted); }
+.journey-navigates { align-self: end; }
+@media (max-width: 640px) {
+  .journey-step { grid-template-columns: 24px minmax(0, 1fr); }
+  .journey-step-head { grid-template-columns: 1fr; }
+  .journey-step-tools { grid-column: 2; grid-row: auto; flex-direction: row; }
+}
 .report-page-speed td:not(:first-child) { font-variant-numeric: tabular-nums; }
 .report-browser-journeys td { font-variant-numeric: tabular-nums; }
 .report-browser-journeys .report-flow th { font-weight: 650; color: var(--pa-text-1); }

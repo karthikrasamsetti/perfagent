@@ -98,6 +98,11 @@ dialog.execution-dialog { padding: clamp(1rem,3vw,1.8rem); border-radius: 16px; 
 .verify-inspector .verify-result-check::before { content: "✓"; color: var(--pa-pass-text); font-weight: 700; }
 .verify-inspector .verify-result-check.fail { color: var(--red); }
 .verify-inspector .verify-result-check.fail::before { content: "✕"; color: var(--red); }
+.verify-inspector .verify-request.skipped { border-left-color: var(--pa-rule); color: var(--pa-muted); }
+.verify-inspector .verify-step-error { grid-column: 2 / -1; margin: 2px 0 0; color: var(--red); font-size: 13px; overflow-wrap: anywhere; }
+.verify-inspector .browser-try-shot { margin: 10px 0 0; display: grid; gap: 4px; }
+.verify-inspector .browser-try-shot img { max-width: 100%; height: auto; border: 1px solid var(--pa-rule); border-radius: 8px; box-shadow: var(--pa-elev-1); }
+.verify-inspector .browser-try-shot figcaption { color: var(--pa-muted); font-size: 12.5px; }
 
 /* Verify: the masked failed reply, the AI diagnosis and the applied fix */
 .verify-inspector .verify-reply { grid-column: 2 / -1; margin-top: 4px; }
