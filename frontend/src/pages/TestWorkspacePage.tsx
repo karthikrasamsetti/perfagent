@@ -811,6 +811,17 @@ return <>
             </div>
           </details>
         </section>
+        <section className="review-section" aria-labelledby="reviewJourneysTitle">
+          <h3 id="reviewJourneysTitle">Browser journeys</h3>
+          <p id="reviewJourneysOverview" className="hint" />
+          <details className="review-editor" name="review-editors">
+            <summary className="edit-toggle"><span className="sr-only">Edit journeys a browser walks step by step</span></summary>
+            <div className="review-editor-content">
+              <p className="hint">Steps a real browser walks while the load runs, such as sign in, search and check out. Each step is timed. Journeys stay on the site under test and run on this machine only.</p>
+              <div id="journeysPanel" />
+            </div>
+          </details>
+        </section>
         <section className="review-section" aria-labelledby="reviewDataTitle">
           <h3 id="reviewDataTitle">Test data</h3>
           <p id="reviewDataOverview" className="hint" />
@@ -945,6 +956,17 @@ return <>
         </div>
         <div className="verify-check-actions">
           <button className="btn ghost sm" id="preflightBtn" onClick={handlers.h65} ref={initializeDisabled}>Verify test</button>
+        </div>
+      </li>
+      <li className="verify-check verify-check-optional" data-item="browser" data-state="unchecked" aria-labelledby="verifyBrowserHeading" hidden>
+        <span className="verify-check-icon" aria-hidden="true" />
+        <div className="verify-check-body">
+          <div className="verify-check-title"><h3 id="verifyBrowserHeading">Browser journeys work <span className="muted">(optional)</span></h3><span className="verify-check-state" /></div>
+          <p className="hint verify-check-detail" />
+          <div className="note" id="browserTryResult" role="status" hidden />
+        </div>
+        <div className="verify-check-actions">
+          <button className="btn ghost sm" type="button" id="browserTryBtn" data-act="try-browser">Try in browser</button>
         </div>
       </li>
       <li className="verify-check verify-check-optional" data-item="smoke" data-state="unchecked">

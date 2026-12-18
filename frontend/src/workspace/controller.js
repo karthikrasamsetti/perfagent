@@ -1589,10 +1589,11 @@ function renderPlanForm(){
   document.getElementById("pfArrivalVus").value=planModel.load_profile.pre_allocated_vus||10;
   renderEnvironmentPresets();
   const th=document.getElementById('thresholds'); th.innerHTML='';
-  // Page speed rules are edited with their page, in the Page speed section.
+  // Page speed and journey rules are edited with their page or journey, in their own sections.
   // WebSocket step rules are edited in that step's editor.
-  (planModel.thresholds||[]).forEach((t,ti)=>{if(!t.page&&!(t.step&&/^(ws|grpc)_/.test(String(t.metric))))th.appendChild(thresholdRow(t,ti));});
+  (planModel.thresholds||[]).forEach((t,ti)=>{if(!t.page&&!t.browser_journey&&!(t.step&&/^(ws|grpc)_/.test(String(t.metric))))th.appendChild(thresholdRow(t,ti));});
   renderPages();
+  renderJourneys();
   if(!(planModel.thresholds||[]).length){
     th.innerHTML='<div class="note warn">No rules yet — without at least one, the result cannot be judged pass or fail.</div>';
   }
@@ -2024,7 +2025,7 @@ function renderPages(){
     remove.addEventListener('click',()=>{
       plan.pages.splice(pi,1);
       planModel.thresholds=(planModel.thresholds||[]).filter(t=>t.page!==page.name);
-      if(!plan.pages.length)delete planModel.browser;
+      dropEmptyBrowser();
       renderPlanForm();
     });
     row.append(grid,remove);host.append(row);
@@ -2037,6 +2038,7 @@ function renderPages(){
     let n=pages.length+1;while(taken.has(('Page '+n).toLowerCase()))n++;
     const name=pages.length?'Page '+n:'Home page';
     planModel.browser=planModel.browser||{pages:[]};
+    planModel.browser.pages=planModel.browser.pages||[];
     planModel.browser.pages.push({name,path:'/'});
     planModel.thresholds=planModel.thresholds||[];
     for(const [metric,,,fallback] of PAGE_LIMITS)planModel.thresholds.push({metric,op:'<',value:fallback,page:name});
@@ -2052,6 +2054,199 @@ function renderPages(){
     users.append(select);actions.append(users);
   }
   host.append(actions);
+}
+/* ----- browser journeys: steps a real browser walks while the load runs ----- */
+const JOURNEY_LIMITS=[['journey_p95_ms','Journey time p95 under','ms',8000],['journey_error_rate','Failed journeys under','%',0.05]];
+const STEP_KINDS=[['goto','Open page'],['click','Click'],['fill','Type'],['press','Press key'],['wait_for','Wait for'],['expect_text','Check text']];
+const STEP_FIELDS={goto:['path'],click:['selector'],fill:['selector','value'],press:['selector','key'],wait_for:['selector'],expect_text:['selector','text']};
+const PRESS_KEYS=['Enter','Tab','Escape','ArrowDown','ArrowUp'];
+const MAX_JOURNEYS=3, MAX_JOURNEY_STEPS=15, MAX_BROWSER_USERS=10;
+export function fillSource(value){
+  const text=String(value??'');
+  const env=/^\$\{env:(PERF_FILL_[A-Z0-9_]{1,40})\}$/.exec(text);if(env)return ['env',env[1]];
+  const column=/^\$\{([A-Za-z_][A-Za-z0-9_]{0,63})\}$/.exec(text);if(column)return ['column',column[1]];
+  return ['text',text];
+}
+function browserUsers(){
+  const plan=planModel?.browser;if(!plan)return 0;
+  return (plan.pages||[]).length*(plan.vus_per_page||1)+(plan.journeys||[]).reduce((sum,j)=>sum+(j.vus||1),0);
+}
+function dropEmptyBrowser(){
+  const plan=planModel.browser;
+  if(plan&&!(plan.pages||[]).length&&!(plan.journeys||[]).length)delete planModel.browser;
+}
+function journeyRule(name,metric){return (planModel.thresholds||[]).find(t=>t.browser_journey===name&&!t.browser_step&&t.metric===metric);}
+/** A fresh step of this kind: only the fields the kind uses, so the plan stays valid. */
+function newJourneyStep(kind,name){
+  const step={kind};if(name)step.name=name;
+  if(kind==='goto')step.path='/';
+  if(kind==='press')step.key='Enter';
+  return step;
+}
+function renderJourneys(){
+  const host=document.getElementById('journeysPanel');if(!host||!planModel)return;
+  const overview=document.getElementById('reviewJourneysOverview');
+  const journeys=planModel.browser?.journeys||[];
+  const users=journeys.reduce((sum,j)=>sum+(j.vus||1),0);
+  if(overview)overview.textContent=journeys.length
+    ?journeys.length+(journeys.length===1?' journey':' journeys')+' walked by '+users+' browser '+(users===1?'user':'users')+' while the load runs. Local runs only.'
+    :'No journeys. Add one to time sign-in, search or checkout step by step in a real browser.';
+  host.replaceChildren();
+  const field=(label,value,attrs,onChange)=>{
+    const wrap=document.createElement('label');wrap.className='page-field';
+    const text=document.createElement('span');text.textContent=label;
+    const input=document.createElement('input');Object.assign(input,attrs);input.value=value??'';
+    input.addEventListener('change',()=>onChange(input));wrap.append(text,input);return wrap;
+  };
+  const choice=(label,options,value,onChange)=>{
+    const select=document.createElement('select');select.setAttribute('aria-label',label);
+    for(const [v,text] of options)select.add(new Option(text,v));
+    select.value=value;select.addEventListener('change',()=>onChange(select.value));return select;
+  };
+  const columns=planModel.data_file?.fields||[];
+  journeys.forEach((journey,ji)=>{
+    const row=document.createElement('fieldset');row.className='page-row journey-row';
+    const legend=document.createElement('legend');legend.textContent=journey.name||'Journey '+(ji+1);row.append(legend);
+    const grid=document.createElement('div');grid.className='page-grid';
+    const usersLabel=document.createElement('label');usersLabel.className='page-field';
+    const usersText=document.createElement('span');usersText.textContent='Browser users';
+    usersLabel.append(usersText,choice('Browser users for '+journey.name,[['1','1'],['2','2']],String(journey.vus||1),value=>{
+      if(Number(value)===1)delete journey.vus;else journey.vus=Number(value);
+      renderPlanForm();
+    }));
+    grid.append(
+      field('Name',journey.name,{maxLength:40,placeholder:'Buy'},input=>{
+        const old=journey.name;journey.name=input.value.trim();
+        for(const t of planModel.thresholds||[])if(t.browser_journey===old)t.browser_journey=journey.name;
+        renderPlanForm();
+      }),
+      usersLabel,
+      field('Pause between steps (s)',journey.think_seconds??1,{type:'number',min:'0',max:'10',step:'0.5'},input=>{
+        const n=parseFloat(input.value);
+        if(isNaN(n)||n===1)delete journey.think_seconds;else journey.think_seconds=Math.min(10,Math.max(0,n));
+        renderSummary();
+      }),
+    );
+    for(const [metric,label,unit] of JOURNEY_LIMITS){
+      const rule=journeyRule(journey.name,metric);const pct=unit==='%';
+      grid.append(field(label+' ('+unit+')',rule?+(rule.value*(pct?100:1)).toFixed(4):'',{type:'number',min:'0',step:'any',placeholder:'No limit'},input=>{
+        const n=parseFloat(input.value);
+        planModel.thresholds=(planModel.thresholds||[]).filter(t=>!(t.browser_journey===journey.name&&!t.browser_step&&t.metric===metric));
+        if(!isNaN(n)&&n>0)planModel.thresholds.push({metric,op:'<',value:pct?n/100:n,browser_journey:journey.name});
+        renderSummary();
+      }));
+    }
+    row.append(grid);
+    const list=document.createElement('ol');list.className='journey-steps';list.setAttribute('aria-label','Steps of '+journey.name);
+    journey.steps.forEach((step,si)=>{
+      const item=document.createElement('li');item.className='journey-step';
+      const label='Step '+(si+1);
+      const head=document.createElement('div');head.className='journey-step-head';
+      const action=document.createElement('label');action.className='page-field';
+      const actionText=document.createElement('span');actionText.textContent='Action';
+      action.append(actionText,choice(label+' action',STEP_KINDS,step.kind,kind=>{journey.steps[si]=newJourneyStep(kind,step.name);renderPlanForm();}));
+      head.append(
+        action,
+        field('Step name',step.name,{maxLength:40,placeholder:label},input=>{
+          if(input.value.trim())step.name=input.value.trim();else delete step.name;renderSummary();
+        }),
+      );
+      const fields=document.createElement('div');fields.className='journey-step-fields';
+      for(const name of STEP_FIELDS[step.kind]||[]){
+        if(name==='path')fields.append(field('Path on the site',step.path,{maxLength:500,placeholder:'/shop/login'},input=>{step.path=input.value.trim();renderSummary();}));
+        if(name==='selector')fields.append(field('Element (CSS)',step.selector,{maxLength:200,placeholder:step.kind==='fill'?'#email':'button[type=submit]'},input=>{step.selector=input.value.trim();renderSummary();}));
+        if(name==='text')fields.append(field('Text it shows',step.text,{maxLength:200,placeholder:'Order placed'},input=>{step.text=input.value;renderSummary();}));
+        if(name==='key'){
+          const wrap=document.createElement('label');wrap.className='page-field';
+          const text=document.createElement('span');text.textContent='Key';
+          wrap.append(text,choice(label+' key',PRESS_KEYS.map(k=>[k,k]),step.key||'Enter',value=>{step.key=value;renderSummary();}));
+          fields.append(wrap);
+        }
+        if(name==='value'){
+          const [source,current]=fillSource(step.value);
+          const wrap=document.createElement('div');wrap.className='page-field journey-value';
+          const text=document.createElement('span');text.textContent='Value';
+          const sources=[['text','This text'],['column','Data file column'],['env','Hidden value']];
+          const pick=choice(label+' value source',sources,source,value=>{
+            step.value=value==='column'?(columns[0]?'${'+columns[0]+'}':''):value==='env'?'${env:PERF_FILL_PASSWORD}':'';
+            renderPlanForm();
+          });
+          let input;
+          if(source==='column'&&columns.length){
+            input=choice(label+' data column',columns.map(c=>[c,c]),current,value=>{step.value='${'+value+'}';renderSummary();});
+          }else if(source==='column'){
+            input=document.createElement('p');input.className='hint';input.textContent='Add a data file below to type its values.';
+          }else if(source==='env'){
+            input=document.createElement('input');input.setAttribute('aria-label',label+' hidden value name');
+            input.value=current.replace(/^PERF_FILL_/,'');input.maxLength=40;input.placeholder='SHOP_PASSWORD';
+            input.addEventListener('change',()=>{step.value='${env:PERF_FILL_'+input.value.trim().toUpperCase().replace(/[^A-Z0-9_]/g,'_')+'}';renderPlanForm();});
+          }else{
+            input=document.createElement('input');input.setAttribute('aria-label',label+' text to type');
+            input.value=current;input.maxLength=500;input.placeholder='lamp';
+            input.addEventListener('change',()=>{step.value=input.value;renderSummary();});
+          }
+          const pair=document.createElement('div');pair.className='journey-value-pair';
+          if(source==='env'){const prefix=document.createElement('code');prefix.textContent='PERF_FILL_';pair.append(pick,prefix,input);}
+          else pair.append(pick,input);
+          wrap.append(text,pair);fields.append(wrap);
+        }
+      }
+      if(step.kind==='click'){
+        const toggle=document.createElement('label');toggle.className='toggle journey-navigates';
+        const box=document.createElement('input');box.type='checkbox';box.checked=!!step.navigates;
+        box.addEventListener('change',()=>{if(box.checked)step.navigates=true;else delete step.navigates;renderSummary();});
+        toggle.append(box,' Opens the next page');fields.append(toggle);
+      }
+      const tools=document.createElement('div');tools.className='journey-step-tools';
+      const tool=(text,aria,disabled,action)=>{
+        const button=document.createElement('button');button.type='button';button.className='btn ghost sm';
+        button.textContent=text;button.setAttribute('aria-label',aria);button.disabled=disabled;
+        button.addEventListener('click',action);tools.append(button);
+      };
+      tool('Up','Move '+label.toLowerCase()+' up',si<=1,()=>{journey.steps.splice(si-1,0,journey.steps.splice(si,1)[0]);renderPlanForm();});
+      tool('Down','Move '+label.toLowerCase()+' down',si===0||si>=journey.steps.length-1,()=>{journey.steps.splice(si+1,0,journey.steps.splice(si,1)[0]);renderPlanForm();});
+      tool('Remove','Remove '+label.toLowerCase(),si===0,()=>{
+        const name=step.name||label;
+        journey.steps.splice(si,1);
+        planModel.thresholds=(planModel.thresholds||[]).filter(t=>!(t.browser_journey===journey.name&&t.browser_step===name));
+        renderPlanForm();
+      });
+      item.append(head,fields,tools);list.append(item);
+    });
+    row.append(list);
+    const actions=document.createElement('div');actions.className='btnrow';
+    const addStep=document.createElement('button');addStep.type='button';addStep.className='btn ghost sm';addStep.textContent='+ Add step';
+    addStep.disabled=journey.steps.length>=MAX_JOURNEY_STEPS;addStep.title=addStep.disabled?'Up to '+MAX_JOURNEY_STEPS+' steps':'';
+    addStep.addEventListener('click',()=>{journey.steps.push(newJourneyStep('click'));renderPlanForm();});
+    const remove=document.createElement('button');remove.type='button';remove.className='btn ghost sm';remove.textContent='Remove journey';
+    remove.addEventListener('click',()=>{
+      planModel.browser.journeys.splice(ji,1);
+      planModel.thresholds=(planModel.thresholds||[]).filter(t=>t.browser_journey!==journey.name);
+      dropEmptyBrowser();renderPlanForm();
+    });
+    actions.append(addStep,remove);row.append(actions);host.append(row);
+  });
+  const actions=document.createElement('div');actions.className='btnrow';
+  const add=document.createElement('button');add.type='button';add.className='btn ghost sm';add.textContent='+ Add journey';
+  const full=browserUsers()>=MAX_BROWSER_USERS;
+  add.disabled=journeys.length>=MAX_JOURNEYS||full;
+  add.title=journeys.length>=MAX_JOURNEYS?'Up to '+MAX_JOURNEYS+' journeys':full?'Up to '+MAX_BROWSER_USERS+' browsers at once, pages included':'';
+  add.addEventListener('click',()=>{
+    const taken=new Set([...(planModel.browser?.pages||[]),...journeys].map(item=>item.name.toLowerCase()));
+    let n=journeys.length+1;while(taken.has(('Journey '+n).toLowerCase()))n++;
+    const name='Journey '+n;
+    planModel.browser=planModel.browser||{pages:[]};
+    planModel.browser.pages=planModel.browser.pages||[];
+    planModel.browser.journeys=planModel.browser.journeys||[];
+    planModel.browser.journeys.push({name,steps:[newJourneyStep('goto','Open page')]});
+    planModel.thresholds=planModel.thresholds||[];
+    for(const [metric,,,fallback] of JOURNEY_LIMITS)planModel.thresholds.push({metric,op:'<',value:fallback,browser_journey:name});
+    renderPlanForm();
+  });
+  actions.append(add);host.append(actions);
+  const note=document.createElement('p');note.className='hint';
+  note.textContent='Passwords and codes never go in the plan. Type them from a data file column, or from a hidden value: a PERF_FILL_ name set in .env where PerfAgent runs.';
+  host.append(note);
 }
 function addThreshold(){ planModel.thresholds=planModel.thresholds||[];
   planModel.thresholds.push({metric:"p95_ms",op:"<=",value:500}); renderPlanForm(); }
@@ -4846,6 +5041,7 @@ export function renderReadinessChecklist(){
   if(runButton?.disabled)runButton.title=disabledReason;
   else runButton?.removeAttribute('title');
   if(note)note.textContent=runButton?.disabled?disabledReason:currentScriptId?launchNote(state):'';
+  renderBrowserTryRow();
 }
 let checkingEverything=false;
 /** Readiness, then syntax, then (locally, when the syntax passed) one pass of each journey. Never starts a run. */
@@ -5179,6 +5375,57 @@ async function doPreflight(){
   finally{
     if(currentScriptId===scriptId) setWorkflowBusy(button,false);
     else button.removeAttribute('aria-busy');
+  }
+}
+
+/* ---------- Try in browser: each browser journey once, step by step ---------- */
+const browserTries=new Map(); // script id -> {state, detail, result}
+function renderBrowserTryRow(){
+  const row=document.querySelector('.verify-checklist [data-item="browser"]');if(!row)return;
+  const journeys=planModel?.browser?.journeys||[];
+  row.hidden=!journeys.length;
+  const tried=browserTries.get(currentScriptId);
+  const state=tried?.state||'unchecked';
+  row.dataset.state=state;row.setAttribute('aria-busy',String(state==='checking'));
+  row.querySelector('.verify-check-state').textContent={unchecked:'Not run',checking:'Checking…',ready:'Ready',fix:'Needs a fix'}[state];
+  row.querySelector('.verify-check-detail').textContent=tried?.detail||
+    'Walks '+(journeys.length===1?'the journey':'each of the '+journeys.length+' journeys')+' once in Chrome on this machine and times every step.';
+  const box=document.getElementById('browserTryResult');
+  if(!tried?.result){box.hidden=true;box.replaceChildren();return;}
+  box.hidden=false;box.className=tried.result.all_ok?'note ok':'note warn';
+  box.innerHTML='<div class="verify-inspector"><strong>'+esc(tried.result.message)+'</strong>'+tried.result.journeys.map(journey=>{
+    const steps=journey.steps.map((step,index)=>{
+      const status=step.status==='ok'?(step.ms!=null?step.ms+' ms':'Passed'):step.status==='failed'?'Failed':'Not run';
+      return '<li class="verify-request '+(step.status==='ok'?'ok':step.status==='failed'?'fail':'skipped')+'"><span class="verify-request-n">'+(index+1)+'</span>'+
+        '<span class="verify-request-main"><b>'+esc(step.step)+'</b><code>'+esc(STEP_KINDS.find(([kind])=>kind===step.kind)?.[1]||step.kind)+'</code></span>'+
+        '<span class="verify-request-status">'+esc(status)+'</span>'+(step.error?'<p class="verify-step-error">'+esc(step.error)+'</p>':'')+'</li>';
+    }).join('');
+    const shot=journey.screenshot&&/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(journey.screenshot)
+      ?'<figure class="browser-try-shot"><img src="'+journey.screenshot+'" alt="The page when step '+esc(String(journey.steps.findIndex(s=>s.status==='failed')+1))+' of '+esc(journey.journey)+' failed"><figcaption>The page when the step failed. Not saved.</figcaption></figure>':'';
+    return '<details'+(journey.ok?'':' open')+'><summary>'+esc(journey.journey)+' · '+(journey.ok?'Passed'+(journey.ms!=null?' in '+journey.ms+' ms':''):'Needs review')+'</summary>'+
+      (journey.error?'<p>'+esc(journey.error)+'</p>':'')+'<ol class="verify-requests">'+steps+'</ol>'+shot+'</details>';
+  }).join('')+'</div>';
+}
+async function tryInBrowser(){
+  const button=document.getElementById('browserTryBtn');
+  if(!button||button.disabled)return;
+  setWorkflowBusy(button,true);
+  let scriptId=currentScriptId;
+  try{
+    await checkCurrentApproval();
+    await ensureScriptId();
+    if(!currentScriptId)throw new Error('Approve the plan first.');
+    scriptId=currentScriptId;
+    browserTries.set(scriptId,{state:'checking',detail:'Opening Chrome and walking each journey once. This takes up to two minutes.'});
+    renderBrowserTryRow();
+    const result=await requestJson('/api/scripts/'+encodeURIComponent(scriptId)+'/browser-try',{method:'POST'});
+    browserTries.set(scriptId,{state:result.all_ok?'ready':'fix',detail:'',result});
+  }catch(e){
+    browserTries.set(scriptId,{state:'fix',detail:e.message});
+  }finally{
+    if(currentScriptId===scriptId)setWorkflowBusy(button,false);
+    else button.removeAttribute('aria-busy');
+    renderBrowserTryRow();
   }
 }
 
@@ -6550,7 +6797,7 @@ h115(event){const result=(function(event){applySuggestedChecks()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;},
 h117(event){const result=(function(event){closeMobNav()
 }).call(event.currentTarget,event);if(result===false){event.preventDefault();event.stopPropagation();}return result;}};
-export const actions={notify,goStep,renderReleaseReport,setMode,convApi,convRemember,convRecall,initConversation,convLoadHistory,convPick,convOpen,convNew,convDelete,convShowError,convSetBusy,convBubble,convScroll,convRender,convRenderDraft,convSend,convBuild,convOpenPlan,addEndpoint,openBodyEditor,closeBodyEditor,saveBodyEditor,dynamizeBody,toggleGenMenu,closeGenMenus,insertGen,readEndpoints,loadTools,doPlan,showGuardrail,showPlanEval,refreshUsage,showUsage,openSuggestChecks,closeSuggestChecks,runSuggestChecks,checkLabel,applySuggestedChecks,loadSlaProfiles,applySla,saveSla,renderSummary,resetReviewState,renderPlanForm,loadOfProfile,renderLoad,updateLoad,renderConnCount,renderDataCard,uploadData,removeDataFile,fetchPreview,previewRequests,thresholdRow,setRuleMetric,setRuleValue,addScenario,delScenario,addStep,delStep,addThreshold,delThreshold,renderRawFromModel,toggleRaw,esc,doGenerate,attachStoredDataFile,download,setFields,applyIntegrations,showSaved,forgetIntegrations,jkVal,fillIfEmpty,syncJenkinsDefaults,jkAuth,jkCheck,toggleJenkinsSetup,jkSetPill,jenkinsSetup,jenkinsRun,jenkinsPoll,jenkinsDone,renderJenkinsResults,jenkinsStop,setGitExport,loadExportSettings,exportBody,exportReady,secretsNote,exportGit,exportZip,gitSource,gitPost,gitBrowse,renderGitScan,gitImportStart,gitImport,importWholeFramework,gitViewScript,gitUseScript,toggleEditScript,regenScript,currentScriptText,ensureScriptId,runScript,pollRun,stopRun,loadReport,_lineChart,drawTsChart,loadTrend,renderReport,downloadRunLogs,downloadReport,loadTraces,loadAudit,sdFmt,sdVerdict,loadStakeholder,sdDrawTrend,resetDashboardFilters,populateRunComparison,renderRunComparison,rerunReport,loadRuns,openSavedReport,loadPlans,openPlan,importEndpoints,addHeader,readHeaders,loadExistingFile,uploadExisting,doValidate,doPreflight,resetChart,pushChart,drawChart,showView,toggleSidebar,openMobNav,closeMobNav,monLoad,monSave,monAdd,monRemove,monRender,_donut,_bars,projectQuery,projectGitDefaults,projectApi,loadProjects,renderProjectContext,selectProject,editProject,beginFrameworkImport,saveProject,showNewTestForm,startNamedTest,startProjectImport,attachCurrentTest,loadProjectSummary,loadAdminOverview,loadWorkloadProfiles,saveWorkloadProfile,applySavedWorkload,suggestScriptFilename,loadDashboardTests,showError,getSelectedBaseline,selectReportBaseline,clearSelectedBaseline,setTrafficRate,environmentPresets,renderEnvironmentPresets,saveEnvironmentPreset,useEnvironmentPreset,checkReadiness,renderReportDetails,markReviewSaved,diagnoseJourney,applyVerifyFix,undoVerifyFix,rememberSmoke};
+export const actions={notify,goStep,renderReleaseReport,setMode,convApi,convRemember,convRecall,initConversation,convLoadHistory,convPick,convOpen,convNew,convDelete,convShowError,convSetBusy,convBubble,convScroll,convRender,convRenderDraft,convSend,convBuild,convOpenPlan,addEndpoint,openBodyEditor,closeBodyEditor,saveBodyEditor,dynamizeBody,toggleGenMenu,closeGenMenus,insertGen,readEndpoints,loadTools,doPlan,showGuardrail,showPlanEval,refreshUsage,showUsage,openSuggestChecks,closeSuggestChecks,runSuggestChecks,checkLabel,applySuggestedChecks,loadSlaProfiles,applySla,saveSla,renderSummary,resetReviewState,renderPlanForm,loadOfProfile,renderLoad,updateLoad,renderConnCount,renderDataCard,uploadData,removeDataFile,fetchPreview,previewRequests,thresholdRow,setRuleMetric,setRuleValue,addScenario,delScenario,addStep,delStep,addThreshold,delThreshold,renderRawFromModel,toggleRaw,esc,doGenerate,attachStoredDataFile,download,setFields,applyIntegrations,showSaved,forgetIntegrations,jkVal,fillIfEmpty,syncJenkinsDefaults,jkAuth,jkCheck,toggleJenkinsSetup,jkSetPill,jenkinsSetup,jenkinsRun,jenkinsPoll,jenkinsDone,renderJenkinsResults,jenkinsStop,setGitExport,loadExportSettings,exportBody,exportReady,secretsNote,exportGit,exportZip,gitSource,gitPost,gitBrowse,renderGitScan,gitImportStart,gitImport,importWholeFramework,gitViewScript,gitUseScript,toggleEditScript,regenScript,currentScriptText,ensureScriptId,runScript,pollRun,stopRun,loadReport,_lineChart,drawTsChart,loadTrend,renderReport,downloadRunLogs,downloadReport,loadTraces,loadAudit,sdFmt,sdVerdict,loadStakeholder,sdDrawTrend,resetDashboardFilters,populateRunComparison,renderRunComparison,rerunReport,loadRuns,openSavedReport,loadPlans,openPlan,importEndpoints,addHeader,readHeaders,loadExistingFile,uploadExisting,doValidate,doPreflight,resetChart,pushChart,drawChart,showView,toggleSidebar,openMobNav,closeMobNav,monLoad,monSave,monAdd,monRemove,monRender,_donut,_bars,projectQuery,projectGitDefaults,projectApi,loadProjects,renderProjectContext,selectProject,editProject,beginFrameworkImport,saveProject,showNewTestForm,startNamedTest,startProjectImport,attachCurrentTest,loadProjectSummary,loadAdminOverview,loadWorkloadProfiles,saveWorkloadProfile,applySavedWorkload,suggestScriptFilename,loadDashboardTests,showError,getSelectedBaseline,selectReportBaseline,clearSelectedBaseline,setTrafficRate,environmentPresets,renderEnvironmentPresets,saveEnvironmentPreset,useEnvironmentPreset,checkReadiness,renderReportDetails,markReviewSaved,diagnoseJourney,applyVerifyFix,undoVerifyFix,rememberSmoke,renderReadinessChecklist,tryInBrowser};
 let initialized=false,workspaceEvents=null;
 const originalBindings=new Map();
 export async function initialize(){
@@ -6676,6 +6923,7 @@ loadTraces();
 const ACTIONS={
   click:{
     'body-editor':el=>openBodyEditor(el),
+    'try-browser':()=>void tryInBrowser(),
     'remove-parent':el=>el.parentElement.remove(),
     'pick-data-file':()=>document.getElementById('dataFile').click(),
     'remove-data-file':()=>removeDataFile(),

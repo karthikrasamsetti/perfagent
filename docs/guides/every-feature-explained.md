@@ -777,6 +777,32 @@ flowchart LR
   - `src/perfagent/runner/browser_binary.py` (finds Chrome).
 - **Good to know:** Chrome must be installed. Page speed doesn't run in smoke tests or in Verify.
 
+### 119. Browser journeys · Works
+- **What it is:** Up to three journeys a real Chrome walks step by step while the load runs, such as sign in, search and check out. Each step is one action:
+  - **Open page:** a path on the site, such as `/shop/login`.
+  - **Click:** an element, found by a CSS selector such as `button[type=submit]`. Tick **Opens the next page** when the click loads a new page.
+  - **Type:** text into a field. The value is plain text, a data file column, or a **hidden value**.
+  - **Press key:** Enter, Tab, Escape or an arrow key.
+  - **Wait for:** until an element shows.
+  - **Check text:** the element must contain some text, such as "Order placed".
+- **Why we have it:** Page speed times single pages. A journey shows how long a whole task takes a person while the site is busy, and which step is slow.
+- **How to find it:**
+  - Review → **Browser journeys**: add journeys, their steps and pass rules (journey time p95 and failed journeys).
+  - Verify → **Browser journeys work (optional)** → **Try in browser**: walks each journey once and shows every step's time or error, with a picture of the page where a step failed.
+  - Report → **Browser journeys**: runs, failures, p75 and p95 per journey and per step.
+- **Passwords:** never go in the plan. Type them from a data file column, or from a hidden value: a name starting with `PERF_FILL_` (for example `PERF_FILL_SHOP_PASSWORD`) that you set in `.env` where PerfAgent runs. **Before you run** says when one is missing.
+- **Practise on:** the practice shop has a journey to try: `/shop/login` (`user001@practice.test`, password `Practice-123`), search, add to cart, check out.
+- **Where it lives in the code:**
+  - `BrowserStep` and `BrowserJourney` in `src/perfagent/contracts/load_model.py`;
+  - `browser_journey_js` in `src/perfagent/generator/k6_renderer.py`;
+  - `src/perfagent/runner/browser_try.py` (Try in browser);
+  - `renderJourneys` in `frontend/src/workspace/controller.js`.
+- **Good to know:**
+  - Local runs only, with at most 10 browsers at once (pages included).
+  - Journeys stay on the site under test; other sites are blocked.
+  - A pipeline export leaves browser checks out.
+  - A selector must match one element. When several match, narrow it, for example `li:first-child .add-to-cart`.
+
 ---
 
 ## 11. Everyday screens
@@ -957,7 +983,7 @@ flowchart LR
 - **Why we have it:** To measure what users see, not only server replies.
 - **How to find it:** Review → **Page speed**.
 - **Where it lives in the code:** See feature 116.
-- **What's missing:** Page speed (opening pages and timing them) is built. Full browser *journeys* (clicking, signing in, typing, INP) are not built yet.
+- **What's missing:** Page speed and browser journeys (feature 119) are built. INP (how fast a page answers a click) is not measured yet.
 
 ### 82. Read JMeter, Gatling and Locust results · Works (tested by computer)
 - **What it is:** Import a result file from another tool (k6 JSON, JMeter .jtl/CSV/XML, Gatling simulation.log, Locust stats CSV) and see it as a run.
