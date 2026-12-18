@@ -81,6 +81,8 @@ class State:
     responses: dict[str, int] = field(default_factory=dict)  # "POST /orders 201" -> count
     created: dict[str, int] = field(default_factory=dict)
     accounts_signed_in: set[str] = field(default_factory=set)
+    web_sessions: dict[str, dict] = field(default_factory=dict)  # browser cookie -> {email, cart}
+    web_orders: dict[str, dict] = field(default_factory=dict)  # orders placed in the browser journey
 
 
 def _seed(state: State) -> None:
@@ -629,7 +631,12 @@ _PAGE_STYLE = (
     "header{background:#1f2a44;color:#fff;padding:16px 24px}main{padding:24px;max-width:960px;margin:auto}"
     "ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;padding:0;list-style:none}"
     "li{background:#fff;border:1px solid #dde1ea;border-radius:8px;padding:12px}a{color:#1f5fbf}"
+    "form.panel{display:grid;gap:12px;max-width:360px}label{display:grid;gap:4px;font-weight:600}"
+    "input{font:inherit;padding:8px;border:1px solid #b9c0cf;border-radius:6px}"
+    "button{font:inherit;padding:8px 16px;border:0;border-radius:6px;background:#1f5fbf;color:#fff;cursor:pointer}"
+    ".error{color:#a12a2a}"
 )
+SESSION_COOKIE = "practice_session"
 
 
 def _page(title: str, body: str) -> HTMLResponse:
@@ -648,6 +655,123 @@ async def shop_page() -> HTMLResponse:
         for p in list(STATE.products.values())[:24]
     )
     return _page("Practice shop", f"<h1>Products</h1><ul>{items}</ul>")
+
+
+# A browser journey to practise on: sign in, search, add to cart, check out (cookie session).
+def _web_session(request: Request) -> dict | None:
+    return STATE.web_sessions.get(request.cookies.get(SESSION_COOKIE, ""))
+
+
+def _to(path: str) -> Response:
+    return Response(status_code=303, headers={"Location": path})
+
+
+def _login_form(error: str = "") -> str:
+    note = f"<p class='error' role='alert'>{xml_escape(error)}</p>" if error else ""
+    return (
+        f"<h1>Sign in</h1>{note}<form class='panel' method='post' action='/shop/login'>"
+        "<label for='email'>Email<input id='email' name='email' type='email' autocomplete='username' required></label>"
+        "<label for='password'>Password<input id='password' name='password' type='password' "
+        "autocomplete='current-password' required></label>"
+        "<button type='submit'>Sign in</button></form>"
+    )
+
+
+@app.get("/shop/login", response_class=HTMLResponse, include_in_schema=False)
+async def shop_login_page() -> HTMLResponse:
+    """The sign-in page of the practice browser journey."""
+    return _page("Sign in", _login_form())
+
+
+@app.post("/shop/login", include_in_schema=False)
+async def shop_login(email: str = Form(max_length=120), password: str = Form(max_length=64)) -> Response:
+    user = STATE.users.get(email.strip().lower())
+    if not user or user["password"] != password:
+        page = _page("Sign in", _login_form("Email or password is wrong."))
+        page.status_code = 401
+        return page
+    token = secrets.token_urlsafe(24)
+    STATE.web_sessions[token] = {"email": user["email"], "cart": {}}
+    STATE.accounts_signed_in.add(user["email"])
+    _count("browser_logins")
+    response = _to("/shop/search")
+    response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax", path="/shop")
+    return response
+
+
+@app.get("/shop/search", response_class=HTMLResponse, include_in_schema=False)
+async def shop_search(request: Request, q: str = Query(default="", max_length=50)) -> Response:
+    """Search products by name or category; signed-in shoppers only."""
+    if _web_session(request) is None:
+        return _to("/shop/login")
+    term = q.strip().lower()
+    found = [p for p in STATE.products.values() if term and (term in p["name"].lower() or term in p["category"])]
+    items = "".join(
+        f"<li><a href='/shop/{p['id']}'>{xml_escape(p['name'])}</a><br>{p['price']:.2f}"
+        f"<form method='post' action='/shop/cart'><input type='hidden' name='product_id' value='{p['id']}'>"
+        f"<button type='submit' class='add-to-cart'>Add to cart</button></form></li>"
+        for p in found[:12]
+    )
+    heading = f"Results for {xml_escape(q.strip())}" if term else "Search"
+    results = f"<p>{len(found)} found</p><ul>{items}</ul>" if term else ""
+    return _page(
+        "Search",
+        f"<h1>{heading}</h1><form role='search' method='get' action='/shop/search'>"
+        f"<label for='q'>Search products<input id='q' name='q' value='{xml_escape(q, {chr(39): '&#39;'})}'></label>"
+        "<button type='submit'>Search</button></form>"
+        f"{results}<p><a href='/shop/cart' id='cart-link'>Cart</a></p>",
+    )
+
+
+@app.post("/shop/cart", include_in_schema=False)
+async def shop_add_to_cart(request: Request, product_id: int = Form(ge=1)) -> Response:
+    session = _web_session(request)
+    if session is None:
+        return _to("/shop/login")
+    if product_id not in STATE.products:
+        raise HTTPException(404, "No product with this ID.")
+    session["cart"][product_id] = min(10, session["cart"].get(product_id, 0) + 1)
+    return _to("/shop/cart")
+
+
+@app.get("/shop/cart", response_class=HTMLResponse, include_in_schema=False)
+async def shop_cart(request: Request) -> Response:
+    session = _web_session(request)
+    if session is None:
+        return _to("/shop/login")
+    lines = [(STATE.products[pid], qty) for pid, qty in session["cart"].items()]
+    total = sum(product["price"] * qty for product, qty in lines)
+    items = "".join(f"<li>{xml_escape(product['name'])} × {qty}</li>" for product, qty in lines)
+    checkout = (
+        "<form method='post' action='/shop/checkout'><button type='submit' id='checkout'>Place order</button></form>"
+        if lines
+        else "<p>Your cart is empty.</p>"
+    )
+    return _page("Cart", f"<h1>Cart</h1><ul>{items}</ul><p id='total'>Total {total:.2f}</p>{checkout}")
+
+
+@app.post("/shop/checkout", include_in_schema=False)
+async def shop_checkout(request: Request) -> Response:
+    session = _web_session(request)
+    if session is None:
+        return _to("/shop/login")
+    if not session["cart"]:
+        return _to("/shop/cart")
+    order_id = "o" + secrets.token_hex(4)
+    items = [{"product_id": pid, "quantity": qty} for pid, qty in session["cart"].items()]
+    STATE.web_orders[order_id] = {"id": order_id, "owner": session["email"], "items": items}
+    session["cart"] = {}
+    _count("browser_orders")
+    return _to(f"/shop/orders/{order_id}")
+
+
+@app.get("/shop/orders/{order_id}", response_class=HTMLResponse, include_in_schema=False)
+async def shop_order(request: Request, order_id: str) -> Response:
+    session = _web_session(request)
+    order = STATE.web_orders.get(order_id)
+    if session is None or not order or order["owner"] != session["email"]:
+        raise HTTPException(404, "No order with this ID for your account.")
+    return _page("Order placed", f"<h1>Order placed</h1><p id='order-id'>Order {xml_escape(order_id)}</p>")
 
 
 @app.get("/shop/{product_id}", response_class=HTMLResponse, include_in_schema=False)
