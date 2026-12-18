@@ -150,3 +150,44 @@ def test_disconnect_removes_settings_and_keys(client):
     assert client.delete(PATH).json() == {"connected": False}
     assert "apm" not in _stored(client)
     assert client.get(PATH).json() == {"connected": False}
+
+
+DATADOG_API_KEY = "dd-api-fixture-key-do-not-show"
+DATADOG_APP_KEY = "dd-app-fixture-key-do-not-show"
+DATADOG = {
+    "vendor": "datadog",
+    "config": {"site": "datadoghq.eu", "queries": {"latency_p95_ms": "p95:trace.http.request{service:shop}"}},
+    "keys": {"api_key": DATADOG_API_KEY, "app_key": DATADOG_APP_KEY},
+}
+
+
+def test_datadog_needs_both_keys_and_a_known_site(client):
+    missing = client.put(PATH, json={**DATADOG, "keys": {"api_key": DATADOG_API_KEY}})
+    assert missing.status_code == 422 and "Enter the application key for Datadog" in missing.text
+    elsewhere = client.put(PATH, json={**DATADOG, "config": {**DATADOG["config"], "site": "evil.example.com"}})
+    assert elsewhere.status_code == 422 and elsewhere.text.startswith('{"detail":"site:')
+    for response in (missing, elsewhere):
+        assert DATADOG_API_KEY not in response.text and DATADOG_APP_KEY not in response.text
+
+
+def test_datadog_is_saved_sealed_and_used_by_runs(client):
+    saved = client.put(PATH, json=DATADOG)
+    assert saved.status_code == 200, saved.text
+    assert saved.json() == {
+        "connected": True,
+        "vendor": "datadog",
+        "label": "Datadog",
+        "config": DATADOG["config"],
+        "saved_keys": ["api_key", "app_key"],
+    }
+    stored = json.dumps(_stored(client))
+    assert DATADOG_API_KEY not in stored and DATADOG_APP_KEY not in stored
+    source = correlation.configured_source("http://other-target.test", "project")
+    assert source.vendor == "datadog" and source.site == "datadoghq.eu"
+    assert DATADOG_API_KEY not in repr(source) and DATADOG_APP_KEY not in repr(source)
+
+
+def test_switching_vendor_does_not_reuse_the_other_vendors_key(client):
+    client.put(PATH, json=SETTINGS)
+    switched = client.put(PATH, json={**DATADOG, "keys": {}})
+    assert switched.status_code == 422 and "Enter the API key and application key for Datadog" in switched.text

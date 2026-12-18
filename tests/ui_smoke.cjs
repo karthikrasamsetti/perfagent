@@ -211,7 +211,7 @@ async function main(){
    data={ok:true,errors:[],metrics:Object.keys(body.config?.queries||{}).map(key=>key==='cpu_pct'
      ?{key,name:'CPU',unit:'%',points:15,last_value:41.5}:{key,name:'Server p95 response time',unit:'ms',points:0,last_value:null,error:'The query returned no series.'})};
   }else if(p==='/api/projects/project-a/apm'){
-   if(req.method==='PUT'){apmBodies.push(body);apmSaved={connected:true,vendor:'prometheus',label:'Prometheus',config:body.config,saved_keys:body.keys?.token?['token']:[]};}
+   if(req.method==='PUT'){apmBodies.push(body);apmSaved={connected:true,vendor:body.vendor,label:{prometheus:'Prometheus',datadog:'Datadog'}[body.vendor],config:body.config,saved_keys:Object.keys(body.keys||{}).sort()};}
    if(req.method==='DELETE')apmSaved=null;
    data=apmSaved||{connected:false};
   }else if(p==='/api/projects/project-a/azure-pipelines'){
@@ -1954,12 +1954,12 @@ async function main(){
    const card=document.querySelector('.server-metrics');
    return card&&!card.closest('[hidden]')&&document.getElementById('apmSource').value==='prometheus'
      &&document.getElementById('apmMetric-0').value==='latency_p95_ms'&&document.getElementById('apmMetric-1').value==='cpu_pct'
-     &&document.getElementById('apmToken').type==='password';
+     &&document.getElementById('apmKey-token').type==='password';
  })()`);
  await evaluate(`(()=>{
    const set=(id,value)=>{const input=document.getElementById(id);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));};
    set('apmUrl','https://prometheus.fixture.test');set('apmQuery-0','histogram_quantile(0.95, rate(http_seconds_bucket[1m]))*1000');
-   set('apmQuery-1','avg(rate(process_cpu_seconds_total[1m]))*100');set('apmToken','fixture-prom-token');
+   set('apmQuery-1','avg(rate(process_cpu_seconds_total[1m]))*100');set('apmKey-token','fixture-prom-token');
    document.querySelector('.server-metrics button[value=test]').click();
  })()`);await pause(300);
  await check('Server metrics test shows points per measure and the reason for a missing one', `(()=>{
@@ -1975,6 +1975,35 @@ async function main(){
      &&document.querySelector('input[name=integrationRunPath][value=monitoring]').closest('label').textContent.includes('Connected');
  })()`);
  await check('Server metrics requests carried the queries and the token', String(apmBodies.length===2&&apmBodies.every(b=>b.vendor==='prometheus'&&b.keys.token==='fixture-prom-token'&&Boolean(b.config.queries.cpu_pct))));
+ await evaluate(`(()=>{
+   [...document.querySelectorAll('.server-metrics button')].find(b=>b.textContent==='Change settings').click();
+ })()`);await pause(200);
+ await evaluate(`(()=>{
+   const select=document.getElementById('apmSource');
+   Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'datadog');select.dispatchEvent(new Event('change',{bubbles:true}));
+ })()`);await pause(200);
+ await check('Choosing Datadog asks for the site and both keys and clears the PromQL', `(()=>{
+   const api=document.getElementById('apmKey-api_key'), app=document.getElementById('apmKey-app_key');
+   return document.getElementById('apmSite')?.value==='datadoghq.com'&&!document.getElementById('apmUrl')&&!document.getElementById('apmKey-token')
+     &&api?.required&&app?.required&&api.type==='password'&&!api.placeholder
+     &&document.querySelector('label[for=apmQuery-0]').textContent==='Datadog query'
+     &&document.getElementById('apmQuery-0').value===''&&document.getElementById('apmQuery-0').placeholder.startsWith('p95:trace.http.request');
+ })()`);
+ await capture('integration-server-metrics-datadog');
+ await evaluate(`(()=>{
+   const set=(id,value)=>{const el=document.getElementById(id);const proto=el instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;
+     Object.getOwnPropertyDescriptor(proto,'value').set.call(el,value);el.dispatchEvent(new Event(el instanceof HTMLSelectElement?'change':'input',{bubbles:true}));};
+   set('apmSite','datadoghq.eu');set('apmKey-api_key','fixture-dd-api');set('apmKey-app_key','fixture-dd-app');
+   set('apmQuery-0','p95:trace.http.request{service:shop}');set('apmQuery-1','avg:system.cpu.user{service:shop}');
+   document.querySelector('.server-metrics button[value=save]').click();
+ })()`);await pause(300);
+ await check('Saving Datadog shows the site and keeps both keys out of the page', `(()=>{
+   const line=document.querySelector('.server-metrics .connected-repository')?.textContent||'';
+   return line.includes('Datadog')&&line.includes('datadoghq.eu')&&!document.body.innerHTML.includes('fixture-dd-');
+ })()`);
+ await check('Datadog request carried the site, both keys and the queries', String((()=>{const b=apmBodies[apmBodies.length-1];
+   return apmBodies.length===3&&b.vendor==='datadog'&&b.config.site==='datadoghq.eu'&&!('url' in b.config)
+     &&b.keys.api_key==='fixture-dd-api'&&b.keys.app_key==='fixture-dd-app'&&b.config.queries.latency_p95_ms==='p95:trace.http.request{service:shop}';})()));
  await evaluate("document.querySelector('input[name=integrationRunPath][value=github]').click()");
  await capture('integration-setup');
  await evaluate("document.querySelector('input[name=integrationRunPath][value=vm]').click();document.querySelector('.integration-publishers details').open=true;document.getElementById('publisherName').value='QA pipeline';document.getElementById('publisherTest').value='plan-a';document.getElementById('publisherTarget').value='http://fixture.test';document.getElementById('publisherEnvironment').value='staging';document.querySelector('.integration-publisher-form button[type=submit]').click()");

@@ -28,6 +28,36 @@ If the target is **DOWN**, check the backend port and fetch the metrics endpoint
 
 The bundled **History & Coverage** Grafana dashboard requires a PostgreSQL data source with access to the `run_records` table. The PerfAgent Dashboard and Report already show saved run history with the configured application database.
 
+## Compare each test with the server's own numbers
+
+Each project can read its server's metrics from the monitoring it already has. The report then says whether the server was the bottleneck. This works when PerfAgent runs on your own machine. Hosted PerfAgent needs a secret store first.
+
+1. Open **Integrations**, choose the project, then choose **Server metrics**.
+2. Pick the **Source** and fill in its details (see below).
+3. Under **What to read**, give one query per measure. The report judges six standard measures: server p95 response time, error rate, throughput, CPU, memory and database time. Each query must return one series. Any other name you choose is shown in the report but not judged.
+4. Select **Test connection**. PerfAgent reads the last 15 minutes and shows how many points each query returned, or why it returned none. Nothing is saved.
+5. Select **Save**. The next test of this project is compared with these metrics.
+
+Keys are sealed on this machine and never shown again. To change a key, select **Change settings** and type the new one. Leave a key field empty to keep the saved key.
+
+| Source | What to enter | Key to create |
+| --- | --- | --- |
+| Prometheus | The Prometheus address and PromQL queries | Optional bearer token, read-only |
+| Datadog | Your Datadog site (the address you sign in at, such as `datadoghq.eu`) and Datadog metric queries | An API key, and an application key scoped to `timeseries_query` |
+
+Datadog query examples, for a service tagged `service:shop`:
+
+| Measure | Query |
+| --- | --- |
+| Server p95 response time | `p95:trace.http.request{service:shop}` |
+| Error rate | `100 * sum:trace.http.request.errors{service:shop}.as_count() / sum:trace.http.request.hits{service:shop}.as_count()` |
+| Throughput | `sum:trace.http.request.hits{service:shop}.as_rate() * 60` |
+| CPU | `avg:system.cpu.user{service:shop} + avg:system.cpu.system{service:shop}` |
+
+Datadog reports trace durations in seconds. PerfAgent converts them to milliseconds unless the query has its own `*` or `/`. A query grouped with `by {…}` returns several series. Aggregate it instead.
+
+The report compares the run with the ten minutes before it (two minutes for Prometheus). Monitoring data often arrives a few minutes late. If the report says the server metrics may be incomplete, open it again later and select **Refresh server metrics**.
+
 ## Link dashboards and collect service metrics
 
 Use **Open in new tab** for Grafana or Prometheus pages that block framing or require their own sign-in. **Try embedded preview** is available for URLs served with compatible framing and authentication settings.
