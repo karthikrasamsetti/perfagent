@@ -838,7 +838,7 @@ Use the navy sidebar to move between workspace screens. Select the **PerfAgent**
   - the "Azure Boards and Jira" card is only a placeholder (see 100).
 
 ### 69. Monitoring · Partly
-- **What it is:** Saves links to your Grafana or Datadog dashboards and checks a Prometheus target, so server graphs sit next to test results.
+- **What it is:** Saves links to your Grafana or Datadog dashboards and checks a Prometheus target, so server graphs sit next to test results. Each project can also read its server's metrics from Prometheus, Datadog, New Relic, Dynatrace or Azure Monitor (**Integrations → Server metrics**), so the report says whether the server was the bottleneck. See [the monitoring guide](observability.md).
 - **Why we have it:** Load numbers show *that* the site is slow. Server graphs show *why*.
 - **How to find it:** Sidebar → **Monitoring**.
 - **Where it lives in the code:** `frontend/src/pages/MonitoringPage.tsx`, `ExternalTelemetry.tsx`; `src/perfagent/observability/`.

@@ -35,6 +35,18 @@ class Series:
     error: str = ""  # a safe reason this metric has no points; never holds a key
 
 
+MS_METRICS = frozenset({"latency_p95_ms", "db_time_ms"})
+
+
+def wants_ms(key: str, query: str) -> bool:
+    """A time measure whose query does not scale itself: the source converts it to ms.
+
+    Vendors report durations in seconds (Datadog, New Relic) or microseconds (Dynatrace).
+    A query with its own ``*`` (such as ``* 1000``) is trusted as it is.
+    """
+    return key in MS_METRICS and "*" not in query
+
+
 class SourceError(Exception):
     """A failure whose message is safe to show and store: no keys, no raw replies."""
 

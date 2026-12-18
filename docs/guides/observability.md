@@ -44,6 +44,9 @@ Keys are sealed on this machine and never shown again. To change a key, select *
 | --- | --- | --- |
 | Prometheus | The Prometheus address and PromQL queries | Optional bearer token, read-only |
 | Datadog | Your Datadog site (the address you sign in at, such as `datadoghq.eu`) and Datadog metric queries | An API key, and an application key scoped to `timeseries_query` |
+| New Relic | The data region (US or EU), the account ID and NRQL queries | A user key (`NRAK-…`) of a user with read-only access |
+| Dynatrace | The environment address, such as `https://abc12345.live.dynatrace.com`, and metric selectors | An access token with only the `metrics.read` scope |
+| Azure Monitor | The directory (tenant) ID, the application (client) ID of an app registration, the Log Analytics workspace ID behind Application Insights, and KQL queries | A client secret of that app registration, which has the **Log Analytics Reader** role on the workspace |
 
 Datadog query examples, for a service tagged `service:shop`:
 
@@ -54,7 +57,38 @@ Datadog query examples, for a service tagged `service:shop`:
 | Throughput | `sum:trace.http.request.hits{service:shop}.as_rate() * 60` |
 | CPU | `avg:system.cpu.user{service:shop} + avg:system.cpu.system{service:shop}` |
 
-Datadog reports trace durations in seconds. PerfAgent converts them to milliseconds unless the query has its own `*` or `/`. A query grouped with `by {…}` returns several series. Aggregate it instead.
+New Relic examples. Leave out `SINCE`, `UNTIL`, `TIMESERIES`, `FACET` and `LIMIT`: PerfAgent adds the time range and the minutes.
+
+| Measure | Query |
+| --- | --- |
+| Server p95 response time | `SELECT percentile(duration, 95) FROM Transaction WHERE appName = 'shop'` |
+| Error rate | `SELECT percentage(count(*), WHERE error IS true) FROM Transaction WHERE appName = 'shop'` |
+| Throughput | `SELECT rate(count(*), 1 minute) FROM Transaction WHERE appName = 'shop'` |
+| Database time | `SELECT average(databaseDuration) FROM Transaction WHERE appName = 'shop'` |
+
+Dynatrace examples. Add `:splitBy()` so each selector gives one series.
+
+| Measure | Selector |
+| --- | --- |
+| Server p95 response time | `builtin:service.response.time:filter(eq("dt.entity.service","SERVICE-…")):splitBy():percentile(95)` |
+| Error rate | `builtin:service.errors.total.rate:splitBy()` |
+| CPU | `builtin:host.cpu.usage:splitBy()` |
+
+Azure Monitor examples. Each query returns a time column and one number per minute.
+
+| Measure | Query |
+| --- | --- |
+| Server p95 response time | `AppRequests \| summarize value = percentile(DurationMs, 95) by bin(TimeGenerated, 1m)` |
+| Error rate | `AppRequests \| summarize value = 100.0 * countif(Success == false) / count() by bin(TimeGenerated, 1m)` |
+| Throughput | `AppRequests \| summarize value = count() by bin(TimeGenerated, 1m)` |
+| Database time | `AppDependencies \| where DependencyType == "SQL" \| summarize value = avg(DurationMs) by bin(TimeGenerated, 1m)` |
+
+Units for response time and database time:
+- Datadog and New Relic report durations in seconds. PerfAgent converts them to milliseconds unless the query multiplies (`*`), for example `* 1000`.
+- Dynatrace reports built-in service times in microseconds. PerfAgent converts them unless the selector uses `:toUnit(…)`.
+- Azure Application Insights reports `DurationMs` in milliseconds already.
+
+A query that returns several series (grouped `by {…}` in Datadog, `FACET` in New Relic, split dimensions in Dynatrace, or more than one row per minute in KQL) is refused with a reason. Aggregate it to one series.
 
 The report compares the run with the ten minutes before it (two minutes for Prometheus). Monitoring data often arrives a few minutes late. If the report says the server metrics may be incomplete, open it again later and select **Refresh server metrics**.
 

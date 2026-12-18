@@ -211,7 +211,7 @@ async function main(){
    data={ok:true,errors:[],metrics:Object.keys(body.config?.queries||{}).map(key=>key==='cpu_pct'
      ?{key,name:'CPU',unit:'%',points:15,last_value:41.5}:{key,name:'Server p95 response time',unit:'ms',points:0,last_value:null,error:'The query returned no series.'})};
   }else if(p==='/api/projects/project-a/apm'){
-   if(req.method==='PUT'){apmBodies.push(body);apmSaved={connected:true,vendor:body.vendor,label:{prometheus:'Prometheus',datadog:'Datadog'}[body.vendor],config:body.config,saved_keys:Object.keys(body.keys||{}).sort()};}
+   if(req.method==='PUT'){apmBodies.push(body);apmSaved={connected:true,vendor:body.vendor,label:{prometheus:'Prometheus',datadog:'Datadog',newrelic:'New Relic',dynatrace:'Dynatrace',azure:'Azure Monitor'}[body.vendor],config:body.config,saved_keys:Object.keys(body.keys||{}).sort()};}
    if(req.method==='DELETE')apmSaved=null;
    data=apmSaved||{connected:false};
   }else if(p==='/api/projects/project-a/azure-pipelines'){
@@ -2004,6 +2004,48 @@ async function main(){
  await check('Datadog request carried the site, both keys and the queries', String((()=>{const b=apmBodies[apmBodies.length-1];
    return apmBodies.length===3&&b.vendor==='datadog'&&b.config.site==='datadoghq.eu'&&!('url' in b.config)
      &&b.keys.api_key==='fixture-dd-api'&&b.keys.app_key==='fixture-dd-app'&&b.config.queries.latency_p95_ms==='p95:trace.http.request{service:shop}';})()));
+ await evaluate(`(()=>{
+   [...document.querySelectorAll('.server-metrics button')].find(b=>b.textContent==='Change settings').click();
+ })()`);await pause(200);
+ const chooseApmSource=vendor=>evaluate(`(()=>{
+   const select=document.getElementById('apmSource');
+   Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'${vendor}');select.dispatchEvent(new Event('change',{bubbles:true}));
+ })()`).then(()=>pause(200));
+ await chooseApmSource('newrelic');
+ await check('New Relic asks for the region, account and user key, and says PerfAgent adds the time range', `(()=>{
+   return document.getElementById('apmRegion')?.value==='us'&&document.getElementById('apmAccountId')?.required
+     &&document.getElementById('apmKey-user_key')?.required&&document.querySelector('label[for=apmQuery-0]').textContent==='NRQL'
+     &&document.querySelector('.server-metrics-queries .hint').textContent.includes('Leave out SINCE')
+     &&document.getElementById('apmQuery-0').placeholder.startsWith('SELECT percentile(duration, 95)');
+ })()`);
+ await chooseApmSource('dynatrace');
+ await check('Dynatrace asks for the environment address and a metrics.read token', `(()=>{
+   return document.getElementById('apmUrl')?.placeholder.includes('live.dynatrace.com')&&document.getElementById('apmUrl').value===''
+     &&document.getElementById('apmKey-token')?.required&&document.querySelector('label[for=apmQuery-0]').textContent==='Metric selector'
+     &&document.getElementById('apmKeyHint').textContent.includes('metrics.read');
+ })()`);
+ await chooseApmSource('azure');
+ await check('Azure Monitor asks for tenant, client and workspace IDs and a client secret', `(()=>{
+   return ['apmTenantId','apmClientId','apmWorkspaceId'].every(id=>document.getElementById(id)?.required)
+     &&document.getElementById('apmKey-client_secret')?.required&&document.querySelector('label[for=apmQuery-0]').textContent==='KQL'
+     &&!document.getElementById('apmSite')&&document.getElementById('apmQuery-0').placeholder.startsWith('AppRequests');
+ })()`);
+ await evaluate(`(()=>{
+   const set=(id,value)=>{const el=document.getElementById(id);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}));};
+   set('apmTenantId','contoso.onmicrosoft.com');set('apmClientId','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');set('apmWorkspaceId','99999999-8888-7777-6666-555555555555');
+   set('apmKey-client_secret','fixture-azure-secret');
+   set('apmQuery-0','AppRequests | summarize value = percentile(DurationMs, 95) by bin(TimeGenerated, 1m)');
+   set('apmQuery-1','AppPerformanceCounters | summarize value = avg(Value) by bin(TimeGenerated, 1m)');
+ })()`);
+ await capture('integration-server-metrics-azure');
+ await evaluate("document.querySelector('.server-metrics button[value=save]').click()");await pause(300);
+ await check('Saving Azure Monitor names the workspace and keeps the secret out of the page', `(()=>{
+   const line=document.querySelector('.server-metrics .connected-repository')?.textContent||'';
+   return line.includes('Azure Monitor')&&line.includes('workspace 99999999-8888-7777-6666-555555555555')&&!document.body.innerHTML.includes('fixture-azure-secret');
+ })()`);
+ await check('Azure request carried the IDs, the secret and the queries', String((()=>{const b=apmBodies[apmBodies.length-1];
+   return b.vendor==='azure'&&b.config.tenant_id==='contoso.onmicrosoft.com'&&b.config.workspace_id==='99999999-8888-7777-6666-555555555555'
+     &&b.keys.client_secret==='fixture-azure-secret'&&Object.keys(b.config.queries).join()==='latency_p95_ms,cpu_pct';})()));
  await evaluate("document.querySelector('input[name=integrationRunPath][value=github]').click()");
  await capture('integration-setup');
  await evaluate("document.querySelector('input[name=integrationRunPath][value=vm]').click();document.querySelector('.integration-publishers details').open=true;document.getElementById('publisherName').value='QA pipeline';document.getElementById('publisherTest').value='plan-a';document.getElementById('publisherTarget').value='http://fixture.test';document.getElementById('publisherEnvironment').value='staging';document.querySelector('.integration-publisher-form button[type=submit]').click()");
