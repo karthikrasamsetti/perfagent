@@ -17,6 +17,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ### Changed
 
+- **The report says whether the server was the bottleneck.** With server metrics connected, PerfAgent compares the slowest minute of the test with the server's own response time, CPU and database time in the same minute. It then reports **The server was the bottleneck** (with the numbers) or **The delay is outside the measured service**, and warns when the server's own error rate rose. A chart shows client and server response times and CPU minute by minute. Monitoring data that arrives late can be fetched again with **Refresh server metrics**.
 - Service metrics in the report show the peak during the run and the real length of the baseline. A failed query now says why, instead of showing an empty row. This is the groundwork for Datadog, New Relic, Dynatrace and Azure Monitor ([plan](docs/status/plan-f1-apm.md)).
 
 ### Fixed

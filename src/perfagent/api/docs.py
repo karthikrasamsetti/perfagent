@@ -380,6 +380,12 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Disable future scheduled dispatches for this project test.",
         "write",
     ),
+    ("POST", "/api/runs/{run_id}/server-metrics/refresh"): _e(
+        "Runs",
+        "Refresh server metrics",
+        "Fetch the run's server metrics again from the project's monitoring and update the saved report's findings.",
+        "write",
+    ),
     ("GET", "/api/projects/{project_id}/apm"): _e(
         "Integrations",
         "Inspect server metrics settings",

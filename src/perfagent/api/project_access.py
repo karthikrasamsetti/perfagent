@@ -122,6 +122,7 @@ _PROJECT_ROUTES = {
     ("GET", "/api/runs/{run_id}/report/download"): ("run_id", "viewer"),
     ("GET", "/api/runs/{run_id}/summary"): ("run_id", "viewer"),
     ("GET", "/api/runs/{run_id}/guardrails"): ("run_id", "viewer"),
+    ("POST", "/api/runs/{run_id}/server-metrics/refresh"): ("run_id", "editor"),
     ("POST", "/api/runs/{run_id}/ci-analysis"): ("run_id", "editor"),
     ("PUT", "/api/runs/{run_id}/release-policy"): ("run_id", "editor"),
     ("GET", "/api/plans/{plan_id}/release-policies"): ("plan_id", "viewer"),
