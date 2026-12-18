@@ -469,6 +469,27 @@ def _diff_browser(d: _Diff, before: LoadModel, after: LoadModel) -> None:
                 new[name].model_dump(),
                 f"Changed page {name!r}",
             )
+    old_journeys = {journey.name: journey for journey in before.browser.journeys} if before.browser else {}
+    new_journeys = {journey.name: journey for journey in after.browser.journeys} if after.browser else {}
+    for name in sorted(old_journeys.keys() - new_journeys.keys()):
+        d.add(f"browser.journeys.{name}", "removed", old_journeys[name].model_dump(), None, f"Removed journey {name!r}")
+    for name in sorted(new_journeys.keys() - old_journeys.keys()):
+        d.add(
+            f"browser.journeys.{name}",
+            "added",
+            None,
+            new_journeys[name].model_dump(),
+            f"Added browser journey {name!r} ({len(new_journeys[name].steps)} steps)",
+        )
+    for name in sorted(old_journeys.keys() & new_journeys.keys()):
+        if old_journeys[name] != new_journeys[name]:
+            d.add(
+                f"browser.journeys.{name}",
+                "changed",
+                old_journeys[name].model_dump(),
+                new_journeys[name].model_dump(),
+                f"Changed browser journey {name!r}",
+            )
     if before.browser and after.browser and before.browser.vus_per_page != after.browser.vus_per_page:
         d.add(
             "browser.vus_per_page",

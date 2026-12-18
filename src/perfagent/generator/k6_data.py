@@ -24,6 +24,11 @@ def referenced_fields(model) -> set[str]:
                 found.update(_PLACEHOLDER.findall(st.raw_body))
             elif st.body:
                 found.update(_PLACEHOLDER.findall(json.dumps(st.body)))
+    browser = getattr(model, "browser", None)
+    for journey in browser.journeys if browser else []:
+        for step in journey.steps:
+            if step.kind == "fill":
+                found.update(_PLACEHOLDER.findall(step.value))  # ${env:...} has a colon, so it never matches
     return found
 
 

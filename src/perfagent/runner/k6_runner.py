@@ -48,7 +48,7 @@ from perfagent.runner.docker_worker import docker_worker
 from perfagent.runner.k6_binary import K6Unavailable, ensure_k6, find_k6, k6_ready_or_provisionable
 from perfagent.runner.load_machine import LoadMachineMonitor, raise_open_file_limit
 from perfagent.runner.managed_egress import ManagedEgress
-from perfagent.runner.process_environment import k6_process_environment
+from perfagent.runner.process_environment import browser_fill_environment, k6_process_environment
 from perfagent.runner.worker_protocol import WORKER_SUMMARY_TYPE
 from perfagent.stats import Aggregator
 
@@ -103,6 +103,7 @@ class RunState:
     _log_secrets: tuple[str, ...] = ()
     _oauth_client_secret: str = field(default="", repr=False)
     _browser_path: str = ""
+    _fill_env: dict[str, str] = field(default_factory=dict, repr=False)
     _agg: Aggregator = field(default_factory=Aggregator)
     _tmpdir: str | None = None
 
@@ -175,6 +176,9 @@ def start_run(
             run._browser_path = find_browser() or ""
             if not run._browser_path:
                 raise ValueError(BROWSER_MISSING)
+            run._fill_env = browser_fill_environment(browser_model)
+            # Typed secrets never show in the run log.
+            run._log_secrets = (*run._log_secrets, *run._fill_env.values())
     if managed:
         model = LoadModel.model_validate_json(load_model_json)
         checks = admission_checks(
@@ -407,6 +411,7 @@ def _run_worker(run: RunState, content: str, max_seconds: int) -> None:
                 oauth_client_secret=run._oauth_client_secret,
                 browser_path=run._browser_path,
                 short_sessions=run.metadata.get("mode") == "smoke",
+                fill_env=run._fill_env,
             ),
             # Own process group, so stopping the run also stops the browsers k6 started.
             start_new_session=bool(run._browser_path) and os.name != "nt",

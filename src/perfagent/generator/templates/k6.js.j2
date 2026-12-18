@@ -111,8 +111,19 @@ export const options = {
       options: { browser: { type: 'chromium' } },
     },
 {% endfor %}
+{% for flow in browser_journeys %}
+    {{ flow.key }}: {
+      executor: 'constant-vus',
+      vus: {{ flow.vus }},
+      duration: '{{ total_seconds }}s',
+      exec: '{{ flow.func_name }}',
+      gracefulStop: '{{ graceful_stop_seconds }}s',
+      tags: { pa_flow: '{{ flow.tag }}' },
+      options: { browser: { type: 'chromium' } },
+    },
+{% endfor %}
   },
-{% if browser_pages %}
+{% if browser_pages or browser_journeys %}
   summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(75)', 'p(90)', 'p(95)', 'p(99)', 'count'],
 {% endif %}
   thresholds: {

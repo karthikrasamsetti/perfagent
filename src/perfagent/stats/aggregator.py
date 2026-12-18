@@ -101,6 +101,9 @@ class Aggregator:
             # out of the API throughput, error rate, checks and journeys.
             self._add_page_point(str(page), metric, value)
             return
+        if tags.get("pa_flow"):
+            # Browser journeys too: their numbers come from k6's summary, never the API figures.
+            return
         self._timeline.add_point(obj)
         if metric in _WS_TRENDS or metric in ("ws_session_failed", "ws_msgs_sent", "ws_msgs_received"):
             self._add_ws_point(name, metric, value)

@@ -49,8 +49,12 @@ def test_browser_plan_validation():
         _model(browser={"pages": [{"name": "Home", "path": "https://evil.test"}]}, thresholds=[])
     with pytest.raises(ValidationError, match="too alike"):
         _model(browser={"pages": [{"name": "Home", "path": "/a"}, {"name": "home", "path": "/b"}]}, thresholds=[])
-    with pytest.raises(ValidationError, match="without quotes"):
-        _model(browser={"pages": [{"name": "Home", "path": "/a", "wait_for": "a'); x('"}]}, thresholds=[])
+    with pytest.raises(ValidationError, match="CSS selector on one line"):
+        _model(browser={"pages": [{"name": "Home", "path": "/a", "wait_for": "a\n'); x('"}]}, thresholds=[])
+    with pytest.raises(ValidationError, match="XPath is not used"):
+        _model(browser={"pages": [{"name": "Home", "path": "/a", "wait_for": "//div[@id='x']"}]}, thresholds=[])
+    quoted = _model(browser={"pages": [{"name": "Home", "path": "/a", "wait_for": 'input[name="q"]'}]}, thresholds=[])
+    assert quoted.browser.pages[0].wait_for == 'input[name="q"]'  # json.dumps makes quotes safe in the script
     with pytest.raises(ValidationError, match="need a page"):
         Threshold(metric="lcp_p75_ms", op="<", value=2500)
     with pytest.raises(ValidationError, match="need a page"):
@@ -227,7 +231,7 @@ def test_browser_path_reaches_k6_environment(tmp_path):
 def test_other_renderers_skip_pages_with_note():
     for tool in ("locust", "jmeter", "gatling"):
         _, script = render(_model(), tool)
-        assert "Page speed checks (browser pages and their pass rules) are only in the k6 script." in script
+        assert "Browser checks (pages, journeys and their pass rules) are only in the k6 script." in script
         assert "lcp_p75_ms" not in script and "/shop/1" not in script
 
 

@@ -19,6 +19,7 @@ from collections import Counter
 from perfagent.contracts.artifacts import PlanArtifact
 from perfagent.contracts.load_model import (
     GRPC_METRICS,
+    JOURNEY_METRICS,
     PAGE_METRICS,
     WS_METRICS,
     LoadModel,
@@ -77,13 +78,14 @@ _LATENCY_METRICS = {"p50_ms", "p90_ms", "p95_ms", "p99_ms", "avg_ms", "median_ms
 def _sanitize_thresholds(model: LoadModel) -> LoadModel:
     """Fix or drop nonsensical thresholds so the pass/fail criteria are meaningful."""
     fixed: list[Threshold] = []
-    seen_metrics: set[tuple[str, str, str, str, str]] = set()
+    seen_metrics: set[tuple[str, ...]] = set()
     step_tags = {tag for scenario in model.scenarios for step in scenario.steps for tag in step.tags}
     step_names = {step.name for scenario in model.scenarios for step in scenario.steps}
     journey_names = {scenario.name for scenario in model.scenarios}
     page_names = {page.name for page in model.browser.pages} if model.browser else set()
+    browser_steps = {j.name: set(j.step_names()) for j in model.browser.journeys} if model.browser else {}
     for th in model.thresholds:
-        key = (th.metric, th.step, th.journey, th.tag, th.page)
+        key = (th.metric, th.step, th.journey, th.tag, th.page, th.browser_journey, th.browser_step)
         if key in seen_metrics:
             continue  # drop duplicate metric for the same scope
         if (
@@ -91,6 +93,8 @@ def _sanitize_thresholds(model: LoadModel) -> LoadModel:
             or (th.journey and th.journey not in journey_names)
             or (th.tag and th.tag not in step_tags)
             or (th.page and th.page not in page_names)
+            or (th.browser_journey and th.browser_journey not in browser_steps)
+            or (th.browser_step and th.browser_step not in browser_steps.get(th.browser_journey, set()))
         ):
             continue  # a rule for a request or journey that is not in the plan
         seen_metrics.add(key)
@@ -112,6 +116,12 @@ def _sanitize_thresholds(model: LoadModel) -> LoadModel:
             if th.op in (">", ">="):
                 fixed.append(th)
         elif th.metric in WS_METRICS or th.metric in GRPC_METRICS:
+            if th.op in ("<", "<=") and th.value > 0:
+                fixed.append(th)
+        elif th.metric == "journey_error_rate":
+            if th.op in ("<", "<=") and 0 < th.value < 1:
+                fixed.append(th)
+        elif th.metric in JOURNEY_METRICS:
             if th.op in ("<", "<=") and th.value > 0:
                 fixed.append(th)
         elif th.metric in PAGE_METRICS:

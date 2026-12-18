@@ -848,8 +848,24 @@ WS_METRICS = ("ws_connect_p95_ms", "ws_connect_p99_ms", "ws_reply_p95_ms", "ws_s
 PAGE_METRICS = ("lcp_p75_ms", "lcp_p95_ms", "fcp_p75_ms", "ttfb_p75_ms", "cls_p75", "page_error_rate")
 """Pass-rule metrics measured in a real browser; each needs a page scope."""
 
+JOURNEY_METRICS = ("journey_p95_ms", "journey_error_rate", "step_p75_ms", "step_p95_ms")
+"""Pass-rule metrics of a browser journey; step_* also need one of its steps."""
+JOURNEY_VITALS = ("lcp_p75_ms", "lcp_p95_ms", "fcp_p75_ms", "ttfb_p75_ms", "cls_p75")
+"""Page speed metrics that can also limit a whole browser journey."""
+
 _PAGE_PATH_BAD = re.compile(r"[\\\s\x00-\x1f\x7f]")
-_SELECTOR_BAD = re.compile(r"[\r\n\"'`\\\\]")
+# Selectors reach the script through json.dumps, so quotes are safe; control characters are not.
+_SELECTOR_BAD = re.compile(r"[\x00-\x1f\x7f]")
+_SELECTOR_ENGINES = re.compile(r"^\s*(xpath=|//|\.\.|text=|internal:|_react=|_vue=)", re.IGNORECASE)
+
+
+def _css_selector(v: str, what: str = "The element") -> str:
+    v = v.strip()
+    if _SELECTOR_BAD.search(v):
+        raise ValueError(f"{what} must be a CSS selector on one line.")
+    if _SELECTOR_ENGINES.match(v):
+        raise ValueError(f"{what} must be a CSS selector, such as #email or button[type=submit]; XPath is not used.")
+    return v
 
 
 class BrowserPage(BaseModel):
@@ -883,32 +899,170 @@ class BrowserPage(BaseModel):
     @field_validator("wait_for")
     @classmethod
     def page_selector(cls, v: str) -> str:
+        return _css_selector(v, "The element to wait for")
+
+
+STEP_KINDS = ("goto", "click", "fill", "press", "wait_for", "expect_text")
+PRESS_KEYS = ("Enter", "Tab", "Escape", "ArrowDown", "ArrowUp")
+_FILL_COLUMN = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]{0,63})\}$")
+_FILL_ENV = re.compile(r"^\$\{env:(PERF_FILL_[A-Z0-9_]{1,40})\}$")
+_SECRET_WORDS = re.compile(r"password|passwd|passcode|secret|token|\bpwd\b|\bpin\b|\botp\b", re.IGNORECASE)
+
+
+def fill_source(value: str) -> tuple[str, str]:
+    """('column', name), ('env', name) or ('text', value) for a fill step's value."""
+    if found := _FILL_COLUMN.match(value):
+        return "column", found.group(1)
+    if found := _FILL_ENV.match(value):
+        return "env", found.group(1)
+    return "text", value
+
+
+class BrowserStep(BaseModel):
+    """One action in a browser journey. Only the fields its kind needs may be set."""
+
+    kind: str = Field(..., description="goto, click, fill, press, wait_for or expect_text.")
+    name: str = Field(default="", max_length=40, description="Shown in reports; defaults to 'Step n'.")
+    path: str = Field(default="", max_length=500, description="goto: a path on the target, such as /shop.")
+    selector: str = Field(default="", max_length=200, description="CSS selector of the element to act on.")
+    value: str = Field(
+        default="",
+        max_length=500,
+        description="fill: plain text, ${column} from the data file, or ${env:PERF_FILL_NAME}.",
+    )
+    key: str = Field(default="", description="press: Enter, Tab, Escape, ArrowDown or ArrowUp.")
+    text: str = Field(default="", max_length=200, description="expect_text: text the element must contain.")
+    navigates: bool = Field(default=False, description="click: wait for the next page to load.")
+
+    @model_serializer(mode="wrap")
+    def serialize_step(self, serialize):
+        return _omit_defaults(
+            serialize(self),
+            self,
+            {"name": "", "path": "", "selector": "", "value": "", "key": "", "text": "", "navigates": False},
+        )
+
+    @field_validator("name")
+    @classmethod
+    def step_name(cls, v: str) -> str:
         v = v.strip()
-        if _SELECTOR_BAD.search(v):
-            raise ValueError("The element to wait for must be a CSS selector without quotes or line breaks.")
+        if v and not _STEP_TAG.fullmatch(v):
+            raise ValueError("A step name starts with a letter and uses letters, digits, spaces, - or _ (40 at most).")
         return v
+
+    @field_validator("selector")
+    @classmethod
+    def step_selector(cls, v: str) -> str:
+        return _css_selector(v)
+
+    @field_validator("value", "text")
+    @classmethod
+    def one_line(cls, v: str) -> str:
+        if re.search(r"[\r\n\x00]", v):
+            raise ValueError("Typed text and expected text must be on one line.")
+        return v
+
+    @model_validator(mode="after")
+    def fields_for_kind(self) -> BrowserStep:
+        if self.kind not in STEP_KINDS:
+            raise ValueError(f"A browser step is one of: {', '.join(STEP_KINDS)}.")
+        needs = {
+            "goto": {"path"},
+            "click": {"selector"},
+            "fill": {"selector", "value"},
+            "press": {"selector", "key"},
+            "wait_for": {"selector"},
+            "expect_text": {"selector", "text"},
+        }[self.kind]
+        given = {name for name in ("path", "selector", "value", "key", "text") if getattr(self, name)}
+        if missing := needs - given:
+            raise ValueError(f"A {self.kind} step needs: {', '.join(sorted(missing))}.")
+        if extra := given - needs:
+            raise ValueError(f"A {self.kind} step does not use: {', '.join(sorted(extra))}.")
+        if self.navigates and self.kind != "click":
+            raise ValueError("Only a click can wait for the next page.")
+        if self.kind == "goto":
+            self.path = BrowserPage.page_path(self.path)
+        if self.kind == "press" and self.key not in PRESS_KEYS:
+            raise ValueError(f"A press step uses one of: {', '.join(PRESS_KEYS)}.")
+        if self.kind == "fill":
+            source, _ = fill_source(self.value)
+            if source == "text" and "${" in self.value:
+                raise ValueError("Write ${column} for a data file column or ${env:PERF_FILL_NAME} for a secret.")
+            if source == "text" and (_SECRET_WORDS.search(self.selector) or _SECRET_WORDS.search(self.name)):
+                raise ValueError(
+                    "Type a password or code from a data file column or ${env:PERF_FILL_NAME}, "
+                    "so it is not stored in the plan."
+                )
+        return self
+
+
+class BrowserJourney(BaseModel):
+    """Steps a real browser walks through on the target, timed one by one (local runs only)."""
+
+    name: str = Field(..., description="Short journey name, also used in reports and pass rules.")
+    steps: list[BrowserStep] = Field(..., min_length=1, max_length=15)
+    vus: int = Field(default=1, ge=1, le=2, description="Browsers walking this journey at once.")
+    think_seconds: float = Field(default=1, ge=0, le=10, description="Pause between steps, not timed.")
+
+    @model_serializer(mode="wrap")
+    def serialize_journey(self, serialize):
+        return _omit_defaults(serialize(self), self, {"vus": 1, "think_seconds": 1})
+
+    @field_validator("name")
+    @classmethod
+    def journey_name(cls, v: str) -> str:
+        return BrowserPage.page_name(v)
+
+    def step_names(self) -> list[str]:
+        return [step.name or f"Step {index}" for index, step in enumerate(self.steps, 1)]
+
+    @model_validator(mode="after")
+    def starts_with_goto(self) -> BrowserJourney:
+        if self.steps[0].kind != "goto":
+            raise ValueError(f"Journey {self.name!r} must start by opening a page (goto).")
+        seen: set[str] = set()
+        for name in self.step_names():
+            if page_key(name) in seen:
+                raise ValueError(f"Two steps of journey {self.name!r} are named {name!r} or too alike. Rename one.")
+            seen.add(page_key(name))
+        return self
+
+
+MAX_BROWSER_VUS = 10  # each browser takes about 300 MB on the load machine
 
 
 class BrowserPlan(BaseModel):
     """Pages timed in a real browser while the API load runs (k6 browser, local runs only)."""
 
-    pages: list[BrowserPage] = Field(..., min_length=1, max_length=5)
+    pages: list[BrowserPage] = Field(default_factory=list, max_length=5)
+    journeys: list[BrowserJourney] = Field(default_factory=list, max_length=3)
     vus_per_page: int = Field(default=1, ge=1, le=2)
     think_seconds: float = Field(default=3, ge=0, le=60)
     timeout_seconds: int = Field(default=30, ge=5, le=120)
 
     @model_serializer(mode="wrap")
     def serialize_browser(self, serialize):
-        return _omit_defaults(serialize(self), self, {"vus_per_page": 1, "think_seconds": 3, "timeout_seconds": 30})
+        return _omit_defaults(
+            serialize(self), self, {"journeys": [], "vus_per_page": 1, "think_seconds": 3, "timeout_seconds": 30}
+        )
 
     @model_validator(mode="after")
     def unique_page_names(self) -> BrowserPlan:
+        if not self.pages and not self.journeys:
+            raise ValueError("Add a page or a journey to time in the browser, or remove the browser checks.")
         seen: set[str] = set()
-        for page in self.pages:
-            if tag_key(page.name) in seen:
-                raise ValueError(f"Two pages are named {page.name!r} or too alike. Rename one.")
-            seen.add(tag_key(page.name))
+        for name in [page.name for page in self.pages] + [journey.name for journey in self.journeys]:
+            if tag_key(name) in seen:
+                raise ValueError(f"Two pages or journeys are named {name!r} or too alike. Rename one.")
+            seen.add(tag_key(name))
+        if self.total_vus > MAX_BROWSER_VUS:
+            raise ValueError(f"At most {MAX_BROWSER_VUS} browsers can run at once. Use fewer pages or journey users.")
         return self
+
+    @property
+    def total_vus(self) -> int:
+        return len(self.pages) * self.vus_per_page + sum(journey.vus for journey in self.journeys)
 
 
 class Threshold(BaseModel):
@@ -931,12 +1085,24 @@ class Threshold(BaseModel):
     journey: str = Field(default="", max_length=200, description="Apply the rule to one journey only (its name).")
     tag: str = Field(default="", max_length=40, description="Apply the rule to every request with this tag.")
     page: str = Field(default="", max_length=40, description="Apply the rule to one browser page (page metrics).")
+    browser_journey: str = Field(default="", max_length=40, description="Apply the rule to one browser journey.")
+    browser_step: str = Field(default="", max_length=40, description="With browser_journey: one of its steps.")
     abort_on_fail: bool = Field(default=False, description="Stop the test early when this rule fails.")
 
     @model_serializer(mode="wrap")
     def serialize_threshold(self, serialize):
         return _omit_defaults(
-            serialize(self), self, {"step": "", "journey": "", "tag": "", "page": "", "abort_on_fail": False}
+            serialize(self),
+            self,
+            {
+                "step": "",
+                "journey": "",
+                "tag": "",
+                "page": "",
+                "browser_journey": "",
+                "browser_step": "",
+                "abort_on_fail": False,
+            },
         )
 
     @field_validator("op")
@@ -948,8 +1114,20 @@ class Threshold(BaseModel):
 
     @model_validator(mode="after")
     def check_scope(self) -> Threshold:
-        if sum(bool(scope) for scope in (self.step, self.journey, self.tag, self.page)) > 1:
+        if sum(bool(scope) for scope in (self.step, self.journey, self.tag, self.page, self.browser_journey)) > 1:
             raise ValueError("A pass rule can target one request, one journey, one tag or one page, not more.")
+        if self.browser_step and not self.browser_journey:
+            raise ValueError("A browser step rule also names its journey.")
+        if self.browser_journey:
+            if self.metric not in JOURNEY_METRICS + JOURNEY_VITALS:
+                raise ValueError("A browser journey rule limits journey or step time, failed journeys, or page speed.")
+            if self.metric.startswith("step_") != bool(self.browser_step):
+                raise ValueError("Step time rules need a step of the journey, and only they can name a step.")
+            if self.metric == "journey_error_rate" and not 0 <= self.value <= 1:
+                raise ValueError("A failed-journey limit must be between 0 and 1 (for example 0.05).")
+            return self
+        if self.metric in JOURNEY_METRICS:
+            raise ValueError("Journey and step time rules need a browser journey.")
         if (self.metric in PAGE_METRICS) != bool(self.page):
             raise ValueError(
                 "Page speed rules (LCP, FCP, TTFB, CLS, page errors) need a page, and a page rule can use only those."
@@ -1124,7 +1302,7 @@ class LoadModel(BaseModel):
         description="How long one request may take before it is counted as failed. Defaults to 60 seconds.",
     )
     browser: BrowserPlan | None = Field(
-        default=None, description="Optional pages timed in a real browser while the load runs."
+        default=None, description="Optional pages and journeys timed in a real browser while the load runs."
     )
 
     @model_serializer(mode="wrap")
@@ -1145,8 +1323,8 @@ class LoadModel(BaseModel):
 
     @property
     def browser_vus(self) -> int:
-        """Browser users on top of the API load: pages x users per page."""
-        return len(self.browser.pages) * self.browser.vus_per_page if self.browser else 0
+        """Browser users on top of the API load: pages x users per page, plus journey users."""
+        return self.browser.total_vus if self.browser else 0
 
     @property
     def iteration_time_unit_seconds(self) -> int:
@@ -1215,9 +1393,31 @@ class LoadModel(BaseModel):
     @model_validator(mode="after")
     def validate_page_rules(self):
         pages = {page.name for page in self.browser.pages} if self.browser else set()
+        journeys = {journey.name: journey for journey in self.browser.journeys} if self.browser else {}
         for rule in self.thresholds:
             if rule.page and rule.page not in pages:
                 raise ValueError(f"No browser page is named {rule.page!r} that a pass rule uses. Add the page first.")
+            if rule.browser_journey:
+                journey = journeys.get(rule.browser_journey)
+                if journey is None:
+                    raise ValueError(f"No browser journey is named {rule.browser_journey!r} that a pass rule uses.")
+                if rule.browser_step and rule.browser_step not in journey.step_names():
+                    raise ValueError(
+                        f"Journey {journey.name!r} has no step {rule.browser_step!r} that a pass rule uses."
+                    )
+        return self
+
+    @model_validator(mode="after")
+    def validate_browser_fills(self):
+        columns = set(self.data_file.fields) if self.data_file else set()
+        for journey in self.browser.journeys if self.browser else []:
+            for name, step in zip(journey.step_names(), journey.steps, strict=True):
+                source, column = fill_source(step.value) if step.kind == "fill" else ("", "")
+                if source == "column" and column not in columns:
+                    raise ValueError(
+                        f"Step {name!r} of journey {journey.name!r} types the data column {column!r}, "
+                        "which the data file does not have."
+                    )
         return self
 
     @model_validator(mode="after")
