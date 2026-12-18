@@ -1,54 +1,92 @@
-"""Compare target-scoped Prometheus measurements before and during a k6 run."""
+"""Compare the server's own measurements before and during a load test.
 
-from math import isfinite
-from statistics import fmean
+The numbers come from the client's monitoring (``observability/sources``): before the
+run (the baseline), during it (mean and peak) and minute by minute, so the report can
+set server latency and CPU beside the response times PerfAgent measured.
+"""
 
-import httpx
+from __future__ import annotations
+
+import time
+from math import fsum
 
 from perfagent.config import get_settings
+from perfagent.observability.sources import Series, ServerMetricsSource, SourceError, Window
+from perfagent.observability.sources.prometheus import PrometheusSource
 
 
-def correlate(target: str, start: float | None, end: float | None) -> dict | None:
+def configured_source(target: str) -> ServerMetricsSource | None:
+    """The monitoring set up for this target, or None.
+
+    Today: the global Prometheus settings, used only for the one target they name.
+    """
     settings = get_settings()
     if (
-        not start
-        or not end
-        or end < start
-        or not settings.perfagent_prometheus_url
+        not settings.perfagent_prometheus_url
         or not settings.perfagent_prometheus_queries
         or target.rstrip("/") != settings.perfagent_observability_target.rstrip("/")
     ):
         return None
+    return PrometheusSource(
+        settings.perfagent_prometheus_url,
+        settings.perfagent_prometheus_queries,
+        settings.perfagent_prometheus_token,
+    )
 
-    token = settings.perfagent_prometheus_token.get_secret_value()
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
-    endpoint = settings.perfagent_prometheus_url.rstrip("/") + "/api/v1/query_range"
-    baseline_start = start - 120
-    results = []
-    with httpx.Client(headers=headers, timeout=3.0) as client:
-        for name, query in settings.perfagent_prometheus_queries.items():
-            result = {"name": name, "baseline_mean": None, "run_mean": None}
-            try:
-                response = client.get(
-                    endpoint,
-                    params={
-                        "query": query,
-                        "start": baseline_start,
-                        "end": end,
-                        "step": max(1, (end - baseline_start) / 600),
-                    },
-                )
-                response.raise_for_status()
-                series = response.json()["data"]["result"]
-                if len(series) == 1:
-                    baseline, during = [], []
-                    for timestamp, raw in series[0]["values"]:
-                        value = float(raw)
-                        if isfinite(value) and baseline_start <= timestamp <= end:
-                            (baseline if timestamp < start else during).append(value)
-                    result["baseline_mean"] = fmean(baseline) if baseline else None
-                    result["run_mean"] = fmean(during) if during else None
-            except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError):
-                pass
-            results.append(result)
-    return {"baseline_start_ts": baseline_start, "run_start_ts": start, "run_end_ts": end, "metrics": results}
+
+def _mean(values: list[float]) -> float | None:
+    return fsum(values) / len(values) if values else None
+
+
+def summarise(vendor: str, window: Window, series: list[Series], errors: list[str]) -> dict:
+    metrics = []
+    for item in series:
+        baseline = [v for t, v in item.points if window.baseline_start <= t < window.start]
+        during = [(t, v) for t, v in item.points if window.start <= t <= window.end]
+        minutes: dict[int, list[float]] = {}
+        for t, v in during:
+            minutes.setdefault(int((t - window.start) // 60), []).append(v)
+        metric = {
+            "key": item.key,
+            "name": item.label,
+            "unit": item.unit,
+            "baseline_mean": _mean(baseline),
+            "run_mean": _mean([v for _, v in during]),
+            "run_peak": max((v for _, v in during), default=None),
+            "per_minute": [{"minute": m, "value": _mean(values)} for m, values in sorted(minutes.items())],
+        }
+        if item.error:
+            metric["error"] = item.error
+        metrics.append(metric)
+    # Monitoring data often arrives a minute or more late: say so when the last minute is missing.
+    has_points = any(item.points for item in series)
+    last_minute = max(window.start, window.end - 60)
+    pending = has_points and not any(t >= last_minute for item in series for t, _ in item.points)
+    return {
+        "source": vendor,
+        "baseline_seconds": round(window.start - window.baseline_start),
+        "baseline_start_ts": window.baseline_start,
+        "run_start_ts": window.start,
+        "run_end_ts": window.end,
+        "fetched_at": time.time(),
+        "pending": pending,
+        "errors": errors,
+        "metrics": metrics,
+    }
+
+
+def correlate(
+    target: str, start: float | None, end: float | None, *, source: ServerMetricsSource | None = None
+) -> dict | None:
+    """Server metrics for a run, or None when no monitoring is set up for its target."""
+    if not start or not end or end < start:
+        return None
+    source = source or configured_source(target)
+    if source is None:
+        return None
+    window = Window(baseline_start=start - source.baseline_seconds, start=start, end=end)
+    try:
+        series, errors = source.fetch(window), []
+    except SourceError as error:
+        series, errors = [], [error.safe_message]
+    return summarise(source.vendor, window, series, errors)

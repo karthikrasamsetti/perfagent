@@ -185,15 +185,21 @@ def render_report_html(
     def measurement(value: float | None) -> str:
         return f"{value:.4g}" if value is not None else "Unavailable"
 
+    def with_unit(metric: dict) -> str:
+        unit = metric.get("unit") or ""
+        return esc(metric["name"]) + (f" ({esc(unit)})" if unit else "")
+
     service_rows = "".join(
-        f'<tr><th scope="row">{esc(metric["name"])}</th>'
+        f'<tr><th scope="row">{with_unit(metric)}</th>'
         f"<td>{measurement(metric.get('baseline_mean'))}</td>"
-        f"<td>{measurement(metric.get('run_mean'))}</td></tr>"
+        f"<td>{measurement(metric.get('run_mean'))}</td>"
+        f"<td>{measurement(metric.get('run_peak'))}</td></tr>"
         for metric in (server_metrics or {}).get("metrics", [])
     )
+    baseline_minutes = round((server_metrics or {}).get("baseline_seconds", 120) / 60)
     service_section = (
         "<h2>Service metrics</h2><table><thead><tr><th>Metric</th>"
-        "<th>Before run (2 min)</th><th>During run</th></tr></thead>"
+        f"<th>Before run ({baseline_minutes} min)</th><th>During run</th><th>Peak</th></tr></thead>"
         f"<tbody>{service_rows}</tbody></table>"
         if service_rows
         else ""

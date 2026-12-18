@@ -3462,10 +3462,11 @@ function renderReport(j){
     if(dg?.findings?.length||serviceMetrics.length){
       dgEl.style.display='block';
       const measurement=value=>Number.isFinite(value)?Number(value.toPrecision(4)).toString():'Unavailable';
-      const serviceRows=serviceMetrics.map(metric=>`<tr><th scope="row">${esc(metric.name)}</th>
-        <td>${measurement(metric.baseline_mean)}</td><td>${measurement(metric.run_mean)}</td></tr>`).join('');
+      const baselineMinutes=Math.round((dg.server_metrics?.baseline_seconds||120)/60);
+      const serviceRows=serviceMetrics.map(metric=>`<tr><th scope="row">${esc(metric.name)}${metric.unit?` (${esc(metric.unit)})`:''}</th>
+        <td>${measurement(metric.baseline_mean)}</td><td>${measurement(metric.run_mean)}</td><td>${measurement(metric.run_peak)}</td></tr>`).join('');
       const serviceTable=serviceRows?`<h3>Service metrics</h3><div class="table-scroll" tabindex="0" role="region" aria-label="Service metrics">
-        <table><thead><tr><th>Metric</th><th>Before run (2 min)</th><th>During run</th></tr></thead>
+        <table><thead><tr><th>Metric</th><th>Before run (${baselineMinutes} min)</th><th>During run</th><th>Peak</th></tr></thead>
         <tbody>${serviceRows}</tbody></table></div>`:'';
       dgEl.innerHTML=
         serviceTable+(dg.findings||[]).map(f=>{
