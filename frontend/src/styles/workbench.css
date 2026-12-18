@@ -150,3 +150,17 @@ dialog.execution-dialog { padding: clamp(1rem,3vw,1.8rem); border-radius: 16px; 
 .plan-improvement-why { color: var(--pa-muted); line-height: 1.5; max-width: 78ch; }
 .plan-improvement-changes { margin: 0; padding-left: 20px; font-size: 13px; color: var(--pa-ink); }
 .plan-improvement-done { font-size: 13px; color: var(--pa-muted); }
+
+/* Server metrics (Integrations): measures as rows, test results as a ruled list. */
+.server-metrics-queries { border: 0; margin: var(--pa-space-4, 16px) 0 0; padding: 0; min-inline-size: 0; }
+.server-metrics-queries legend { font-weight: 650; padding: 0; margin-bottom: var(--pa-space-1, 4px); }
+.server-metrics-row { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr) auto; gap: var(--pa-space-3, 12px); align-items: end; margin-block: var(--pa-space-2, 8px); }
+.server-metrics-row:has(> .field + .field + .field) { grid-template-columns: minmax(160px, 220px) minmax(120px, 180px) minmax(0, 1fr) auto; }
+.server-metrics-row .field { margin: 0; }
+.server-metrics-results { list-style: none; margin: var(--pa-space-3, 12px) 0 0; padding: 0; border-top: 1px solid var(--pa-rule-soft); }
+.server-metrics-results li { display: flex; justify-content: space-between; gap: var(--pa-space-4, 16px); padding: var(--pa-space-2, 8px) 0; border-bottom: 1px solid var(--pa-rule-soft); font-variant-numeric: tabular-nums; }
+.server-metrics-results li span { color: var(--pa-text-2); text-align: right; }
+.server-metrics-results li[data-state="missing"] span { color: var(--pa-caution-text); }
+@media (max-width: 720px) {
+  .server-metrics-row, .server-metrics-row:has(> .field + .field + .field) { grid-template-columns: 1fr; }
+}
