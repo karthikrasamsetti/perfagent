@@ -64,6 +64,7 @@ from perfagent.api.access import (
 from perfagent.api.ai_costs import router as ai_costs_router
 from perfagent.api.ai_quality import router as ai_quality_router
 from perfagent.api.ai_settings import router as ai_settings_router
+from perfagent.api.apm_settings import router as apm_router
 from perfagent.api.assist_routes import router as assist_router
 from perfagent.api.azure_pipelines import router as azure_router
 from perfagent.api.browser_security import LEGACY_CONTENT_SECURITY_POLICY, BrowserWriteProtection
@@ -237,6 +238,7 @@ app.include_router(org_limits_router)
 app.include_router(targets_router)
 app.include_router(schedule_router)
 app.include_router(azure_router)
+app.include_router(apm_router)
 app.include_router(assist_router)
 app.include_router(github_connection_router)
 app.include_router(git_push_router)
@@ -2974,6 +2976,16 @@ def _save_completed_run(run_id: str) -> None:
         get_logger(__name__).warning("run.report_save_failed", run_id=run_id, error_type=type(error).__name__)
 
 
+def _run_project_id(script_id: str | None) -> str | None:
+    """The project a run's test belongs to, for its server-metrics source."""
+    if not script_id:
+        return None
+    with get_session() as s:
+        script = s.get(ScriptRow, script_id)
+        plan = s.get(PlanRow, script.plan_id) if script is not None and script.plan_id else None
+        return plan.project_id if plan is not None else None
+
+
 def _finish_report(run_id: str) -> dict:
     with get_session() as s:
         existing = _saved_report(s, run_id)
@@ -3050,7 +3062,11 @@ def _finish_report(run_id: str) -> dict:
     diag = diagnose(run.snapshot, peak_users=peak)
     execution = {**run.metadata, "run_start_ts": run.run_start_ts, "run_end_ts": run.run_end_ts}
     diagnostics = diag.to_dict()
-    telemetry = None if recovered else correlate(run.target, run.run_start_ts, run.run_end_ts)
+    telemetry = (
+        None
+        if recovered
+        else correlate(run.target, run.run_start_ts, run.run_end_ts, project_id=_run_project_id(run.script_id))
+    )
     if telemetry:
         diagnostics["server_metrics"] = telemetry
         baseline_minutes = round(telemetry.get("baseline_seconds", 120) / 60)

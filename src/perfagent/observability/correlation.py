@@ -15,11 +15,17 @@ from perfagent.observability.sources import Series, ServerMetricsSource, SourceE
 from perfagent.observability.sources.prometheus import PrometheusSource
 
 
-def configured_source(target: str) -> ServerMetricsSource | None:
-    """The monitoring set up for this target, or None.
+def configured_source(target: str, project_id: str | None = None) -> ServerMetricsSource | None:
+    """The monitoring set up for this run, or None.
 
-    Today: the global Prometheus settings, used only for the one target they name.
+    The run's project comes first (Integrations, Server metrics). The global Prometheus
+    settings are the fallback, used only for the one target they name.
     """
+    from perfagent.observability.project_settings import project_source
+
+    source = project_source(project_id)
+    if source is not None:
+        return source
     settings = get_settings()
     if (
         not settings.perfagent_prometheus_url
@@ -76,12 +82,17 @@ def summarise(vendor: str, window: Window, series: list[Series], errors: list[st
 
 
 def correlate(
-    target: str, start: float | None, end: float | None, *, source: ServerMetricsSource | None = None
+    target: str,
+    start: float | None,
+    end: float | None,
+    *,
+    source: ServerMetricsSource | None = None,
+    project_id: str | None = None,
 ) -> dict | None:
     """Server metrics for a run, or None when no monitoring is set up for its target."""
     if not start or not end or end < start:
         return None
-    source = source or configured_source(target)
+    source = source or configured_source(target, project_id)
     if source is None:
         return None
     window = Window(baseline_start=start - source.baseline_seconds, start=start, end=end)

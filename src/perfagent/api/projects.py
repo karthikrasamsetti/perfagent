@@ -779,7 +779,15 @@ def publish_telemetry(publisher_id: str, body: TelemetryBody, authorization: str
 # Settings the server keeps for itself: never returned by the project API, and kept when the
 # project form is saved (the form never sends them). Some hold sealed credentials.
 RESERVED_KEYS = frozenset(
-    {"github_workflows", "github_connection", "azure_pipeline_connection", "regression_schedules", "git_push", "sample"}
+    {
+        "github_workflows",
+        "github_connection",
+        "azure_pipeline_connection",
+        "regression_schedules",
+        "git_push",
+        "sample",
+        "apm",  # server-metrics source; holds a sealed key (observability/project_settings.py)
+    }
 )
 # Plans of the built-in sample project (perfagent/sample_project). Their recorded runs are
 # not the organization's own activity, so usage and the admin overview leave them out.
