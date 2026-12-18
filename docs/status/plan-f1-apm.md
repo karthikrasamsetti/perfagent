@@ -54,7 +54,11 @@ In hosted mode, a vendor's fixed API host is used as is. Any other address must 
 | 3 | Verdict findings, `POST /api/runs/{id}/server-metrics/refresh`, chart in the HTML report | **Done** 18 Dec |
 | 4 | Frontend: **Server metrics** card on Integrations (Prometheus form, test, save, change, disconnect), report section with source, per-metric reasons, chart and **Refresh server metrics** | **Done** 18 Dec |
 | 5 | Datadog: `sources/datadog.py` (v1 query API on a fixed list of sites, both keys in headers, trace seconds to ms), settings and form fields, user guide | **Done** 18 Dec |
-| 6–8 | New Relic, Dynatrace, Azure: adapter, fixtures, form fields | Next (6: New Relic) |
+| 6 | New Relic: NerdGraph NRQL (US/EU), NRQL as a GraphQL variable, PerfAgent adds `SINCE/UNTIL/TIMESERIES` (wider buckets past 6 h), seconds to ms | **Done** 18 Dec |
+| 7 | Dynatrace: Metrics API v2 at `resolution=1m`, `Api-Token`, built-in service microseconds to ms unless `:toUnit` | **Done** 18 Dec |
+| 8 | Azure Monitor: client-credentials sign-in, Log Analytics KQL over the window, one time column and one number per minute | **Done** 18 Dec |
+
+**F1 is complete** (18 Dec). It still needs a live check against each vendor with a read-only account (open question 1).
 
 Tests never touch the network: each vendor gets recorded-shape fixtures (ok, empty, partial, 401, 429) served through `httpx.MockTransport`.
 

@@ -21,8 +21,11 @@ from perfagent.api.access import managed_execution_blocked
 from perfagent.db import get_session
 from perfagent.db.models import ProjectRow
 from perfagent.observability.sources import ServerMetricsSource
+from perfagent.observability.sources.azure import GUID, TENANT, AzureMonitorSource
 from perfagent.observability.sources.datadog import SITES as DATADOG_SITES
 from perfagent.observability.sources.datadog import DatadogSource
+from perfagent.observability.sources.dynatrace import DynatraceSource
+from perfagent.observability.sources.newrelic import RESERVED_CLAUSES, NewRelicSource
 from perfagent.observability.sources.prometheus import PrometheusSource
 
 KEY = "apm"
@@ -73,6 +76,52 @@ class DatadogConfig(QueriesConfig):
     site: DatadogSite = "datadoghq.com"
 
 
+class NewRelicConfig(QueriesConfig):
+    region: Literal["us", "eu"] = "us"
+    account_id: int = Field(gt=0, lt=10**12)
+
+    @field_validator("queries")
+    @classmethod
+    def _no_window(cls, value: dict[str, str]) -> dict[str, str]:
+        for query in value.values():
+            found = RESERVED_CLAUSES.search(query)
+            if found:
+                raise ValueError(
+                    f"Leave out {found.group(1).upper()}: PerfAgent adds the time range and minutes itself,"
+                    " and each query must give one value."
+                )
+        return value
+
+
+class DynatraceConfig(QueriesConfig):
+    url: str = Field(min_length=8, max_length=2048)
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, value: str) -> str:
+        return _http_url(value)
+
+
+class AzureMonitorConfig(QueriesConfig):
+    tenant_id: str = Field(max_length=253)
+    client_id: str = Field(max_length=36)
+    workspace_id: str = Field(max_length=36)
+
+    @field_validator("tenant_id")
+    @classmethod
+    def _tenant(cls, value: str) -> str:
+        if not TENANT.match(value.strip()):
+            raise ValueError("Enter the directory (tenant) ID or its domain, such as contoso.onmicrosoft.com.")
+        return value.strip()
+
+    @field_validator("client_id", "workspace_id")
+    @classmethod
+    def _guid(cls, value: str) -> str:
+        if not GUID.match(value.strip()):
+            raise ValueError("Enter the ID as Azure shows it, such as 00000000-0000-0000-0000-000000000000.")
+        return value.strip().lower()
+
+
 @dataclass(frozen=True)
 class Vendor:
     label: str
@@ -101,6 +150,32 @@ VENDORS: dict[str, Vendor] = {
         ("api_key", "app_key"),
         lambda config, keys: DatadogSource(config.site, config.queries, keys["api_key"], keys["app_key"]),
         (("api_key", "API key"), ("app_key", "application key")),
+    ),
+    "newrelic": Vendor(
+        "New Relic",
+        NewRelicConfig,
+        ("user_key",),
+        ("user_key",),
+        lambda config, keys: NewRelicSource(config.region, config.account_id, config.queries, keys["user_key"]),
+        (("user_key", "user key"),),
+    ),
+    "dynatrace": Vendor(
+        "Dynatrace",
+        DynatraceConfig,
+        ("token",),
+        ("token",),
+        lambda config, keys: DynatraceSource(config.url, config.queries, keys["token"]),
+        (("token", "API token"),),
+    ),
+    "azure": Vendor(
+        "Azure Monitor",
+        AzureMonitorConfig,
+        ("client_secret",),
+        ("client_secret",),
+        lambda config, keys: AzureMonitorSource(
+            config.tenant_id, config.client_id, config.workspace_id, config.queries, keys["client_secret"]
+        ),
+        (("client_secret", "client secret"),),
     ),
 }
 

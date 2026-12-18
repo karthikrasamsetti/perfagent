@@ -191,3 +191,63 @@ def test_switching_vendor_does_not_reuse_the_other_vendors_key(client):
     client.put(PATH, json=SETTINGS)
     switched = client.put(PATH, json={**DATADOG, "keys": {}})
     assert switched.status_code == 422 and "Enter the API key and application key for Datadog" in switched.text
+
+
+VENDOR_KEY = "vendor-fixture-key-do-not-show"
+VENDOR_SETTINGS = {
+    "newrelic": (
+        {
+            "region": "eu",
+            "account_id": "1234567",
+            "queries": {"cpu_pct": "SELECT average(cpuPercent) FROM SystemSample"},
+        },
+        "user_key",
+        "NewRelicSource",
+    ),
+    "dynatrace": (
+        {"url": "https://abc12345.live.dynatrace.com", "queries": {"cpu_pct": "builtin:host.cpu.usage:splitBy()"}},
+        "token",
+        "DynatraceSource",
+    ),
+    "azure": (
+        {
+            "tenant_id": "contoso.onmicrosoft.com",
+            "client_id": "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE",
+            "workspace_id": "99999999-8888-7777-6666-555555555555",
+            "queries": {"cpu_pct": "AppPerformanceCounters | summarize value = avg(Value) by bin(TimeGenerated, 1m)"},
+        },
+        "client_secret",
+        "AzureMonitorSource",
+    ),
+}
+
+
+@pytest.mark.parametrize("vendor", sorted(VENDOR_SETTINGS))
+def test_each_vendor_is_saved_sealed_and_used_by_runs(client, vendor):
+    config, key_name, source_class = VENDOR_SETTINGS[vendor]
+    missing = client.put(PATH, json={"vendor": vendor, "config": config, "keys": {}})
+    assert missing.status_code == 422 and missing.json()["detail"].startswith("Enter the ")
+    saved = client.put(PATH, json={"vendor": vendor, "config": config, "keys": {key_name: VENDOR_KEY}})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["saved_keys"] == [key_name] and VENDOR_KEY not in saved.text
+    assert VENDOR_KEY not in json.dumps(_stored(client))
+    source = correlation.configured_source("http://other-target.test", "project")
+    assert type(source).__name__ == source_class and VENDOR_KEY not in repr(source)
+
+
+def test_azure_ids_are_normalised_and_checked(client):
+    config, _, _ = VENDOR_SETTINGS["azure"]
+    saved = client.put(PATH, json={"vendor": "azure", "config": config, "keys": {"client_secret": VENDOR_KEY}})
+    assert saved.json()["config"]["client_id"] == "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    bad = client.put(
+        PATH, json={"vendor": "azure", "config": {**config, "workspace_id": "../other"}, "keys": {"client_secret": "x"}}
+    )
+    assert bad.status_code == 422 and bad.json()["detail"].startswith("workspace_id: Enter the ID")
+
+
+@pytest.mark.parametrize("clause", ["SINCE 1 hour ago", "TIMESERIES", "FACET host", "limit 5"])
+def test_newrelic_queries_leave_the_window_to_perfagent(client, clause):
+    config, _, _ = VENDOR_SETTINGS["newrelic"]
+    body = {"vendor": "newrelic", "config": {**config, "queries": {"cpu_pct": f"SELECT 1 FROM X {clause}"}}}
+    response = client.put(PATH, json={**body, "keys": {"user_key": VENDOR_KEY}})
+    assert response.status_code == 422 and "Leave out" in response.text and VENDOR_KEY not in response.text

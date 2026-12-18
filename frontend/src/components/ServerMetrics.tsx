@@ -11,7 +11,7 @@ type Saved = {
   connected: boolean
   vendor?: string
   label?: string
-  config?: { url?: string; site?: string; queries?: Record<string, string> }
+  config?: Record<string, string | number | Record<string, string> | undefined> & { queries?: Record<string, string> }
   saved_keys?: string[]
 }
 type TestResult = {
@@ -34,29 +34,13 @@ const STANDARD = new Set(STANDARD_METRICS.map(([key]) => key))
 const OWN = 'own'
 
 type KeyField = { name: string; label: string; required: boolean }
-type VendorForm = { label: string; queryLabel: string; keys: KeyField[]; examples: Record<string, string> }
-
-/* What each source asks for. The examples are shown as placeholders, never sent. */
-export const VENDOR_FORMS: Record<string, VendorForm> = {
-  prometheus: {
-    label: 'Prometheus',
-    queryLabel: 'PromQL',
-    keys: [{ name: 'token', label: 'Bearer token (optional)', required: false }],
-    examples: { cpu_pct: 'avg(rate(process_cpu_seconds_total[1m])) * 100' },
-  },
-  datadog: {
-    label: 'Datadog',
-    queryLabel: 'Datadog query',
-    keys: [{ name: 'api_key', label: 'API key', required: true }, { name: 'app_key', label: 'Application key', required: true }],
-    examples: {
-      latency_p95_ms: 'p95:trace.http.request{service:shop,env:prod}',
-      error_rate_pct: '100 * sum:trace.http.request.errors{service:shop}.as_count() / sum:trace.http.request.hits{service:shop}.as_count()',
-      throughput_rpm: 'sum:trace.http.request.hits{service:shop}.as_rate() * 60',
-      cpu_pct: 'avg:system.cpu.user{service:shop} + avg:system.cpu.system{service:shop}',
-      memory_pct: '100 * avg:system.mem.used{service:shop} / avg:system.mem.total{service:shop}',
-      db_time_ms: 'avg:trace.postgres.query{service:shop}',
-    },
-  },
+type ConfigField = {
+  name: string; label: string; kind: 'url' | 'text' | 'select'
+  options?: [string, string][]; placeholder?: string; hint?: string; inputMode?: 'numeric'
+}
+type VendorForm = {
+  label: string; queryLabel: string; fields: ConfigField[]; keys: KeyField[]; keyHint: string
+  unitHint?: string; examples: Record<string, string>
 }
 
 /* Datadog sites as shown in the Datadog address bar, with Datadog's region names. */
@@ -69,6 +53,104 @@ export const DATADOG_SITES: [string, string][] = [
   ['ap2.datadoghq.com', 'AP2 (ap2.datadoghq.com)'],
   ['ddog-gov.com', 'US1-FED (ddog-gov.com)'],
 ]
+const SECONDS_TO_MS = 'Durations come in seconds and are turned into milliseconds, unless the query multiplies (*).'
+const GUID_PLACEHOLDER = '00000000-0000-0000-0000-000000000000'
+
+/* What each source asks for. The examples are shown as placeholders, never sent. */
+export const VENDOR_FORMS: Record<string, VendorForm> = {
+  prometheus: {
+    label: 'Prometheus',
+    queryLabel: 'PromQL',
+    fields: [{ name: 'url', label: 'Prometheus address', kind: 'url', placeholder: 'https://prometheus.example.com' }],
+    keys: [{ name: 'token', label: 'Bearer token (optional)', required: false }],
+    keyHint: 'Use a read-only token. It is sealed on this machine and never shown again.',
+    examples: {
+      latency_p95_ms: 'histogram_quantile(0.95, sum(rate(http_server_duration_seconds_bucket[1m])) by (le)) * 1000',
+      cpu_pct: 'avg(rate(process_cpu_seconds_total[1m])) * 100',
+    },
+  },
+  datadog: {
+    label: 'Datadog',
+    queryLabel: 'Datadog query',
+    fields: [{ name: 'site', label: 'Datadog site', kind: 'select', options: DATADOG_SITES, hint: 'The address you sign in to Datadog at.' }],
+    keys: [{ name: 'api_key', label: 'API key', required: true }, { name: 'app_key', label: 'Application key', required: true }],
+    keyHint: 'Use an application key scoped to timeseries_query. Keys are sealed on this machine and never shown again.',
+    unitHint: SECONDS_TO_MS,
+    examples: {
+      latency_p95_ms: 'p95:trace.http.request{service:shop,env:prod}',
+      error_rate_pct: '100 * sum:trace.http.request.errors{service:shop}.as_count() / sum:trace.http.request.hits{service:shop}.as_count()',
+      throughput_rpm: 'sum:trace.http.request.hits{service:shop}.as_rate() * 60',
+      cpu_pct: 'avg:system.cpu.user{service:shop} + avg:system.cpu.system{service:shop}',
+      memory_pct: '100 * avg:system.mem.used{service:shop} / avg:system.mem.total{service:shop}',
+      db_time_ms: 'avg:trace.postgres.query{service:shop}',
+    },
+  },
+  newrelic: {
+    label: 'New Relic',
+    queryLabel: 'NRQL',
+    fields: [
+      { name: 'region', label: 'Data region', kind: 'select', options: [['us', 'US (one.newrelic.com)'], ['eu', 'EU (one.eu.newrelic.com)']] },
+      { name: 'account_id', label: 'Account ID', kind: 'text', inputMode: 'numeric', placeholder: '1234567', hint: 'Shown under your name in New Relic.' },
+    ],
+    keys: [{ name: 'user_key', label: 'User key', required: true }],
+    keyHint: 'Use a user key (NRAK-…) of a user with read-only access. It is sealed on this machine and never shown again.',
+    unitHint: 'Leave out SINCE, UNTIL, TIMESERIES and FACET: PerfAgent adds the time range itself. ' + SECONDS_TO_MS,
+    examples: {
+      latency_p95_ms: "SELECT percentile(duration, 95) FROM Transaction WHERE appName = 'shop'",
+      error_rate_pct: "SELECT percentage(count(*), WHERE error IS true) FROM Transaction WHERE appName = 'shop'",
+      throughput_rpm: "SELECT rate(count(*), 1 minute) FROM Transaction WHERE appName = 'shop'",
+      cpu_pct: "SELECT average(cpuPercent) FROM SystemSample WHERE apmApplicationNames LIKE '%shop%'",
+      memory_pct: "SELECT average(memoryUsedPercent) FROM SystemSample WHERE apmApplicationNames LIKE '%shop%'",
+      db_time_ms: "SELECT average(databaseDuration) FROM Transaction WHERE appName = 'shop'",
+    },
+  },
+  dynatrace: {
+    label: 'Dynatrace',
+    queryLabel: 'Metric selector',
+    fields: [{ name: 'url', label: 'Environment address', kind: 'url', placeholder: 'https://abc12345.live.dynatrace.com' }],
+    keys: [{ name: 'token', label: 'API token', required: true }],
+    keyHint: 'Use an access token with only the metrics.read scope. It is sealed on this machine and never shown again.',
+    unitHint: 'Built-in service times come in microseconds and are turned into milliseconds, unless the selector uses :toUnit(). Add :splitBy() so each selector gives one series.',
+    examples: {
+      latency_p95_ms: 'builtin:service.response.time:filter(eq("dt.entity.service","SERVICE-1234567890ABCDEF")):splitBy():percentile(95)',
+      error_rate_pct: 'builtin:service.errors.total.rate:splitBy()',
+      throughput_rpm: 'builtin:service.requestCount.total:splitBy():value',
+      cpu_pct: 'builtin:host.cpu.usage:splitBy()',
+      memory_pct: 'builtin:host.mem.usage:splitBy()',
+      db_time_ms: 'builtin:service.dbChildCallTime:splitBy()',
+    },
+  },
+  azure: {
+    label: 'Azure Monitor',
+    queryLabel: 'KQL',
+    fields: [
+      { name: 'tenant_id', label: 'Directory (tenant) ID', kind: 'text', placeholder: GUID_PLACEHOLDER },
+      { name: 'client_id', label: 'Application (client) ID', kind: 'text', placeholder: GUID_PLACEHOLDER },
+      { name: 'workspace_id', label: 'Log Analytics workspace ID', kind: 'text', placeholder: GUID_PLACEHOLDER,
+        hint: 'The workspace behind your Application Insights resource.' },
+    ],
+    keys: [{ name: 'client_secret', label: 'Client secret', required: true }],
+    keyHint: 'Give the app registration the Log Analytics Reader role on the workspace. The secret is sealed on this machine and never shown again.',
+    unitHint: 'Each query returns a time column and one number per minute: summarize value = … by bin(TimeGenerated, 1m).',
+    examples: {
+      latency_p95_ms: 'AppRequests | summarize value = percentile(DurationMs, 95) by bin(TimeGenerated, 1m)',
+      error_rate_pct: 'AppRequests | summarize value = 100.0 * countif(Success == false) / count() by bin(TimeGenerated, 1m)',
+      throughput_rpm: 'AppRequests | summarize value = count() by bin(TimeGenerated, 1m)',
+      cpu_pct: 'AppPerformanceCounters | where Name == "% Processor Time Normalized" | summarize value = avg(Value) by bin(TimeGenerated, 1m)',
+      memory_pct: 'AppPerformanceCounters | where Name == "Available Bytes" | summarize value = avg(Value) by bin(TimeGenerated, 1m)',
+      db_time_ms: 'AppDependencies | where DependencyType == "SQL" | summarize value = avg(DurationMs) by bin(TimeGenerated, 1m)',
+    },
+  },
+}
+
+const fieldId = (name: string) => 'apm' + name.split('_').map(part => part[0].toUpperCase() + part.slice(1)).join('')
+
+/* Where the saved source points, for the connected line. */
+function savedWhere(config: Saved['config']) {
+  const value = config?.url || config?.site || (config?.account_id ? `account ${config.account_id}` : '') ||
+    (config?.workspace_id ? `workspace ${config.workspace_id}` : '')
+  return String(value || '')
+}
 
 function rowsFrom(queries: Record<string, string> | undefined): Row[] {
   const entries = Object.entries(queries || {})
@@ -147,7 +229,8 @@ export function ServerMetricsConnection({ projectId, local, onStatus }: {
       const value = String(data.get(field.name) || '')
       if (value) keys[field.name] = value
     }
-    const config = vendor === 'datadog' ? { site: data.get('site'), queries } : { url: data.get('url'), queries }
+    const config: Record<string, unknown> = { queries }
+    for (const field of form.fields) config[field.name] = String(data.get(field.name) || '').trim()
     return JSON.stringify({ vendor, config, keys })
   }
 
@@ -196,7 +279,7 @@ export function ServerMetricsConnection({ projectId, local, onStatus }: {
     <h3 id="serverMetricsTitle">Server metrics</h3>
     <p className="hint">Each test of this project is compared with the server's own numbers, so the report can say whether the server was the bottleneck.</p>
     {saved?.connected && <div className="btnrow">
-      <strong className="connected-repository">Connected · {saved.label} · {saved.config?.url || saved.config?.site}</strong>
+      <strong className="connected-repository">Connected · {saved.label} · {savedWhere(saved.config)}</strong>
       <button className="btn ghost sm" type="button" disabled={busy} onClick={() => setEditing(!editing)}>{editing ? 'Cancel changes' : 'Change settings'}</button>
       <button className="btn ghost sm" type="button" disabled={busy} onClick={() => void disconnect()}>Disconnect</button>
     </div>}
@@ -205,18 +288,23 @@ export function ServerMetricsConnection({ projectId, local, onStatus }: {
       <fieldset className="integration-github-fields" disabled={busy}>
         <div className="grid2">
           <div className="field"><label htmlFor="apmSource">Source</label>
-            <select id="apmSource" name="vendor" value={vendor} onChange={event => chooseVendor(event.target.value)} aria-describedby="apmSourceHint">
+            <select id="apmSource" name="vendor" value={vendor} onChange={event => chooseVendor(event.target.value)}>
               {Object.entries(VENDOR_FORMS).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
             </select>
-            <small id="apmSourceHint" className="hint">New Relic, Dynatrace and Azure Monitor come next.</small></div>
-          {vendor === 'datadog'
-            ? <div className="field" key="site"><label htmlFor="apmSite">Datadog site</label>
-              <select id="apmSite" name="site" defaultValue={sameVendor ? saved?.config?.site : 'datadoghq.com'} aria-describedby="apmSiteHint">
-                {DATADOG_SITES.map(([site, label]) => <option key={site} value={site}>{label}</option>)}
-              </select>
-              <small id="apmSiteHint" className="hint">The address you sign in to Datadog at.</small></div>
-            : <div className="field" key="url"><label htmlFor="apmUrl">Prometheus address</label>
-              <input id="apmUrl" name="url" type="url" required maxLength={2048} defaultValue={sameVendor ? saved?.config?.url || '' : ''} placeholder="https://prometheus.example.com" /></div>}
+          </div>
+          {form.fields.map(field => {
+            const id = fieldId(field.name)
+            const value = sameVendor ? String(saved?.config?.[field.name] ?? '') : ''
+            return <div className="field" key={vendor + field.name}><label htmlFor={id}>{field.label}</label>
+              {field.kind === 'select'
+                ? <select id={id} name={field.name} defaultValue={value || field.options?.[0][0]} aria-describedby={field.hint ? id + 'Hint' : undefined}>
+                  {field.options?.map(([option, label]) => <option key={option} value={option}>{label}</option>)}
+                </select>
+                : <input id={id} name={field.name} type={field.kind === 'url' ? 'url' : 'text'} required maxLength={field.kind === 'url' ? 2048 : 253}
+                  inputMode={field.inputMode} spellCheck={false} autoComplete="off" defaultValue={value} placeholder={field.placeholder}
+                  aria-describedby={field.hint ? id + 'Hint' : undefined} />}
+              {field.hint && <small id={id + 'Hint'} className="hint">{field.hint}</small>}</div>
+          })}
         </div>
         <div className="grid2" key={vendor}>
           {form.keys.map(field => {
@@ -226,12 +314,10 @@ export function ServerMetricsConnection({ projectId, local, onStatus }: {
                 required={field.required && !kept} aria-describedby="apmKeyHint" placeholder={kept ? 'Saved. Leave empty to keep it.' : ''} /></div>
           })}
         </div>
-        <small id="apmKeyHint" className="hint">{vendor === 'datadog'
-          ? 'Use an application key scoped to timeseries_query. Keys are sealed on this machine and never shown again.'
-          : 'Use a read-only token. It is sealed on this machine and never shown again.'}</small>
+        <small id="apmKeyHint" className="hint">{form.keyHint}</small>
         <fieldset className="server-metrics-queries">
           <legend>What to read</legend>
-          <p className="hint">Name each query by what it measures. The report judges the six standard measures; your own names are shown but not judged.{vendor === 'datadog' && ' Trace durations come in seconds and are turned into milliseconds, unless the query does its own arithmetic.'}</p>
+          <p className="hint">Name each query by what it measures. The report judges the six standard measures; your own names are shown but not judged.{form.unitHint && ' ' + form.unitHint}</p>
           {rows.map((row, index) => <div className="server-metrics-row" key={vendor + row.id}>
             <div className="field"><label htmlFor={`apmMetric-${row.id}`}>Measure {index + 1}</label>
               <select id={`apmMetric-${row.id}`} value={row.metric}
