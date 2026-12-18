@@ -2333,6 +2333,44 @@ def api_validate_script(script_id: str) -> dict:
     return validate_script(content, data_filename=data_filename, data_content=data_content)
 
 
+JOURNEY_BROWSER_MISSING = "Browser journeys need Chrome or Chromium. Install Chrome, or set PERFAGENT_BROWSER_PATH in .env to its program file."
+
+
+@app.post("/api/scripts/{script_id}/browser-try", **doc("POST", "/api/scripts/{script_id}/browser-try"))
+def api_browser_try(script_id: str) -> dict:
+    """Walk each browser journey once in Chrome (one user, at most 120 s) and report every step."""
+    from perfagent.runner.browser_try import try_journeys
+
+    require_local_execution()
+    with get_session() as s:
+        script = s.get(ScriptRow, script_id)
+        if script is None:
+            raise HTTPException(404, "This script was not found. Generate or import it again.")
+        saved = s.get(ScriptSnapshotRow, script_id)
+        plan = s.get(PlanRow, script.plan_id)
+        if saved is None and plan is None:
+            raise HTTPException(400, "The script's plan is missing.")
+        model = LoadModel.model_validate_json(saved.load_model_json if saved else plan.load_model_json)
+        filename, data = (saved.data_filename, saved.data_content) if saved else _data_for_plan(s, plan)
+        content = script.content
+    if script.tool != "k6":
+        raise HTTPException(400, "Try in browser needs a k6 script.")
+    if not (model.browser and model.browser.journeys):
+        raise HTTPException(400, "This plan has no browser journeys. Add one in Review.")
+    browser_path = find_browser()
+    if not browser_path:
+        raise HTTPException(400, JOURNEY_BROWSER_MISSING)
+    result = try_journeys(model, content, browser_path=browser_path, data_filename=filename, data_content=data)
+    audit.record(
+        "script.browser_tried",
+        entity="script",
+        entity_id=script_id,
+        target=model.target_base_url,
+        summary=result["message"],
+    )
+    return {**result, "script_id": script_id}
+
+
 # Room for a generated script with five embedded .proto files (about 1.7 MB).
 MAX_SCRIPT_BODY_CHARS = 4_000_000
 
@@ -2544,14 +2582,19 @@ def execution_readiness(script_id: str) -> dict:
         ]
         if model.browser and not blocked:
             browser_path = find_browser()
+            journeys = model.browser.journeys
             checks.append(
                 {
                     "key": "browser",
-                    "name": "Browser for page speed",
+                    "name": "Browser for journeys"
+                    if journeys and not model.browser.pages
+                    else "Browser for page speed",
                     "ok": bool(browser_path),
-                    "detail": browser_path or BROWSER_MISSING,
+                    "detail": browser_path or (JOURNEY_BROWSER_MISSING if journeys else BROWSER_MISSING),
                 }
             )
+            if journeys:
+                checks.append(_journey_values_check(model))
         if not blocked and script.tool == "k6":
             checks.append(
                 load_machine_check(
@@ -2611,6 +2654,29 @@ def execution_readiness(script_id: str) -> dict:
             and bool(metadata.get("generated"))
             and not metadata.get("script_edited"),
         }
+
+
+def _journey_values_check(model: LoadModel) -> dict:
+    """Every PERF_FILL_* name the journeys type must be set where PerfAgent runs."""
+    from perfagent.contracts.load_model import fill_source
+    from perfagent.runner.process_environment import browser_fill_environment
+
+    wanted = sorted(
+        {
+            fill_source(step.value)[1]
+            for journey in model.browser.journeys
+            for step in journey.steps
+            if step.kind == "fill" and fill_source(step.value)[0] == "env"
+        }
+    )
+    missing = [name for name in wanted if name not in browser_fill_environment(model)]
+    if missing:
+        detail = f"Set {', '.join(missing)} in .env (or the environment) and restart PerfAgent."
+    elif wanted:
+        detail = f"{', '.join(wanted)} set"
+    else:
+        detail = "The journeys type no hidden values"
+    return {"key": "journey_values", "name": "Journey values", "ok": not missing, "detail": detail}
 
 
 def _readiness_journeys(model: LoadModel, plan: PlanRow | None) -> list[dict]:

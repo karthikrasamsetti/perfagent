@@ -107,6 +107,7 @@ _PROJECT_ROUTES = {
     ("GET", "/api/scripts/{script_id}/readiness"): ("script_id", "viewer"),
     ("GET", "/api/scripts/{script_id}/download"): ("script_id", "editor"),
     ("POST", "/api/scripts/{script_id}/validate"): ("script_id", "editor"),
+    ("POST", "/api/scripts/{script_id}/browser-try"): ("script_id", "editor"),
     # Execution is also refused by the handler until an isolated runner exists.
     ("POST", "/api/scripts/{script_id}/run"): ("script_id", "editor"),
     ("POST", "/api/scripts/{script_id}/edit"): ("script_id", "editor"),
@@ -185,6 +186,8 @@ def enforce_project_access(request: Request) -> None:
         access.require_local_execution()
         raise HTTPException(403, access.MANAGED_EXECUTION_DETAIL)
     if key == ("POST", "/api/scripts/{script_id}/validate") and not access.get_settings().perfagent_managed_k6_image:
+        access.require_local_execution()
+    if key == ("POST", "/api/scripts/{script_id}/browser-try"):
         access.require_local_execution()
     if key == ("POST", "/api/scripts/{script_id}/run"):
         access.require_local_execution()  # then, once runs are hosted, the editor check below

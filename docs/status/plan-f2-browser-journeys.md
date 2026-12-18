@@ -45,7 +45,9 @@ Goal: besides timing single pages, a test can walk a real browser through a jour
   - LCP, FCP, TTFB and CLS can also apply to a journey.
 - **Try in browser.** Runs each journey once (1 user, 1 run, 120 s cap) against the practice shop or a verified site.
   - It reports each step's time or error, and a screenshot of the failed step.
-  - The screenshot is deleted after an hour or on the next try.
+  - Built (batch 6): nothing is stored. The screenshot comes back in the answer as a PNG data URL and the temporary folder is removed, so there is nothing to delete later.
+  - Local only, like Verify. It runs against the plan's own target; journeys still cannot leave that site.
+  - Readiness adds **Browser for journeys** and **Journey values** (every `PERF_FILL_*` name the journeys type is set).
 
 ## Batches
 
@@ -56,8 +58,8 @@ Goal: besides timing single pages, a test can walk a real browser through a jour
 | 3 | Runner: pass only the referenced `PERF_FILL_*` names, hosted refusal, user cap, CI export drops browser checks | Done |
 | 4 | Results: `per_flow` in the aggregator, verdict scopes, report and run view sections | Done |
 | 5 | Practice shop pages: sign in, search, add to cart, checkout (HTML, cookie session) | Done |
-| 6 | Try in browser: endpoint, step lines, screenshot, readiness check | Next |
-| 7 | Review UI: journeys editor with step rows, value source picker, limits, Try in browser | |
+| 6 | Try in browser: endpoint, step lines, screenshot, readiness check | Done |
+| 7 | Review UI: journeys editor with step rows, value source picker, limits, Try in browser | Next |
 
 Each batch merges on its own with tests. Real k6 browser runs against the practice shop are skipped when k6 or Chrome is missing.
 

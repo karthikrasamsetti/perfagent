@@ -1248,6 +1248,8 @@ async function perfagentStep(page, journey, step, name, tag, action) {
   if (!error) browserStepDuration.add(ms, { pa_step: tag });
   if (__ENV.PERFAGENT_VERIFY === '1') {
     console.log('PERFAGENT_STEP ' + JSON.stringify({ j: journey, s: step, ok: !error, ms: ms, error: error }));
+    // Try in browser shows the page as it was when the step failed.
+    if (error) await page.screenshot({ path: 'perfagent-try-' + journey + '.png' }).catch(() => {});
   }
   if (error) throw new Error('Step ' + (step + 1) + ' ' + JSON.stringify(name) + ': ' + error);
   return ms;
