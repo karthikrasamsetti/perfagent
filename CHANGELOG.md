@@ -6,6 +6,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ### Added
 
+- **Browser journeys (groundwork).** A plan can now hold up to three multi-step journeys (open a page, fill, click, press a key, wait, check text) that a real browser walks beside the API load. Each step is timed; pass rules can limit a journey's time, error rate, web vitals or one step's time. Emails can come from the data file and passwords only from `PERF_FILL_*` environment variables, never from the plan. The report has a **Browser journeys** section. The practice shop has sign-in, search, cart and checkout pages to practise on (`/shop/login`, password `Practice-123`). Editing journeys in Review comes next ([plan](docs/status/plan-f2-browser-journeys.md)).
 - **Long and busy runs no longer slow down.** Response times are kept exactly up to 10,000 per series, then in a fixed histogram accurate to within 0.5%. At 2 million requests a live refresh takes 1 ms and 31 MB, where it took 858 ms and 601 MB and kept growing.
 - PerfAgent raises the open-files limit for k6, so a few hundred users no longer fail with "too many open files" on a Mac. **Before you run** has a new **This machine** row. It estimates memory and connections for the planned users and warns when this machine cannot drive them.
 - During a run PerfAgent samples k6's CPU and memory and the machine's load. The live run line shows the load machine's CPU, and when the machine stayed full the report says **The load machine was the bottleneck**, so a slow result is not blamed on the site.

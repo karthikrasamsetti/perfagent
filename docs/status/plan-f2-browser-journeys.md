@@ -51,12 +51,12 @@ Goal: besides timing single pages, a test can walk a real browser through a jour
 
 | # | Batch | Status |
 | --- | --- | --- |
-| 1 | Contract (`BrowserStep`, `BrowserJourney`, journey pass rules), relaxed selectors, plan diff | Next |
-| 2 | k6 script: one scenario per journey, step timing, origin check after each step, password guard, `__ENV.PERF_FILL_*`, thresholds | |
-| 3 | Runner: pass only the referenced `PERF_FILL_*` names, hosted refusal, user cap, CI export drops browser checks | |
-| 4 | Results: `per_flow` in the aggregator, verdict scopes, report and run view sections | |
-| 5 | Practice shop pages: sign in, search, add to cart, checkout (HTML, cookie session) | |
-| 6 | Try in browser: endpoint, step lines, screenshot, readiness check | |
+| 1 | Contract (`BrowserStep`, `BrowserJourney`, journey pass rules), relaxed selectors, plan diff | Done |
+| 2 | k6 script: one scenario per journey, step timing, origin check after each step, password guard, `__ENV.PERF_FILL_*`, thresholds | Done |
+| 3 | Runner: pass only the referenced `PERF_FILL_*` names, hosted refusal, user cap, CI export drops browser checks | Done |
+| 4 | Results: `per_flow` in the aggregator, verdict scopes, report and run view sections | Done |
+| 5 | Practice shop pages: sign in, search, add to cart, checkout (HTML, cookie session) | Done |
+| 6 | Try in browser: endpoint, step lines, screenshot, readiness check | Next |
 | 7 | Review UI: journeys editor with step rows, value source picker, limits, Try in browser | |
 
 Each batch merges on its own with tests. Real k6 browser runs against the practice shop are skipped when k6 or Chrome is missing.
