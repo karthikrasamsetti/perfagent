@@ -65,7 +65,7 @@ whether the rows will last. The planner agent drafted this design on 21 December
 | Batch | Work | Status |
 | --- | --- | --- |
 | 1 | Generator and contract (`data/generate.py`, `DataFile.generator`) | Done |
-| 2 | Run paths and k6: rows made at run start, `exec.vu.idInTest`, env columns, a real k6 test of segment uniqueness | |
+| 2 | Run paths and k6: rows made at run start, `exec.vu.idInTest`, env columns, a real k6 test of segment uniqueness | Done |
 | 3 | Uploads at scale: 25 MiB, column stats, migration 0027, Docker worker | |
 | 4 | Rows needed, readiness check, API | |
 | 5 | CI export: `data.spec.json`, `make_data.py`, collector | |
