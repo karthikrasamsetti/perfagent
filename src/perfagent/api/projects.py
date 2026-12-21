@@ -9,7 +9,7 @@ from typing import Literal
 from urllib.parse import parse_qsl, urlsplit
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile
-from pydantic import BaseModel, Field, JsonValue, ValidationError, field_validator
+from pydantic import BaseModel, Field, JsonValue, ValidationError, field_validator, model_validator
 from sqlalchemy import case, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
@@ -26,6 +26,7 @@ from perfagent.db import PlanRow, RunResultRow, get_session
 from perfagent.db.models import CiPublisherRow, ExternalRunRow, ProjectRow, WorkloadRow, WorkspaceDraftRow
 from perfagent.gitexport import ALL_CI, slugify
 from perfagent.gitexport.publisher import normalise_repo_url
+from perfagent.gitexport.regions import parse_regions, require_runners
 from perfagent.importers.results import TOOL_NAMES, ResultFileError, convert_result_file
 from perfagent.providers import build_provider
 
@@ -42,6 +43,15 @@ class ProjectBody(BaseModel):
     branch: str = "main"
     framework_name: str = ""
     ci: list[str] = Field(default_factory=lambda: ["jenkins"])
+    # F3: load from several regions in CI. Checked strictly: the values are written into CI files.
+    load_regions: list[dict] = Field(default_factory=list, max_length=5)
+
+    @model_validator(mode="after")
+    def valid_regions(self):
+        regions = parse_regions(self.load_regions)
+        require_runners(regions, self.ci)
+        self.load_regions = [region.model_dump(exclude_defaults=False) for region in regions]
+        return self
 
     @field_validator("ci")
     @classmethod
@@ -72,6 +82,14 @@ class ProjectBody(BaseModel):
         if "://" in value and (urlsplit(value).username or urlsplit(value).password):
             raise ValueError("Keep credentials out of repository URLs")
         return value
+
+
+def _settings(body: ProjectBody) -> dict:
+    """Saved project settings. No regions means no key, so older projects read back unchanged."""
+    settings = body.model_dump(exclude={"name", "description"})
+    if not settings["load_regions"]:
+        del settings["load_regions"]
+    return settings
 
 
 class WorkspaceDraft(BaseModel):
@@ -940,7 +958,7 @@ def _last_run(session, project_id: str) -> dict | None:
 
 @router.post("/api/projects", **doc("POST", "/api/projects"))
 def create_project(body: ProjectBody):
-    settings = body.model_dump(exclude={"name", "description"})
+    settings = _settings(body)
     try:
         settings["framework_name"] = slugify(body.framework_name or body.name, "framework name")
     except ValueError as e:
@@ -962,7 +980,7 @@ def update_project(project_id: str, body: ProjectBody):
         row = s.get(ProjectRow, project_id, with_for_update=True, populate_existing=True)
         if row.name.casefold() != body.name.casefold():
             check_project_name(s, body.name, project_id=project_id)
-        settings = body.model_dump(exclude={"name", "description"})
+        settings = _settings(body)
         existing = json.loads(row.settings_json)
         for key in RESERVED_KEYS & existing.keys():
             settings[key] = existing[key]
