@@ -119,15 +119,12 @@ JOURNEY = {
 }
 
 
-@pytest.mark.k6
-@pytest.mark.skipif(shutil.which("k6") is None, reason="k6 not installed")
-def test_a_real_browser_walks_the_shop_journey(tmp_path, monkeypatch):
-    """k6 browser signs in with a data-file email and a PERF_FILL_ password, then buys one item."""
+def _walk(tmp_path, journey: dict, rows: str, env_values: dict) -> tuple[list[dict], str, dict]:
+    """Run one journey once in a real browser on a fresh practice shop; return its steps, output and stats."""
     browser = browser_binary.find_browser()
     if not browser:
         pytest.skip("no Chrome or Chromium installed")
     uvicorn = pytest.importorskip("uvicorn")
-    monkeypatch.setenv("PERF_FILL_SHOP_PASSWORD", PASSWORD)
     server = uvicorn.Server(uvicorn.Config(practice.app, host="127.0.0.1", port=0, log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -138,19 +135,20 @@ def test_a_real_browser_walks_the_shop_journey(tmp_path, monkeypatch):
             time.sleep(0.05)
         base = f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
         assert httpx.post(base + "/practice/reset").is_success
-        (tmp_path / "users.csv").write_text("email\nuser001@practice.test\n")
+        (tmp_path / "users.csv").write_text(rows)
         model = LoadModel.model_validate(
             {
                 "target_base_url": base,
                 "scenarios": [{"name": "Health", "steps": [{"name": "Health", "path": "/health"}]}],
                 "load_profile": {"stages": [{"duration_seconds": 5, "target_users": 1}]},
-                "data_file": {"filename": "users.csv", "fields": ["email"], "row_count": 1},
-                "browser": {"journeys": [JOURNEY]},
+                "data_file": {"filename": "users.csv", "fields": rows.split("\n")[0].split(","), "row_count": 1},
+                "browser": {"journeys": [journey]},
             }
         )
         script = tmp_path / "journey.js"
         script.write_text(render(model, "k6")[1])
         env = k6_process_environment(tmp_path, browser_path=browser, fill_env=browser_fill_environment(model))
+        assert set(env_values) <= set(env)
         env["PERFAGENT_VERIFY"] = "1"
         result = subprocess.run(
             [shutil.which("k6"), "run", "--address=", "--quiet", "--log-format", "raw", str(script)],
@@ -164,12 +162,53 @@ def test_a_real_browser_walks_the_shop_journey(tmp_path, monkeypatch):
         steps = [
             json.loads(line.split("PERFAGENT_STEP ", 1)[1]) for line in output.splitlines() if "PERFAGENT_STEP " in line
         ]
-        first = steps[: len(JOURNEY["steps"])]  # the journey may start again before the test ends
-        assert [step["s"] for step in first] == list(range(len(JOURNEY["steps"]))), output[-3000:]
-        assert all(step["ok"] for step in first), first
-        assert PASSWORD not in output
-        counts = httpx.get(base + "/practice/stats").json()["created"]
-        assert counts.get("browser_logins", 0) >= 1 and counts.get("browser_orders", 0) >= 1, counts
+        first = steps[: len(journey["steps"])]  # the journey may start again before the test ends
+        assert [step["s"] for step in first] == list(range(len(journey["steps"]))), output[-3000:]
+        return first, output, httpx.get(base + "/practice/stats").json()
     finally:
         server.should_exit = True
         thread.join(timeout=5)
+
+
+@pytest.mark.k6
+@pytest.mark.skipif(shutil.which("k6") is None, reason="k6 not installed")
+def test_a_real_browser_walks_the_shop_journey(tmp_path, monkeypatch):
+    """k6 browser signs in with a data-file email and a PERF_FILL_ password, then buys one item."""
+    monkeypatch.setenv("PERF_FILL_SHOP_PASSWORD", PASSWORD)
+    first, output, stats = _walk(
+        tmp_path, JOURNEY, "email\nuser001@practice.test\n", {"PERF_FILL_SHOP_PASSWORD": PASSWORD}
+    )
+    assert all(step["ok"] for step in first), first
+    assert PASSWORD not in output
+    counts = stats["created"]
+    assert counts.get("browser_logins", 0) >= 1 and counts.get("browser_orders", 0) >= 1, counts
+
+
+MFA_JOURNEY = {
+    "name": "MFA sign in",
+    "steps": [
+        {"kind": "goto", "name": "Open sign in", "path": "/shop/login"},
+        {"kind": "fill", "name": "Email", "selector": "#email", "value": "${email}"},
+        {"kind": "fill", "name": "Password", "selector": "#password", "value": "${env:PERF_FILL_SHOP_PASSWORD}"},
+        {"kind": "click", "name": "Sign in", "selector": "button[type=submit]", "navigates": True},
+        {"kind": "fill", "name": "Code", "selector": "#code", "value": "${totp:PERF_FILL_SHOP_TOTP}"},
+        {"kind": "click", "name": "Verify", "selector": "button[type=submit]", "navigates": True},
+        {"kind": "wait_for", "name": "Search box", "selector": "#q"},
+    ],
+}
+
+
+@pytest.mark.k6
+@pytest.mark.skipif(shutil.which("k6") is None, reason="k6 not installed")
+def test_a_real_browser_types_a_one_time_code(tmp_path, monkeypatch):
+    """F6: an MFA account's journey types the current TOTP code, made in the script from a hidden seed."""
+    from perfagent.practice_api.idp import PRACTICE_TOTP_SEED
+
+    monkeypatch.setenv("PERF_FILL_SHOP_PASSWORD", PASSWORD)
+    monkeypatch.setenv("PERF_FILL_SHOP_TOTP", PRACTICE_TOTP_SEED)
+    first, output, stats = _walk(
+        tmp_path, MFA_JOURNEY, "email\nmfa003@practice.test\n", {"PERF_FILL_SHOP_TOTP": PRACTICE_TOTP_SEED}
+    )
+    assert all(step["ok"] for step in first), first
+    assert stats["mfa_logins"] >= 1, stats
+    assert PRACTICE_TOTP_SEED not in output and PASSWORD not in output

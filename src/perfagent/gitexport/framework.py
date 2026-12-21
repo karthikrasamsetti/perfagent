@@ -144,7 +144,7 @@ def render_export_script(model: LoadModel) -> tuple[str, dict[str, str], LoadMod
                     secrets[env] = name
                     render_model.scenarios[si].steps[index].headers[name] = _SENTINEL.format(env)
                     portable_model.scenarios[si].steps[index].headers[name] = f"<from environment variable {env}>"
-    if model.auth is not None:
+    if model.auth is not None and model.auth.kind == "client_credentials":
         # The sign-in helper's client secret never goes into Git either.
         env = OAUTH_SECRET_ENV
         secrets[env] = "OAuth client secret"

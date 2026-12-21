@@ -12,14 +12,15 @@ def browser_fill_environment(model) -> dict[str, str]:
     the bot protection bypass header (F6). Only names the plan
     references are passed; a missing one is left out, so a journey step fails with
     "is not set" instead of typing an empty value."""
-    from perfagent.contracts.load_model import fill_source, header_env_names
+    from perfagent.contracts.load_model import header_env_names, value_env_names
 
     names = header_env_names(model) if model else set()
     names |= {
-        fill_source(step.value)[1]
+        name
         for journey in (model.browser.journeys if model and model.browser else [])
         for step in journey.steps
-        if step.kind == "fill" and fill_source(step.value)[0] == "env"
+        if step.kind == "fill"
+        for name in value_env_names(step.value)
     }
     spec = model.data_file.generator if model and model.data_file else None
     names |= {column["env"] for column in (spec or {}).get("columns", []) if column["kind"] == "env"}

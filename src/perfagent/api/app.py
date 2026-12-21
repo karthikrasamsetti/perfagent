@@ -2279,7 +2279,10 @@ def api_preflight(body: PreflightBody) -> dict:
             started_at = time.time()
             if model.auth:
                 result = preflight_script(
-                    script_content, data_filename, data_content, oauth_client_secret=model.auth.client_secret
+                    script_content,
+                    data_filename,
+                    data_content,
+                    oauth_client_secret=getattr(model.auth, "client_secret", ""),
                 )
             else:
                 result = preflight_script(script_content, data_filename, data_content)

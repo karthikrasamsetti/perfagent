@@ -168,7 +168,7 @@ def start_run(
     if "PERF_OAUTH_CLIENT_SECRET" in content:
         model = LoadModel.model_validate_json(load_model_json) if load_model_json else None
         if model and model.auth:
-            run._oauth_client_secret = model.auth.client_secret
+            run._oauth_client_secret = getattr(model.auth, "client_secret", "")
     # Generated rows (F5) are made now, tagged with this run, so each run uses new values.
     data_filename, data_content = rows_for_run(load_model_json, data_filename, data_content, run_id[:8])
     run.data_filename = data_filename
