@@ -69,7 +69,7 @@ whether the rows will last. The planner agent drafted this design on 21 December
 | 3 | Uploads at scale: 25 MiB, column stats, migration 0027, Docker worker | Done |
 | 4 | Rows needed, readiness check, API | Done |
 | 5 | CI export: `data.spec.json`, `make_data.py`, collector | Done |
-| 6 | UI (Review → Test data → Make rows), docs, build | |
+| 6 | UI (Review → Test data → Make rows), docs, build | Done |
 
 ## Open questions and defaults
 

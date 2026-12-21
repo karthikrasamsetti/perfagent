@@ -27,12 +27,12 @@ router = APIRouter()
 SAMPLE_ROWS = 3
 
 
-class GenerateBody(BaseModel):
+class RowSpecBody(BaseModel):
     spec: dict
     filename: str = Field(default="generated.csv", max_length=120)
 
 
-def _checked(body: GenerateBody) -> DataFile:
+def _checked(body: RowSpecBody) -> DataFile:
     try:
         return DataFile(filename=body.filename, fields=["_"], generator=body.spec)
     except ValidationError as error:
@@ -41,7 +41,7 @@ def _checked(body: GenerateBody) -> DataFile:
 
 
 @router.post("/api/data/generate", **doc("POST", "/api/data/generate"))
-def preview_generated_rows(body: GenerateBody) -> dict:
+def preview_generated_rows(body: RowSpecBody) -> dict:
     data = _checked(body)
     spec = data.generator
     rows = load_data(data.filename, generate_csv({**spec, "rows": min(spec["rows"], SAMPLE_ROWS)}, "preview")).rows
@@ -58,7 +58,7 @@ def preview_generated_rows(body: GenerateBody) -> dict:
 
 
 @router.post("/api/data/generate.csv", **doc("POST", "/api/data/generate.csv"))
-def download_generated_rows(body: GenerateBody) -> Response:
+def download_generated_rows(body: RowSpecBody) -> Response:
     data = _checked(body)
     return Response(
         generate_csv(data.generator, "download"),

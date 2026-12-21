@@ -29,7 +29,8 @@ export function smokeDetail(smoke: Smoke) {
 export type CheckState = 'unchecked' | 'checking' | 'ready' | 'fix'
 export type ItemKey = 'engine' | 'target' | 'data' | 'syntax' | 'journeys' | 'smoke'
 
-export type ReadinessCheck = { key?: string, name: string, ok: boolean, detail?: string | null }
+/** warn: passes, but the detail is worth reading (Enough rows with a thin margin). */
+export type ReadinessCheck = { key?: string, name: string, ok: boolean, warn?: boolean, detail?: string | null }
 export type Readiness = {
   checks: ReadinessCheck[]
   journeys?: { key: string, name: string, tried: boolean }[]
@@ -88,7 +89,13 @@ export function checklistState(input: ChecklistInput): Checklist {
 
   const engine = serverRow(input, ['engine'], checks => checks[0].detail || 'Ready')
   const target = serverRow(input, ['target', 'admission', 'limits'], checks => checks.find(check => check.key === 'target')?.detail || 'Ready')
-  const data = serverRow(input, ['data', 'version'], checks => checks.find(check => check.key === 'data')?.detail || 'Ready')
+  // Enough rows (F5) joins the data row: a shortage needs a fix, a thin margin is said even when ready.
+  const data = serverRow(input, ['data', 'version', 'data_rows'], checks => {
+    const rows = checks.find(check => check.key === 'data_rows')
+    const base = checks.find(check => check.key === 'data')?.detail
+    if (rows?.warn && rows.detail) return [base && base !== 'Ready' ? base : '', rows.detail].filter(Boolean).join(' ')
+    return base || rows?.detail || 'Ready'
+  })
 
   let syntax: Pick<ChecklistItem, 'state' | 'detail'> = input.syntax && !input.edited
     ? { state: input.syntax.state, detail: input.syntax.detail || '' }

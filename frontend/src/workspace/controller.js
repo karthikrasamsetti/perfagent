@@ -20,6 +20,7 @@ import { hasRunCharts, renderRunCharts } from './runCharts'
 import { journeyRouteOptions, normalizedJourneyWeights } from './journeyWeights'
 import { analyzePlan, sortFindings } from './reviewModel'
 import { checklistState, isHosted, launchNote, smokeDetail } from './readinessChecklist'
+import { KIND_LABELS, MAX_COLUMNS, MAX_ROWS, columnSummary, freeName, generatedDataFile, newColumn, pickValues, specProblems, starterSpec } from './generatedRows'
 import { REGION_LIMITS, emptyRegion, parseLabels, regionProblem, regionShares } from './loadRegions'
 import { diagnosisHtml, diffCounts, diffHtml, replyHtml, scriptDiff } from './verifyFix'
 import { TEST_INTENTS, intentQuestion, intentTemplateText, isReplaceableRequirementText, isTestIntent } from './testIntents'
@@ -1444,7 +1445,7 @@ function renderSummary(){
 
   const modes={random:'Random rows',sequential:'Read in order',unique:'Use each row once'};
   document.getElementById('reviewDataOverview').textContent=dataFileInfo
-    ? dataFileInfo.filename+' · '+dataFileInfo.row_count+' rows · '+(modes[dataRowMode]||modes.random)
+    ? dataFileInfo.filename+' · '+(dataFileInfo.row_count||0).toLocaleString('en-US')+' rows · '+(modes[dataRowMode]||modes.random)
     : 'No dataset attached.';
   document.getElementById('reviewRationale').textContent=planRationale;
   const explanation=document.getElementById('reviewDraftExplanation');
@@ -1560,6 +1561,7 @@ function resetReviewState(){
   dataColumns = df ? (df.fields||[]) : [];
   dataFileInfo = df ? {filename:df.filename,row_count:df.row_count||0,sample_rows:[]} : null;
   dataRowMode = (df&&df.row_mode)||'random';
+  rowSpec=null; rowCheck=null;
   // connection options come from the plan too
   document.getElementById('headersList').innerHTML='';
   Object.entries(planModel.headers||{}).forEach(([k,v])=>addHeader(k,v));
@@ -1733,12 +1735,19 @@ const ROW_MODES=[
 ];
 function renderDataCard(){
   const card=document.getElementById('dataCard'), dz=document.getElementById('dz');
-  if(!dataFileInfo){ card.style.display='none'; dz.style.display='block';
-    dz.textContent='Upload CSV, TSV, TXT, JSON, JSONL, or NDJSON'; return; }
+  if(rowSpec){ dz.style.display='none'; card.style.display='block'; card.innerHTML=rowMakerHtml(); return; }
+  if(!dataFileInfo){ card.style.display='block'; dz.style.display='block';
+    dz.textContent='Upload CSV, TSV, TXT, JSON, JSONL, or NDJSON';
+    card.innerHTML='<p class="rm-offer">No file to hand? <button type="button" class="btn ghost sm" data-act="open-row-maker">Make rows</button> such as a unique sign-in email for every user, made fresh at each run.</p>';
+    return; }
   dz.style.display='none'; card.style.display='block';
   const cols=dataColumns||[], rows=dataFileInfo.sample_rows||[];
+  const made=generatedSpec();
   let table='';
-  if(cols.length && rows.length){
+  if(made){
+    table='<ul class="rm-summary">'+made.columns.map(c=>'<li><code class="k">'+esc(c.name)+'</code> '+esc(columnSummary(c))+'</li>').join('')+'</ul>'+
+      '<div class="muted" style="font-size:11.5px;margin-top:4px">Made again at the start of every run. Exported tests make them on the runner.</div>';
+  } else if(cols.length && rows.length){
     table='<div class="dfile-scroll"><table><thead><tr>'+cols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
       rows.map(r=>'<tr>'+cols.map(c=>'<td>'+esc(r[c]===undefined||r[c]===null?'':r[c])+'</td>').join('')+'</tr>').join('')+
       '</tbody></table></div><div class="muted" style="font-size:11.5px;margin-top:4px">First '+rows.length+' of '+dataFileInfo.row_count+' rows.</div>';
@@ -1747,9 +1756,9 @@ function renderDataCard(){
   }
   const tool=document.getElementById('tool').value;
   card.innerHTML='<div class="dfile"><div class="dfile-head"><b>'+esc(dataFileInfo.filename)+'</b>'+
-    '<span class="muted">'+(dataFileInfo.row_count||0).toLocaleString()+' rows · '+cols.length+' column'+(cols.length===1?'':'s')+'</span>'+
+    '<span class="muted">'+(made?'made rows · ':'')+(dataFileInfo.row_count||0).toLocaleString()+' rows · '+cols.length+' column'+(cols.length===1?'':'s')+'</span>'+
     '<div class="spacer"></div>'+
-    '<button class="btn ghost sm" data-act="pick-data-file">Replace</button>'+
+    (made?'<button class="btn ghost sm" data-act="open-row-maker">Edit</button>':'<button class="btn ghost sm" data-act="pick-data-file">Replace</button>')+
     '<button class="btn danger sm" data-act="remove-data-file">Remove</button></div>'+table+
     '<div class="dfile-mode"><label for="rowMode" style="margin:0">Use the rows</label>'+
     '<select id="rowMode" data-act="row-mode">'+
@@ -1768,6 +1777,7 @@ async function uploadData(){
     if(!r.ok) throw new Error(j.detail||'upload failed');
     currentDataFileId=j.data_file_id; dataColumns=j.fields;
     dataFileInfo={filename:j.filename,row_count:j.row_count,sample_rows:j.sample_rows||[]};
+    if(planModel?.data_file?.generator) planModel.data_file=null;   // the upload takes the place of made rows
     if((j.warnings||[]).length){ info.className='note warn'; info.textContent=j.warnings.join(' '); }
     else info.style.display='none';
     renderPlanForm();                         // columns are now offered in every request
@@ -1775,10 +1785,127 @@ async function uploadData(){
   input.value='';
 }
 function removeDataFile(){
-  currentDataFileId=null; dataColumns=[]; dataFileInfo=null; dataRowMode='random';
+  currentDataFileId=null; dataColumns=[]; dataFileInfo=null; dataRowMode='random'; rowSpec=null;
   if(planModel) planModel.data_file=null;
   document.getElementById('dataInfo').style.display='none';
   renderPlanForm();
+}
+
+/* ----- make rows (F5): a row spec kept in the plan; rows are made again at each run ----- */
+let rowSpec=null;                       // the spec being edited, or null when the form is closed
+let rowCheck=null;                      // {sample_rows,fields} or {error} from the last server check
+function generatedSpec(){ return planModel?.data_file?.generator||null; }
+function openRowMaker(){
+  const kept=generatedSpec();
+  rowSpec=kept?JSON.parse(JSON.stringify(kept)):starterSpec();
+  rowCheck=null; renderDataCard();
+  document.getElementById('rmRows')?.focus();
+}
+function closeRowMaker(){ rowSpec=null; rowCheck=null; renderDataCard(); }
+function rowColumnField(column,index){
+  const at=' data-col="'+index+'"';
+  switch(column.kind){
+    case 'pattern': return '<input aria-label="Pattern for '+esc(column.name||'column '+(index+1))+'" data-act="rm-col-value"'+at+' value="'+esc(column.pattern)+'">';
+    case 'pick': return '<input aria-label="Values for '+esc(column.name||'column '+(index+1))+', comma separated" data-act="rm-col-value"'+at+' value="'+esc(column.values.join(', '))+'">';
+    case 'number': return '<input type="number" aria-label="Lowest" data-act="rm-col-min"'+at+' value="'+column.min+'"><span class="muted">to</span><input type="number" aria-label="Highest" data-act="rm-col-max"'+at+' value="'+column.max+'">';
+    case 'text': return '<input type="number" min="4" max="32" aria-label="Length" data-act="rm-col-value"'+at+' value="'+column.length+'"><span class="muted">characters</span>';
+    case 'env': return '<input aria-label="Name in .env" data-act="rm-col-value"'+at+' value="'+esc(column.env)+'">';
+  }
+  return '';
+}
+function rowMakerHtml(){
+  const spec=rowSpec, problems=specProblems(spec);
+  const cols=spec.columns.map((column,index)=>
+    '<div class="rm-col"><input aria-label="Column '+(index+1)+' name" placeholder="name" data-act="rm-col-name" data-col="'+index+'" value="'+esc(column.name)+'">'+
+    '<select aria-label="Column '+(index+1)+' kind" data-act="rm-col-kind" data-col="'+index+'">'+
+      Object.entries(KIND_LABELS).map(([kind,label])=>'<option value="'+kind+'"'+(kind===column.kind?' selected':'')+'>'+label+'</option>').join('')+'</select>'+
+    '<span class="rm-col-value">'+rowColumnField(column,index)+'</span>'+
+    '<button type="button" class="btn ghost sm" data-act="rm-col-remove" data-col="'+index+'"'+(spec.columns.length===1?' disabled':'')+'>Remove</button></div>').join('');
+  const off=problems.length?' disabled':'';
+  return '<div class="dfile row-maker" id="rowMaker"><div class="dfile-head"><b>Make rows</b>'+
+    '<span class="muted">Made again at the start of every run, so each run gets fresh values.</span></div>'+
+    '<div class="rm-rows"><label for="rmRows" style="margin:0">Rows</label><input id="rmRows" type="number" min="1" max="'+MAX_ROWS+'" data-act="rm-rows" value="'+spec.rows+'">'+
+    '<label for="rmFile" style="margin:0">File name</label><input id="rmFile" data-act="rm-file" value="'+esc(rowMakerFile)+'"></div>'+
+    '<div class="rm-cols">'+cols+'</div>'+
+    '<button type="button" class="btn ghost sm" data-act="rm-col-add"'+(spec.columns.length>=MAX_COLUMNS?' disabled':'')+'>Add column</button>'+
+    '<div id="rmStatus" aria-live="polite">'+rowStatusHtml()+'</div>'+
+    '<div class="rm-actions"><button type="button" class="btn sm" data-act="rm-use"'+off+'>Use these rows</button>'+
+    '<button type="button" class="btn ghost sm" data-act="rm-check"'+off+'>Show sample</button>'+
+    '<button type="button" class="btn ghost sm" data-act="rm-download"'+off+'>Download CSV</button>'+
+    '<div class="spacer"></div><button type="button" class="btn ghost sm" data-act="rm-cancel">Cancel</button></div></div>';
+}
+/* The parts of the form that follow from the spec: what each column makes, what is wrong, the sample. */
+function rowStatusHtml(){
+  const problems=specProblems(rowSpec);
+  let sample='';
+  if(rowCheck?.error) sample='<div class="note err" style="margin-top:8px">'+esc(rowCheck.error)+'</div>';
+  else if(rowCheck?.sample_rows?.length){
+    const fields=rowCheck.fields;
+    sample='<div class="dfile-scroll"><table><thead><tr>'+fields.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
+      rowCheck.sample_rows.map(r=>'<tr>'+fields.map(c=>'<td>'+esc(r[c]??'')+'</td>').join('')+'</tr>').join('')+
+      '</tbody></table></div><div class="muted" style="font-size:11.5px;margin-top:4px">First rows as a run would make them. {run} becomes a new tag at every run.</div>';
+  }
+  return '<ul class="rm-summary">'+rowSpec.columns.filter(c=>c.name).map(c=>'<li><code class="k">'+esc(c.name)+'</code> '+esc(columnSummary(c))+'</li>').join('')+'</ul>'+
+    (problems.length?'<div class="note warn" style="margin-top:8px">'+problems.map(esc).join('<br>')+'</div>':'')+sample;
+}
+function refreshRowStatus(){
+  const box=document.getElementById('rmStatus');
+  if(!box||!rowSpec) return;
+  box.innerHTML=rowStatusHtml();
+  const blocked=specProblems(rowSpec).length>0;
+  document.querySelectorAll('#rowMaker [data-act="rm-use"],#rowMaker [data-act="rm-check"],#rowMaker [data-act="rm-download"]').forEach(button=>{button.disabled=blocked;});
+}
+let rowMakerFile='users.csv';
+function rowMakerFilename(){ const name=(rowMakerFile||'').trim()||'generated.csv'; return /\.csv$/i.test(name)?name:name+'.csv'; }
+/* Adding, removing or re-kinding a column rebuilds the form; focus goes back where the person was. */
+function rerenderRowMaker(focusAct, focusCol){
+  renderDataCard();
+  const selector='[data-act="'+focusAct+'"]'+(focusCol==null?'':'[data-col="'+focusCol+'"]');
+  document.querySelector('#rowMaker '+selector)?.focus();
+}
+/* Typing changes the spec in place and refreshes only the status, so the field keeps its focus. */
+function typeRowColumn(el, change){
+  const index=Number(el.dataset.col), column=rowSpec?.columns[index];
+  if(!column) return;
+  rowSpec.columns[index]=change(column);
+  rowCheck=null; refreshRowStatus();
+}
+function setRowColumnValue(el){
+  typeRowColumn(el,column=>{
+    if(column.kind==='pattern') return {...column,pattern:el.value};
+    if(column.kind==='pick') return {...column,values:pickValues(el.value)};
+    if(column.kind==='text') return {...column,length:Number(el.value)};
+    if(column.kind==='env') return {...column,env:el.value.trim()};
+    return column;
+  });
+}
+async function checkRowSpec(){
+  try{
+    const j=await requestJson('/api/data/generate',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({spec:rowSpec,filename:rowMakerFilename()})});
+    rowCheck={fields:j.fields,sample_rows:j.sample_rows||[]};
+    return j;
+  }catch(error){ rowCheck={error:'These rows cannot be made: '+error.message}; return null; }
+  finally{ renderDataCard(); }
+}
+async function applyRowSpec(){
+  const j=await checkRowSpec();
+  if(!j||!planModel) return;
+  const keepMode=dataRowMode==='sequential'||dataRowMode==='unique'?dataRowMode:'unique';
+  planModel.data_file=generatedDataFile(rowSpec,j.filename,keepMode);
+  currentDataFileId=null; dataColumns=j.fields; dataRowMode=keepMode;
+  dataFileInfo={filename:j.filename,row_count:j.row_count,sample_rows:j.sample_rows||[]};
+  rowSpec=null; rowCheck=null;
+  document.getElementById('dataInfo').style.display='none';
+  renderPlanForm();                         // columns are now offered in every request
+}
+async function downloadRowSpec(){
+  try{
+    const response=await fetch('/api/data/generate.csv',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({spec:rowSpec,filename:rowMakerFilename()})});
+    if(!response.ok){ const j=await response.json().catch(()=>({})); throw new Error(typeof j.detail==='string'?j.detail:'the server said no'); }
+    saveDownload(await response.blob(),rowMakerFilename());
+  }catch(error){ rowCheck={error:'The CSV could not be made: '+error.message}; refreshRowStatus(); }
 }
 
 /* ----- preview: the requests that will be sent (nothing is sent now) ----- */
@@ -7022,6 +7149,13 @@ const ACTIONS={
     'remove-parent':el=>el.parentElement.remove(),
     'pick-data-file':()=>document.getElementById('dataFile').click(),
     'remove-data-file':()=>removeDataFile(),
+    'open-row-maker':()=>openRowMaker(),
+    'rm-cancel':()=>closeRowMaker(),
+    'rm-col-add':()=>{rowSpec.columns.push(newColumn('pick',freeName(rowSpec)));rowCheck=null;rerenderRowMaker('rm-col-name',rowSpec.columns.length-1);},
+    'rm-col-remove':el=>{rowSpec.columns.splice(Number(el.dataset.col),1);rowCheck=null;rerenderRowMaker('rm-col-add');},
+    'rm-check':()=>void checkRowSpec(),
+    'rm-use':()=>void applyRowSpec(),
+    'rm-download':()=>void downloadRowSpec(),
     'close-preview':()=>{document.getElementById('previewBox').style.display='none';},
     'delete-rule':el=>delThreshold(Number(el.dataset.rule)),
     'forget-integrations':(el,event)=>{event.preventDefault();forgetIntegrations(el.dataset.section);},
@@ -7039,12 +7173,19 @@ const ACTIONS={
   },
   change:{
     'project-ci':()=>renderProjectRegionSummary(),
-    'row-mode':el=>{dataRowMode=el.value;renderDataCard();renderSummary();},
+    'row-mode':el=>{dataRowMode=el.value;if(planModel?.data_file)planModel.data_file.row_mode=el.value;renderDataCard();renderSummary();},
+    'rm-col-kind':el=>{const index=Number(el.dataset.col);rowSpec.columns[index]=newColumn(el.value,rowSpec.columns[index].name);rowCheck=null;rerenderRowMaker('rm-col-kind',index);},
     'rule-metric':el=>setRuleMetric(Number(el.dataset.rule),el.value),
     'plan-rule-metric':el=>{planModel.thresholds[Number(el.dataset.rule)].metric=el.value;renderPlanForm();},
     'plan-rule-op':el=>{planModel.thresholds[Number(el.dataset.rule)].op=el.value;renderPlanForm();},
   },
   input:{
+    'rm-col-name':el=>typeRowColumn(el,column=>({...column,name:el.value.trim()})),
+    'rm-col-value':el=>setRowColumnValue(el),
+    'rm-col-min':el=>typeRowColumn(el,column=>({...column,min:Number(el.value)})),
+    'rm-col-max':el=>typeRowColumn(el,column=>({...column,max:Number(el.value)})),
+    'rm-rows':el=>{if(rowSpec){rowSpec.rows=Number(el.value);rowCheck=null;refreshRowStatus();}},
+    'rm-file':el=>{rowMakerFile=el.value;},
     'rule-value':el=>setRuleValue(Number(el.dataset.rule),el.value),
     'plan-rule-value':el=>{planModel.thresholds[Number(el.dataset.rule)].value=parseFloat(el.value);renderSummary();},
   },

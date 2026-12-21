@@ -340,6 +340,12 @@ flowchart TB
 - **How to find it:** Review → **Test data** → **Attach test data**.
 - **Where it lives in the code:** `src/perfagent/api/test_data.py`, `src/perfagent/generator/k6_data.py`; `frontend/src/components/ProjectTestData.tsx`.
 
+### 18a. Make rows · Works
+- **What it is:** Instead of a file, describe the rows: how many (up to 100,000) and what each column holds, such as `user{n:05}+{run}@example.test`, one of a list, a number range, random letters, or a secret from `.env`. PerfAgent makes the rows again at the start of every run, so each run gets new values.
+- **Why we have it:** Sign-up and checkout tests need thousands of unique users, and nobody wants to build that spreadsheet, or reuse yesterday's emails.
+- **How to find it:** Review → **Test data** → **Make rows**. **Before you run** then shows **Enough rows**.
+- **Where it lives in the code:** `src/perfagent/data/generate.py`, `data/run_data.py`, `data/rows_needed.py`, `api/data_generate.py`; `frontend/src/workspace/generatedRows.ts`.
+
 ### 19. Readiness footer · Works
 - **What it is:** A short list of what is still missing from your test ("no pass rules yet"), each with a link to fix it.
 - **Why we have it:** So you never approve a test that can't give a clear answer.
