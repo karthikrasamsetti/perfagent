@@ -8,6 +8,7 @@ const spaMode=process.env.PERFAGENT_UI_MODE!=='legacy';
 const webRoot=path.resolve('src/perfagent/web/spa');
 const html=fs.readFileSync(spaMode?path.join(webRoot,'index.html'):'src/perfagent/web/index.html');
 const gitExports=[];
+let brandingSaved={company_name:'',prepared_by:'',client_name:'',footer:'',accent:'',logo:null},pdfOutcome='ok';const brandingPuts=[];
 let gitExportOutcome='committed', azureConnected=false, azureRecheckMatches=true, apmSaved=null;const apmBodies=[];
 const azureRechecks=[];
 const projectPuts=[];
@@ -176,6 +177,9 @@ async function main(){
    data={deleted:'project-new',name:projects[index]?.name,tests:0};if(index>=0)projects.splice(index,1);
   }else if(p==='/api/projects/project-a'&&req.method==='PUT'){
    projectPuts.push(body);data={...projects[0],...body};  // not stored: later checks keep the plain project
+  }else if(p==='/api/projects/project-a/report-branding'){
+   if(req.method==='PUT'){brandingPuts.push(body);brandingSaved={...body,logo:null};}
+   data=brandingSaved;
   }else if(p==='/api/projects/project-a/git-push'){
    data=req.method==='PUT'&&body.method==='machine'
      ?{repo_url:'https://github.com/org/shop.git',saved:true,checked_at:'2026-12-09T10:00:00',via:'machine',method:'machine',push_checked:true}
@@ -415,6 +419,9 @@ async function main(){
       {name:'POST /checkout',requests:316,failed:2,avg_ms:85,p95_ms:120}]},logs:['running checkout workload']};
   else if(p.endsWith('/readiness')){readinessCalls.push(p);verifyOrder.push('readiness');data={checks:[{key:'engine',name:'Engine',ok:true,detail:'Ready'},{key:'target',name:'Target',ok:true,detail:'https://shop.example.test'},{key:'data',name:'Test data',ok:true,detail:'No data file required'}],target:'https://shop.example.test',journeys:[{key:'journey:0',name:'Checkout',tried:true}],smoke:null,execution:{duration_seconds:30,peak_users:3,environment:'staging',executor:'ramping-vus',generated:!p.includes('version-latest'),script_edited:p.includes('version-latest')},smoke_supported:true,
     verification:p.includes('version-latest')?{all_ok:true,journeys_checked:1,verified_at:1700000000}:null};}
+  else if(p==='/api/runs/saved-a/summary.pdf'){downloads.push(p);
+    if(pdfOutcome!=='ok'){res.writeHead(409,{'Content-Type':'application/json'});return res.end(JSON.stringify({detail:'Chrome or Edge is not installed here. Open the client report and use Print or save as PDF.'}));}
+    res.setHeader('Content-Type','application/pdf');res.end('%PDF-1.7 fixture');return;}
   else if(p.endsWith('/report/download')){downloads.push(p);res.setHeader('Content-Disposition','attachment; filename="fixture-report.html"');res.setHeader('Content-Type','text/html');res.end('<h1>Fixture report</h1>');return;}
   else if(p==='/api/runs/saved-a/release-policy'&&req.method==='PUT'){
    savedReleasePolicy=body;
@@ -1806,7 +1813,11 @@ async function main(){
  })()`);
  }
  await check('Report has own identity',"reportContext.savedId==='saved-a'&&currentRunId===null");await evaluate('downloadReport()');await pause(200);checks.push({name:'Download uses displayed report',result:downloads.includes('/api/runs/saved-a/report/download')});
- await check('Report menu opens the one-page client summary for the displayed report',"(()=>{let opened='';const original=window.open;window.open=(url)=>{opened=url;return null};document.getElementById('clientSummaryBtn').click();window.open=original;return opened==='/api/runs/saved-a/summary'})()");
+ await evaluate("document.getElementById('clientPdfBtn').click()");await pause(300);
+ checks.push({name:'Report menu downloads the client report PDF for the displayed report',result:downloads.includes('/api/runs/saved-a/summary.pdf')});
+ pdfOutcome='no-chrome';await evaluate("document.getElementById('clientPdfBtn').click()");await pause(300);pdfOutcome='ok';
+ await check('A PDF that cannot be made says how to print instead', "[...document.querySelectorAll('.toast-stack *')].some(node=>node.textContent.includes('use Print or save as PDF'))");
+ await check('Report menu opens the client report for the displayed report',"(()=>{let opened='';const original=window.open;window.open=(url)=>{opened=url;return null};document.getElementById('clientSummaryBtn').click();window.open=original;return opened==='/api/runs/saved-a/summary'})()");
  await evaluate('selectReportBaseline()');await check('Baseline saved',"getSelectedBaseline()==='saved-a'");await evaluate('clearSelectedBaseline()');await check('Baseline cleared','getSelectedBaseline()===null');
  await evaluate("currentScriptId='script-a';checkReadiness()");await check('Readiness checklist shown',"document.getElementById('readinessResult').textContent.includes('Before you run')");
  // Match the compatibility controller's native enablement after script generation.
@@ -2052,6 +2063,20 @@ async function main(){
  if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.getElementById('projectPushState')?.scrollIntoView({block:'center'})");await capture('project-push-access');}
  await evaluate("document.getElementById('projectPresetsTitle').scrollIntoView({block:'center',behavior:'instant'})");
  await capture('project-settings-presets');
+ await check('Project settings shows client report branding with a header preview', "document.getElementById('projectBrandingTitle')?.getBoundingClientRect().width>0&&document.querySelector('.branding-preview-for b').textContent==='Your client'&&document.getElementById('brandingSave').disabled");
+ await evaluate(`(()=>{
+   const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+   for(const [id,value] of [['branding-company_name','Acme QA'],['branding-client_name','Shop Ltd'],['branding-accent','#ffcc00']]){
+     const input=document.getElementById(id);set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));
+   }
+ })()`);await pause(100);
+ await check('Branding preview follows the form and refuses an accent too light to read', "document.querySelector('.branding-preview-brand span')?.textContent==='Acme QA'&&document.querySelector('.branding-preview-for b').textContent==='Shop Ltd'&&document.getElementById('branding-accent-help').className==='field-error'&&document.getElementById('brandingSave').disabled");
+ await evaluate(`(()=>{const input=document.getElementById('branding-accent');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'#1f4e9c');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);await pause(100);
+ await check('Branding preview uses a readable accent', "getComputedStyle(document.querySelector('.branding-preview-head')).borderBottomColor==='rgb(31, 78, 156)'&&!document.getElementById('brandingSave').disabled");
+ if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.getElementById('projectBrandingTitle').scrollIntoView({block:'start'})");await capture('project-report-branding');}
+ await evaluate("document.getElementById('brandingSave').click()");await pause(300);
+ checks.push({name:'Saving branding sends the text fields only',result:JSON.stringify(brandingPuts.at(-1))===JSON.stringify({company_name:'Acme QA',prepared_by:'',client_name:'Shop Ltd',footer:'',accent:'#1f4e9c'})});
+ await check('Saved branding leaves nothing to save', "document.querySelector('.project-report-branding .statusline').textContent==='Report branding saved.'&&document.getElementById('brandingSave').disabled");
  await evaluate("document.querySelector('#projectForm a[href$=integrations]').click()");await pause(450);
  await check('Project settings opens its scoped Integrations page',"location.pathname==='/projects/project-a/integrations'&&document.querySelector('#view-integrations.show')!==null&&document.getElementById('integrationsProject').value==='project-a'");
  await check('Integrations keeps test workflow configuration in Verify', "!document.getElementById('githubConnectTest') && !document.getElementById('githubConnectFolder')");

@@ -3738,7 +3738,25 @@ function downloadReport(){
   downloadArtifact('/api/runs/'+encodeURIComponent(id)+'/report/download','perfagent-'+name+'-'+reference+'.html');
 }
 
-/** Open the one-page summary written for the client (G5) in a new tab. */
+/** Download the client report as PDF, printed by Chrome on this computer (F4). Errors stay on the page. */
+export async function downloadClientPdf(event){
+  const id=reportContext?.savedId;
+  if(!id){showError('Open a saved report first.');return;}
+  const button=event.currentTarget;
+  setWorkflowBusy(button,true);
+  try{
+    const response=await fetch('/api/runs/'+encodeURIComponent(id)+'/summary.pdf');
+    if(!response.ok){
+      const body=await response.json().catch(()=>({}));
+      throw Error(typeof body.detail==='string'?body.detail:'The PDF could not be made. Open the client report and use Print or save as PDF.');
+    }
+    const name=(reportContext.testName||'client-report').toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,60).replace(/^-+|-+$/g,'')||'client-report';
+    saveDownload(await response.blob(),name+'-'+id.replace(/[^a-zA-Z0-9_-]/g,'').slice(0,12)+'.pdf');
+  }catch(error){showError(error.message);}
+  finally{setWorkflowBusy(button,false);}
+}
+
+/** Open the client report (G5, F4): an executive summary page and a details page, in a new tab. */
 export function openClientSummary(){
   const id=reportContext?.savedId;
   if(!id){showError('Open a saved report first.');return;}

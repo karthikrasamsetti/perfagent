@@ -13,6 +13,8 @@
   --pa-caution-ring: #ecc999; --pa-info-ring: #b5cdea;
   --pa-action: var(--pa-trace); --pa-action-hover: var(--pa-trace-text); --pa-on-action: #fff;
   --pa-input: var(--pa-surface);
+  /* Printed paper (client report previews): the same in every theme, as the page prints. */
+  --pa-print-sheet: #ffffff; --pa-print-ink: #172330; --pa-print-muted: #54606e; --pa-print-rule: #d8dfe6; --pa-print-bar: #eef1f6;
   --pa-load-top: #6250bd; --pa-load-base: #cfc2f4; --pa-load-grid: #dfd6f2; --pa-load-axis: #9586bb;
   --pa-scrim: rgb(11 15 25 / .45);
 }

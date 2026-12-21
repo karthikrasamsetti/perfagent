@@ -932,7 +932,7 @@ html[data-tour] #workspace-content {
 .live-traffic .tiles { grid-template-columns: repeat(auto-fit,minmax(132px,1fr)); margin: 0; }
 #runComparisonPage .table-scroll { margin-top: 16px; }
 #runComparisonPage select { min-width: 0; }
-.project-settings-view .viewwrap > :not(#projectForm, .project-presets, .project-push-access, .project-danger, .pipeline-demo) { display: none !important; }
+.project-settings-view .viewwrap > :not(#projectForm, .project-presets, .project-push-access, .project-report-branding, .project-danger, .pipeline-demo) { display: none !important; }
 
 .report-result { --report-inset: clamp(.85rem, 2.5vw, 2rem); }
 .report-result > .release-panel { margin-inline: var(--report-inset); }
@@ -1024,6 +1024,38 @@ html[data-tour] #workspace-content {
 .project-regions h3 { margin: 0 0 4px; }
 .project-regions .region-row > .btn { justify-self: start; }
 .project-regions #projectRegionsSummary { margin: 0 0 8px; }
+
+/* Project settings: client report branding (F4). The preview copies page 1's header. */
+.project-settings-view .project-report-branding { margin-top: 16px; }
+.project-report-branding h3 { margin: 0 0 4px; }
+.project-report-branding .statusline:empty { display: none; }
+.branding-layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr); gap: 24px; align-items: start; margin-top: 12px; }
+.branding-fields { display: grid; gap: 12px; }
+.branding-fields .grid2 { gap: 12px 16px; }
+.branding-fields .btnrow { margin: 0; }
+.branding-fields .field p { margin: 4px 0 0; }
+.branding-fields .field-error { color: var(--danger-d); font-size: 13px; }
+.branding-label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+.branding-accent { display: flex; gap: 8px; align-items: center; }
+.branding-accent input[type="color"] { flex: none; width: 40px; height: 36px; padding: 2px; border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-control); background: var(--pa-surface); cursor: pointer; }
+.branding-accent input[aria-invalid="true"] { border-color: var(--danger); }
+.branding-logo { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.branding-logo img { max-height: 40px; max-width: 160px; width: auto; height: auto; object-fit: contain; padding: 4px; border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-control); background: var(--pa-surface); }
+.branding-preview { margin: 0; position: sticky; top: 16px; }
+.branding-preview-sheet { padding: 18px 18px 14px; border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-panel); background: var(--pa-print-sheet); color: var(--pa-print-ink); box-shadow: var(--pa-shadow-float); }
+.branding-preview-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; padding-bottom: 8px; border-bottom: 3px solid var(--brand-accent); }
+.branding-preview-head strong { display: block; font-size: 16px; line-height: 1.15; color: var(--brand-accent); }
+.branding-preview-brand { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--brand-accent); }
+.branding-preview-brand img { max-height: 22px; max-width: 90px; object-fit: contain; }
+.branding-preview-for { display: grid; justify-items: end; text-align: right; font-size: 11px; color: var(--pa-print-muted); }
+.branding-preview-for b { font-size: 13px; color: var(--pa-print-ink); }
+.branding-preview-lines { display: grid; gap: 6px; margin-top: 12px; }
+.branding-preview-lines i { display: block; height: 8px; border-radius: 4px; background: var(--pa-print-bar); }
+.branding-preview-lines i:first-child { height: 26px; border-left: 4px solid var(--brand-accent); }
+.branding-preview-lines i:last-child { width: 60%; }
+.branding-preview-foot { margin: 12px 0 0; padding-top: 6px; border-top: 1px solid var(--pa-print-rule); font-size: 10.5px; font-weight: 600; overflow-wrap: anywhere; }
+.branding-preview figcaption { margin-top: 6px; }
+@media (max-width: 900px) { .branding-layout { grid-template-columns: minmax(0, 1fr); } .branding-preview { position: static; } }
 
 .integration-run-paths {
   display: grid;
