@@ -324,3 +324,162 @@ def test_an_exported_framework_split_over_two_machines_merges(tmp_path, server):
     assert merged["metrics"]["vus_max"]["max"] == sum(h["metrics"]["vus_max"]["max"] for h in halves) == 4
     assert all(rule.get("ok") is True for rule in merged["metrics"]["http_req_duration"].get("thresholds", {}).values())
     assert json.loads((out / "checkout-workload.json").read_text())["parts"] == 2
+
+
+# ---- F3: regions ---------------------------------------------------------------------------
+
+from perfagent.gitexport import collect_k6  # noqa: E402
+
+
+def _region_summary(reqs, failed, p95, region, segment, started_at, histogram=None):
+    summary = _summary(reqs, failed, p95, histogram=histogram)
+    summary["metrics"]["http_req_duration"] = {
+        "avg": p95 / 2,
+        "min": 1.0,
+        "med": p95 / 3,
+        "max": p95 * 2,
+        "p(90)": p95 * 0.9,
+        "p(95)": p95,
+        "p(99)": p95 * 1.2,
+    }
+    summary["perfagent_evidence"].update(region=region, segment=segment, started_at=started_at)
+    return summary
+
+
+def test_without_regions_the_merge_adds_no_region_keys(tmp_path):
+    parts = tmp_path / "parts"
+    _part(parts, "a", _summary(100, 0, 30.0))
+    _part(parts, "b", _summary(100, 0, 50.0))
+    merge_k6.merge_folder(parts, tmp_path / "out")
+    evidence = json.loads((tmp_path / "out" / "demo-summary.json").read_text())["perfagent_evidence"]
+    assert "regions" not in evidence and "start_spread_s" not in evidence
+
+
+def test_parts_tagged_with_regions_merge_per_region(tmp_path):
+    parts = tmp_path / "parts"
+    _part(parts, "perf-results-fw-part-1-eu-west", _region_summary(1000, 10, 100.0, "eu-west", "0:1/3", 1000.0))
+    _part(parts, "perf-results-fw-part-2-eu-west", _region_summary(1000, 0, 140.0, "eu-west", "1/3:2/3", 1002.5))
+    _part(parts, "perf-results-fw-part-3-us-east", _region_summary(500, 50, 400.0, "us-east", "2/3:1", 1004.0))
+    merge_k6.merge_folder(parts, tmp_path / "out")
+    raw = (tmp_path / "out" / "demo-summary.json").read_bytes()
+    evidence = json.loads(raw)["perfagent_evidence"]
+    eu, us = evidence["regions"]
+    assert eu["name"] == "eu-west" and eu["parts"] == 2 and eu["planned_share"] == pytest.approx(0.6667)
+    assert eu["share"] == pytest.approx(0.8)  # 2,000 of 2,500 requests
+    assert eu["requests"] == 2000 and eu["failed"] == 10 and eu["error_rate"] == 0.005
+    assert eu["p95_ms"] == 140.0 and eu["exact"] is False  # no histograms: the slowest part, marked
+    assert us == {
+        "name": "us-east",
+        "parts": 1,
+        "share": pytest.approx(0.2),
+        "planned_share": pytest.approx(0.3333),
+        "requests": 500,
+        "failed": 50,
+        "error_rate": 0.1,
+        "rps": 50.0,
+        "p50_ms": pytest.approx(133.3333),
+        "p95_ms": 400.0,
+        "p99_ms": 480.0,
+        "avg_ms": 200.0,
+        "exact": True,
+        "missing_parts": 0,
+    }
+    assert evidence["start_spread_s"] == 4.0
+    from perfagent.api.projects import _parse_ci_artifact
+
+    _, _, _, imported = _parse_ci_artifact(raw)
+    assert [region["name"] for region in imported["regions"]] == ["eu-west", "us-east"]
+
+
+def test_a_missing_region_part_is_named_by_its_folder(tmp_path):
+    parts = tmp_path / "parts"
+    _part(parts, "perf-results-fw-part-1-eu-west", _region_summary(1000, 0, 100.0, "eu-west", "0:1/2", 1.0))
+    (parts / "perf-results-fw-part-2-us-east").mkdir()
+    assert merge_k6.merge_folder(parts, tmp_path / "out") == 1
+    regions = json.loads((tmp_path / "out" / "demo-summary.json").read_text())["perfagent_evidence"]["regions"]
+    assert regions[1]["name"] == "us-east" and regions[1]["parts"] == 0 and regions[1]["missing_parts"] == 1
+    assert regions[1]["p95_ms"] is None
+
+
+@pytest.mark.parametrize(
+    ("segment", "sequence"),
+    [
+        ("0:1/3", "0,1/2,1"),  # end not on the sequence
+        ("1/3:1/3", "0,1/3,1"),  # empty
+        ("2/3:1/3", "0,1/3,2/3,1"),  # backwards
+        ("0-1/3", "0,1/3,1"),
+        ("0:1/3", "0,2/3,1/3,1"),  # sequence not rising
+        ("0:1/3", "1/3,1"),  # sequence not from 0
+        ("0:1/3;rm", "0,1/3,1"),
+        ("0:1/0", "0,1"),
+    ],
+)
+def test_bad_explicit_segments_are_refused(segment, sequence):
+    with pytest.raises(ValueError):
+        collect_k6.explicit_segment_args(segment, sequence)
+
+
+def test_explicit_segment_flags():
+    assert collect_k6.explicit_segment_args("1/3:2/3", "0,1/3,2/3,1") == [
+        "--execution-segment",
+        "1/3:2/3",
+        "--execution-segment-sequence",
+        "0,1/3,2/3,1",
+    ]
+
+
+def test_regions_wait_for_the_shared_start_at_most_15_minutes():
+    slept = []
+    collect_k6.wait_for_start("1100", now=lambda: 1000.0, sleep=slept.append)
+    collect_k6.wait_for_start("99999", now=lambda: 1000.0, sleep=slept.append)
+    collect_k6.wait_for_start("900", now=lambda: 1000.0, sleep=slept.append)  # already past
+    collect_k6.wait_for_start("soon", now=lambda: 1000.0, sleep=slept.append)
+    collect_k6.wait_for_start("", now=lambda: 1000.0, sleep=slept.append)
+    assert slept == [100.0, 900]
+
+
+@pytest.mark.k6
+@pytest.mark.skipif(not find_k6(), reason="needs an installed k6 binary")
+def test_two_regions_weighted_two_to_one_run_and_merge(tmp_path, server):
+    sequence = "0,2/3,1"
+    runs = []
+    for index, (region, segment) in enumerate([("eu-west", "0:2/3"), ("us-east", "2/3:1")], start=1):
+        root = _framework(tmp_path / region)
+        env = {
+            "PERFAGENT_PART": str(index),
+            "PERFAGENT_PARTS": "2",
+            "PERFAGENT_REGION": region,
+            "PERFAGENT_SEGMENT": segment,
+            "PERFAGENT_SEGMENT_SEQUENCE": sequence,
+            "PERFAGENT_START_AT": "0",
+        }
+        runs.append((root, region, index, _collect(root, server, env)))
+    for *_, process in runs:
+        assert process.wait(timeout=120) == 0
+    downloaded = tmp_path / "downloaded"
+    for root, region, index, _ in runs:
+        shutil.copytree(root / "results", downloaded / f"perf-results-fw-part-{index}-{region}")
+    assert merge_k6.merge_folder(downloaded, tmp_path / "out") == 0
+    merged = json.loads((tmp_path / "out" / "demo-summary.json").read_text())
+    assert merged["metrics"]["iterations"]["count"] == 400
+    eu, us = merged["perfagent_evidence"]["regions"]
+    assert (eu["name"], us["name"]) == ("eu-west", "us-east")
+    assert eu["planned_share"] == pytest.approx(0.6667) and us["planned_share"] == pytest.approx(0.3333)
+    # k6 rounds each part to whole users: 4 users at 2:1 run as 3 and 1, so iterations go 300 and 100.
+    halves = [json.loads((root / "results" / "demo-summary.json").read_text()) for root, *_ in runs]
+    assert [half["metrics"]["iterations"]["count"] for half in halves] == [300, 100]
+    assert eu["share"] + us["share"] == pytest.approx(1, abs=0.001) and eu["share"] > 0.7
+    assert eu["requests"] + us["requests"] == merged["metrics"]["http_reqs"]["count"]
+    assert eu["exact"] and us["exact"] and us["p95_ms"] > 0
+    assert merged["perfagent_evidence"]["start_spread_s"] < 30
+
+
+@pytest.mark.k6
+@pytest.mark.skipif(not find_k6(), reason="needs an installed k6 binary")
+def test_a_part_too_small_for_one_user_still_finishes_and_merges(tmp_path, server):
+    root = _framework(tmp_path / "tiny")
+    env = {"PERFAGENT_REGION": "tiny", "PERFAGENT_SEGMENT": "0:1/10", "PERFAGENT_SEGMENT_SEQUENCE": "0,1/10,1"}
+    status = _collect(root, server, env).wait(timeout=120)
+    summary = json.loads((root / "results" / "demo-summary.json").read_text())
+    assert status == 0, status
+    assert summary["perfagent_evidence"]["region"] == "tiny"
