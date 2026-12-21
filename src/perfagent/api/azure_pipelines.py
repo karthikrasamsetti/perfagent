@@ -18,7 +18,7 @@ from perfagent.api.access import require_local_execution
 from perfagent.api.docs import doc
 from perfagent.api.github_connection import _credential_key
 from perfagent.api.github_prelaunch import _expected_scripts
-from perfagent.api.projects import begin_name_write, correct_interrupted_ci_row
+from perfagent.api.projects import REGION_PARTS_REFUSED, begin_name_write, correct_interrupted_ci_row, plan_load_regions
 from perfagent.api.provider_errors import UpstreamError, rate_limited, retry_after
 from perfagent.db import PlanRow, RunResultRow, get_session
 from perfagent.db.models import CiPublisherRow, ProjectRow
@@ -327,6 +327,8 @@ def launch_azure(project_id: str, plan_id: str, body: AzureLaunch):
     from perfagent.api.external_runs import record_dispatch, update_run
 
     _validate_workload(body)
+    if body.parts > 1 and plan_load_regions(project_id=project_id):
+        raise HTTPException(409, REGION_PARTS_REFUSED)
     connection = _saved(project_id)
     token = _token(connection)
     mapping = _workload_mapping(project_id, plan_id, body)

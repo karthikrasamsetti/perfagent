@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 import yaml
@@ -295,3 +296,103 @@ def test_validate_script_runs_k6_inspect(tmp_path):
         ["sh", "scripts/validate-tests.sh", "all", "dev"], cwd=fw, capture_output=True, text=True, timeout=120, env=env
     )
     assert missing.returncode == 1 and "INVALID  checkout" in missing.stdout
+
+
+GOLDEN = {
+    ".github/workflows/perf-fw.yml": "github-no-regions.yml",
+    "fw/ci/azure-pipelines.yml": "azure-no-regions.yml",
+    "fw/ci/Jenkinsfile": "Jenkinsfile",
+    "fw/ci/gitlab-ci.yml": "gitlab-ci.yml",
+    "fw/scripts/run-tests.sh": "run-tests.sh",
+}
+
+
+def test_ci_files_without_regions_match_the_frozen_copies(tmp_path):
+    """F3 adds regions; a framework without them must export exactly what it did before."""
+    from pathlib import Path
+
+    golden = Path(__file__).parent / "fixtures" / "ci_templates"
+    _build(tmp_path)
+    for written, frozen in GOLDEN.items():
+        assert (tmp_path / written).read_bytes() == (golden / frozen).read_bytes(), written
+
+
+REGIONS = [
+    {
+        "name": "eu-west",
+        "github_runs_on": ["self-hosted", "eu-west"],
+        "azure_pool": "Perf EU West",
+        "weight": 2,
+        "machines": 2,
+    },
+    {"name": "us-east", "github_runs_on": ["self-hosted", "us-east"], "azure_pool": "perf-us-east"},
+]
+
+
+def test_github_workflow_with_regions_runs_each_part_on_its_region(tmp_path):
+    res = _build(tmp_path, ci=["github"], load_regions=REGIONS)
+    wf = yaml.safe_load((tmp_path / ".github/workflows/perf-fw.yml").read_text())
+    on = wf[True]  # PyYAML reads the key `on` as True
+    assert "parts" not in on["workflow_dispatch"]["inputs"]
+    assert wf["jobs"]["plan"]["outputs"] == {"start_at": "${{ steps.start.outputs.start_at }}"}
+    job = wf["jobs"]["performance"]
+    assert job["runs-on"] == "${{ matrix.runs_on }}"
+    assert job["strategy"]["matrix"]["include"] == [
+        {"part": 1, "region": "eu-west", "runs_on": ["self-hosted", "eu-west"], "segment": "0:1/3"},
+        {"part": 2, "region": "eu-west", "runs_on": ["self-hosted", "eu-west"], "segment": "1/3:2/3"},
+        {"part": 3, "region": "us-east", "runs_on": ["self-hosted", "us-east"], "segment": "2/3:1"},
+    ]
+    env = job["env"]
+    assert env["PERFAGENT_PARTS"] == "3" and env["PERFAGENT_SEGMENT_SEQUENCE"] == "0,1/3,2/3,1"
+    assert env["PERFAGENT_START_AT"] == "${{ needs.plan.outputs.start_at }}"
+    upload = next(step for step in job["steps"] if step.get("name") == "Upload this machine's k6 results")
+    assert upload["with"]["name"] == "perf-results-fw-part-${{ matrix.part }}-${{ matrix.region }}"
+    results = wf["jobs"]["results"]
+    assert results["needs"] == ["plan", "performance"]
+    download = next(step for step in results["steps"] if step.get("name") == "Download every machine's results")
+    assert download["with"]["pattern"] == "perf-results-fw-part-*"
+    manifest = json.loads((tmp_path / "fw/perfagent.json").read_text())
+    assert manifest["regions"] == ["eu-west", "us-east"]
+    assert not any("Region" in warning for warning in res.warnings)
+
+
+def test_azure_pipeline_with_regions_has_one_job_per_region_pool(tmp_path):
+    _build(tmp_path, ci=["azure"], load_regions=REGIONS)
+    text = (tmp_path / "fw/ci/azure-pipelines.yml").read_text()
+    pipeline = yaml.safe_load(text)
+    assert "parts" not in [p["name"] for p in pipeline["parameters"]]
+    jobs = {job["job"]: job for job in pipeline["jobs"]}
+    assert list(jobs) == ["plan", "performance_eu_west", "performance_us_east", "results"]
+    eu = jobs["performance_eu_west"]
+    assert eu["pool"] == {"name": "Perf EU West"} and eu["dependsOn"] == "plan"
+    assert eu["strategy"]["matrix"] == {
+        "part_1": {"PERFAGENT_PART": "1", "PERFAGENT_SEGMENT": "0:1/3"},
+        "part_2": {"PERFAGENT_PART": "2", "PERFAGENT_SEGMENT": "1/3:2/3"},
+    }
+    assert eu["variables"]["PERFAGENT_START_AT"] == "$[ dependencies.plan.outputs['at.startAt'] ]"
+    run = next(step for step in eu["steps"] if step.get("displayName") == "Run performance tests")
+    assert run["env"]["PERFAGENT_REGION"] == "eu-west" and run["env"]["PERFAGENT_PARTS"] == "3"
+    publish = next(step for step in eu["steps"] if step.get("displayName") == "Publish this machine's k6 results")
+    assert publish["inputs"]["artifact"] == "perf-results-fw-part-$(PERFAGENT_PART)-eu-west"
+    assert jobs["performance_us_east"]["strategy"]["matrix"] == {
+        "part_3": {"PERFAGENT_PART": "3", "PERFAGENT_SEGMENT": "2/3:1"}
+    }
+    assert jobs["results"]["dependsOn"] == ["performance_eu_west", "performance_us_east"]
+    assert "parameters.parts" not in text
+
+
+def test_regions_leave_jenkins_and_gitlab_alone_and_say_so(tmp_path):
+    res = _build(tmp_path, ci=["jenkins", "gitlab", "github"], load_regions=REGIONS)
+    golden = Path(__file__).parent / "fixtures" / "ci_templates"
+    assert (tmp_path / "fw/ci/Jenkinsfile").read_bytes() == (golden / "Jenkinsfile").read_bytes()
+    assert (tmp_path / "fw/ci/gitlab-ci.yml").read_bytes() == (golden / "gitlab-ci.yml").read_bytes()
+    assert any("Jenkins and GitLab ignore them" in warning for warning in res.warnings)
+
+
+def test_regions_are_checked_again_at_export(tmp_path):
+    from perfagent.gitexport.framework import ExportError
+
+    with pytest.raises(ExportError, match="load regions"):
+        _build(tmp_path, ci=["github"], load_regions=[{"name": "eu", "github_runs_on": ["${{ secrets.X }}"]}])
+    with pytest.raises(ExportError, match="Azure agent pool"):
+        _build(tmp_path, ci=["azure"], load_regions=[{"name": "eu", "github_runs_on": ["eu"]}])

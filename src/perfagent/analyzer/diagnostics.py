@@ -400,3 +400,64 @@ def server_findings(server: dict | None, timeline: dict | None, load_machine: di
             )
         )
     return findings
+
+
+# ---------------------------------------------------------------- load regions (F3)
+REGION_MIN_REQUESTS = 100
+REGION_SLOW_FACTOR = 1.5
+REGION_SLOW_MS = 100
+REGION_ERROR_RATE = 0.01
+REGION_ERROR_FACTOR = 3
+REGION_START_SPREAD_S = 30
+REGION_CAUSE = "This can be the network or the load machine in that region, not the site."
+
+
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    return ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2
+
+
+def region_findings(snapshot: dict) -> list[Finding]:
+    """A region clearly slower or failing more than the others, and regions that did not start together."""
+    findings: list[Finding] = []
+    regions = [r for r in snapshot.get("per_region") or [] if (r.get("requests") or 0) >= REGION_MIN_REQUESTS]
+    for region in regions:
+        others = [r for r in regions if r is not region]
+        if not others:
+            break
+        p95, other_p95 = region.get("p95_ms"), [r["p95_ms"] for r in others if r.get("p95_ms") is not None]
+        if p95 is not None and other_p95:
+            typical = _median(other_p95)
+            if p95 >= typical * REGION_SLOW_FACTOR and p95 - typical >= REGION_SLOW_MS:
+                findings.append(
+                    Finding(
+                        "medium",
+                        f"Slower from {region['name']}",
+                        f"p95 from {region['name']} was {p95:.0f} ms, against {typical:.0f} ms from the other regions.",
+                        REGION_CAUSE + " Compare with a run from a nearby region before blaming the site.",
+                    )
+                )
+        rate = region.get("error_rate") or 0
+        other_rate = max((r.get("error_rate") or 0) for r in others)
+        if rate >= REGION_ERROR_RATE and rate >= other_rate * REGION_ERROR_FACTOR:
+            findings.append(
+                Finding(
+                    "medium",
+                    f"More errors from {region['name']}",
+                    f"{rate:.1%} of requests from {region['name']} failed, against at most {other_rate:.1%} elsewhere.",
+                    REGION_CAUSE + " Check that the site allows that region's runner addresses.",
+                )
+            )
+    spread = snapshot.get("start_spread_s")
+    if spread is not None and spread > REGION_START_SPREAD_S:
+        findings.append(
+            Finding(
+                "low",
+                "Regions did not start together",
+                f"The first and last machines started {spread:.0f} s apart, so the regions overlapped for less "
+                "of the test than planned.",
+                "Runners waiting in a queue cause this. Make sure each region has a free runner before the run.",
+            )
+        )
+    return findings

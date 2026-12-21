@@ -445,6 +445,15 @@ def test_a_run_can_be_split_over_machines_only_by_a_workflow_that_supports_it(se
     assert sent[-1]["inputs"]["parts"] == "3"
     assert client.post(path, json={}).status_code == 200
     assert "parts" not in sent[-1]["inputs"]  # one machine sends nothing new, so older workflows still start
+    # F3: a project that loads from regions sets machines per region, never at dispatch.
+    project = client.post(
+        "/api/projects",
+        json={"name": "Regions", "ci": ["github"], "load_regions": [{"name": "eu", "github_runs_on": ["eu"]}]},
+    ).json()
+    assert client.put("/api/plans/plan/project", json={"project_id": project["project_id"]}).status_code == 200
+    regions = client.post(path, json={"parts": 3})
+    assert regions.status_code == 409 and "loads from regions" in regions.json()["detail"]
+    assert client.post(path, json={}).status_code == 200
 
 
 def test_prelaunch_reports_whether_the_workflow_can_split():

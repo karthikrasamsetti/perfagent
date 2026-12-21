@@ -121,7 +121,7 @@ def _load(script_id: str, body: ExportBody) -> tuple[LoadModel, str, tuple[str, 
         return model, script.plan_id, data
 
 
-def _build(repo: Path, script_id: str, body: ExportBody, model, plan_id, data):
+def _build(repo: Path, script_id: str, body: ExportBody, model, plan_id, data, project=None):
     return build_framework(
         repo,
         framework_name=body.framework_name,
@@ -132,6 +132,7 @@ def _build(repo: Path, script_id: str, body: ExportBody, model, plan_id, data):
         data_file=data,
         include_data=body.include_data,
         ci=body.ci,
+        load_regions=project[1].get("load_regions") if project else None,
     )
 
 
@@ -198,7 +199,7 @@ def export_git(script_id: str, body: ExportBody) -> dict:
     built: dict = {}
 
     def build(repo: Path) -> list[str]:
-        res = _build(repo, script_id, body, model, plan_id, data)
+        res = _build(repo, script_id, body, model, plan_id, data, project)
         built["result"] = res
         return res.files
 
@@ -281,7 +282,7 @@ def _commit_url(repo_url: str, commit: str | None) -> str | None:
 
 @router.post("/api/scripts/{script_id}/export/zip", **doc("POST", "/api/scripts/{script_id}/export/zip"))
 def export_zip(script_id: str, body: ExportBody) -> Response:
-    _inherit_project(script_id, body)
+    project = _inherit_project(script_id, body)
     try:
         slugify(body.framework_name, "framework name"), slugify(body.test_name, "test name")
     except ExportError as e:
@@ -290,7 +291,7 @@ def export_zip(script_id: str, body: ExportBody) -> Response:
     with tempfile.TemporaryDirectory(prefix="perfagent_zip_") as tmp:
         root = Path(tmp)
         try:
-            res = _build(root, script_id, body, model, plan_id, data)
+            res = _build(root, script_id, body, model, plan_id, data, project)
         except ExportError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
         buf = io.BytesIO()

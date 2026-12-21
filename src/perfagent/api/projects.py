@@ -9,7 +9,7 @@ from typing import Literal
 from urllib.parse import parse_qsl, urlsplit
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile
-from pydantic import BaseModel, Field, JsonValue, ValidationError, field_validator
+from pydantic import BaseModel, Field, JsonValue, ValidationError, field_validator, model_validator
 from sqlalchemy import case, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from perfagent import fastjson
 from perfagent.analyzer.ci_evidence import CiEvidence, Sample
 from perfagent.analyzer.ci_summary import ci_report_narrative, parse_ci_summary
+from perfagent.analyzer.diagnostics import region_findings
 from perfagent.api import azure_urls
 from perfagent.api.docs import doc
 from perfagent.api.project_access import project_grants
@@ -26,6 +27,7 @@ from perfagent.db import PlanRow, RunResultRow, get_session
 from perfagent.db.models import CiPublisherRow, ExternalRunRow, ProjectRow, WorkloadRow, WorkspaceDraftRow
 from perfagent.gitexport import ALL_CI, slugify
 from perfagent.gitexport.publisher import normalise_repo_url
+from perfagent.gitexport.regions import parse_regions, require_runners
 from perfagent.importers.results import TOOL_NAMES, ResultFileError, convert_result_file
 from perfagent.providers import build_provider
 
@@ -42,6 +44,15 @@ class ProjectBody(BaseModel):
     branch: str = "main"
     framework_name: str = ""
     ci: list[str] = Field(default_factory=lambda: ["jenkins"])
+    # F3: load from several regions in CI. Checked strictly: the values are written into CI files.
+    load_regions: list[dict] = Field(default_factory=list, max_length=5)
+
+    @model_validator(mode="after")
+    def valid_regions(self):
+        regions = parse_regions(self.load_regions)
+        require_runners(regions, self.ci)
+        self.load_regions = [region.model_dump(exclude_defaults=False) for region in regions]
+        return self
 
     @field_validator("ci")
     @classmethod
@@ -72,6 +83,14 @@ class ProjectBody(BaseModel):
         if "://" in value and (urlsplit(value).username or urlsplit(value).password):
             raise ValueError("Keep credentials out of repository URLs")
         return value
+
+
+def _settings(body: ProjectBody) -> dict:
+    """Saved project settings. No regions means no key, so older projects read back unchanged."""
+    settings = body.model_dump(exclude={"name", "description"})
+    if not settings["load_regions"]:
+        del settings["load_regions"]
+    return settings
 
 
 class WorkspaceDraft(BaseModel):
@@ -228,6 +247,43 @@ def _tool_details(tool: str) -> dict:
     return {"imported_tool": TOOL_NAMES[tool]}
 
 
+REGION_PARTS_REFUSED = "This project loads from regions; set machines per region in Project settings."
+
+
+def plan_load_regions(plan_id: str | None = None, project_id: str | None = None) -> list[dict]:
+    """The load regions saved on a test's project (F3), or an empty list."""
+    with get_session() as session:
+        if project_id is None and plan_id:
+            plan = session.get(PlanRow, plan_id)
+            project_id = plan.project_id if plan is not None else None
+        project = session.get(ProjectRow, project_id) if project_id else None
+        return json.loads(project.settings_json).get("load_regions") or [] if project is not None else []
+
+
+def _evidence_details(evidence: dict) -> dict:
+    """Execution fields taken from the collector's evidence, including a split run's parts."""
+    details = {
+        "ci_evidence_version": 1,
+        "sampled_percentiles": evidence["sampled_percentiles"],
+        "omitted_labels": evidence["omitted_labels"],
+    }
+    if evidence.get("parts"):
+        details["parts"] = evidence["parts"]
+    if evidence.get("missing_parts"):
+        details["missing_parts"] = evidence["missing_parts"]
+    if evidence.get("regions"):
+        details["regions"] = [region["name"] for region in evidence["regions"]]
+    elif evidence.get("region"):
+        details["regions"] = [evidence["region"]]
+    return details
+
+
+def _region_diagnostics(snapshot: dict) -> dict | None:
+    """Findings about the load regions of an imported run, or None when there is nothing to say."""
+    findings = region_findings(snapshot)
+    return {"findings": [vars(finding) for finding in findings]} if findings else None
+
+
 def _parse_ci_artifact(raw: bytes):
     """Parse a k6 summary and its optional bounded PerfAgent evidence."""
     try:
@@ -244,6 +300,12 @@ def _parse_ci_artifact(raw: bytes):
                 failed_checks_by_scope=evidence["failed_checks_by_scope"],
                 checks_by_scope=evidence["checks_by_scope"],
             )
+            if evidence.get("regions"):
+                snapshot["per_region"] = evidence["regions"]
+            elif evidence.get("region"):
+                snapshot["load_region"] = evidence["region"]
+            if evidence.get("start_spread_s") is not None:
+                snapshot["start_spread_s"] = evidence["start_spread_s"]
     except (ValueError, TypeError, OverflowError, RecursionError) as error:
         raise _invalid_summary(error) from error
     return snapshot, verdict, metrics, evidence
@@ -319,11 +381,7 @@ async def _import_ci_result(
         if tool != "k6":
             execution["script_name"] = f"Not recorded ({TOOL_NAMES[tool]} result)"
         if evidence:
-            execution.update(
-                ci_evidence_version=1,
-                sampled_percentiles=evidence["sampled_percentiles"],
-                omitted_labels=evidence["omitted_labels"],
-            )
+            execution.update(_evidence_details(evidence))
         if workload:
             execution.update(
                 workload_version="github:" + workload["version"], commit=workload["commit"], script_name="loadtest.js"
@@ -344,6 +402,8 @@ async def _import_ci_result(
             "verdict": verdict,
             "narrative": ci_report_narrative(snapshot, verdict),
         }
+        if diagnostics := _region_diagnostics(snapshot):
+            payload["diagnostics"] = diagnostics
         if interrupted:
             mark_ci_interrupted(payload, interrupted)
         outcome = {True: "pass", False: "fail", None: "inconclusive"}[verdict["overall_passed"]]
@@ -482,11 +542,7 @@ async def import_k6_result_artifact(
             **_tool_details(tool),
         }
         if evidence:
-            execution.update(
-                ci_evidence_version=1,
-                sampled_percentiles=evidence["sampled_percentiles"],
-                omitted_labels=evidence["omitted_labels"],
-            )
+            execution.update(_evidence_details(evidence))
         payload = {
             "run_id": run_id,
             "plan_id": plan.id,
@@ -499,6 +555,8 @@ async def import_k6_result_artifact(
             "verdict": verdict,
             "narrative": ci_report_narrative(snapshot, verdict),
         }
+        if diagnostics := _region_diagnostics(snapshot):
+            payload["diagnostics"] = diagnostics
         latency = snapshot["latency"]
         session.add(
             RunResultRow(
@@ -934,7 +992,7 @@ def _last_run(session, project_id: str) -> dict | None:
 
 @router.post("/api/projects", **doc("POST", "/api/projects"))
 def create_project(body: ProjectBody):
-    settings = body.model_dump(exclude={"name", "description"})
+    settings = _settings(body)
     try:
         settings["framework_name"] = slugify(body.framework_name or body.name, "framework name")
     except ValueError as e:
@@ -956,7 +1014,7 @@ def update_project(project_id: str, body: ProjectBody):
         row = s.get(ProjectRow, project_id, with_for_update=True, populate_existing=True)
         if row.name.casefold() != body.name.casefold():
             check_project_name(s, body.name, project_id=project_id)
-        settings = body.model_dump(exclude={"name", "description"})
+        settings = _settings(body)
         existing = json.loads(row.settings_json)
         for key in RESERVED_KEYS & existing.keys():
             settings[key] = existing[key]

@@ -1020,6 +1020,10 @@ html[data-tour] #workspace-content {
 #workspaceRunner[hidden] { display: none; }
 .project-git-defaults { margin-block: 12px; }
 .project-git-defaults > summary { cursor: pointer; font-weight: 650; margin-bottom: 12px; }
+.project-regions { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--pa-rule); }
+.project-regions h3 { margin: 0 0 4px; }
+.project-regions .region-row > .btn { justify-self: start; }
+.project-regions #projectRegionsSummary { margin: 0 0 8px; }
 
 .integration-run-paths {
   display: grid;

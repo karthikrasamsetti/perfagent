@@ -6,6 +6,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ### Added
 
+- **Load from several regions** (GitHub Actions and Azure Pipelines). **Project settings → Load regions** takes up to 5 regions. Each has its own GitHub runner labels or Azure agent pool, a weight and a number of machines. The exported workflow runs each region's share on its own runners, and every region starts at the same time. The report adds a **By region** table and flags a region that was clearly slower or failed more, or regions that did not start together. Export the framework again to use it.
 - **Browser journeys.** Review has a new **Browser journeys** section. Add up to three journeys that a real Chrome walks step by step while the load runs: open a page, click, type, press a key, wait for an element, check text. Each step is timed, and pass rules can limit a journey's p95 time and its failures. Typed values come from plain text, a data file column, or a hidden `PERF_FILL_*` value set in `.env`, so passwords never go in the plan. On Verify, **Try in browser** walks each journey once and shows every step's time or error, with a picture of the page where a step failed (not kept). **Before you run** checks for Chrome and the hidden values. The report has a **Browser journeys** table. The practice shop has sign-in, search, cart and checkout pages to practise on (`/shop/login`, password `Practice-123`). Local runs only.
 - **Long and busy runs no longer slow down.** Response times are kept exactly up to 10,000 per series, then in a fixed histogram accurate to within 0.5%. At 2 million requests a live refresh takes 1 ms and 31 MB, where it took 858 ms and 601 MB and kept growing.
 - PerfAgent raises the open-files limit for k6, so a few hundred users no longer fail with "too many open files" on a Mac. **Before you run** has a new **This machine** row. It estimates memory and connections for the planned users and warns when this machine cannot drive them.
@@ -26,6 +27,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ### Fixed
 
+- **A test split over several machines could not be imported.** The merged result carried fields PerfAgent refused ("Invalid k6 JSON summary"), on GitHub, Azure and manual upload. It now imports, and the run records how many machines ran and which sent nothing.
 - **Requests on the same address keep their own body.** GraphQL sends every operation as POST `/graphql/`, and every such step got the last operation's body. Bodies, checks, captures, Review labels and the plan's assumptions now follow each request, matched by step name and then by order. An AI draft that merges such requests is sent back.
 - A value is captured from a reply field with exactly its name, even without an `_id`-style suffix: Juice Shop's basket `bid` from `authentication.bid`, Saleor's `token` from `data.tokenCreate.token`.
 - Every reply sends `Permissions-Policy`, `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` (from an OWASP ZAP baseline scan, which found no failures).

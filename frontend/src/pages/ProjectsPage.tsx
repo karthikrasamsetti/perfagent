@@ -89,25 +89,32 @@ return <>
 {"CI templates for Git export"}
 </label>
 <label className={"chk"}>
-<input type={"checkbox"} className={"projectCi"} defaultValue={"jenkins"} defaultChecked />
+<input type={"checkbox"} className={"projectCi"} data-act="project-ci" defaultValue={"jenkins"} defaultChecked />
 {" Jenkins"}
 </label>
 <label className={"chk"}>
-<input type={"checkbox"} className={"projectCi"} defaultValue={"github"} />
+<input type={"checkbox"} className={"projectCi"} data-act="project-ci" defaultValue={"github"} />
 {" GitHub Actions"}
 </label>
 <label className={"chk"}>
-<input type={"checkbox"} className={"projectCi"} defaultValue={"azure"} />
+<input type={"checkbox"} className={"projectCi"} data-act="project-ci" defaultValue={"azure"} />
 {" Azure Pipelines"}
 </label>
 <label className={"chk"}>
-<input type={"checkbox"} className={"projectCi"} defaultValue={"gitlab"} />
+<input type={"checkbox"} className={"projectCi"} data-act="project-ci" defaultValue={"gitlab"} />
 {" GitLab CI"}
 </label>
 </div>
+<section className="project-regions" aria-labelledby="projectRegionsTitle">
+<h3 id="projectRegionsTitle">Load regions</h3>
+<p className="hint">Send the load from up to 5 places at once, each on a runner you already have there. GitHub Actions and Azure Pipelines only; local runs use this computer.</p>
+<div id="projectRegions"></div>
+<p id="projectRegionsSummary" className="hint" aria-live="polite"></p>
+<button type="button" id="projectRegionAdd" className="btn ghost sm" data-act="add-region">+ Add region</button>
+</section>
 </details>
 <div className={"btnrow"}>
-<button className={"btn"} onClick={handlers.h2}>
+<button id="projectSave" className={"btn"} onClick={handlers.h2}>
 {"Save project"}
 </button>
 <button className={"btn ghost"} onClick={handlers.h3}>

@@ -243,6 +243,37 @@ One runner can only drive so many users. In the **Where should k6 run?** dialog,
 - Jenkins and GitLab still run on one machine.
 - The merge script is `scripts/merge_k6.py` in the exported framework (standard library only). You can also run it yourself: `python3 scripts/merge_k6.py <folder of part folders> results`.
 
+## Load from several regions
+
+Users far from the site see it differently. A project can send its load from up to 5 regions at the same time, each on a runner you already have there. PerfAgent does not start machines.
+
+**Set it up:**
+1. Put a self-hosted runner (GitHub) or agent (Azure) in each region. Give GitHub runners a label per region, such as `eu-west`. Put Azure agents in one pool per region.
+2. Open **Project settings → Git and CI options → Load regions** and add each region:
+   - its name, for example `eu-west`;
+   - its GitHub runner labels, for example `self-hosted, eu-west`;
+   - its Azure agent pool;
+   - a **weight**, which sets its share of the load;
+   - its number of **machines**.
+
+   The form shows each region's share before you save.
+3. Save the test to Git again, so the workflow gets one job per region.
+4. Start the run as usual. The run dialog shows **Load from** instead of **Machines**.
+
+**What you get:**
+- Each region runs its share, all starting at the same time (3 minutes after the run starts, so every runner is ready).
+- The results job merges everything into one report.
+- The report adds a **By region** table: requests, share, error rate and p50, p95 and p99 per region.
+- It flags a region that was clearly slower or failed more. That can be the network or the runner in that region, not the site.
+- It also warns when the regions started more than 30 seconds apart.
+
+**Good to know:**
+- k6 rounds users to whole numbers. With 4 users at a 2:1 weight the regions get 3 and 1, so the report shows the share each region really sent.
+- Runners need `python3`, `curl`, `tar`, `sha256sum` and `sudo` to install k6.
+- Each region's runner addresses must be allowed by the site's firewall or bot protection.
+- Pass rules apply to the whole test, not to each region.
+- Jenkins, GitLab and local runs ignore regions.
+
 ## Runner evidence and optional live metrics
 
 Re-export your framework to include the standard-library Python collector. The GitHub and Azure templates run it alongside k6, preserve k6 failure status, and include bounded timeline, endpoint timing and response-check evidence in the summary. Older artifacts remain aggregate-only. The collector retains a bounded latency sample for percentile estimates; full-summary threshold outcomes come from k6.

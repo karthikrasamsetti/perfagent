@@ -13,6 +13,8 @@ Usage:  python3 scripts/merge_k6.py <folder holding one sub-folder per part> <ou
   never better than the truth, and is listed under ``approximate_metrics``.
 - Thresholds are evaluated again on the merged values.
 - A missing part makes the merge exit 1 and is listed under ``missing_parts``.
+- Parts tagged with a region (PERFAGENT_REGION) also get per-region numbers under
+  ``regions``, and ``start_spread_s`` says how far apart the regions started.
 
 Exit code: 0 every threshold passed, 99 a threshold failed (as k6), 1 a part is missing
 or unreadable.
@@ -22,6 +24,7 @@ import json
 import re
 import shutil
 import sys
+from fractions import Fraction
 from pathlib import Path
 
 HIST_FLOOR = 0.001
@@ -274,7 +277,8 @@ def merge_evidence(evidences):
                 )
                 if requests
                 else 0,
-                "retained": sum(item.get("retained") or 0 for item in items),
+                # Each part keeps at most 2048 examples; the merged count stays within that bound.
+                "retained": min(2048, sum(item.get("retained") or 0 for item in items)),
             }
         )
     journey_buckets = {}
@@ -309,10 +313,105 @@ def merge_evidence(evidences):
     }
 
 
+# ---- regions (F3) ------------------------------------------------------------------------
+
+_PART_REGION = re.compile(r"-part-[0-9]+-([a-z][a-z0-9-]{0,23})$")
+
+
+def _segment_share(segment):
+    try:
+        start, end = (Fraction(value) for value in str(segment).split(":"))
+    except (ValueError, ZeroDivisionError):
+        return Fraction(0)
+    return end - start
+
+
+def _metric(summary, key):
+    value = (summary.get("metrics") or {}).get(key)
+    return value if isinstance(value, dict) else {}
+
+
+def merge_regions(summaries, missing=()):
+    """Per-region numbers for a test loaded from several regions, or None when no part has a region.
+
+    Returns (regions, start_spread_s). Percentiles come from the region's merged histograms; a
+    part without one makes the region use its slowest part's value, marked not exact.
+    """
+    evidences = [
+        s.get("perfagent_evidence") if isinstance(s.get("perfagent_evidence"), dict) else {} for s in summaries
+    ]
+    if not any(e.get("region") for e in evidences):
+        return None, None
+    groups = {}
+    for index, summary in enumerate(summaries):
+        evidence = evidences[index]
+        groups.setdefault(evidence.get("region") or "unknown", []).append((summary, evidence))
+    lost = {}
+    for name in missing:
+        match = _PART_REGION.search(str(name))
+        region = match.group(1) if match else "unknown"
+        lost[region] = lost.get(region, 0) + 1
+        groups.setdefault(region, [])
+    regions = []
+    for name, items in groups.items():
+        requests = sum(int(_metric(s, "http_reqs").get("count") or 0) for s, _ in items)
+        failed = sum(int(_metric(s, "http_req_failed").get("passes") or 0) for s, _ in items)
+        durations = [_metric(s, "http_req_duration") for s, _ in items]
+        histograms = [((e.get("histograms") or {}).get("http_req_duration")) for _, e in items]
+        histogram = merge_histograms(histograms) if items and all(histograms) else None
+        exact = histogram is not None or len(items) == 1
+
+        def slowest(key, durations=durations):
+            values = [d.get(key) for d in durations if isinstance(d.get(key), (int, float))]
+            return round(max(values), 4) if values else None
+
+        if histogram is not None:
+            p50, p95, p99 = (round(percentile(histogram, q), 4) for q in (50, 95, 99))
+            avg = round(histogram["total"] / histogram["count"], 4)
+        else:
+            p50, p95, p99 = slowest("med"), slowest("p(95)"), slowest("p(99)")
+            counted = [
+                (_metric(s, "http_req_duration").get("avg"), int(_metric(s, "http_reqs").get("count") or 0))
+                for s, _ in items
+            ]
+            weight = sum(count for avg, count in counted if isinstance(avg, (int, float)))
+            avg = (
+                round(sum(avg * count for avg, count in counted if isinstance(avg, (int, float))) / weight, 4)
+                if weight
+                else None
+            )
+        regions.append(
+            {
+                "name": name,
+                "parts": len(items),
+                "planned_share": round(
+                    float(sum((_segment_share(e.get("segment")) for _, e in items), Fraction(0))), 4
+                ),
+                "requests": requests,
+                "failed": failed,
+                "error_rate": round(failed / requests, 6) if requests else 0.0,
+                "rps": round(sum(float(_metric(s, "http_reqs").get("rate") or 0) for s, _ in items), 4),
+                "p50_ms": p50,
+                "p95_ms": p95,
+                "p99_ms": p99,
+                "avg_ms": avg,
+                "exact": exact,
+                "missing_parts": lost.get(name, 0),
+            }
+        )
+    # The share actually run: k6 rounds each part to whole users, so 4 users at 2:1 run as 3 and 1.
+    total = sum(region["requests"] for region in regions)
+    for region in regions:
+        region["share"] = round(region["requests"] / total, 4) if total else region["planned_share"]
+    starts = [e.get("started_at") for e in evidences if isinstance(e.get("started_at"), (int, float))]
+    spread = round(max(starts) - min(starts), 3) if len(starts) > 1 else None
+    return regions, spread
+
+
 # ---- one test ---------------------------------------------------------------------------
 
 
-def merge_summaries(summaries):
+def merge_summaries(summaries, missing=()):
     """Merge k6 summary exports (each with perfagent_evidence) of the parts of one test."""
     evidences = [s.get("perfagent_evidence") for s in summaries]
     histograms = [(e or {}).get("histograms") or {} for e in evidences]
@@ -359,6 +458,11 @@ def merge_summaries(summaries):
     evidence = merge_evidence(evidences)
     if evidence is not None:
         evidence["approximate_metrics"] = approximate
+        regions, spread = merge_regions(summaries, missing)
+        if regions is not None:
+            evidence["regions"] = regions
+            if spread is not None:
+                evidence["start_spread_s"] = spread
         merged["perfagent_evidence"] = evidence
     return merged, failed
 
@@ -390,9 +494,10 @@ def merge_folder(parts_dir, out_dir):
         if not summaries:
             status = 1
             continue
-        merged, failed = merge_summaries(summaries)
+        merged, failed = merge_summaries(summaries, missing)
         if missing:
-            merged.setdefault("perfagent_evidence", {})["missing_parts"] = missing
+            if isinstance(merged.get("perfagent_evidence"), dict):
+                merged["perfagent_evidence"]["missing_parts"] = missing
             status = 1
             print(f"MISSING {test}: no result from {', '.join(missing)}", file=sys.stderr)
         elif failed and status == 0:

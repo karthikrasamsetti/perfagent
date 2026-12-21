@@ -6,10 +6,12 @@ import math
 import os
 import queue
 import random
+import re
 import subprocess
 import sys
 import threading
 import time
+from fractions import Fraction
 from pathlib import Path
 from urllib import request
 from urllib.parse import urlsplit
@@ -79,6 +81,43 @@ def segment_args(part, parts):
     start = "0" if part == 1 else f"{part - 1}/{parts}"
     end = "1" if part == parts else f"{part}/{parts}"
     return ["--execution-segment", f"{start}:{end}", "--execution-segment-sequence", sequence]
+
+
+_FRACTION = re.compile(r"^(0|1|[1-9][0-9]{0,5}/[1-9][0-9]{0,5})$")
+_REGION = re.compile(r"^[a-z][a-z0-9-]{0,23}$")
+MAX_START_WAIT = 900
+
+
+def _fraction(text):
+    if not _FRACTION.match(text):
+        raise ValueError(f"{text!r} is not a fraction such as 1/3")
+    return Fraction(text)
+
+
+def explicit_segment_args(segment, sequence):
+    """k6 flags for a segment chosen at export (regions with weights): "start:end" within a sequence
+    that rises from 0 to 1. Both are checked strictly, since they arrive through the environment."""
+    start_text, colon, end_text = segment.partition(":")
+    bounds = [_fraction(item) for item in sequence.split(",")]
+    if not colon or len(bounds) > 41:
+        raise ValueError("PERFAGENT_SEGMENT must look like 1/3:2/3")
+    start, end = _fraction(start_text), _fraction(end_text)
+    if bounds[0] != 0 or bounds[-1] != 1 or any(bounds[i] >= bounds[i + 1] for i in range(len(bounds) - 1)):
+        raise ValueError("PERFAGENT_SEGMENT_SEQUENCE must rise from 0 to 1")
+    if not 0 <= start < end <= 1 or start not in bounds or end not in bounds:
+        raise ValueError("PERFAGENT_SEGMENT must lie on PERFAGENT_SEGMENT_SEQUENCE")
+    return ["--execution-segment", segment, "--execution-segment-sequence", sequence]
+
+
+def wait_for_start(start_at, now=time.time, sleep=time.sleep):
+    """Regions start together: wait until the shared start time, at most 15 minutes."""
+    try:
+        delay = float(start_at) - now() if start_at else 0
+    except ValueError:
+        return
+    if delay > 0:
+        print(f"Waiting {min(delay, MAX_START_WAIT):.0f} s so every region starts together", file=sys.stderr)
+        sleep(min(delay, MAX_START_WAIT))
 
 
 def threshold_trend_keys(script, env):
@@ -369,12 +408,22 @@ def main():
     try:
         parts = max(1, int(env.get("PERFAGENT_PARTS", "1") or 1))
         part = int(env.get("PERFAGENT_PART", "1") or 1)
-        segments = segment_args(part, parts)
+        region = env.get("PERFAGENT_REGION", "")
+        if region and not _REGION.match(region):
+            raise ValueError("PERFAGENT_REGION must be a region name such as eu-west")
+        if env.get("PERFAGENT_SEGMENT"):
+            segments = explicit_segment_args(env["PERFAGENT_SEGMENT"], env.get("PERFAGENT_SEGMENT_SEQUENCE", ""))
+        else:
+            segments = segment_args(part, parts)
     except ValueError as error:
         print(f"Cannot split the test: {error}", file=sys.stderr)
         return 2
     if parts > 1:
         evidence.trend_keys = threshold_trend_keys(f"tests/{test}/loadtest.js", env)
+    if region:
+        wait_for_start(env.get("PERFAGENT_START_AT", ""))
+        evidence.started = evidence.window_started = time.monotonic()
+    started_at = time.time()
     # k6 writes JSON points to stdout. stderr remains attached to the pipeline log.
     process = subprocess.Popen(
         [
@@ -413,6 +462,10 @@ def main():
     if output.is_file():
         summary = json.loads(output.read_bytes())
         summary["perfagent_evidence"] = evidence.finish(parts)
+        if region:
+            summary["perfagent_evidence"].update(
+                region=region, segment=env.get("PERFAGENT_SEGMENT") or "0:1", started_at=round(started_at, 3)
+            )
         temp = output.with_suffix(".tmp")
         temp.write_text(json.dumps(summary, allow_nan=False))
         temp.replace(output)

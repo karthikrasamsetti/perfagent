@@ -607,3 +607,32 @@ def test_export_never_follows_a_linked_folder(bare_repo, tmp_path):
 def test_ssh_url_user_part_cannot_look_like_an_option():
     with pytest.raises(ExportError):
         publish(GitTarget(repo_url="-oProxyCommand@host:/x"), lambda r: ["x"], "m")
+
+
+def test_api_export_takes_load_regions_from_the_project(api):
+    """F3: regions live in Project settings; the export writes them into the workflow."""
+    from tests.test_api import _plan_body
+
+    project = api.post(
+        "/api/projects",
+        json={
+            "name": "Regions",
+            "framework_name": "shop",
+            "ci": ["github"],
+            "load_regions": [
+                {"name": "eu-west", "github_runs_on": ["self-hosted", "eu-west"]},
+                {"name": "us-east", "github_runs_on": ["self-hosted", "us-east"]},
+            ],
+        },
+    ).json()
+    plan = api.post("/api/plan", json=_plan_body()).json()
+    assert (
+        api.put(f"/api/plans/{plan['plan_id']}/project", json={"project_id": project["project_id"]}).status_code == 200
+    )
+    sid = api.post(f"/api/plan/{plan['plan_id']}/generate", json={"tool": "k6"}).json()["script_id"]
+    r = api.post(f"/api/scripts/{sid}/export/zip", json={"test_name": "browse"})
+    assert r.status_code == 200, r.text
+    with zipfile.ZipFile(io.BytesIO(r.content)) as archive:
+        workflow = archive.read(".github/workflows/perf-shop.yml").decode()
+        assert json.loads(archive.read("shop/perfagent.json"))["regions"] == ["eu-west", "us-east"]
+    assert 'runs_on: ["self-hosted", "us-east"], segment: "1/2:1"' in workflow

@@ -20,6 +20,7 @@ import { hasRunCharts, renderRunCharts } from './runCharts'
 import { journeyRouteOptions, normalizedJourneyWeights } from './journeyWeights'
 import { analyzePlan, sortFindings } from './reviewModel'
 import { checklistState, isHosted, launchNote, smokeDetail } from './readinessChecklist'
+import { REGION_LIMITS, emptyRegion, parseLabels, regionProblem, regionShares } from './loadRegions'
 import { diagnosisHtml, diffCounts, diffHtml, replyHtml, scriptDiff } from './verifyFix'
 import { TEST_INTENTS, intentQuestion, intentTemplateText, isReplaceableRequirementText, isTestIntent } from './testIntents'
 import { formatChange, formatCount, formatDuration, formatNumber, formatPercent, formatRuleOperator, formatTick, measurementTicks, urlParts } from '../format'
@@ -5947,9 +5948,70 @@ function editProject(project=null){
   const fields={projectName:'name',projectDescription:'description',projectTarget:'target_url',projectEnvironment:'environment',projectRepo:'repo_url',projectBranch:'branch',projectFramework:'framework_name',projectDefaultRunner:'default_runner'};
   Object.entries(fields).forEach(([id,key])=>document.getElementById(id).value=project?.[key]??({environment:'staging',branch:'main',default_runner:'local'}[key]||''));
   document.querySelectorAll('.projectCi').forEach(c=>c.checked=(project?.ci||['jenkins']).includes(c.value));
+  projectRegions=(project?.load_regions||[]).map(region=>({...emptyRegion(),...region,github_runs_on:[...(region.github_runs_on||[])]}));
+  renderProjectRegions();
   document.getElementById('projectSaveStatus').textContent='';
 
 publishRoute(project ? '/projects/' + encodeURIComponent(project.project_id) + '/settings' : '/projects/new');
+}
+/** F3: the project's load regions. CI runs only; written into the CI files at export. */
+let projectRegions=[];
+function projectCiChoice(){return [...document.querySelectorAll('.projectCi:checked')].map(c=>c.value);}
+function renderProjectRegions(){
+  const host=document.getElementById('projectRegions');if(!host)return;
+  host.replaceChildren();
+  const field=(label,value,attrs,onChange)=>{
+    const wrap=document.createElement('label');wrap.className='page-field';
+    const text=document.createElement('span');text.textContent=label;
+    const input=document.createElement('input');Object.assign(input,attrs);input.value=value??'';
+    input.addEventListener('change',()=>{onChange(input);renderProjectRegionSummary();});wrap.append(text,input);return wrap;
+  };
+  projectRegions.forEach((region,index)=>{
+    const row=document.createElement('fieldset');row.className='page-row region-row';
+    const legend=document.createElement('legend');legend.textContent=region.name||'Region '+(index+1);row.append(legend);
+    const grid=document.createElement('div');grid.className='page-grid';
+    grid.append(
+      field('Name',region.name,{maxLength:24,placeholder:'eu-west',autocomplete:'off',spellcheck:false},input=>{
+        region.name=input.value.trim();legend.textContent=region.name||'Region '+(index+1);
+      }),
+      field('GitHub runner labels',region.github_runs_on.join(', '),{maxLength:200,placeholder:'self-hosted, eu-west',autocomplete:'off',spellcheck:false},input=>{
+        region.github_runs_on=parseLabels(input.value);
+      }),
+      field('Azure agent pool',region.azure_pool||'',{maxLength:64,placeholder:'perf-'+(region.name||'eu-west'),autocomplete:'off',spellcheck:false},input=>{
+        region.azure_pool=input.value.trim()||null;
+      }),
+      field('Weight',region.weight,{type:'number',min:'1',max:String(REGION_LIMITS.weight),step:'1'},input=>{
+        region.weight=Math.round(Number(input.value))||1;
+      }),
+      field('Machines',region.machines,{type:'number',min:'1',max:String(REGION_LIMITS.perRegion),step:'1'},input=>{
+        region.machines=Math.round(Number(input.value))||1;
+      }),
+    );
+    const remove=document.createElement('button');remove.type='button';remove.className='btn ghost sm';
+    remove.dataset.act='remove-region';remove.dataset.region=String(index);
+    remove.textContent='Remove';remove.setAttribute('aria-label','Remove region '+(region.name||index+1));
+    row.append(grid,remove);host.append(row);
+  });
+  const add=document.getElementById('projectRegionAdd');
+  if(add)add.disabled=projectRegions.length>=REGION_LIMITS.regions;
+  renderProjectRegionSummary();
+}
+function renderProjectRegionSummary(){
+  const summary=document.getElementById('projectRegionsSummary');if(!summary)return;
+  const problem=projectRegions.length?regionProblem(projectRegions,projectCiChoice()):'';
+  summary.className=problem?'note err':'hint';
+  summary.textContent=problem||(projectRegions.length
+    ?'Share of the load: '+regionShares(projectRegions).map(r=>r.name+' '+r.percent+'% on '+r.machines+(r.machines===1?' machine':' machines')).join(', ')+'. Export the framework again after changing regions.'
+    :'No regions: CI runs use one place, and the run dialog asks how many machines.');
+}
+function addProjectRegion(){
+  if(projectRegions.length>=REGION_LIMITS.regions)return;
+  projectRegions.push(emptyRegion());renderProjectRegions();
+  document.querySelector('#projectRegions .region-row:last-child input')?.focus();
+}
+function removeProjectRegion(index){
+  projectRegions.splice(index,1);renderProjectRegions();
+  document.getElementById('projectRegionAdd')?.focus();
 }
 function beginFrameworkImport(){importAfterProject=true;editProject();document.getElementById('projectFormTitle').textContent='Create a project for your Git framework';}
 async function saveProject(){
@@ -5960,6 +6022,9 @@ async function saveProject(){
     body.default_runner=runnerChoice==='github'?'github':'local';
     const configureRunner=runnerChoice!=='local'&&(!editingProjectId||runnerChoice!=='github');
     if(!body.name)throw Error('Enter a project name.');
+    const regionError=projectRegions.length?regionProblem(projectRegions,body.ci):'';
+    if(regionError){document.querySelector('.project-git-defaults')?.setAttribute('open','');throw Error(regionError);}
+    body.load_regions=projectRegions;
     currentProject=await projectApi('/api/projects'+(editingProjectId?'/'+editingProjectId:''),{method:editingProjectId?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     projectRunnerChoices.delete(currentProject.project_id);
     document.getElementById('projectForm').style.display='none';await loadProjects();
@@ -6449,6 +6514,18 @@ function renderReportDetails(j){
       [step.count+' done',formatThreshold('step_p75_ms',step.p75_ms),formatThreshold('step_p95_ms',step.p95_ms),'']
         .map(value=>'<td>'+esc(value)+'</td>').join('')+'</tr>').join('')).join('');
   const flowTable=flowRows?'<h3 id="reportBrowserJourneys">Browser journeys</h3><p class="hint">Journeys walked in Chrome while the load ran. Journey time leaves out the pauses between steps; a step that failed is not timed.</p><div class="table-scroll"><table class="report-browser-journeys"><thead><tr><th scope="col">Journey and steps</th><th scope="col">Failed</th><th scope="col">p75</th><th scope="col">p95</th><th scope="col">Largest paint p75</th></tr></thead><tbody>'+flowRows+'</tbody></table></div>':'';
+  const slowRegions=new Set((j.diagnostics?.findings||[]).map(f=>/^Slower from (.+)$/.exec(f.title)?.[1]).filter(Boolean));
+  const regionRows=(snap.per_region||[]).map(region=>'<tr><th scope="row">'+esc(region.name)+
+    (slowRegions.has(region.name)?' <span class="pill na">Slower</span>':'')+'</th>'+
+    [region.parts,formatThreshold('error_rate',region.share),formatCount(region.requests),formatThreshold('error_rate',region.error_rate),
+      formatThreshold('p95_ms',region.p50_ms),formatThreshold('p95_ms',region.p95_ms),formatThreshold('p95_ms',region.p99_ms)]
+      .map(value=>'<td>'+esc(value??'Unavailable')+'</td>').join('')+'</tr>'+
+    (region.missing_parts?'<tr><td colspan="8" class="hint">'+esc(region.name)+': '+esc(region.missing_parts)+' machine'+(region.missing_parts===1?'':'s')+' sent no results.</td></tr>':'')).join('');
+  const spread=snap.start_spread_s;
+  const regionTable=regionRows?'<h3 id="reportRegions">By region</h3><p class="hint">Load came from several regions at once. Share is the part of all requests each region sent.</p>'+
+    (spread>30?'<p class="note warn">Regions did not start together: the first and last machines started '+esc(Math.round(spread))+' s apart.</p>':'')+
+    '<div class="table-scroll"><table class="report-regions"><thead><tr><th scope="col">Region</th><th scope="col">Machines</th><th scope="col">Share</th><th scope="col">Requests</th><th scope="col">Error rate</th><th scope="col">p50</th><th scope="col">p95</th><th scope="col">p99</th></tr></thead><tbody>'+regionRows+'</tbody></table></div>'
+    :snap.load_region?'<p class="hint" id="reportRegions">Load came from '+esc(snap.load_region)+'.</p>':'';
   const thresholdList=j.evidence?.thresholds||[...(j.verdict?.checks||[])].sort((a,b)=>
     (a.passed===false?0:a.passed==null?1:2)-(b.passed===false?0:b.passed==null?1:2));
   const rules=thresholdList.map(c=>'<tr><td>'+esc((METRIC_LABELS[c.metric]||c.metric)+(c.page?' · '+c.page:'')+(c.browser_journey?' · '+c.browser_journey:'')+(c.browser_step?' · '+c.browser_step:'')+(/^(ws|grpc)_/.test(String(c.metric))&&c.step?' · '+c.step:''))+'</td><td>'+esc(c.target==null?'':formatRuleOperator(c.op)+' '+formatThreshold(c.metric,c.target))+'</td><td>'+esc(formatThreshold(c.metric,c.actual))+'</td><td>'+(c.passed===true?'Pass':c.passed===false?'Fail':'Inconclusive')+'</td></tr>').join('');
@@ -6497,7 +6574,7 @@ function renderReportDetails(j){
     <div class="table-scroll"><table>
       <thead><tr><th scope="col">Endpoint</th><th scope="col">Requests</th><th scope="col">HTTP failures</th><th scope="col">Failed response checks</th><th scope="col">HTTP status counts</th><th scope="col">p95</th></tr></thead>
       <tbody>${endpointRows}</tbody>
-    </table></div>`:''}${wsTable}${grpcTable}${pageTable}${flowTable}${journeyTable}${timing}`;
+    </table></div>`:''}${regionTable}${wsTable}${grpcTable}${pageTable}${flowTable}${journeyTable}${timing}`;
   const selector=document.getElementById('reportEndpointMetric');
   if(selector){
     const ranking=document.getElementById('reportEndpointRanking');
@@ -6939,8 +7016,11 @@ const ACTIONS={
     'open-plan':el=>openPlan(el.dataset.plan),
     'refresh-server-metrics':el=>void refreshServerMetrics(el),
     'remove-connection':el=>{el.parentElement.remove();renderConnCount();},
+    'add-region':()=>addProjectRegion(),
+    'remove-region':el=>removeProjectRegion(Number(el.dataset.region)),
   },
   change:{
+    'project-ci':()=>renderProjectRegionSummary(),
     'row-mode':el=>{dataRowMode=el.value;renderDataCard();renderSummary();},
     'rule-metric':el=>setRuleMetric(Number(el.dataset.rule),el.value),
     'plan-rule-metric':el=>{planModel.thresholds[Number(el.dataset.rule)].metric=el.value;renderPlanForm();},
