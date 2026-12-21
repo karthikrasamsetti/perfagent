@@ -3350,6 +3350,7 @@ def run_report_download(run_id: str) -> HTMLResponse:
         payload = fastjson.loads(row.report_json) if row is not None else None
         if row is not None:
             payload["release_readiness"] = release_readiness(s, row, payload, comparison_details=True)
+        _, branding = _project_branding(s, payload)
     if payload is None:
         payload = run_report(run_id)
     report_html = render_report_html(
@@ -3366,6 +3367,7 @@ def run_report_download(run_id: str) -> HTMLResponse:
         logs=payload.get("logs"),
         release_readiness=payload.get("release_readiness"),
         server_metrics=(payload.get("diagnostics") or {}).get("server_metrics"),
+        branding=branding,
     )
     test_name = (payload.get("execution") or {}).get("test_name") or ""
     name = re.sub(r"[^a-z0-9]+", "-", test_name.lower())[:60].strip("-") or "report"
@@ -3379,17 +3381,23 @@ def run_report_download(run_id: str) -> HTMLResponse:
     )
 
 
-def _client_report_inputs(run_id: str) -> tuple[dict, dict, object, str, dict | None, datetime | None]:
-    """A run's payload, evidence, the project's report branding and name, release decision and run date."""
+def _project_branding(s, payload: dict | None):
+    """The run's project and its report branding (None when the project has none)."""
     from perfagent.analyzer.branding import load_branding
 
+    plan = s.get(PlanRow, payload.get("plan_id")) if payload and payload.get("plan_id") else None
+    project = s.get(ProjectRow, plan.project_id) if plan is not None and plan.project_id else None
+    branding = load_branding(json.loads(project.settings_json or "{}").get("report_branding")) if project else None
+    return project, branding
+
+
+def _client_report_inputs(run_id: str) -> tuple[dict, dict, object, str, dict | None, datetime | None]:
+    """A run's payload, evidence, the project's report branding and name, release decision and run date."""
     with get_session() as s:
         row = _saved_report(s, run_id)
         payload = fastjson.loads(row.report_json) if row is not None else None
-        plan = s.get(PlanRow, payload.get("plan_id")) if payload and payload.get("plan_id") else None
-        project = s.get(ProjectRow, plan.project_id) if plan is not None and plan.project_id else None
+        project, branding = _project_branding(s, payload)
         project_name = project.name if project is not None else ""
-        branding = load_branding(json.loads(project.settings_json).get("report_branding")) if project else None
         readiness = release_readiness(s, row, payload, comparison_details=True) if row is not None else None
         run_date = row.created_at if row is not None else None
     if payload is None:

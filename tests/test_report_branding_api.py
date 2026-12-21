@@ -65,3 +65,76 @@ def test_bad_branding_is_refused_with_a_reason(setup):
     big = client.post(path + "/logo", files={"file": ("logo.png", b"\x89PNG" + b"0" * 100_001, "image/png")})
     assert big.status_code == 413
     assert client.get(_path("missing")).status_code == 404
+
+
+# ---- F4 batch 4: branding in the full HTML report ------------------------------------------
+
+
+def _full_report(**kw):
+    from perfagent.analyzer.narrator import Narrative
+    from perfagent.analyzer.report import render_report_html
+
+    return render_report_html(
+        target="https://fixture.test",
+        tool="k6",
+        snapshot={"requests": 2},
+        verdict={"checks": []},
+        narrative=Narrative(headline="h", summary="s", observations=[], recommendations=[]),
+        **kw,
+    )
+
+
+def _no_clock(page):
+    import re
+
+    return re.sub(r"Generated: [0-9: -]+UTC", "", page)
+
+
+def test_full_report_is_unchanged_without_branding():
+    from perfagent.analyzer.branding import ReportBranding
+
+    plain = _no_clock(_full_report())
+    assert plain == _no_clock(_full_report(branding=None)) == _no_clock(_full_report(branding=ReportBranding()))
+    assert 'class="brand"' not in plain and "img-src" not in plain
+
+
+def test_full_report_shows_branding_and_allows_only_its_own_image():
+    from perfagent.analyzer.branding import ReportBranding, logo_from_upload
+
+    text_only = ReportBranding(
+        company_name="Acme <QA>", client_name="Shop Ltd", accent="#1f4e9c", footer="Confidential"
+    )
+    page = _full_report(branding=text_only)
+    assert '<header class="brand"><div><strong>Acme &lt;QA&gt;</strong><span>Prepared for Shop Ltd</span>' in page
+    assert "th { background:#1f4e9c; }" in page and "<footer>Confidential</footer>" in page
+    assert "img-src" not in page and "<img" not in page
+    with_logo = _full_report(branding=text_only.model_copy(update={"logo": logo_from_upload(png())}))
+    assert "style-src 'unsafe-inline'; img-src data:; base-uri 'none'" in with_logo
+    assert "<img src='data:image/png;base64," in with_logo
+
+
+def test_report_download_uses_the_project_branding(setup):
+    import json
+
+    client, _, _, _, _ = setup
+    project_id = project(client, "Branded download")["project_id"]
+    assert client.put("/api/plans/plan/project", json={"project_id": project_id}).status_code == 200
+    summary = {
+        "metrics": {
+            "http_reqs": {"values": {"count": 10, "rate": 5}},
+            "http_req_duration": {"values": {"p(95)": 80}},
+            "http_req_failed": {"values": {"rate": 0}},
+        }
+    }
+    fields = {"plan_id": "plan", "target": "https://fixture.test", "environment": "qa", "release": "v1"}
+    upload = client.post(
+        f"/api/projects/{project_id}/ci-results",
+        data=fields,
+        files={"file": ("summary.json", json.dumps(summary), "application/json")},
+    )
+    assert upload.status_code == 200, upload.text
+    path = f"/api/runs/{upload.json()['run_id']}/report/download"
+    assert 'class="brand"' not in client.get(path).text
+    client.put(_path(project_id), json={"company_name": "Acme QA", "footer": "Confidential"})
+    branded = client.get(path).text
+    assert "<strong>Acme QA</strong>" in branded and "<footer>Confidential</footer>" in branded
