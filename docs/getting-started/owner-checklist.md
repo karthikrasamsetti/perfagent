@@ -14,6 +14,7 @@
 | H | Secret store questions (R5c) | 5 min | Nothing |
 | I | APM read-only account (F1 live) | 15 min per vendor | A vendor account |
 | J | One browser journey on a real app (F2 live) | 15 min | B part 1, Chrome |
+| K | One CI run from two regions (F3 live) | 30 min | Two self-hosted runners |
 
 ## A. Push develop
 
@@ -100,6 +101,16 @@ With Juice Shop running:
    - wait for `.mat-toolbar`.
 3. On Verify, select **Try in browser**.
 4. Paste the step results, including any screenshot of a failed step.
+
+## K. One CI run from two regions (F3 live)
+
+Do E first: the same pipeline must work on one region.
+1. Register two self-hosted GitHub runners with different labels, for example `eu-west` and `us-east`. A second machine, or a cloud VM, works.
+2. In PerfAgent, open Project settings → Git and CI options → **Load regions**. Add both regions with their labels and save.
+3. Export the framework again, then start the run. The dialog shows **Load from** instead of **Machines**.
+4. Paste the pipeline link and the report's **By region** table.
+
+Check that each region's job ran on its own runner, and that the regions started less than 30 seconds apart.
 
 ## Later (no rush)
 

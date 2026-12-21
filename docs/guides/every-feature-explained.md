@@ -645,11 +645,17 @@ While a run is active, the workspace status bar links to it. Local runs show ela
 - **How to find it:** Not available yet.
 - **Where it lives in the code:** worker code in `src/perfagent/runner/docker_worker.py`, `worker_bridge.py`, `worker_http.py`; kept off until a staging check is done.
 
-### 52. Bigger tests · Not built
-- **What it is:** Very large tests split across several machines and regions.
-- **Why we have it:** One computer can only make so much traffic.
-- **How to find it:** Not available yet.
-- **Where it lives in the code:** Nothing yet (see also feature 88).
+### 52. Bigger tests · Works (GitHub Actions and Azure Pipelines)
+- **What it is:** One test split across several CI machines, and optionally sent from up to 5 regions at once.
+- **Why we have it:** One computer can only make so much traffic, and users far from the site see it differently.
+- **How to find it:**
+  - **Machines** in the **Where should k6 run?** dialog.
+  - **Project settings → Git and CI options → Load regions.** Each region has its own GitHub runner labels or Azure agent pool, a weight and a number of machines.
+  - The report then has a **By region** table.
+- **Where it lives in the code:** `src/perfagent/gitexport/regions.py`, `collect_k6.py`, `merge_k6.py`, `templates.py` (`github_regions`, `azure_regions`); `analyzer/diagnostics.region_findings`.
+- **What's missing:**
+  - A live run on real runners in two regions.
+  - Jenkins and GitLab, and local runs, use one machine.
 
 ### 53. Save to Git · Works
 - **What it is:** Saves the test as a k6 project in your Git repository, with a commit message you can edit.
@@ -1031,11 +1037,12 @@ flowchart LR
   - **Kafka** isn't built.
   - WebSocket and gRPC are version 1: k6 only, gRPC needs server reflection or a `.proto` file, and handles single calls and all three kinds of stream. Both can save values from their replies.
 
-### 88. Distributed runs · Not built
+### 88. Distributed runs · Works in CI (see feature 52)
 - **What it is:** One test spread over several machines or regions.
 - **Why we have it:** To make more traffic than one computer can.
-- **How to find it:** Not in the app.
-- **Where it lives in the code:** Nothing yet.
+- **How to find it:** **Machines** in the run dialog, and **Load regions** in Project settings (GitHub Actions and Azure Pipelines).
+- **Where it lives in the code:** `src/perfagent/gitexport/` (see feature 52).
+- **What's missing:** Splitting local runs over your own machines without CI (S5).
 
 ### 89. AI evaluation set (50+ real cases) · Partly
 - **What it is:** A set of test cases with known right answers, used to score the AI.

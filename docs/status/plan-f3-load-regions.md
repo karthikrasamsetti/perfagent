@@ -1,6 +1,6 @@
 # F3: load from several regions
 
-Status: in progress (planned 21 Dec 2026 by the planner agent). Batch 1 is done.
+Status: built (batches 1–6, 21 December 2026). Planned by the planner agent. A live run on real runners in two regions is still to do (F3-live, the owner's checklist item K).
 
 Goal: one CI run sends load from 1 to 5 named regions at the same time, each using a runner the client already has there. The imported report shows the overall numbers plus a **By region** table, and flags a region that is clearly slower or failing more. It is item 3 of [plan-real-world-acceptance.md](plan-real-world-acceptance.md) §3b and builds on S3.
 
@@ -68,12 +68,18 @@ Goal: one CI run sends load from 1 to 5 named regions at the same time, each usi
 | # | Batch | Status |
 | --- | --- | --- |
 | 1 | Fix S3 import (`CiEvidence` accepts `parts`, `approximate_metrics`, `missing_parts`; `retained` capped; `execution.parts`/`missing_parts`). Golden CI files frozen in `tests/fixtures/ci_templates/` | Done |
-| 2 | Contract and validation: `gitexport/regions.py` (`LoadRegion`, `validate_regions`, `region_parts`), `ProjectBody.load_regions` | |
-| 3 | Collector and merge: explicit segments, region tag, start wait, `merge_regions`, `start_spread_s` | |
-| 4 | Templates: GitHub matrix include with `runs-on` per region, Azure job per region, plan job; manifest and warnings | |
-| 5 | Import, report, findings, dispatch guard | |
-| 6 | UI: Project settings "Load regions", "Load from" line, By region table | |
-| 7 | Docs and the owner's live check (F3-live: one GitHub run on two self-hosted runners with different labels) | |
+| 2 | Contract and validation: `gitexport/regions.py` (`LoadRegion`, `parse_regions`, `require_runners`, `region_parts`, `region_warnings`), `ProjectBody.load_regions` | Done |
+| 3 | Collector and merge: explicit segments, region tag, start wait, `merge_regions`, `start_spread_s` | Done |
+| 4 | Templates: GitHub matrix include with `runs-on` per region, Azure job per region, plan job; manifest and warnings | Done |
+| 5 | Import, report, findings, dispatch guard | Done |
+| 6 | UI: Project settings "Load regions", "Load from" line, By region table | Done |
+| 7 | Docs and the owner's live check (F3-live: one GitHub run on two self-hosted runners with different labels) | Docs done; live check waits for the owner |
+
+## Found while building
+
+- **k6 rounds users to whole numbers.** Four users at 2:1 run as 3 and 1, so iterations split 300 and 100, not 267 and 133. The merge therefore reports `share` (the requests each region really sent) next to `planned_share` (from its segment).
+- **The shipped scripts avoid `zip(strict=)`**, because self-hosted runners may have an older Python.
+- **Regenerating `schema.d.ts`** needs `openapi-typescript --default-non-nullable false`. Without the flag, every field with a default becomes required.
 
 ## Out of scope
 
