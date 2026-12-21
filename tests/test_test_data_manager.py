@@ -45,6 +45,12 @@ def test_refresh_replaces_rows_and_keeps_the_columns_the_tests_use(client):
     refreshed = response.json()["file"]
     assert refreshed["row_count"] == 7 and refreshed["filename"] == entry["filename"]
     assert refreshed["data_file_id"] == entry["data_file_id"]
+    from perfagent.db import get_session
+    from perfagent.db.models import DataFileRow
+
+    with get_session() as s:
+        stats = json.loads(s.get(DataFileRow, entry["data_file_id"]).stats_json)
+    assert stats[fields[0]] == {"distinct": 7, "repeats": 0}  # F5: kept for the readiness check
 
     missing = client.post(url, files={"file": ("new.csv", "something_else\nx\n", "text/csv")})
     assert missing.status_code == 400 and fields[0] in missing.json()["detail"]

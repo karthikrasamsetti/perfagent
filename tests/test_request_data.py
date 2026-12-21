@@ -467,7 +467,7 @@ def test_run_that_the_script_stops_itself_is_reported_clearly(tmp_path, monkeypa
         ("perfagent-summary.json", b'[{"name":"Alice"}]', 400),
         ("backup.zip", b"name\nAlice\n", 415),
         ("users.csv", b"name\x00\nAlice\n", 400),
-        ("users.csv", b"x" * (5 * 1024 * 1024 + 1), 413),
+        ("users.csv", b"x" * (25 * 1024 * 1024 + 1), 413),
     ],
 )
 def test_upload_rejects_unsafe_data_files(client, filename, content, status):

@@ -128,6 +128,7 @@ from perfagent.contracts.load_model import (
 from perfagent.data import load_data
 from perfagent.data.filenames import safe_filename, safe_runner_data_filename
 from perfagent.data.run_data import rows_for_run
+from perfagent.data.stats import MAX_DATA_BYTES, column_stats, row_limit_problem
 from perfagent.db import DataFileRow, PlanRow, RunResultRow, ScriptRow, SlaProfileRow, get_session
 from perfagent.db.models import (
     ProjectRow,
@@ -831,16 +832,18 @@ def create_next_experiment(result_id: str) -> dict:
 _MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 
-async def _read_text_upload(file: UploadFile, default: str, extensions: set[str]) -> tuple[str, str]:
+async def _read_text_upload(
+    file: UploadFile, default: str, extensions: set[str], limit: int = _MAX_UPLOAD_BYTES
+) -> tuple[str, str]:
     try:
         filename = safe_filename(file.filename or default)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     if Path(filename).suffix.lower() not in extensions:
         raise HTTPException(415, "Unsupported file extension.")
-    raw = await file.read(_MAX_UPLOAD_BYTES + 1)
-    if len(raw) > _MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "Files must be 5 MiB or smaller.")
+    raw = await file.read(limit + 1)
+    if len(raw) > limit:
+        raise HTTPException(413, f"Files must be {limit // (1024 * 1024)} MiB or smaller.")
     try:
         content = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -1297,13 +1300,16 @@ async def upload_data(file: UploadFile) -> dict:
     planning.
     """
     filename, content = await _read_text_upload(
-        file, "data.csv", {".csv", ".tsv", ".txt", ".json", ".jsonl", ".ndjson"}
+        file, "data.csv", {".csv", ".tsv", ".txt", ".json", ".jsonl", ".ndjson"}, limit=MAX_DATA_BYTES
     )
     try:
         safe_runner_data_filename(filename)
         dataset = load_data(filename, content)
     except (ValueError, RecursionError) as e:
         raise HTTPException(status_code=400, detail=f"invalid data file: {str(e)[:200]}") from e
+    if too_many := row_limit_problem(dataset.row_count):
+        raise HTTPException(413, too_many)
+    stats = column_stats(dataset.fields, dataset.rows)
 
     with get_session() as s:
         row = DataFileRow(
@@ -1312,6 +1318,7 @@ async def upload_data(file: UploadFile) -> dict:
             columns_csv=",".join(dataset.fields),
             row_count=dataset.row_count,
             content=content,
+            stats_json=json.dumps(stats, separators=(",", ":")),
         )
         s.add(row)
         s.commit()
@@ -1325,6 +1332,7 @@ async def upload_data(file: UploadFile) -> dict:
         "source_format": dataset.source_format,
         "warnings": dataset.warnings,
         "sample_rows": [explorer_mask(r) for r in dataset.rows[:_SAMPLE_ROWS]],
+        "column_repeats": {name: value["repeats"] for name, value in stats.items() if value["repeats"]},
     }
 
 

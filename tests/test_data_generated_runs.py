@@ -136,9 +136,12 @@ def test_real_k6_gives_every_user_on_every_machine_its_own_row(tmp_path):
 @pytest.mark.skipif(find_k6() is None, reason="needs k6")
 def test_real_k6_unique_rows_stop_instead_of_wrapping(tmp_path):
     lines = k6_segment_rows(tmp_path, find_k6(), "unique", users=4, rows=3)
-    rows = [line for line in lines if line.startswith("ROW")]
-    assert len({line.split()[2] for line in rows}) == len(rows) == 3
-    assert any(line.startswith("EXIT") for line in lines)  # the machine with user 4 stopped the test
+    emails = [line.split()[2] for line in lines if line.startswith("ROW")]
+    # Machine 1 (users 1-2) always finishes; on machine 2 user 4 stops the test, sometimes
+    # before user 3 logs. No row is ever used twice and nothing past the last row is read.
+    assert 2 <= len(emails) <= 3 and len(set(emails)) == len(emails), lines
+    assert set(emails) <= {f"user{n:04}+seg@example.test" for n in range(98, 101)}
+    assert any(line.startswith("EXIT") for line in lines)
 
 
 def test_generated_csv_round_trips_through_the_k6_parser_rules():

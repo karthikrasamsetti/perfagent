@@ -239,6 +239,8 @@ class DataFileRow(TenantMixin, Base):
     columns_csv: Mapped[str] = mapped_column(Text, default="")  # comma-joined field names
     row_count: Mapped[int] = mapped_column(default=0)
     content: Mapped[str] = mapped_column(Text)  # the raw file text
+    # {"column": {"distinct": n, "repeats": m}} (F5); "" for files stored earlier.
+    stats_json: Mapped[str] = mapped_column(Text, default="", server_default="")
 
     @property
     def columns(self) -> list[str]:
