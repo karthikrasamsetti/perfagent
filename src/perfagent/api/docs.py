@@ -1157,11 +1157,24 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Runs",
         "One-page summary for the client",
         "Answer first, in plain words: the headline and reasons, key numbers, how much load "
-        "the site held, the slowest requests, each requirement's outcome and what to test "
-        "next. Prints on one A4 page (Save as PDF in any browser). Optional `client` names who "
-        "it is prepared for; the project name is used otherwise.",
+        "the site held, what we found and recommend, then a details page with the slowest "
+        "requests, each requirement's outcome and how pass or fail was decided. Uses the "
+        "project's report branding. Prints on two A4 pages (Save as PDF in any browser). "
+        "Optional `client` names who it is prepared for; the branding's client name or the "
+        "project name is used otherwise.",
         "read",
         returns="An HTML page.",
+    ),
+    ("GET", "/api/runs/{run_id}/summary.pdf"): _e(
+        "Runs",
+        "Client report as PDF",
+        "The same two-page client report, printed to PDF by headless Chrome on this computer. "
+        "Local mode only: a hosted workspace answers 403 and the browser's Print or save as PDF is "
+        "used instead. 409 when Chrome or Edge is not installed, 429 while another PDF is being "
+        "made, 502 when Chrome fails or takes longer than 60 seconds. Optional `client` as for the "
+        "HTML report.",
+        "read",
+        returns="A PDF file.",
     ),
     ("GET", "/api/runs/{run_id}/guardrails"): _e(
         "Runs",

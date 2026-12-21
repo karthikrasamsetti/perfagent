@@ -242,7 +242,7 @@ def render_client_summary(
     foot = (
         (f"<p class='confidential'>{esc(footer_note)}</p>" if footer_note else "")
         + "<div><span>Measured with k6 by PerfAgent. Pass or fail comes from fixed rules on measured numbers, not from AI.</span>"
-        + f"<span title='Run {esc(run_id)}'>{esc(execution.get('test_name') or 'Performance test')} · {esc(made)}</span></div>"
+        + f"<span title='Run {esc(run_id)}'>{esc(execution.get('test_name') or 'Performance test')} · <span class='when'>{esc(made)}</span></span></div>"
     )
     script = (
         f'<button class="print" type="button">Print or save as PDF</button>\n<script>{PRINT_SCRIPT}</script>\n'
@@ -297,16 +297,17 @@ thead th {{ color:var(--muted); font-weight:600; }}
 tbody th {{ font:12px ui-monospace,"IBM Plex Mono",monospace; font-weight:400; overflow-wrap:anywhere; }}
 td.bad {{ color:var(--fail); font-weight:600; }}
 .outcomes {{ list-style:none; margin:0; padding:0; display:grid; gap:6px; }}
-.outcomes li {{ display:grid; grid-template-columns:96px 1fr; gap:8px; font-size:13px; }}
+.outcomes li {{ display:grid; grid-template-columns:auto 1fr; gap:8px; font-size:13px; }}
 .outcomes b {{ white-space:nowrap; font-size:12px; border-radius:999px; padding:1px 8px; justify-self:start; align-self:start; background:var(--warn-tint); color:var(--warn); }}
 .outcomes .met b {{ background:var(--pass-tint); color:var(--pass); }}
 .next {{ padding:10px 12px; border-radius:10px; background:#efedfd; border-left:3px solid var(--violet); }}
 .next p {{ margin:0; }}
 footer {{ margin-top:auto; padding-top:8px; border-top:1px solid var(--rule); color:var(--muted); font-size:11.5px; }}
-footer div {{ display:flex; justify-content:space-between; gap:12px; }} footer .confidential {{ margin:0 0 4px; font-weight:600; color:var(--ink); }}
+footer div {{ display:flex; justify-content:space-between; gap:12px; }} footer div > span:last-child {{ text-align:right; }} footer .when {{ white-space:nowrap; }} footer .confidential {{ margin:0 0 4px; font-weight:600; color:var(--ink); }}
 .print {{ position:fixed; right:20px; bottom:20px; padding:10px 16px; border:0; border-radius:10px; background:var(--violet); color:#fff; font:600 14px inherit; cursor:pointer; box-shadow:0 8px 24px rgb(91 69 224/.35); }}
-@media print {{ @page {{ size:A4; margin:0; }} body {{ background:#fff; }} .page {{ margin:0; box-shadow:none; }} .page + .page {{ break-before:page; }} .print {{ display:none; }} }}
-@media (max-width:820px) {{ .page {{ width:auto; min-height:0; margin:0; padding:20px 16px; }} .numbers {{ grid-template-columns:repeat(2,1fr); }}
+@media print {{ @page {{ size:A4; margin:0; }} body {{ background:#fff; }} .page {{ margin:0; box-shadow:none; }} .page + .page {{ break-before:page; }} .print {{ display:none; }}
+  .page {{ padding:12mm 15mm 9mm; gap:9px; }} .found li {{ padding:6px 12px; }} .answer {{ padding:10px 14px; }} .answer .held {{ margin-top:2px; }} }}
+@media screen and (max-width:820px) {{ .page {{ width:auto; min-height:0; margin:0; padding:20px 16px; }} .numbers {{ grid-template-columns:repeat(2,1fr); }}
   .numbers div {{ border-left:0 !important; border-top:1px solid var(--rule); }} .two, .tested {{ grid-template-columns:1fr; }} header {{ flex-direction:column; align-items:flex-start; }} header .for {{ text-align:left; }} }}
 </style></head>
 <body><main class="page">

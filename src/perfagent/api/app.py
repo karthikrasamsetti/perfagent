@@ -3435,6 +3435,33 @@ def run_client_summary(run_id: str, client: str = "") -> HTMLResponse:
     return HTMLResponse(page, headers={"Cache-Control": "no-store", "Content-Security-Policy": SUMMARY_POLICY})
 
 
+@app.get("/api/runs/{run_id}/summary.pdf", **doc("GET", "/api/runs/{run_id}/summary.pdf"))
+def run_client_summary_pdf(run_id: str, client: str = "") -> Response:
+    """The client report as a PDF, printed by headless Chrome on this computer (F4, local mode only)."""
+    from perfagent.analyzer.pdf import PdfError, print_pdf
+    from perfagent.api.access import managed_execution_blocked
+
+    if managed_execution_blocked():
+        raise HTTPException(
+            403, "PDFs are made in your browser here. Open the client report and use Print or save as PDF."
+        )
+    page, payload = _client_report_html(run_id, client, print_button=False)
+    try:
+        data = print_pdf(page)
+    except PdfError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+    name = re.sub(r"[^a-z0-9]+", "-", ((payload.get("execution") or {}).get("test_name") or "").lower())[:60].strip("-")
+    reference = re.sub(r"[^a-zA-Z0-9_-]", "", run_id)[:12]
+    return Response(
+        data,
+        media_type="application/pdf",
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="{name or "client-report"}-{reference}.pdf"',
+        },
+    )
+
+
 @app.get("/api/runs/{run_id}/guardrails", **doc("GET", "/api/runs/{run_id}/guardrails"))
 def run_guardrails(run_id: str) -> dict:
     """What was hidden from the AI and what was blocked, for a run and the test it ran."""
