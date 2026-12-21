@@ -8,12 +8,14 @@ _SYSTEM_KEYS = {"LANG", "LC_ALL", "LC_CTYPE", "TZ", "SYSTEMROOT", "WINDIR", "SSL
 
 def browser_fill_environment(model) -> dict[str, str]:
     """The PERF_FILL_* values a plan uses, read from PerfAgent's own environment: what its
-    browser journeys type and its generated data's env columns (F5). Only names the plan
+    browser journeys type, its generated data's env columns (F5) and its headers, including
+    the bot protection bypass header (F6). Only names the plan
     references are passed; a missing one is left out, so a journey step fails with
     "is not set" instead of typing an empty value."""
-    from perfagent.contracts.load_model import fill_source
+    from perfagent.contracts.load_model import fill_source, header_env_names
 
-    names = {
+    names = header_env_names(model) if model else set()
+    names |= {
         fill_source(step.value)[1]
         for journey in (model.browser.journeys if model and model.browser else [])
         for step in journey.steps

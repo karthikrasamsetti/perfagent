@@ -149,6 +149,11 @@ def render_client_summary(
     elif status == "blocked":
         reason = _cut(plain((release_readiness or {}).get("explanation") or ""), 200)
         extra.append(f"<p class='held'><strong>Release decision:</strong> blocked. {esc(reason)}</p>")
+    if any(f.get("title") == "Blocked by bot protection" for f in findings):
+        extra.append(
+            "<p class='held caution-line'><strong>Note:</strong> your site's bot protection blocked part of "
+            "the test traffic, so this result is not about the site's speed.</p>"
+        )
     if any(f.get("title") == "The load machine was the bottleneck" for f in findings):
         extra.append(
             "<p class='held caution-line'><strong>Note:</strong> part of the slowness may come from our "

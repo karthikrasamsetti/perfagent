@@ -262,8 +262,11 @@ def _run(
     extra: dict | None = None,
     *,
     verify: bool = False,
+    after_reset=None,
 ) -> dict:
     httpx.post(shop + "/practice/reset")
+    if after_reset:
+        after_reset()
     accounts = httpx.get(shop + "/practice/users.csv").text
     uploaded = client.post("/api/data", files={"file": ("users.csv", accounts, "text/csv")})
     assert uploaded.status_code == 200, uploaded.text

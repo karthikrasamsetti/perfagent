@@ -19,6 +19,7 @@ def _normalize_postman(text):
     return _POSTMAN.sub(lambda m: "${" + m.group(1).lstrip("$") + "}", text)
 
 
+_HEADER_ENV = re.compile(r"^\$\{env:(PERF_FILL_[A-Z0-9_]{1,40})\}$")
 _PLACEHOLDER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*(?:\([^}]*\))?)\}")
 
 
@@ -102,7 +103,10 @@ def body_expr(body: dict | None, cap: set[str], has_data: bool = True) -> str:
 def headers_expr(headers: dict, cap: set[str], has_data: bool = True) -> str:
     parts = []
     for key, value in headers.items():
-        if isinstance(value, str) and _PLACEHOLDER.search(value):
+        if isinstance(value, str) and (env := _HEADER_ENV.match(value)):
+            # A hidden value (F6): only its name is in the script, read where k6 runs.
+            rendered = f"(__ENV.{env.group(1)} || '')"
+        elif isinstance(value, str) and _PLACEHOLDER.search(value):
             rendered = "`" + _template_text(value, cap, has_data) + "`"
         else:
             rendered = json.dumps(value)
@@ -165,6 +169,11 @@ def extract_code(step, indent: str = "      ") -> str:
             expr = f"res.json({json.dumps(_json_path_to_k6(ex.path))})"
         lines.append(f"{indent}try {{ vars.{ex.var} = {expr}; }} catch (e) {{ vars.{ex.var} = ''; }}")
     return "\n".join(lines)
+
+
+def headers_from_env(headers: dict) -> bool:
+    """True if any header value is a hidden ${env:PERF_FILL_NAME} value."""
+    return any(isinstance(v, str) and _HEADER_ENV.match(v) for v in headers.values())
 
 
 def headers_dynamic(headers: dict) -> bool:

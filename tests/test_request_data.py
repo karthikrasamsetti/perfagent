@@ -211,7 +211,7 @@ def _script(row_mode, scenarios=1):
 def test_random_rows_script_is_unchanged():
     s = _script("random")
     assert "DATA[Math.floor(Math.random() * DATA.length)]" in s
-    assert "k6/execution" not in s and "_rowIndex" not in s
+    assert "import exec from 'k6/execution'" not in s and "_rowIndex" not in s
 
 
 def test_sequential_rows_script():
@@ -231,7 +231,7 @@ def test_no_exec_import_when_the_file_is_not_used():
     m = _model("unique", body={"a": "fixed"})
     m.scenarios[0].steps[0].path = "/orders"
     s = generate_script(PlanArtifact(load_model=m), tool="k6").content
-    assert "k6/execution" not in s and "DATA" not in s
+    assert "import exec from 'k6/execution'" not in s and "DATA" not in s
 
 
 @pytest.mark.k6

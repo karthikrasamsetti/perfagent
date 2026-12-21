@@ -40,6 +40,7 @@ from perfagent.contracts.script_files import write_side_files
 from perfagent.data.filenames import safe_runner_data_filename
 from perfagent.data.run_data import rows_for_run
 from perfagent.generator import render
+from perfagent.generator.k6_bot import abort_vendor
 from perfagent.guardrails.redaction import redact_text, restore
 from perfagent.observability.hooks import on_aggregator_snapshot, on_k6_point
 from perfagent.observability.metrics import MetricsSink
@@ -537,12 +538,20 @@ def _collect_run(
     elif proc.returncode == _K6_SCRIPT_ABORTED:
         status = "stopped"
         reason = next((ln for ln in reversed(run.logs) if "Data file exhausted" in ln), "")
-        run.message = (
-            "The test stopped early: the data file ran out of rows (each row is "
-            "used once). Add rows, or let rows repeat."
-            if reason
-            else "The script stopped the test early. See the run logs for the reason."
-        )
+        blocked_by = abort_vendor(run.logs)
+        if blocked_by:
+            run.message = (
+                f"The test stopped early: blocked by bot protection ({blocked_by}). The results measure the "
+                "block, not the site. Ask the client for a bypass header or to allow-list the load machines."
+            )
+            run.metadata["stopped_reason"] = "bot_protection"
+        else:
+            run.message = (
+                "The test stopped early: the data file ran out of rows (each row is "
+                "used once). Add rows, or let rows repeat."
+                if reason
+                else "The script stopped the test early. See the run logs for the reason."
+            )
     else:
         status = "error"
         run.message = f"k6 exited {proc.returncode}. See the run logs for details."

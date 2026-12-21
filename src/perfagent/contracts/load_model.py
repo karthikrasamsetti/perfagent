@@ -1320,6 +1320,49 @@ class ClientCredentialsAuth(BaseModel):
         return v
 
 
+_HEADER_NAME = re.compile(r"^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$")
+
+
+class BypassHeader(BaseModel):
+    """A header the client gave so their bot protection lets the load through (F6).
+    Only the name of the hidden value is kept; the value is read where the test runs."""
+
+    name: str = Field(..., max_length=64, examples=["X-Load-Test"])
+    env: str = Field(..., max_length=50, examples=["PERF_FILL_BOT_BYPASS"])
+
+    @field_validator("name")
+    @classmethod
+    def header_name(cls, v: str) -> str:
+        v = v.strip()
+        if not _HEADER_NAME.match(v):
+            raise ValueError("A header name: letters, digits and - only.")
+        if v.lower() in ("host", "authorization", "cookie", "content-type", "content-length"):
+            raise ValueError(f"{v} cannot be the bypass header.")
+        return v
+
+    @field_validator("env")
+    @classmethod
+    def env_name(cls, v: str) -> str:
+        if not re.fullmatch(r"PERF_FILL_[A-Z0-9_]{1,40}", v):
+            raise ValueError("A hidden value name like PERF_FILL_BOT_BYPASS, set in .env where the test runs.")
+        return v
+
+
+class AccessSettings(BaseModel):
+    """How the test gets past the client's front door (F6)."""
+
+    bypass_header: BypassHeader | None = None
+
+
+def header_env_names(model) -> set[str]:
+    """PERF_FILL_* names that headers send: ${env:NAME} header values and the bypass header."""
+    names = {fill_source(value)[1] for value in (model.headers or {}).values() if fill_source(value)[0] == "env"}
+    access = getattr(model, "access", None)
+    if access and access.bypass_header:
+        names.add(access.bypass_header.env)
+    return names
+
+
 class LoadModel(BaseModel):
     test_name: str = Field(default="", max_length=120)
     script_filename: str = Field(default="", max_length=120)
@@ -1347,6 +1390,9 @@ class LoadModel(BaseModel):
     browser: BrowserPlan | None = Field(
         default=None, description="Optional pages and journeys timed in a real browser while the load runs."
     )
+    access: AccessSettings | None = Field(
+        default=None, description="Bot protection bypass for the target (F6). Values live in .env, never here."
+    )
 
     @model_serializer(mode="wrap")
     def serialize_model(self, serialize):
@@ -1361,6 +1407,7 @@ class LoadModel(BaseModel):
                 "guided_post_bindings": None,
                 "guided_post_revision": None,
                 "browser": None,
+                "access": None,
             },
         )
 

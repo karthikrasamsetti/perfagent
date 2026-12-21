@@ -318,7 +318,8 @@ def _code_ok(user: dict, code: str) -> bool:
     return True
 
 
-@app.post("/auth/mfa", tags=["Accounts"])
+# F6 hurdles stay out of the shop's OpenAPI, so specs and tutorials built on it keep their shape.
+@app.post("/auth/mfa", tags=["Accounts"], include_in_schema=False)
 async def login_mfa(body: MfaIn) -> dict:
     """Finish an MFA sign-in: the mfa_token from /auth/login and a 6-digit TOTP code. A code works once."""
     pending = STATE.mfa_pending.get(body.mfa_token)
@@ -679,7 +680,7 @@ async def users_csv() -> str:
     return "email,password\n" + "".join(f"user{n:03d}@practice.test,{USER_PASSWORD}\n" for n in range(1, 201))
 
 
-@app.get("/practice/mfa-users.csv", tags=["Practice helpers"], response_class=PlainTextResponse)
+@app.get("/practice/mfa-users.csv", response_class=PlainTextResponse, include_in_schema=False)
 async def mfa_users_csv() -> str:
     """The 20 MFA accounts. Every one shares the published practice seed (see the practice API guide)."""
     rows = "".join(f"{mfa_email(n)},{USER_PASSWORD},{PRACTICE_TOTP_SEED}\n" for n in range(1, MFA_ACCOUNTS + 1))
@@ -699,7 +700,7 @@ class BotIn(BaseModel):
         return self
 
 
-@app.post("/practice/bot", tags=["Practice helpers"])
+@app.post("/practice/bot", include_in_schema=False)
 async def bot_mode(body: BotIn) -> dict:
     """Pretend to sit behind bot protection. Requests without the bypass header get the vendor's
     challenge page (rate: 429 above per_second requests per client). /practice/reset turns it off."""

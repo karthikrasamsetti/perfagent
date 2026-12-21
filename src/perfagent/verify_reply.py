@@ -17,6 +17,7 @@ import json
 import re
 from urllib.parse import unquote
 
+from perfagent.generator.k6_bot import VENDOR_LABELS
 from perfagent.guardrails.redaction import redact_text, redact_value
 
 REPLY_LIMIT = 2048
@@ -81,4 +82,9 @@ def attach_replies(journeys: list[dict], stderr: str, hidden: list[str]) -> None
             # The script prints a reply for a failed status or a failed check (a 200 can fail one).
             queue = waiting.get(row.get("name", ""))
             if queue and queue[0].get("status") == row.get("status"):
-                row["reply"] = mask_reply(queue.pop(0), hidden)
+                reply = queue.pop(0)
+                row["reply"] = mask_reply(reply, hidden)
+                vendor = VENDOR_LABELS.get(str(reply.get("blocked_by") or ""))
+                if vendor:
+                    # A WAF or CDN answered, not the site (F6): say so, and offer no AI fix.
+                    row["blocked_by"] = journey["blocked_by"] = vendor

@@ -21,6 +21,7 @@ from jinja2 import Environment, PackageLoader, StrictUndefined
 from perfagent.contracts.load_model import GRPC_STATUSES, LoadModel, fill_source, page_key, tag_key
 from perfagent.contracts.script_files import embed_lines, proto_filename
 from perfagent.generator.generators import FAKER_HELPERS, UUID_IMPORT, needs_faker, needs_uuid_import
+from perfagent.generator.k6_bot import BOT_HELPER
 from perfagent.generator.k6_corr import (
     RESPONSE_SHAPE_HELPER,
     assertion_checks,
@@ -29,6 +30,7 @@ from perfagent.generator.k6_corr import (
     extract_code,
     headers_dynamic,
     headers_expr,
+    headers_from_env,
     path_expr,
     uses_correlation,
     wait_condition_js,
@@ -463,6 +465,7 @@ def _step_js(
         f"      const ok = check(res, {{ {all_checks} }}, {{ perfagent_endpoint: {json.dumps(name)}{phase_tag} }});"
     )
     lines.append(f"      errorRate.add(res.status >= 400 || !ok, {{ name: {json.dumps(name)}{tag_fields} }});")
+    lines.append(f"      perfagentBotCheck(res, {json.dumps(name)});")
     # Response bodies may contain credentials or user data.
     sname = json.dumps(step.name)
     lines.append(
@@ -987,7 +990,7 @@ FAILED_REPLY_HELPER = """function perfagentFailedReply(name, res) {
   const headers = res.headers || {};
   console.error('[PA_REPLY] ' + encodeURIComponent(JSON.stringify({
     name: name, status: res.status, type: String(headers['Content-Type'] || headers['content-type'] || ''),
-    body: body.slice(0, 2048), size: body.length,
+    body: body.slice(0, 2048), size: body.length, blocked_by: perfagentBotVendor(res),
   })));
 }"""
 
@@ -1294,6 +1297,11 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     auth_var = auth.var if auth else None
     if auth and auth.add_header and not any(name.lower() == "authorization" for name in headers):
         headers["Authorization"] = "Bearer ${" + auth.var + "}"
+    bypass = model.access.bypass_header if model.access else None
+    if bypass:
+        # Every plan request goes to BASE_URL, so the header reaches only the target, never a token URL.
+        headers = {key: value for key, value in headers.items() if key.lower() != bypass.name.lower()}
+        headers[bypass.name] = "${env:" + bypass.env + "}"
     has_headers = bool(headers)
     dynamic = has_headers and headers_dynamic(headers)
     run_once = any(sc.setup_steps for sc in model.scenarios)
@@ -1409,6 +1417,8 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     if has_headers and dynamic:
         # DYN_HEADERS builds headers per request, substituting ${var}/${row} refs
         decl_parts.append("function DYN_HEADERS(vars, row) {\n  return " + headers_expr(headers, cap, data_on) + ";\n}")
+    elif has_headers and headers_from_env(headers):
+        decl_parts.append("const HEADERS = " + headers_expr(headers, cap, data_on) + ";")
     elif has_headers:
         decl_parts.append("const HEADERS = " + json.dumps(headers) + ";")
     if per_user:
@@ -1431,6 +1441,7 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         decl_parts.append(RESPONSE_SHAPE_HELPER)
     if any(step.kind == "http" for sc in model.scenarios for step in sc.steps):
         decl_parts.append(FAILED_REPLY_HELPER)
+        decl_parts.append(BOT_HELPER)
     if websocket_steps(model):
         decl_parts.append(WS_DECLS)
     if grpc_steps(model):

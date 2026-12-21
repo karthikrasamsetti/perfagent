@@ -41,6 +41,34 @@ class Diagnostics:
 _SEV_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
 
 
+BOT_TITLE = "Blocked by bot protection"
+
+
+def bot_finding(snapshot: dict) -> Finding | None:
+    """Requests a WAF or CDN challenged or blocked, by vendor and request, as one finding."""
+    rows = [row for row in snapshot.get("bot_blocked") or [] if isinstance(row, dict) and row.get("requests")]
+    if not rows:
+        return None
+    from perfagent.generator.k6_bot import VENDOR_LABELS
+
+    requests = {
+        e.get("name"): e.get("requests") or 0 for e in snapshot.get("per_endpoint") or [] if isinstance(e, dict)
+    }
+    parts = []
+    for row in rows[:3]:
+        vendor = VENDOR_LABELS.get(row.get("vendor"), VENDOR_LABELS["unknown"])
+        total = requests.get(row.get("name"))
+        of = f" of {total:,}" if total else ""
+        parts.append(f"{vendor} blocked {row['requests']:,}{of} requests on {row.get('name')}")
+    return Finding(
+        "high",
+        BOT_TITLE,
+        "; ".join(parts) + ". These results measure the block, not the site's speed.",
+        "Ask the client for a bypass header (add it in Review under bot protection) or to allow-list the "
+        "load machines' addresses, then run again.",
+    )
+
+
 def diagnose(snapshot: dict, peak_users: int | None = None) -> Diagnostics:
     """Analyze a run snapshot and return diagnostic findings (deterministic)."""
     d = Diagnostics()
@@ -65,6 +93,10 @@ def diagnose(snapshot: dict, peak_users: int | None = None) -> Diagnostics:
                 "Investigate the failing endpoint(s) below; check auth, payloads, and server logs.",
             )
         )
+
+    # ---- a WAF or CDN answered instead of the site (F6) ----
+    if bot := bot_finding(snapshot):
+        findings.append(bot)
 
     # ---- the load machine itself was the limit (S2c) ----
     machine = snapshot.get("load_machine") or {}
