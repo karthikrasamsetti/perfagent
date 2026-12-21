@@ -1180,6 +1180,12 @@ class DataFile(BaseModel):
         "possible), 'sequential' (in file order, starting again at the "
         "top) or 'unique' (each row once; the test stops when rows run out).",
     )
+    generator: dict | None = Field(
+        default=None,
+        description="Rows made at the start of each run from a spec instead of an uploaded file (F5): "
+        "rows, seed, start and up to 12 columns of kind pattern, pick, number, text or env. "
+        "See perfagent/data/generate.py.",
+    )
 
     @field_validator("filename")
     @classmethod
@@ -1203,6 +1209,33 @@ class DataFile(BaseModel):
         if v not in ROW_MODES:
             raise ValueError(f"row_mode must be one of {', '.join(ROW_MODES)}")
         return v
+
+    @field_validator("generator")
+    @classmethod
+    def usable_generator(cls, v: dict | None) -> dict | None:
+        if v is None:
+            return None
+        from perfagent.data.generate import check_spec
+
+        problems = check_spec(v)
+        if problems:
+            raise ValueError("Generated rows: " + " ".join(problems))
+        return v
+
+    @model_validator(mode="after")
+    def generated_shape(self):
+        # Generated rows decide the columns and the count; the file is always CSV.
+        if self.generator is not None:
+            if not self.filename.lower().endswith(".csv"):
+                raise ValueError("Generated rows are saved as CSV: use a name ending in .csv.")
+            self.fields = [column["name"] for column in self.generator["columns"]]
+            self.row_count = self.generator["rows"]
+            self.source_format = "csv"
+        return self
+
+    @model_serializer(mode="wrap")
+    def _omit_new_defaults(self, serialize):
+        return _omit_defaults(serialize(self), self, {"generator": None})
 
 
 TestIntent = Literal["release", "peak", "breaking_point", "spike", "endurance", "rate_limit", "smoke"]
