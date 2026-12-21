@@ -506,6 +506,29 @@ def render_report_html(
         if flow_rows
         else ""
     )
+    region_rows = "".join(
+        f"<tr><th scope='row'>{cell(r.get('name'))}</th><td>{cell(r.get('parts'))}</td>"
+        f"<td>{rate(r.get('share'))}</td><td>{cell(r.get('requests'))}</td><td>{rate(r.get('error_rate'))}</td>"
+        f"<td>{latency(r.get('p50_ms'))}</td><td>{latency(r.get('p95_ms'))}</td><td>{latency(r.get('p99_ms'))}</td>"
+        f"<td>{'Missing ' + str(r.get('missing_parts')) + ' machine(s)' if r.get('missing_parts') else ''}</td></tr>"
+        for r in snapshot.get("per_region") or []
+    )
+    spread = snapshot.get("start_spread_s")
+    spread_note = (
+        f"<p><strong>Regions did not start together</strong>: the first and last machines started {spread:.0f} s apart.</p>"
+        if isinstance(spread, (int, float)) and spread > 30
+        else ""
+    )
+    region_section = (
+        '<h2 id="regions">By region</h2>'
+        "<p>Load came from several regions at once. Share is the part of all requests each region sent.</p>"
+        "<table><thead><tr><th>Region</th><th>Machines</th><th>Share</th><th>Requests</th><th>Error rate</th>"
+        f"<th>p50</th><th>p95</th><th>p99</th><th>Notes</th></tr></thead><tbody>{region_rows}</tbody></table>{spread_note}"
+        if region_rows
+        else f"<p>Load came from {cell(snapshot['load_region'])}.</p>"
+        if snapshot.get("load_region")
+        else ""
+    )
     ws_rows = "".join(
         f"<tr><td>{cell(w.get('step'))}</td><td>{cell(w.get('sessions'))}</td><td>{rate(w.get('error_rate'))}</td>"
         f"<td>{latency(w.get('connect_p95_ms'))}</td><td>{latency(w.get('connect_p99_ms'))}</td>"
@@ -714,6 +737,7 @@ def render_report_html(
 <table><thead><tr><th>Endpoint</th><th>Requests</th><th>HTTP failures</th><th>Avg</th><th>p95</th><th>Failed response checks</th><th>Status counts</th></tr></thead>
 <tbody>{ep_rows or '<tr><td colspan="7">No per-endpoint data was recorded.</td></tr>'}</tbody></table>
 
+{region_section}
 {page_section}
 {flow_section}
 {ws_section}

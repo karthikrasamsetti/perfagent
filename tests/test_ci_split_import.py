@@ -114,3 +114,69 @@ def test_a_merge_without_evidence_does_not_invent_partial_evidence(tmp_path):
     bare = {"metrics": {"http_reqs": {"count": 10, "rate": 1.0}}}
     merged = json.loads(_merge(tmp_path, {"a": bare, "b": None}))
     assert "perfagent_evidence" not in merged
+
+
+def _region_part(requests, failed, p95, region, segment, started_at):
+    summary = _part_summary(requests, failed, p95, min(requests, 2048))
+    summary["metrics"]["http_req_duration"]["p(99)"] = p95 * 1.2
+    summary["perfagent_evidence"].update(region=region, segment=segment, started_at=started_at)
+    return summary
+
+
+def test_regions_import_into_the_report_with_a_slow_region_flagged(tmp_path, setup):
+    client, _, _, _, _ = setup
+    project_id = project(client, "Regions report")["project_id"]
+    merged = _merge(
+        tmp_path,
+        {
+            "perf-results-fw-part-1-eu-west": _region_part(3000, 0, 120.0, "eu-west", "0:1/3", 1000.0),
+            "perf-results-fw-part-2-us-east": _region_part(3000, 0, 130.0, "us-east", "1/3:2/3", 1001.0),
+            "perf-results-fw-part-3-ap-south": _region_part(3000, 90, 600.0, "ap-south", "2/3:1", 1045.0),
+        },
+    )
+    response = client.post(
+        f"/api/projects/{project_id}/imported-results",
+        data=FIELDS,
+        files={"file": ("demo-summary.json", merged, "application/json")},
+    )
+    assert response.status_code == 200, response.text
+    run_id = response.json()["run_id"]
+    report = client.get(f"/api/runs/{run_id}/saved-report").json()
+    assert [r["name"] for r in report["snapshot"]["per_region"]] == ["eu-west", "us-east", "ap-south"]
+    assert report["snapshot"]["start_spread_s"] == 45.0
+    assert report["execution"]["regions"] == ["eu-west", "us-east", "ap-south"]
+    titles = [finding["title"] for finding in report["diagnostics"]["findings"]]
+    assert titles == ["Slower from ap-south", "More errors from ap-south", "Regions did not start together"]
+    html = client.get(f"/api/runs/{run_id}/report/download").text
+    assert '<h2 id="regions">By region</h2>' in html and "<th scope='row'>ap-south</th>" in html
+    assert "Regions did not start together" in html
+
+
+def test_one_region_on_one_machine_says_where_load_came_from(tmp_path, setup):
+    client, _, _, _, _ = setup
+    project_id = project(client, "One region")["project_id"]
+    merged = _merge(tmp_path, {"perf-results-fw-part-1-eu-west": _region_part(500, 0, 80.0, "eu-west", "0:1", 5.0)})
+    response = client.post(
+        f"/api/projects/{project_id}/imported-results",
+        data=FIELDS,
+        files={"file": ("demo-summary.json", merged, "application/json")},
+    )
+    assert response.status_code == 200, response.text
+    run_id = response.json()["run_id"]
+    report = client.get(f"/api/runs/{run_id}/saved-report").json()
+    assert report["snapshot"]["load_region"] == "eu-west" and "diagnostics" not in report
+    assert "Load came from eu-west." in client.get(f"/api/runs/{run_id}/report/download").text
+
+
+def test_region_findings_need_a_clear_difference():
+    from perfagent.analyzer.diagnostics import region_findings
+
+    def region(name, p95, rate=0.0, requests=1000):
+        return {"name": name, "p95_ms": p95, "error_rate": rate, "requests": requests}
+
+    assert region_findings({"per_region": [region("a", 100), region("b", 140)]}) == []  # 1.4x
+    assert region_findings({"per_region": [region("a", 20), region("b", 60)]}) == []  # 3x but only 40 ms
+    assert region_findings({"per_region": [region("a", 100), region("b", 900, requests=50)]}) == []  # too few
+    assert region_findings({"per_region": [region("a", 100, 0.004), region("b", 100, 0.009)]}) == []  # under 1%
+    assert region_findings({"per_region": [region("a", 100, 0.02), region("b", 100, 0.03)]}) == []  # not 3x
+    assert region_findings({"per_region": [region("a", 100)], "start_spread_s": 10}) == []

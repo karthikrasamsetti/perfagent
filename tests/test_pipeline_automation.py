@@ -78,6 +78,29 @@ def test_azure_dispatch_and_import_after_browser_leaves(setup, monkeypatch, conc
     )
     assert split.status_code == 200, split.text
     assert calls[-1][2][0]["templateParameters"]["parts"] == "4"
+    assert (
+        client.put(
+            root,
+            json={
+                "name": "Regions",
+                "ci": ["azure"],
+                "load_regions": [{"name": "eu", "azure_pool": "perf-eu"}],
+            },
+        ).status_code
+        == 200
+    )
+    refused = client.post(
+        path + "/plan/dispatch",
+        json={
+            "pipeline": 7,
+            "ref": "main",
+            "test": "checkout",
+            "pool": "Linux Pool",
+            "publisher": publisher["id"],
+            "parts": 4,
+        },
+    )
+    assert refused.status_code == 409 and "loads from regions" in refused.json()["detail"]
     job = launch.json()
     raw = json.dumps(
         {

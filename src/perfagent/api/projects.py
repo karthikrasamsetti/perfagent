@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from perfagent import fastjson
 from perfagent.analyzer.ci_evidence import CiEvidence, Sample
 from perfagent.analyzer.ci_summary import ci_report_narrative, parse_ci_summary
+from perfagent.analyzer.diagnostics import region_findings
 from perfagent.api import azure_urls
 from perfagent.api.docs import doc
 from perfagent.api.project_access import project_grants
@@ -246,6 +247,19 @@ def _tool_details(tool: str) -> dict:
     return {"imported_tool": TOOL_NAMES[tool]}
 
 
+REGION_PARTS_REFUSED = "This project loads from regions; set machines per region in Project settings."
+
+
+def plan_load_regions(plan_id: str | None = None, project_id: str | None = None) -> list[dict]:
+    """The load regions saved on a test's project (F3), or an empty list."""
+    with get_session() as session:
+        if project_id is None and plan_id:
+            plan = session.get(PlanRow, plan_id)
+            project_id = plan.project_id if plan is not None else None
+        project = session.get(ProjectRow, project_id) if project_id else None
+        return json.loads(project.settings_json).get("load_regions") or [] if project is not None else []
+
+
 def _evidence_details(evidence: dict) -> dict:
     """Execution fields taken from the collector's evidence, including a split run's parts."""
     details = {
@@ -257,7 +271,17 @@ def _evidence_details(evidence: dict) -> dict:
         details["parts"] = evidence["parts"]
     if evidence.get("missing_parts"):
         details["missing_parts"] = evidence["missing_parts"]
+    if evidence.get("regions"):
+        details["regions"] = [region["name"] for region in evidence["regions"]]
+    elif evidence.get("region"):
+        details["regions"] = [evidence["region"]]
     return details
+
+
+def _region_diagnostics(snapshot: dict) -> dict | None:
+    """Findings about the load regions of an imported run, or None when there is nothing to say."""
+    findings = region_findings(snapshot)
+    return {"findings": [vars(finding) for finding in findings]} if findings else None
 
 
 def _parse_ci_artifact(raw: bytes):
@@ -276,6 +300,12 @@ def _parse_ci_artifact(raw: bytes):
                 failed_checks_by_scope=evidence["failed_checks_by_scope"],
                 checks_by_scope=evidence["checks_by_scope"],
             )
+            if evidence.get("regions"):
+                snapshot["per_region"] = evidence["regions"]
+            elif evidence.get("region"):
+                snapshot["load_region"] = evidence["region"]
+            if evidence.get("start_spread_s") is not None:
+                snapshot["start_spread_s"] = evidence["start_spread_s"]
     except (ValueError, TypeError, OverflowError, RecursionError) as error:
         raise _invalid_summary(error) from error
     return snapshot, verdict, metrics, evidence
@@ -372,6 +402,8 @@ async def _import_ci_result(
             "verdict": verdict,
             "narrative": ci_report_narrative(snapshot, verdict),
         }
+        if diagnostics := _region_diagnostics(snapshot):
+            payload["diagnostics"] = diagnostics
         if interrupted:
             mark_ci_interrupted(payload, interrupted)
         outcome = {True: "pass", False: "fail", None: "inconclusive"}[verdict["overall_passed"]]
@@ -523,6 +555,8 @@ async def import_k6_result_artifact(
             "verdict": verdict,
             "narrative": ci_report_narrative(snapshot, verdict),
         }
+        if diagnostics := _region_diagnostics(snapshot):
+            payload["diagnostics"] = diagnostics
         latency = snapshot["latency"]
         session.add(
             RunResultRow(

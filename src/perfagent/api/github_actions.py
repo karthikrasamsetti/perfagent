@@ -20,7 +20,7 @@ from perfagent.api.docs import doc
 from perfagent.api.external_runs import record_dispatch, update_run
 from perfagent.api.github_connection import CONNECTION, _deployment, connection_token, receipt_key
 from perfagent.api.github_prelaunch import inspect_workload
-from perfagent.api.projects import _import_ci_result
+from perfagent.api.projects import REGION_PARTS_REFUSED, _import_ci_result, plan_load_regions
 from perfagent.api.provider_errors import UpstreamError, rate_limited, retry_after
 from perfagent.config import get_settings
 from perfagent.db import PlanRow, get_session
@@ -247,6 +247,8 @@ def dispatch_github_run(plan_id: str, body: LaunchBody):
         raise HTTPException(409, "The Git ref moved after review. Recheck the committed workload before starting.")
     if not checked["ready"]:
         raise HTTPException(409, " ".join(checked["problems"]))
+    if body.parts > 1 and plan_load_regions(plan_id):
+        raise HTTPException(409, REGION_PARTS_REFUSED)
     if body.parts > 1 and not checked.get("splits"):
         raise HTTPException(
             409,
