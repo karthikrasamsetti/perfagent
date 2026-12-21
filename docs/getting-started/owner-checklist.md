@@ -15,6 +15,7 @@
 | I | APM read-only account (F1 live) | 15 min per vendor | A vendor account |
 | J | One browser journey on a real app (F2 live) | 15 min | B part 1, Chrome |
 | K | One CI run from two regions (F3 live) | 30 min | Two self-hosted runners |
+| L | Look at a branded client report (F4) | 10 min | Chrome, your logo |
 
 ## A. Push develop
 
@@ -111,6 +112,16 @@ Do E first: the same pipeline must work on one region.
 4. Paste the pipeline link and the report's **By region** table.
 
 Check that each region's job ran on its own runner, and that the regions started less than 30 seconds apart.
+
+## L. Look at a branded client report (F4)
+
+1. Open Project settings → **Client report branding**. Enter your company name and the client's, pick your accent colour and upload your logo (PNG or JPEG, up to 100 KB). Save.
+2. Open any saved report of that project, then **Download** → **Client report (PDF)**.
+3. Open the PDF and check:
+   - it has exactly two pages;
+   - page 1 reads well to someone who is not technical;
+   - your logo is sharp and the colour looks right.
+4. Say what you would change in the wording or layout. Also attach the PDF, unless it holds client details.
 
 ## Later (no rush)
 

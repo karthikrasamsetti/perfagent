@@ -4,6 +4,31 @@
 
 **Picking up after 4 December 2026?** Start with the [short Claude Code handoff](development/claude-handoff.md) for the current status, pending work, and a copy-ready prompt. The notes below retain the earlier project history.
 
+## F4 client report (21 December 2026, built)
+
+F4 is built in batches 1–6 ([plan-f4-client-report.md](status/plan-f4-client-report.md)).
+
+- **Branding** (`analyzer/branding.py`): `ReportBranding` holds the company, prepared-by, client and footer text, the accent and the logo.
+  - The logo is checked by hand: PNG (CRC, IHDR first, no APNG) or JPEG (SOF, EOI), 16–2000 px, at most 100 KB, with metadata removed.
+  - The accent must have at least 4.5:1 contrast on white.
+  - Branding is stored under the reserved project setting `report_branding`.
+  - Routes are in `api/report_branding.py` (GET/PUT, POST/DELETE logo).
+- **Client report** (`analyzer/client_summary.py`): two `<main class="page">` pages.
+  - Page 1: the verdict, the release line (only when ready or blocked), the load-machine caution, 5 tiles with their rule, up to 3 findings, what was tested (host name only) and what we recommend.
+  - Page 2: the details.
+  - The phone layout is `@media screen` only, because A4 (about 794 px) is narrower than its 820 px breakpoint.
+  - `app._client_report_inputs` and `_project_branding` load the branding; the full report download uses the same lookup.
+- **Full report** (`report._brand_parts`): a header bar, the accent on `th` and `h2`, the footer, and `img-src data:` only when there is a logo. Without branding the output is byte-identical.
+- **PDF** (`analyzer/pdf.py`): `print_pdf` runs headless Chrome with a temporary profile, the sandbox on and one PDF at a time; the process group is killed after 60 s, and the output must start with `%PDF-` and be at most 15 MB.
+  - `GET /api/runs/{id}/summary.pdf` returns 403 in hosted mode, 409 without Chrome, 429 when busy and 502 on a Chrome failure.
+- **UI:**
+  - `components/ProjectReportBranding.tsx` with a live header preview; `workspace/reportBranding.ts` holds the checks.
+  - The Download menu has **Client report (HTML)** and, in local mode outside the demo, **Client report (PDF)** (`controller.downloadClientPdf`).
+  - New tokens `--pa-print-*` in `themes.css` keep the preview white in every theme.
+- **Tests:** 1,888 backend (including a real-Chrome two-page check), 607 smoke checks, 177 vitest.
+- **Still open:** owner checklist item L, a look at a branded PDF.
+- **Next in the 3b order:** F5, test data at scale (plan notes are ready).
+
 ## F3 load regions (21 December 2026, built)
 
 F3 is built in batches 1–6 ([plan-f3-load-regions.md](status/plan-f3-load-regions.md)); the planner agent drafted the design.
@@ -23,7 +48,6 @@ F3 is built in batches 1–6 ([plan-f3-load-regions.md](status/plan-f3-load-regi
   - a **By region** table in the run view and the HTML report.
 - **Tests:** 1,850 backend, 600 smoke checks, 173 vitest.
 - **Still open:** the owner's live run from two regions (checklist item K).
-- **Next in the 3b order:** F4, the client-ready report.
 
 The owner's to-do list is now [owner-checklist.md](getting-started/owner-checklist.md).
 

@@ -748,11 +748,19 @@ p95 (ms)
 - **Where it lives in the code:** `render_report_html` in `src/perfagent/analyzer/report.py`; `GET /api/runs/{id}/report/download`.
 - **Good to know:** Run logs are cleaned of secrets. Nobody has yet checked that the full HTML and JSON files contain no secrets.
 
-### 61. One-page client summary · Works
-- **What it is:** A plain-words, single A4 page about the result, written for someone who is not technical.
-- **Why we have it:** Clients and managers want one page, not twenty charts. Use the browser's **Save as PDF** to send it.
-- **How to find it:** Report → **Download** → **Client summary (one page)**.
-- **Where it lives in the code:** `src/perfagent/analyzer/client_summary.py`; `GET /api/runs/{id}/summary`.
+### 61. Client report · Works (tested by computer)
+- **What it is:** A two-page report written for the client. Page 1 is the executive summary: the question, the answer, the release decision, five numbers with the rule each was judged by, up to three findings, what was tested and what we recommend. Page 2 has the details: slowest requests, each requirement, results by region and how pass or fail was decided.
+- **Why we have it:** Clients and managers want the answer in a minute, not twenty charts.
+- **How to find it:** Report → **Download** → **Client report (HTML)**, then the page's **Print or save as PDF**; or **Client report (PDF)** to download the file directly (local mode, needs Chrome or Edge on this computer).
+- **Where it lives in the code:** `src/perfagent/analyzer/client_summary.py`, `src/perfagent/analyzer/pdf.py`; `GET /api/runs/{id}/summary` and `/summary.pdf`.
+- **Good to know:** It uses the project's report branding (see 61a). Only the site's host name is shown: no paths, query strings, headers or logs. A hosted workspace prints from the browser instead of making the PDF on the server.
+
+### 61a. Report branding · Works (tested by computer)
+- **What it is:** Your company name, logo, accent colour, client name, "prepared by" and a footer line, set once per project.
+- **Why we have it:** So the report you hand a client carries your name and looks like your own work.
+- **How to find it:** **Project settings → Client report branding**. A preview shows how page 1 starts.
+- **Where it lives in the code:** `src/perfagent/analyzer/branding.py`, `src/perfagent/api/report_branding.py`, `frontend/src/components/ProjectReportBranding.tsx`.
+- **Good to know:** The logo must be a PNG or JPEG up to 100 KB; hidden data in the file is removed. Colours too light to read on white are refused. The full HTML report gets the same header, colour and footer. Projects without branding look exactly as before.
 
 ### 62. CI release gate · Works (tested by computer)
 - **What it is:** A small command that reads a saved report and ends with "OK" or "fail", so a build pipeline can stop a bad release.
@@ -1131,12 +1139,12 @@ flowchart LR
 - **Where it lives in the code:** `src/perfagent/api/schedules.py`; `frontend/src/components/PipelineAutomation.tsx`.
 - **What's missing:** It works for tests saved to GitHub. Nightly or pre-release runs started by PerfAgent itself, without GitHub, aren't built.
 
-### 102. PDF executive summary · Partly
-- **What it is:** A one-page summary for managers.
-- **Why we have it:** Managers want one page per release.
-- **How to find it:** Report → **Client summary (one page)** → browser **Save as PDF** (see 61).
-- **Where it lives in the code:** `src/perfagent/analyzer/client_summary.py`.
-- **What's missing:** A real PDF file made by PerfAgent, one per release.
+### 102. PDF executive summary · Works (tested by computer)
+- **What it is:** The client report as a PDF file, two A4 pages.
+- **Why we have it:** Managers want one document per release.
+- **How to find it:** Report → **Download** → **Client report (PDF)** (see 61).
+- **Where it lives in the code:** `src/perfagent/analyzer/pdf.py`; `GET /api/runs/{id}/summary.pdf`.
+- **What's missing:** In a hosted workspace the browser makes the PDF (Print or save as PDF). The full technical report has no PDF button.
 
 ### 103. Shared report links · Not built
 - **What it is:** A read-only link to a report that expires, for clients.
