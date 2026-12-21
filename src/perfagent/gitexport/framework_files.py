@@ -326,6 +326,11 @@ for t in $TESTS; do
     continue
   fi
   export PERF_TEST="$t"
+  if [ -f "tests/$t/data.spec.json" ] && ! python3 scripts/make_data.py --test "tests/$t"; then
+    echo "ERROR  $t - could not make the test data rows"
+    status=1
+    continue
+  fi
   echo "=== $t (environment: $ENVIRONMENT, tier: $TIER) ==="
   if [ "${PERFAGENT_COLLECT_EVIDENCE:-0}" = 1 ]; then
     python3 scripts/collect_k6.py "$t" "$ENVIRONMENT"
@@ -336,6 +341,7 @@ for t in $TESTS; do
   case $rc in
     0)  echo "PASS   $t" ;;
     99) echo "FAIL   $t - thresholds breached"; status=1 ;;
+    108) echo "STOPPED $t - the test stopped itself, for example because its data rows ran out"; status=1 ;;
     *)  echo "ERROR  $t - k6 exited with code $rc"; status=1 ;;
   esac
 done
@@ -357,6 +363,11 @@ status=0
 for t in $TESTS; do
   if [ ! -f "tests/$t/loadtest.js" ]; then
     echo "No such test: $t" >&2
+    status=1
+    continue
+  fi
+  if [ -f "tests/$t/data.spec.json" ] && ! python3 scripts/make_data.py --test "tests/$t"; then
+    echo "INVALID  $t - could not make the test data rows"
     status=1
     continue
   fi
@@ -413,6 +424,11 @@ $status = 0
 foreach ($t in $tests) {
   if (-not (Test-Path "tests/$t/loadtest.js")) { Write-Host "No such test: $t"; $status = 1; continue }
   $env:PERF_TEST = $t
+  if (Test-Path "tests/$t/data.spec.json") {
+    $python = if (Get-Command python3 -ErrorAction SilentlyContinue) { "python3" } else { "python" }
+    & $python scripts/make_data.py --test "tests/$t"
+    if ($LASTEXITCODE -ne 0) { Write-Host "ERROR  $t - could not make the test data rows"; $status = 1; continue }
+  }
   if ($Validate) {
     & k6 inspect --include-system-env-vars "tests/$t/loadtest.js" | Out-Null
     if ($LASTEXITCODE -eq 0) { Write-Host "VALID    $t" } else { Write-Host "INVALID  $t"; $status = 1 }
@@ -423,6 +439,7 @@ foreach ($t in $tests) {
   switch ($LASTEXITCODE) {
     0  { Write-Host "PASS   $t" }
     99 { Write-Host "FAIL   $t - thresholds breached"; $status = 1 }
+    108 { Write-Host "STOPPED $t - the test stopped itself, for example because its data rows ran out"; $status = 1 }
     default { Write-Host "ERROR  $t - k6 exited with code $LASTEXITCODE"; $status = 1 }
   }
 }

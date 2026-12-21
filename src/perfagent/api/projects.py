@@ -271,6 +271,8 @@ def _evidence_details(evidence: dict) -> dict:
         details["parts"] = evidence["parts"]
     if evidence.get("missing_parts"):
         details["missing_parts"] = evidence["missing_parts"]
+    if evidence.get("stopped_reason"):
+        details["stopped_reason"] = evidence["stopped_reason"]
     if evidence.get("regions"):
         details["regions"] = [region["name"] for region in evidence["regions"]]
     elif evidence.get("region"):

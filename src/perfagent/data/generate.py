@@ -181,15 +181,30 @@ def generate_csv(spec: dict, tag: str = "local") -> str:
     return out.getvalue()
 
 
+def test_paths(folder: str) -> tuple[str, str]:
+    """(spec, output) for an exported test folder: data.spec.json, and the file name in test.json."""
+    with open(os.path.join(folder, "test.json"), encoding="utf-8") as handle:
+        name = (json.load(handle).get("data_file") or {}).get("filename") or ""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.csv", name) or ".." in name:
+        raise ValueError(f"test.json in {folder} names no usable data file")
+    return os.path.join(folder, "data.spec.json"), os.path.join(folder, name)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    if len(args) == 2 and args[0] == "--test":
+        try:
+            args = list(test_paths(args[1]))
+        except (OSError, ValueError) as error:
+            print(f"make_data: {error}", file=sys.stderr)
+            return 1
     tag = None
     if "--run" in args:
         at = args.index("--run")
         tag = args[at + 1] if at + 1 < len(args) else ""
         del args[at : at + 2]
     if len(args) != 2:
-        print("usage: make_data.py SPEC.json OUT.csv [--run TAG]", file=sys.stderr)
+        print("usage: make_data.py SPEC.json OUT.csv [--run TAG] | make_data.py --test tests/NAME", file=sys.stderr)
         return 2
     try:
         with open(args[0], encoding="utf-8") as handle:

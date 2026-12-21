@@ -68,7 +68,7 @@ whether the rows will last. The planner agent drafted this design on 21 December
 | 2 | Run paths and k6: rows made at run start, `exec.vu.idInTest`, env columns, a real k6 test of segment uniqueness | Done |
 | 3 | Uploads at scale: 25 MiB, column stats, migration 0027, Docker worker | Done |
 | 4 | Rows needed, readiness check, API | Done |
-| 5 | CI export: `data.spec.json`, `make_data.py`, collector | |
+| 5 | CI export: `data.spec.json`, `make_data.py`, collector | Done |
 | 6 | UI (Review → Test data → Make rows), docs, build | |
 
 ## Open questions and defaults

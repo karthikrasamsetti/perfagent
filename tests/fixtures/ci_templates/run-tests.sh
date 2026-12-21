@@ -60,6 +60,11 @@ for t in $TESTS; do
     continue
   fi
   export PERF_TEST="$t"
+  if [ -f "tests/$t/data.spec.json" ] && ! python3 scripts/make_data.py --test "tests/$t"; then
+    echo "ERROR  $t - could not make the test data rows"
+    status=1
+    continue
+  fi
   echo "=== $t (environment: $ENVIRONMENT, tier: $TIER) ==="
   if [ "${PERFAGENT_COLLECT_EVIDENCE:-0}" = 1 ]; then
     python3 scripts/collect_k6.py "$t" "$ENVIRONMENT"
@@ -70,6 +75,7 @@ for t in $TESTS; do
   case $rc in
     0)  echo "PASS   $t" ;;
     99) echo "FAIL   $t - thresholds breached"; status=1 ;;
+    108) echo "STOPPED $t - the test stopped itself, for example because its data rows ran out"; status=1 ;;
     *)  echo "ERROR  $t - k6 exited with code $rc"; status=1 ;;
   esac
 done
