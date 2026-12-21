@@ -338,7 +338,8 @@ jobs:
         .replace("@@GATE@@", _indent(RELEASE_GATE_SCRIPT, 10))
         .replace("@@WORKLOAD@@\n", _indent(WORKLOAD_SCRIPT, 10) + "\n")
     )
-    return _sub(out, fw=ctx["fw"], k6_version=ctx["k6_version"], k6_dir=ctx["k6_tar"].removesuffix(".tar.gz"))
+    out = _sub(out, fw=ctx["fw"], k6_version=ctx["k6_version"], k6_dir=ctx["k6_tar"].removesuffix(".tar.gz"))
+    return github_regions(out, ctx) if ctx.get("regions") else out
 
 
 def jenkins(ctx: dict) -> str:
@@ -631,7 +632,8 @@ jobs:
         .replace("@@WORKLOAD@@", _indent(WORKLOAD_SCRIPT.rstrip("\n"), 10))
         .replace("@@GATE@@", _indent(RELEASE_GATE_SCRIPT.rstrip("\n"), 10))
     )
-    return _sub(out, fw=ctx["fw"], k6_version=ctx["k6_version"], k6_dir=ctx["k6_tar"].removesuffix(".tar.gz"))
+    out = _sub(out, fw=ctx["fw"], k6_version=ctx["k6_version"], k6_dir=ctx["k6_tar"].removesuffix(".tar.gz"))
+    return azure_regions(out, ctx) if ctx.get("regions") else out
 
 
 def gitlab(ctx: dict) -> str:
@@ -799,3 +801,186 @@ again; put your own changes in `environments/`, `config/` or separate files.
 Change the plan in PerfAgent and export again with the same framework and test
 name. PerfAgent commits the new version, so Git history shows every change.
 """
+
+
+# ---- F3: load from several regions ----------------------------------------------------------
+# Only frameworks with regions take these paths; without regions the files above are unchanged.
+# Every label, pool and segment was checked by gitexport.regions and is written with json.dumps,
+# a valid YAML double-quoted string. Nothing a dispatch sends can choose a runner.
+
+START_DELAY_SECONDS = 180
+
+
+def _must_replace(text: str, old: str, new: str) -> str:
+    if text.count(old) != 1:
+        raise RuntimeError(f"region template anchor not found once: {old[:60]!r}")
+    return text.replace(old, new)
+
+
+def github_regions(text: str, ctx: dict) -> str:
+    """Turn the generated workflow into one with a matrix leg per machine, each on its region's runner."""
+    from json import dumps
+
+    parts, sequence = ctx["region_parts"], ctx["segment_sequence"]
+    labels = {region.name: region.github_runs_on for region in ctx["regions"]}
+    text = _must_replace(
+        text,
+        """      parts:
+        description: "Machines to split the load over (1 to 20). Each runs an even share; the results job merges them."
+        required: false
+        default: "1"
+        type: string
+""",
+        "",
+    )
+    start, end = text.index("  plan:\n"), text.index("  performance:\n")
+    plan = f"""  # Regions: {", ".join(region.name for region in ctx["regions"])}. Set in PerfAgent's Project settings;
+  # export again to change them. Every region starts at the same time, {START_DELAY_SECONDS} s after this job.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      start_at: ${{{{ steps.start.outputs.start_at }}}}
+    steps:
+      - name: Choose a shared start time
+        id: start
+        run: echo "start_at=$(( $(date +%s) + {START_DELAY_SECONDS} ))" >> "$GITHUB_OUTPUT"
+
+"""
+    text = text[:start] + plan + text[end:]
+    include = "".join(
+        f"          - {{part: {item['part']}, region: {dumps(item['region'])}, "
+        f"runs_on: {dumps(labels[item['region']])}, segment: {dumps(item['segment'])}}}\n"
+        for item in parts
+    )
+    text = _must_replace(
+        text,
+        """    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+""",
+        """    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+"""
+        + include,
+    )
+    text = _must_replace(
+        text,
+        """      PERFAGENT_PART: ${{ matrix.part }}
+      PERFAGENT_PARTS: ${{ needs.plan.outputs.count }}
+""",
+        f"""      PERFAGENT_PART: ${{{{ matrix.part }}}}
+      PERFAGENT_PARTS: "{len(parts)}"
+      PERFAGENT_REGION: ${{{{ matrix.region }}}}
+      PERFAGENT_SEGMENT: ${{{{ matrix.segment }}}}
+      PERFAGENT_SEGMENT_SEQUENCE: {dumps(sequence)}
+      PERFAGENT_START_AT: ${{{{ needs.plan.outputs.start_at }}}}
+""",
+    )
+    return _must_replace(
+        text,
+        "          name: perf-results-" + ctx["fw"] + "-part-${{ matrix.part }}\n",
+        "          name: perf-results-" + ctx["fw"] + "-part-${{ matrix.part }}-${{ matrix.region }}\n",
+    )
+
+
+def azure_regions(text: str, ctx: dict) -> str:
+    """Turn the generated pipeline into one job per region on its own agent pool."""
+    from json import dumps
+
+    parts, sequence, fw = ctx["region_parts"], ctx["segment_sequence"], ctx["fw"]
+    text = _must_replace(
+        text,
+        """  - name: parts
+    displayName: "Machines to split the load over (1 to 20). Each runs an even share; the results job merges them."
+    type: number
+    default: 1
+""",
+        "",
+    )
+    start, end = text.index("  - job: performance\n"), text.index("  # Merges every machine's results")
+    job = text[start:end]
+    job = _must_replace(
+        job,
+        """          if [ "${{ parameters.parts }}" -lt 1 ] || [ "${{ parameters.parts }}" -gt 20 ]; then echo "parts must be from 1 to 20" >&2; exit 2; fi
+""",
+        "",
+    )
+    job = _must_replace(
+        job,
+        """          PERFAGENT_PART: $(System.JobPositionInPhase)
+          PERFAGENT_PARTS: ${{ parameters.parts }}
+""",
+        f"""          PERFAGENT_PART: $(PERFAGENT_PART)
+          PERFAGENT_PARTS: "{len(parts)}"
+          PERFAGENT_REGION: @@REGION@@
+          PERFAGENT_SEGMENT: $(PERFAGENT_SEGMENT)
+          PERFAGENT_SEGMENT_SEQUENCE: {dumps(sequence)}
+          PERFAGENT_START_AT: $(PERFAGENT_START_AT)
+""",
+    )
+    job = _must_replace(
+        job,
+        f"          artifact: perf-results-{fw}-part-$(System.JobPositionInPhase)\n",
+        f"          artifact: perf-results-{fw}-part-$(PERFAGENT_PART)-@@REGION_NAME@@\n",
+    )
+    header = """  - job: performance
+    displayName: Performance tests
+    timeoutInMinutes: 120
+    strategy:
+      parallel: ${{ parameters.parts }}
+    pool:
+      ${{ if eq(parameters.agentPool, 'Microsoft-hosted') }}:
+        vmImage: ubuntu-latest
+      ${{ else }}:
+        name: ${{ parameters.agentPool }}
+"""
+    if not job.startswith(header):
+        raise RuntimeError("region template anchor not found: performance job header")
+    steps = job[len(header) :]
+    jobs = [
+        f"""  # Regions: {", ".join(region.name for region in ctx["regions"])}. Set in PerfAgent's Project settings;
+  # export again to change them. Every region starts at the same time, {START_DELAY_SECONDS} s after this job.
+  - job: plan
+    displayName: Choose a shared start time
+    pool:
+      vmImage: ubuntu-latest
+    steps:
+      - checkout: none
+      - bash: echo "##vso[task.setvariable variable=startAt;isOutput=true]$(( $(date +%s) + {START_DELAY_SECONDS} ))"
+        name: at
+        displayName: Choose a shared start time
+
+"""
+    ]
+    for region in ctx["regions"]:
+        matrix = "".join(
+            f"        part_{item['part']}:\n"
+            f'          PERFAGENT_PART: "{item["part"]}"\n'
+            f"          PERFAGENT_SEGMENT: {dumps(item['segment'])}\n"
+            for item in parts
+            if item["region"] == region.name
+        )
+        jobs.append(
+            f"""  - job: {region.job_id}
+    displayName: {dumps("Performance tests (" + region.name + ")")}
+    dependsOn: plan
+    timeoutInMinutes: 120
+    strategy:
+      matrix:
+{matrix}    pool:
+      name: {dumps(region.azure_pool)}
+    variables:
+      PERFAGENT_START_AT: $[ dependencies.plan.outputs['at.startAt'] ]
+"""
+            + steps.replace("@@REGION@@", dumps(region.name)).replace("@@REGION_NAME@@", region.name)
+        )
+    text = text[:start] + "".join(jobs) + text[end:]
+    needs = ", ".join(region.job_id for region in ctx["regions"])
+    return _must_replace(text, "    dependsOn: performance\n", f"    dependsOn: [{needs}]\n")

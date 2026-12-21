@@ -52,6 +52,7 @@ from perfagent.generator import render
 from perfagent.runner.k6_binary import _ARCHIVES, K6_VERSION
 
 from . import framework_files, templates
+from .regions import parse_regions, region_parts, region_warnings, require_runners
 
 ALL_CI = ("github", "jenkins", "azure", "gitlab")
 
@@ -270,6 +271,7 @@ def build_framework(
     data_file: tuple[str, str] | None = None,  # (filename, content)
     include_data: bool = False,
     ci: list[str] | tuple[str, ...] = ALL_CI,
+    load_regions: list[dict] | None = None,
 ) -> ExportResult:
     """Write (or update) the framework under repo_root and return what was written."""
     fw = slugify(framework_name, "framework name")
@@ -279,7 +281,14 @@ def build_framework(
     if unknown:
         raise ExportError(f"unknown CI option(s): {', '.join(sorted(unknown))}")
 
+    try:
+        regions = parse_regions(load_regions)
+        require_runners(regions, ci_set & {"github", "azure"})
+    except ValueError as error:
+        raise ExportError(f"load regions: {error}") from error
+
     result = ExportResult(framework=fw, test=test)
+    result.warnings.extend(region_warnings(regions, ci_set, model.load_profile.peak_users))
     fw_dir = repo_root / fw
     _check_folder_is_ours(repo_root, fw)
     fw_rel = fw + "/"
@@ -379,6 +388,8 @@ def build_framework(
             for name, meta in sorted(tests.items())
         },
     }
+    if regions:
+        manifest["regions"] = [region.name for region in regions]
     manifest_path = fw_dir / "perfagent.json"
     prior_manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
     if unchanged_test and {**prior_manifest, "updated_at": now} == manifest:
@@ -425,6 +436,9 @@ def build_framework(
         "k6_win_zip": k6_win_zip,
         "k6_win_sha": k6_win_sha,
     }
+    if regions:
+        ctx["regions"] = regions
+        ctx["region_parts"], ctx["segment_sequence"] = region_parts(regions)
     if "github" in ci_set:
         _write(repo_root, f".github/workflows/perf-{fw}.yml", templates.github(ctx), result)
     if "jenkins" in ci_set:
