@@ -43,6 +43,19 @@ from fastapi import (
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from perfagent.practice_api.idp import (
+    BOT_EXEMPT,
+    BOT_MODES,
+    MFA_ACCOUNTS,
+    PRACTICE_TOTP_SEED,
+    SPA_CLIENT_ID,
+    bot_block,
+    local_redirect,
+    mfa_email,
+    pkce_matches,
+    totp_step,
+)
+
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 CATEGORIES = ["shoes", "shirts", "bags", "watches", "books"]
 USER_PASSWORD = "Practice-123"
@@ -83,6 +96,13 @@ class State:
     accounts_signed_in: set[str] = field(default_factory=set)
     web_sessions: dict[str, dict] = field(default_factory=dict)  # browser cookie -> {email, cart}
     web_orders: dict[str, dict] = field(default_factory=dict)  # orders placed in the browser journey
+    # F6 sign-in hurdles
+    mfa_pending: dict[str, tuple[str, float]] = field(default_factory=dict)  # mfa_token -> (email, expires)
+    used_codes: set[tuple[str, int]] = field(default_factory=set)  # (email, time step): a code works once
+    auth_codes: dict[str, dict] = field(default_factory=dict)  # authorization code -> {email, challenge, ...}
+    bot: dict = field(default_factory=lambda: {"mode": "off"})
+    bot_hits: dict[str, list[float]] = field(default_factory=dict)  # client -> request times (rate mode)
+    login_seconds: dict[int, int] = field(default_factory=dict)  # whole second -> sign-ins
 
 
 def _seed(state: State) -> None:
@@ -108,6 +128,15 @@ def _seed(state: State) -> None:
             "email": email,
             "name": f"Practice User {n}",
             "password": USER_PASSWORD,
+        }
+    for n in range(1, MFA_ACCOUNTS + 1):
+        email = mfa_email(n)
+        state.users[email] = {
+            "id": f"m{n:03d}",
+            "email": email,
+            "name": f"Practice MFA User {n}",
+            "password": USER_PASSWORD,
+            "totp": PRACTICE_TOTP_SEED,
         }
 
 
@@ -139,6 +168,9 @@ def wait_ms(state: State, method: str, path: str) -> float:
 @app.middleware("http")
 async def load_model(request: Request, call_next):
     state = STATE
+    blocked = _bot_answer(request)
+    if blocked is not None:
+        return blocked
     state.in_flight += 1
     state.peak_in_flight = max(state.peak_in_flight, state.in_flight)
     try:
@@ -150,7 +182,41 @@ async def load_model(request: Request, call_next):
         state.in_flight -= 1
     key = f"{_route_label(request)} {response.status_code}"
     state.responses[key] = state.responses.get(key, 0) + 1
+    # The practice identity provider answers /shop/sso from the other loopback name.
+    origin = request.headers.get("origin", "")
+    if request.url.path == "/oauth/token" and local_redirect(origin + "/"):
+        response.headers["Access-Control-Allow-Origin"] = origin
     return response
+
+
+def _bot_answer(request: Request) -> Response | None:
+    """Bot practice mode: answer as the chosen vendor unless the bypass header is sent."""
+    bot = STATE.bot
+    path = request.url.path
+    if bot["mode"] == "off" or path.startswith(BOT_EXEMPT):
+        return None
+    header = bot.get("bypass_header")
+    if header and secrets.compare_digest(request.headers.get(header, ""), bot.get("bypass_value", "")):
+        return None
+    if bot["mode"] == "rate":
+        client = request.client.host if request.client else "?"
+        now = time.time()
+        hits = [t for t in STATE.bot_hits.get(client, []) if now - t < 1.0]
+        hits.append(now)
+        STATE.bot_hits[client] = hits
+        if len(hits) <= bot.get("per_second", 20):
+            return None
+    _count("bot_blocked")
+    status, headers, body = bot_block(bot["mode"])
+    return Response(body, status_code=status, headers=headers)
+
+
+def _signed_in(kind: str, email: str) -> None:
+    """Count a sign-in by kind and by second, so tests can check sign-ins are spread and reused."""
+    _count(kind)
+    STATE.accounts_signed_in.add(email)
+    second = int(time.time())
+    STATE.login_seconds[second] = STATE.login_seconds.get(second, 0) + 1
 
 
 def _count(name: str) -> None:
@@ -226,8 +292,43 @@ async def login(body: LoginIn) -> dict:
     user = STATE.users.get(body.email.lower())
     if not user or user["password"] != body.password:
         raise HTTPException(401, "Email or password is wrong.")
-    _count("logins")
-    STATE.accounts_signed_in.add(user["email"])
+    if user.get("totp"):
+        # MFA accounts: the password alone is not enough; send the code to /auth/mfa.
+        mfa_token = secrets.token_urlsafe(24)
+        STATE.mfa_pending[mfa_token] = (user["email"], time.time() + 300)
+        return JSONResponse(
+            {"mfa_required": True, "mfa_token": mfa_token, "detail": "Send the code from your authenticator."},
+            status_code=401,
+        )
+    _signed_in("logins", user["email"])
+    return _issue(user["email"])
+
+
+class MfaIn(BaseModel):
+    mfa_token: str = Field(max_length=64)
+    code: str = Field(max_length=10, examples=["123456"])
+
+
+def _code_ok(user: dict, code: str) -> bool:
+    """A right code for this account that has not been used yet (real identity providers refuse a replay)."""
+    step = totp_step(user["totp"], code)
+    if step is None or (user["email"], step) in STATE.used_codes:
+        return False
+    STATE.used_codes.add((user["email"], step))
+    return True
+
+
+@app.post("/auth/mfa", tags=["Accounts"])
+async def login_mfa(body: MfaIn) -> dict:
+    """Finish an MFA sign-in: the mfa_token from /auth/login and a 6-digit TOTP code. A code works once."""
+    pending = STATE.mfa_pending.get(body.mfa_token)
+    if not pending or time.time() > pending[1]:
+        raise HTTPException(401, "Unknown or expired mfa_token. Sign in again.")
+    user = STATE.users[pending[0]]
+    if not _code_ok(user, body.code):
+        raise HTTPException(401, "The code is wrong or was already used. Wait for the next code.")
+    del STATE.mfa_pending[body.mfa_token]
+    _signed_in("mfa_logins", user["email"])
     return _issue(user["email"])
 
 
@@ -253,7 +354,12 @@ async def oauth_token(request: Request) -> dict:
             client_id, secret = unquote(client_id), unquote(secret)
         except (ValueError, UnicodeDecodeError):
             client_id = secret = None
-    if form.get("grant_type") != "client_credentials":
+    grant = form.get("grant_type")
+    if grant == "password":
+        return _password_grant(form)
+    if grant == "authorization_code":
+        return _code_grant(form)
+    if grant != "client_credentials":
         return JSONResponse({"error": "unsupported_grant_type"}, status_code=400)
     if client_id != CLIENT_ID or secret != CLIENT_SECRET:
         return JSONResponse({"error": "invalid_client"}, status_code=401)
@@ -265,6 +371,36 @@ async def oauth_token(request: Request) -> dict:
         "token_type": "Bearer",
         "expires_in": STATE.settings.client_token_seconds,
     }
+
+
+def _oauth_error(error: str, description: str, status: int = 400) -> JSONResponse:
+    return JSONResponse({"error": error, "error_description": description}, status_code=status)
+
+
+def _password_grant(form) -> Response:
+    """Resource-owner password grant for the public client. MFA accounts cannot use it, as with Entra ROPC."""
+    if form.get("client_id") != SPA_CLIENT_ID:
+        return _oauth_error("invalid_client", f"Use client_id {SPA_CLIENT_ID}.", 401)
+    user = STATE.users.get(str(form.get("username", "")).lower())
+    if not user or user["password"] != form.get("password") or user["email"] == SERVICE_EMAIL:
+        return _oauth_error("invalid_grant", "Username or password is wrong.")
+    if user.get("totp"):
+        return _oauth_error("invalid_grant", "This account needs MFA. Sign in through /idp/authorize.")
+    _signed_in("idp_logins", user["email"])
+    return JSONResponse(_issue(user["email"]))
+
+
+def _code_grant(form) -> Response:
+    """Authorization code with PKCE (S256), as a single-page app would swap it."""
+    found = STATE.auth_codes.pop(str(form.get("code", "")), None)
+    if not found or time.time() > found["expires"]:
+        return _oauth_error("invalid_grant", "Unknown, used or expired code.")
+    if form.get("client_id") != SPA_CLIENT_ID or form.get("redirect_uri") != found["redirect_uri"]:
+        return _oauth_error("invalid_grant", "client_id or redirect_uri does not match the authorization request.")
+    if not pkce_matches(str(form.get("code_verifier", "")), found["challenge"]):
+        return _oauth_error("invalid_grant", "code_verifier does not match code_challenge.")
+    _signed_in("idp_logins", found["email"])
+    return JSONResponse(_issue(found["email"]))
 
 
 @app.get("/me", tags=["Accounts"])
@@ -543,6 +679,35 @@ async def users_csv() -> str:
     return "email,password\n" + "".join(f"user{n:03d}@practice.test,{USER_PASSWORD}\n" for n in range(1, 201))
 
 
+@app.get("/practice/mfa-users.csv", tags=["Practice helpers"], response_class=PlainTextResponse)
+async def mfa_users_csv() -> str:
+    """The 20 MFA accounts. Every one shares the published practice seed (see the practice API guide)."""
+    rows = "".join(f"{mfa_email(n)},{USER_PASSWORD},{PRACTICE_TOTP_SEED}\n" for n in range(1, MFA_ACCOUNTS + 1))
+    return "email,password,totp_seed\n" + rows
+
+
+class BotIn(BaseModel):
+    mode: Literal["off", "cloudflare", "akamai", "aws_waf", "rate"] = "off"
+    bypass_header: str | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9-]+$")
+    bypass_value: str | None = Field(default=None, max_length=128)
+    per_second: int = Field(default=20, ge=1, le=10_000)
+
+    @model_validator(mode="after")
+    def header_and_value(self) -> BotIn:
+        if bool(self.bypass_header) != bool(self.bypass_value):
+            raise ValueError("Give both bypass_header and bypass_value, or neither.")
+        return self
+
+
+@app.post("/practice/bot", tags=["Practice helpers"])
+async def bot_mode(body: BotIn) -> dict:
+    """Pretend to sit behind bot protection. Requests without the bypass header get the vendor's
+    challenge page (rate: 429 above per_second requests per client). /practice/reset turns it off."""
+    STATE.bot = {**body.model_dump(), "bypass_header": (body.bypass_header or "").lower() or None}
+    STATE.bot_hits.clear()
+    return {"mode": body.mode, "bypass_header": body.bypass_header, "modes": list(BOT_MODES)}
+
+
 @app.get("/practice/prices.proto", response_class=PlainTextResponse, include_in_schema=False)
 async def prices_proto() -> str:
     """The practice gRPC service's .proto file, for gRPC steps when reflection is off."""
@@ -558,6 +723,13 @@ async def stats() -> dict:
         "responses": dict(sorted(STATE.responses.items())),
         "created": dict(STATE.created),
         "accounts_signed_in": len(STATE.accounts_signed_in),
+        "logins": STATE.created.get("logins", 0),
+        "mfa_logins": STATE.created.get("mfa_logins", 0),
+        "idp_logins": STATE.created.get("idp_logins", 0),
+        "browser_logins": STATE.created.get("browser_logins", 0),
+        "peak_logins_per_second": max(STATE.login_seconds.values(), default=0),
+        "bot_blocked": STATE.created.get("bot_blocked", 0),
+        "bot_mode": STATE.bot["mode"],
         "peak_in_flight": STATE.peak_in_flight,
         "capacity": STATE.settings.capacity,
     }
@@ -637,6 +809,7 @@ _PAGE_STYLE = (
     ".error{color:#a12a2a}"
 )
 SESSION_COOKIE = "practice_session"
+MFA_COOKIE = "practice_mfa"
 
 
 def _page(title: str, body: str) -> HTMLResponse:
@@ -690,13 +863,170 @@ async def shop_login(email: str = Form(max_length=120), password: str = Form(max
         page = _page("Sign in", _login_form("Email or password is wrong."))
         page.status_code = 401
         return page
+    if user.get("totp"):
+        pending = secrets.token_urlsafe(24)
+        STATE.mfa_pending[pending] = (user["email"], time.time() + 300)
+        response = _to("/shop/mfa")
+        response.set_cookie(MFA_COOKIE, pending, httponly=True, samesite="lax", path="/shop")
+        return response
+    return _start_web_session(user["email"], "browser_logins")
+
+
+def _start_web_session(email: str, kind: str) -> Response:
     token = secrets.token_urlsafe(24)
-    STATE.web_sessions[token] = {"email": user["email"], "cart": {}}
-    STATE.accounts_signed_in.add(user["email"])
-    _count("browser_logins")
+    STATE.web_sessions[token] = {"email": email, "cart": {}}
+    _signed_in(kind, email)
     response = _to("/shop/search")
     response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax", path="/shop")
+    response.delete_cookie(MFA_COOKIE, path="/shop")
     return response
+
+
+def _mfa_form(error: str = "") -> str:
+    note = f"<p class='error' role='alert'>{xml_escape(error)}</p>" if error else ""
+    return (
+        f"<h1>Enter your code</h1>{note}<p>Open your authenticator app and type the 6-digit code.</p>"
+        "<form class='panel' method='post' action='/shop/mfa'>"
+        "<label for='code'>Code<input id='code' name='code' inputmode='numeric' autocomplete='one-time-code' "
+        "pattern='[0-9]{6}' maxlength='6' required></label><button type='submit'>Verify</button></form>"
+    )
+
+
+@app.get("/shop/mfa", response_class=HTMLResponse, include_in_schema=False)
+async def shop_mfa_page(request: Request) -> Response:
+    """The second step of an MFA account's browser sign-in."""
+    if request.cookies.get(MFA_COOKIE, "") not in STATE.mfa_pending:
+        return _to("/shop/login")
+    return _page("Enter your code", _mfa_form())
+
+
+@app.post("/shop/mfa", include_in_schema=False)
+async def shop_mfa(request: Request, code: str = Form(max_length=10)) -> Response:
+    pending = STATE.mfa_pending.get(request.cookies.get(MFA_COOKIE, ""))
+    if not pending or time.time() > pending[1]:
+        return _to("/shop/login")
+    if not _code_ok(STATE.users[pending[0]], code):
+        page = _page("Enter your code", _mfa_form("The code is wrong or was already used. Wait for the next code."))
+        page.status_code = 401
+        return page
+    del STATE.mfa_pending[request.cookies[MFA_COOKIE]]
+    return _start_web_session(pending[0], "mfa_logins")
+
+
+# ---------------------------------------------------------------- practice identity provider (/idp/)
+_SSO_PAGE = """<h1>Sign in with Practice ID</h1><p id='status'>Signing you in…</p>
+<script>
+const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');
+const back = location.origin + '/shop/sso';
+const params = new URLSearchParams(location.search);
+(async () => {
+  const status = document.getElementById('status');
+  if (params.get('code')) {
+    const body = new URLSearchParams({grant_type: 'authorization_code', code: params.get('code'), client_id: '__CLIENT__',
+      redirect_uri: back, code_verifier: sessionStorage.getItem('pkce_verifier') || ''});
+    const reply = await fetch(__IDP__ + '/oauth/token', {method: 'POST', body});
+    const tokens = await reply.json();
+    if (!reply.ok) { status.textContent = 'Sign-in failed: ' + (tokens.error_description || tokens.error); return; }
+    localStorage.setItem('practice_access_token', tokens.access_token);
+    const me = await (await fetch('/me', {headers: {Authorization: 'Bearer ' + tokens.access_token}})).json();
+    status.textContent = 'Signed in as ' + me.email;
+    status.dataset.signedIn = 'true';
+    return;
+  }
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  sessionStorage.setItem('pkce_verifier', verifier);
+  const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  location = __IDP__ + '/idp/authorize?' + new URLSearchParams({response_type: 'code', client_id: '__CLIENT__',
+    redirect_uri: back, code_challenge: challenge, code_challenge_method: 'S256', state: b64url(crypto.getRandomValues(new Uint8Array(8)))});
+})();
+</script>"""
+
+
+def _idp_origin(request: Request) -> str:
+    """The other loopback name on the same port, so the identity provider has its own origin."""
+    host = request.url.hostname or "localhost"
+    other = "127.0.0.1" if host == "localhost" else "localhost"
+    return f"{request.url.scheme}://{other}:{request.url.port or 80}"
+
+
+@app.get("/shop/sso", response_class=HTMLResponse, include_in_schema=False)
+async def shop_sso(request: Request) -> HTMLResponse:
+    """A single-page-app sign-in: authorization code with PKCE at the practice identity provider,
+    which lives on the other loopback name. The access token ends in localStorage (practice_access_token)."""
+    page = _SSO_PAGE.replace("__CLIENT__", SPA_CLIENT_ID).replace("__IDP__", json.dumps(_idp_origin(request)))
+    return _page("Sign in with Practice ID", page)
+
+
+def _authorize_form(query: dict, error: str = "", mfa: bool = False) -> str:
+    hidden = "".join(
+        f"<input type='hidden' name='{k}' value='{xml_escape(str(v), {chr(39): '&#39;'})}'>" for k, v in query.items()
+    )
+    note = f"<p class='error' role='alert'>{xml_escape(error)}</p>" if error else ""
+    code = (
+        "<label for='code'>Code from your authenticator<input id='code' name='code' inputmode='numeric' "
+        "autocomplete='one-time-code' maxlength='6'></label>"
+    )
+    return (
+        f"<h1>Practice ID</h1>{note}<form class='panel' method='post' action='/idp/authorize'>{hidden}"
+        "<label for='username'>Email<input id='username' name='username' type='email' autocomplete='username' required></label>"
+        "<label for='password'>Password<input id='password' name='password' type='password' "
+        f"autocomplete='current-password' required></label>{code if mfa else ''}"
+        "<button type='submit'>Sign in</button>"
+        f"<p>MFA accounts also type a code.</p>{'' if mfa else code}</form>"
+    )
+
+
+_AUTHORIZE_KEYS = ("response_type", "client_id", "redirect_uri", "code_challenge", "code_challenge_method", "state")
+
+
+def _authorize_problem(query: dict) -> str:
+    if query.get("response_type") != "code" or query.get("client_id") != SPA_CLIENT_ID:
+        return f"Use response_type=code and client_id={SPA_CLIENT_ID}."
+    if not local_redirect(str(query.get("redirect_uri", ""))):
+        return "redirect_uri must be on this machine (http://localhost or http://127.0.0.1)."
+    if query.get("code_challenge_method") != "S256" or not query.get("code_challenge"):
+        return "PKCE is required: send code_challenge with code_challenge_method=S256."
+    return ""
+
+
+@app.get("/idp/authorize", response_class=HTMLResponse, include_in_schema=False)
+async def idp_authorize_page(request: Request) -> HTMLResponse:
+    """The practice identity provider's sign-in page (authorization code with PKCE)."""
+    query = {k: request.query_params.get(k, "") for k in _AUTHORIZE_KEYS}
+    problem = _authorize_problem(query)
+    if problem:
+        page = _page("Practice ID", f"<h1>Practice ID</h1><p class='error' role='alert'>{xml_escape(problem)}</p>")
+        page.status_code = 400
+        return page
+    return _page("Practice ID", _authorize_form(query))
+
+
+@app.post("/idp/authorize", include_in_schema=False)
+async def idp_authorize(request: Request) -> Response:
+    form = await request.form()
+    query = {k: str(form.get(k, ""))[:256] for k in _AUTHORIZE_KEYS}
+    problem = _authorize_problem(query)
+    if problem:
+        return _page("Practice ID", f"<p class='error' role='alert'>{xml_escape(problem)}</p>")
+    user = STATE.users.get(str(form.get("username", ""))[:120].strip().lower())
+    if not user or user["password"] != form.get("password") or user["email"] == SERVICE_EMAIL:
+        page = _page("Practice ID", _authorize_form(query, "Email or password is wrong."))
+        page.status_code = 401
+        return page
+    if user.get("totp") and not _code_ok(user, str(form.get("code", ""))[:10]):
+        page = _page("Practice ID", _authorize_form(query, "Type the current code from your authenticator.", mfa=True))
+        page.status_code = 401
+        return page
+    code = secrets.token_urlsafe(24)
+    STATE.auth_codes[code] = {
+        "email": user["email"],
+        "challenge": query["code_challenge"],
+        "redirect_uri": query["redirect_uri"],
+        "expires": time.time() + 60,
+    }
+    joiner = "&" if "?" in query["redirect_uri"] else "?"
+    location = query["redirect_uri"] + joiner + f"code={code}" + (f"&state={query['state']}" if query["state"] else "")
+    return Response(status_code=303, headers={"Location": location})
 
 
 @app.get("/shop/search", response_class=HTMLResponse, include_in_schema=False)

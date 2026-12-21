@@ -139,7 +139,7 @@ Goal: a test can get past the client's bot protection the way the client allows,
 
 | Batch | Work | Files | Status |
 | --- | --- | --- | --- |
-| 1 | Practice shop: TOTP, OIDC and bot modes (below), with tests | `practice_api/app.py`, `practice_api/idp.py` (new), `tests/test_practice_api*.py`, `docs/guides/practice-api.md` | Planned |
+| 1 | Practice shop: TOTP, OIDC and bot modes (below), with tests | `practice_api/app.py`, `practice_api/idp.py` (new), `tests/test_practice_sign_in_hurdles.py`, `docs/guides/practice-api.md` | Done. MFA accounts are `mfa001`–`mfa020`, not `user181`–`user200`, so the shared users.csv keeps working |
 | 2 | Bypass header and bot detection: `${env:}` header values, `access.bypass_header`, `k6_bot.py`, early stop, report finding, Verify and smoke `blocked_by` | `contracts/load_model.py`, `generator/k6_renderer.py`, `generator/k6_bot.py`, `templates/k6.js.j2`, `runner/k6_runner.py`, `runner/process_environment.py`, `analyzer/report_evidence.py`, `analyzer/report.py`, `analyzer/client_summary.py`, `planner/verify_diagnosis.py` | Planned |
 | 3 | TOTP, session reuse and pool: `k6_totp.py`, the auth union (`password`, `oidc_password`), `per_user`/`pool`/`shared`, rate cap, `setupTimeout` | `contracts/load_model.py`, `generator/k6_totp.py`, `generator/k6_renderer.py`, `generator/k6_corr.py`, `planner/review.py` | Planned |
 | 4 | `browser_capture` and readiness: the pre-run capture, `sessions.json`, the three checks, load addresses | `runner/browser_capture.py` (new), `runner/browser_try.py`, `runner/k6_runner.py`, `runner/load_addresses.py`, `api/app.py`, `api/projects.py`, `api/docs.py` | Planned |
@@ -150,7 +150,7 @@ Each batch can be tested on its own. Batch 1 is first so batches 2 to 5 have a t
 
 ### Practice shop additions (port 8010, batch 1)
 
-- **MFA accounts.** `user181` to `user200` are MFA accounts. Their shared practice seed is the documented constant `PRACTICE_TOTP_SEED`; it is practice only and published in `practice-api.md`.
+- **MFA accounts.** `mfa001` to `mfa020@practice.test` are MFA accounts, with their own `/practice/mfa-users.csv`. Their shared practice seed is the documented constant `PRACTICE_TOTP_SEED`; it is practice only and published in `practice-api.md`.
   - **API:** `/auth/login` returns 401 `{"mfa_required": true, "mfa_token": …}`, and `POST /auth/mfa {mfa_token, code}` returns the tokens.
   - **Browser:** `/shop/login` leads to `/shop/mfa` with a code field.
   - A code used once for an account is refused again within its window, as real identity providers do.
