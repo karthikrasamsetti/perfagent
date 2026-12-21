@@ -386,6 +386,30 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Fetch the run's server metrics again from the project's monitoring and update the saved report's findings.",
         "write",
     ),
+    ("GET", "/api/projects/{project_id}/report-branding"): _e(
+        "Projects",
+        "Inspect report branding",
+        "Read the company name, client name, prepared-by line, footer, accent colour and logo shown on client reports.",
+        "read",
+    ),
+    ("PUT", "/api/projects/{project_id}/report-branding"): _e(
+        "Projects",
+        "Save report branding",
+        "Save the text and accent colour for client reports. The accent must be readable on white. The logo is kept.",
+        "write",
+    ),
+    ("POST", "/api/projects/{project_id}/report-branding/logo"): _e(
+        "Projects",
+        "Upload report logo",
+        "Upload a PNG or JPEG logo (at most 100 KB, 16 to 2000 pixels a side). Metadata such as EXIF is removed.",
+        "write",
+    ),
+    ("DELETE", "/api/projects/{project_id}/report-branding/logo"): _e(
+        "Projects",
+        "Remove report logo",
+        "Remove the logo from client reports. The text branding is kept.",
+        "write",
+    ),
     ("GET", "/api/projects/{project_id}/apm"): _e(
         "Integrations",
         "Inspect server metrics settings",

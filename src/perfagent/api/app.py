@@ -89,6 +89,7 @@ from perfagent.api.projects import router as projects_router
 from perfagent.api.rate_limits import RateLimit
 from perfagent.api.release_policies import release_readiness
 from perfagent.api.release_policies import router as release_policy_router
+from perfagent.api.report_branding import router as report_branding_router
 from perfagent.api.reporting_routes import router as reporting_router
 from perfagent.api.run_checkpoints import (
     OWNER_LEASE_SECONDS,
@@ -240,6 +241,7 @@ app.include_router(targets_router)
 app.include_router(schedule_router)
 app.include_router(azure_router)
 app.include_router(apm_router)
+app.include_router(report_branding_router)
 app.include_router(assist_router)
 app.include_router(github_connection_router)
 app.include_router(git_push_router)
