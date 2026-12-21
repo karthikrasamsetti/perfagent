@@ -41,7 +41,7 @@ whether the rows will last. The planner agent drafted this design on 21 December
 - **When rows are made.** Rows are made when the run starts. The snapshot keeps the spec, not the rows, and `data_version` is a hash of the spec.
 - **`env` columns.** They are never written to a file; k6 merges them from `__ENV` by row.
 - **Uploads.** Up to 25 MiB and 100,000 rows. Column repeat counts are kept in `DataFileRow.stats_json` (migration 0027). The Docker worker accepts 32 MiB.
-- **Rows needed** (`data/rows_needed.py`):
+- **Rows needed** (`data/rows_needed.py`). Unique rows are dealt out to journeys in turn, so n journeys need n times the busiest journey's iterations:
   - random mode always passes;
   - sequential mode warns;
   - unique per-iteration journeys need iterations:
@@ -58,7 +58,7 @@ whether the rows will last. The planner agent drafted this design on 21 December
   - `POST /api/data/generate` returns the fields, the row count and 3 masked rows;
   - `POST /api/data/generate.csv`;
   - `POST /api/data/rows-needed`;
-  - plan bodies accept `data_generator` (422 together with `data_file_id`).
+  - no separate `data_generator` body field: the edited plan sent to Generate already carries `data_file.generator`.
 
 ## Batches
 
@@ -67,7 +67,7 @@ whether the rows will last. The planner agent drafted this design on 21 December
 | 1 | Generator and contract (`data/generate.py`, `DataFile.generator`) | Done |
 | 2 | Run paths and k6: rows made at run start, `exec.vu.idInTest`, env columns, a real k6 test of segment uniqueness | Done |
 | 3 | Uploads at scale: 25 MiB, column stats, migration 0027, Docker worker | Done |
-| 4 | Rows needed, readiness check, API | |
+| 4 | Rows needed, readiness check, API | Done |
 | 5 | CI export: `data.spec.json`, `make_data.py`, collector | |
 | 6 | UI (Review → Test data → Make rows), docs, build | |
 

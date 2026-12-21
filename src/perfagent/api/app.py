@@ -69,6 +69,7 @@ from perfagent.api.assist_routes import router as assist_router
 from perfagent.api.azure_pipelines import router as azure_router
 from perfagent.api.browser_security import LEGACY_CONTENT_SECURITY_POLICY, BrowserWriteProtection
 from perfagent.api.chat_routes import router as chat_router
+from perfagent.api.data_generate import router as data_generate_router
 from perfagent.api.docs import API_DESCRIPTION, API_TITLE, TAGS, doc
 from perfagent.api.export_routes import router as export_router
 from perfagent.api.external_runs import router as external_runs_router
@@ -250,6 +251,7 @@ app.include_router(git_push_router)
 app.include_router(sample_router)
 app.include_router(ai_quality_router)
 app.include_router(test_data_router)
+app.include_router(data_generate_router)
 app.include_router(ai_costs_router)
 app.include_router(ai_settings_router)
 _configure_logging()
@@ -1747,6 +1749,10 @@ def request_preview(body: RequestPreviewBody) -> dict:
                 raise HTTPException(status_code=404, detail="This test data file was not found. Upload it again.")
             model.data_file = _attach_data_file(model, data_row, body.data_row_mode)
             rows = _data_rows(data_row)
+    elif model.data_file is not None and model.data_file.generator is not None:
+        rows = load_data(*rows_for_run(model, "", "", "preview")).rows  # F5: made from the spec
+        if body.data_row_mode:
+            model.data_file = model.data_file.model_copy(update={"row_mode": _row_mode(body.data_row_mode)})
     elif model.data_file is not None:
         # A plan reopened later: find its file by name, as the runner does.
         with get_session() as s:
@@ -2596,6 +2602,7 @@ def execution_readiness(script_id: str) -> dict:
                 "ok": not model.data_file or bool(content),
                 "detail": filename or "No data file required",
             },
+            *([rows] if (rows := _rows_check(s, model, script.plan_id)) else []),
             {
                 "key": "version",
                 "name": "Execution version",
@@ -2677,6 +2684,33 @@ def execution_readiness(script_id: str) -> dict:
             and bool(metadata.get("generated"))
             and not metadata.get("script_edited"),
         }
+
+
+def _rows_check(session, model: LoadModel, plan_id: str | None) -> dict | None:
+    """Readiness row "Enough rows" (F5): None when the test reads no data."""
+    from perfagent.api.test_data import _latest_full_iterations
+    from perfagent.data.rows_needed import rows_needed
+    from perfagent.generator.k6_data import referenced_fields
+
+    if not model.data_file:
+        return None
+    repeats = {}
+    if model.data_file.data_file_id and model.data_file.row_mode == "unique":
+        stored = session.get(DataFileRow, model.data_file.data_file_id)
+        stats = json.loads(stored.stats_json or "{}") if stored is not None else {}
+        used = referenced_fields(model)
+        repeats = {name: value["repeats"] for name, value in stats.items() if name in used and value.get("repeats")}
+    last = _latest_full_iterations(session, [plan_id]).get(plan_id, {}) if plan_id else {}
+    verdict = rows_needed(model, last_iterations=last.get("iterations"), repeats=repeats)
+    if verdict is None:
+        return None
+    return {
+        "key": "data_rows",
+        "name": "Enough rows",
+        "ok": verdict["status"] != "short",
+        "warn": verdict["status"] == "warn",
+        "detail": verdict["detail"],
+    }
 
 
 def _journey_values_check(model: LoadModel) -> dict:
@@ -2772,7 +2806,11 @@ def run_script(script_id: str, body: RunOptions | None = None) -> dict:
             saved = freeze_script(s, row, LoadModel.model_validate_json(plan.load_model_json))
         metadata = json.loads(saved.metadata_json)
         if not body.smoke:
-            check_run_limits(LoadModel.model_validate_json(saved.load_model_json), current_org_id())
+            frozen_model = LoadModel.model_validate_json(saved.load_model_json)
+            check_run_limits(frozen_model, current_org_id())
+            enough = _rows_check(s, frozen_model, row.plan_id)
+            if enough and not enough["ok"]:
+                raise HTTPException(409, enough["detail"] + " Add rows in Review → Test data, or let rows repeat.")
         if body.smoke:
             if not metadata.get("generated") or metadata.get("script_edited"):
                 raise HTTPException(
