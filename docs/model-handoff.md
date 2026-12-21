@@ -18,7 +18,7 @@ F5 is built in batches 1–6 ([plan-f5-test-data.md](status/plan-f5-test-data.md
 - **Known gap:** asking AI to redraft the plan keeps an uploaded file but drops made rows; add them again.
 - **Tests:** 1,940 backend (including real k6 over two segments), 613 smoke checks, 100 vitest in `src/workspace`.
 - **Still open:** owner checklist item M, a full run with made rows on a real app.
-- **Next in the 3b order:** F6, bot protection and single sign-on (planner first).
+- **Next in the 3b order:** F6, bot protection and single sign-on ([plan](status/plan-f6-bot-protection-sso.md), 6 batches).
 
 ## F4 client report (21 December 2026, built)
 
