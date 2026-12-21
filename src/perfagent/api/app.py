@@ -127,6 +127,7 @@ from perfagent.contracts.load_model import (
 )
 from perfagent.data import load_data
 from perfagent.data.filenames import safe_filename, safe_runner_data_filename
+from perfagent.data.run_data import rows_for_run
 from perfagent.db import DataFileRow, PlanRow, RunResultRow, ScriptRow, SlaProfileRow, get_session
 from perfagent.db.models import (
     ProjectRow,
@@ -2258,7 +2259,7 @@ def api_preflight(body: PreflightBody) -> dict:
                 raise HTTPException(
                     400, "Pre-flight requires a generated script. Validate the imported script instead."
                 )
-            data_filename, data_content = saved.data_filename, saved.data_content
+            data_filename, data_content = rows_for_run(saved.load_model_json, saved.data_filename, saved.data_content)
             script_content = script.content if script is not None and script.tool == "k6" else None
         if script_content is not None:
             started_at = time.time()
@@ -2326,7 +2327,9 @@ def api_validate_script(script_id: str) -> dict:
         plan = s.get(PlanRow, row.plan_id)
         frozen = s.get(ScriptSnapshotRow, row.id)
         if frozen is not None:
-            data_filename, data_content = frozen.data_filename, frozen.data_content
+            data_filename, data_content = rows_for_run(
+                frozen.load_model_json, frozen.data_filename, frozen.data_content
+            )
         elif plan is not None:
             data_filename, data_content = _data_for_plan(s, plan)
         content = row.content
@@ -2353,7 +2356,11 @@ def api_browser_try(script_id: str) -> dict:
         if saved is None and plan is None:
             raise HTTPException(400, "The script's plan is missing.")
         model = LoadModel.model_validate_json(saved.load_model_json if saved else plan.load_model_json)
-        filename, data = (saved.data_filename, saved.data_content) if saved else _data_for_plan(s, plan)
+        filename, data = (
+            rows_for_run(saved.load_model_json, saved.data_filename, saved.data_content)
+            if saved
+            else _data_for_plan(s, plan)
+        )
         content = script.content
     if script.tool != "k6":
         raise HTTPException(400, "Try in browser needs a k6 script.")
@@ -2515,6 +2522,8 @@ def _data_for_plan(session, plan_row) -> tuple[str, str]:
         return "", ""
     if not model.data_file:
         return "", ""
+    if model.data_file.generator is not None:
+        return rows_for_run(model, "", "")
     if model.data_file.data_file_id:
         data = session.get(DataFileRow, model.data_file.data_file_id)
         if data is None:
@@ -2559,7 +2568,11 @@ def execution_readiness(script_id: str) -> dict:
             raise HTTPException(400, "The script's plan is missing.")
         model = LoadModel.model_validate_json(saved.load_model_json if saved else plan.load_model_json)
         metadata = json.loads(saved.metadata_json) if saved else {}
-        filename, content = (saved.data_filename, saved.data_content) if saved else _data_for_plan(s, plan)
+        filename, content = (
+            rows_for_run(saved.load_model_json, saved.data_filename, saved.data_content)
+            if saved
+            else _data_for_plan(s, plan)
+        )
         blocked = managed_execution_blocked()
         checks = [
             {

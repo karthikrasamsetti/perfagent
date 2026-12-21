@@ -25,6 +25,7 @@ from perfagent.api import git_push_access
 from perfagent.api.docs import doc
 from perfagent.config import get_settings
 from perfagent.contracts.load_model import LoadModel
+from perfagent.data.run_data import rows_for_run
 from perfagent.db import DataFileRow, PlanRow, ScriptRow, get_session
 from perfagent.db.models import ProjectRow, ScriptSnapshotRow
 from perfagent.generator import render
@@ -104,7 +105,9 @@ def _load(script_id: str, body: ExportBody) -> tuple[LoadModel, str, tuple[str, 
             )
 
         data = None
-        if frozen is not None and frozen.data_filename:
+        if model.data_file and model.data_file.generator is not None:
+            data = rows_for_run(model, "", "", "ci")  # F5 batch 5 replaces this with the spec and make_data.py
+        elif frozen is not None and frozen.data_filename:
             data = (frozen.data_filename, frozen.data_content)
         elif model.data_file:
             row = s.get(DataFileRow, body.data_file_id) if body.data_file_id else None

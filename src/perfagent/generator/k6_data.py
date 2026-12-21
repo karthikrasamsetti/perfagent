@@ -104,6 +104,17 @@ CSV_PARSER = """function perfagentParseDelimited(text, delimiter) {
 """
 
 
+def _env_columns(data_file) -> str:
+    """JS that adds generated env columns (F5) to every row from PERF_FILL_* values. The
+    values are read when the test starts and are never written to the data file."""
+    spec = getattr(data_file, "generator", None) or {}
+    columns = {c["name"]: c["env"] for c in spec.get("columns", []) if c["kind"] == "env"}
+    if not columns:
+        return ""
+    values = ", ".join(f"{json.dumps(name)}: __ENV.{env} || ''" for name, env in columns.items())
+    return f".map(function (row) {{ return Object.assign(row, {{ {values} }}); }})"
+
+
 def k6_data_loader(model) -> str:
     """The k6 SharedArray + per-iteration row picker, or '' if no data file."""
     if not uses_data(model):
@@ -117,7 +128,7 @@ def k6_data_loader(model) -> str:
             "import { SharedArray } from 'k6/data';\n\n"
             + CSV_PARSER
             + f"\nconst DATA = new SharedArray('data', function () {{\n"
-            f"  return perfagentParseDelimited(open({file_path}), '{delim}');\n"
+            f"  return perfagentParseDelimited(open({file_path}), '{delim}'){_env_columns(df)};\n"
             "});\n"
         )
     if fmt == "txt":
@@ -176,9 +187,30 @@ def k6_row_pick(row_mode: str = "random", scenario_index: int = 0, scenario_coun
     return "  const row = DATA[Math.floor(Math.random() * DATA.length)];"
 
 
+def k6_user_row(row_mode: str = "random") -> str:
+    """JS that picks a virtual user's own row for its once-per-user steps (a sign-in).
+
+    `exec.vu.idInTest` numbers users across the whole test, so users on different
+    machines or regions get different rows (`__VU` starts at 1 on every machine).
+    In unique mode a user with no row left stops the test instead of reusing one.
+    """
+    if row_mode == "unique":
+        return (
+            "if (exec.vu.idInTest > DATA.length) {\n"
+            "  exec.test.abort('Data file exhausted: it has ' + DATA.length + ' rows and user ' +\n"
+            "    exec.vu.idInTest + ' needs its own. Add rows, or let rows repeat.');\n"
+            "}\n"
+            "const row = DATA.length ? DATA[exec.vu.idInTest - 1] : {};"
+        )
+    return "const row = DATA.length ? DATA[(exec.vu.idInTest - 1) % DATA.length] : {};"
+
+
 def needs_exec_import(model) -> bool:
     """True when row selection needs k6's execution module."""
-    return uses_data(model) and model.data_file.row_mode in ("sequential", "unique")
+    if not uses_data(model):
+        return False
+    per_user = any(sc.user_steps for sc in model.scenarios)
+    return per_user or model.data_file.row_mode in ("sequential", "unique")
 
 
 EXEC_IMPORT = "import exec from 'k6/execution';"

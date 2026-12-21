@@ -604,7 +604,12 @@ def test_each_virtual_user_signs_in_with_its_own_data_row():
     plan = _login_per_user_plan(data_file={"filename": "users.csv", "fields": ["email", "password"], "row_count": 10})
     plan["scenarios"][0]["steps"][0]["body"] = {"username": "${email}", "password": "${password}"}
     script = _k6(LoadModel.model_validate(plan))
-    assert "const row = DATA.length ? DATA[(__VU - 1) % DATA.length] : {};" in script
+    # Numbered across every machine (F5): __VU starts at 1 on each machine of a split run.
+    assert "const row = DATA.length ? DATA[(exec.vu.idInTest - 1) % DATA.length] : {};" in script
+    assert "__VU - 1" not in script and "import exec from 'k6/execution';" in script
+    unique = {**plan, "data_file": {**plan["data_file"], "row_mode": "unique"}}
+    script = _k6(LoadModel.model_validate(unique))
+    assert "if (exec.vu.idInTest > DATA.length) {" in script and "DATA[exec.vu.idInTest - 1]" in script
 
 
 def test_once_per_user_follows_run_once_and_leads_the_rest():
