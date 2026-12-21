@@ -10,6 +10,7 @@ const html=fs.readFileSync(spaMode?path.join(webRoot,'index.html'):'src/perfagen
 const gitExports=[];
 let gitExportOutcome='committed', azureConnected=false, azureRecheckMatches=true, apmSaved=null;const apmBodies=[];
 const azureRechecks=[];
+const projectPuts=[];
 const projects=[{project_id:'project-a',name:'Commerce',description:'Shop tests',framework_name:'commerce',repo_url:'https://github.com/org/shop.git',branch:'performance',target_url:'http://fixture.test',environment:'staging',tests:3,last_run:{verdict:'fail',at:'2026-11-30T10:00:00'}},{project_id:'project-b',name:'Payments',description:'Invoice tests',framework_name:'payments',branch:'main',environment:'staging',tests:1}];
 const runs=[
  {run_id:'saved-a',plan_id:'plan-a',project_id:'project-a',created_at:'2026-11-18T10:00:00',target:'https://example.test',verdict:'pass',p95_ms:120,error_rate:.01,requests:100,rps:20,test_name:'Product browsing',script_name:'products.js',mode:'full',endpoint_summary:'GET /products'},
@@ -173,6 +174,8 @@ async function main(){
   }else if(p==='/api/projects/project-new'&&req.method==='DELETE'){
    const index=projects.findIndex(item=>item.project_id==='project-new');
    data={deleted:'project-new',name:projects[index]?.name,tests:0};if(index>=0)projects.splice(index,1);
+  }else if(p==='/api/projects/project-a'&&req.method==='PUT'){
+   projectPuts.push(body);data={...projects[0],...body};  // not stored: later checks keep the plain project
   }else if(p==='/api/projects/project-a/git-push'){
    data=req.method==='PUT'&&body.method==='machine'
      ?{repo_url:'https://github.com/org/shop.git',saved:true,checked_at:'2026-12-09T10:00:00',via:'machine',method:'machine',push_checked:true}
@@ -846,7 +849,7 @@ async function main(){
  fs.writeFileSync(path.join(os.tmpdir(),'perfagent-ui-projects.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
  await check('Generated code is collapsed by default', "document.querySelector('.script-details').open===false&&document.getElementById('preflightBtn').closest('details')===null");
  }
- await evaluate("document.querySelector('#view-projects .btn').click();document.getElementById('projectName').value='New app';document.getElementById('projectTarget').value='http://fixture.test';document.querySelector('#projectForm .btn').click()");await pause(200);
+ await evaluate("document.getElementById('projectSave').click();document.getElementById('projectName').value='New app';document.getElementById('projectTarget').value='http://fixture.test';document.getElementById('projectSave').click()");await pause(200);
  await check('Project created and selected',"currentProject?.project_id==='project-new'");
  await check('A new project opens its Tests page', "location.pathname==='/projects/project-new/tests'&&document.getElementById('view-history').classList.contains('show')");
  if(spaMode)await check('Creating a project announces the result on its Tests page', "document.querySelector('.workspace-toast [role=status]')?.textContent.startsWith('Created New app')&&!document.getElementById('appNotice')");
@@ -1676,6 +1679,22 @@ async function main(){
        &&rule?.textContent==='Failed journeys · Buy <b>now</b>'&&rule.nextElementSibling.textContent.includes('5%');
    } finally { renderReport(fixture); }
  })()`);
+ await check('Report shows load by region and marks a slower region', `(()=>{
+   const fixture=${JSON.stringify(report)};
+   fixture.saved_result_id=reportContext.savedId;
+   try {
+     renderReport({...fixture,snapshot:{...fixture.snapshot,start_spread_s:45,per_region:[
+       {name:'eu-west',parts:2,share:.5,requests:3000,error_rate:0,p50_ms:40,p95_ms:120,p99_ms:150,missing_parts:0},
+       {name:'ap-<b>s</b>',parts:1,share:.5,requests:3000,error_rate:.03,p50_ms:200,p95_ms:600,p99_ms:700,missing_parts:1}]},
+       diagnostics:{findings:[{severity:'medium',title:'Slower from ap-<b>s</b>',detail:'x',recommendation:''}]}});
+     const table=document.querySelector('.report-regions');
+     const rows=[...table.querySelectorAll('tbody tr')];
+     return rows.length===3&&rows[0].querySelector('th').textContent==='eu-west'&&!rows[0].querySelector('.pill')
+       &&rows[1].querySelector('th').textContent==='ap-<b>s</b> Slower'&&!table.querySelector('b')
+       &&rows[1].cells[2].textContent==='50%'&&rows[2].textContent.includes('1 machine sent no results')
+       &&document.getElementById('reportRegions').nextElementSibling.nextElementSibling.textContent.includes('45 s apart');
+   } finally { renderReport(fixture); }
+ })()`);
  await check('Report compares client and server response times by minute', `(()=>{
    const fixture=${JSON.stringify(report)};
    fixture.saved_result_id=reportContext.savedId;
@@ -1986,6 +2005,30 @@ async function main(){
  await check('Collapsing More hides secondary navigation', "document.getElementById('sidebarMore').hidden");
  await evaluate("document.querySelector('.sb-more').click();document.querySelector('#sidebarMore [data-view=settings]').click()");
  await check('Project settings opens without the project list', "document.getElementById('projectFormTitle').textContent==='Project settings'&&document.getElementById('projectName').value==='Commerce'&&getComputedStyle(document.getElementById('projectCards')).display==='none'");
+ await evaluate(`(()=>{
+   document.querySelector('.project-git-defaults').open=true;
+   document.querySelector('.projectCi[value=github]').click();
+   document.getElementById('projectRegionAdd').click();
+   document.getElementById('projectRegionAdd').click();
+   const rows=[...document.querySelectorAll('#projectRegions .region-row')];
+   const fill=(row,label,value)=>{const input=[...row.querySelectorAll('label')].find(l=>l.querySelector('span').textContent===label).querySelector('input');input.value=value;input.dispatchEvent(new Event('change',{bubbles:true}));};
+   fill(rows[0],'Name','eu-west');fill(rows[0],'GitHub runner labels','self-hosted, eu-west');fill(rows[0],'Weight','2');fill(rows[0],'Machines','2');
+   fill(rows[1],'Name','us-east');
+ })()`);
+ await check('Load regions say what is missing before saving', "document.getElementById('projectRegionsSummary').className==='note err'&&document.getElementById('projectRegionsSummary').textContent==='us-east: enter the GitHub runner labels for this region.'");
+ await evaluate(`(()=>{
+   const row=document.querySelectorAll('#projectRegions .region-row')[1];
+   const input=[...row.querySelectorAll('label')].find(l=>l.querySelector('span').textContent==='GitHub runner labels').querySelector('input');
+   input.value='self-hosted us-east';input.dispatchEvent(new Event('change',{bubbles:true}));
+ })()`);
+ await check('Load regions show each share of the load', "document.getElementById('projectRegionsSummary').textContent.startsWith('Share of the load: eu-west 67% on 2 machines, us-east 33% on 1 machine.')&&document.querySelectorAll('#projectRegions legend')[0].textContent==='eu-west'");
+ if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.getElementById('projectRegionsTitle').scrollIntoView({block:'start'})");await capture('project-load-regions');}
+ await evaluate("document.getElementById('projectSave').click()");await pause(400);
+ checks.push({name:'Saving Project settings sends the checked load regions',result:JSON.stringify(projectPuts.at(-1)?.load_regions)===JSON.stringify([
+   {name:'eu-west',github_runs_on:['self-hosted','eu-west'],azure_pool:null,weight:2,machines:2},
+   {name:'us-east',github_runs_on:['self-hosted','us-east'],azure_pool:null,weight:1,machines:1}])});
+ await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/settings'});await pause(600);
+ await check('Project settings without regions starts with none', "document.querySelectorAll('#projectRegions .region-row').length===0&&document.getElementById('projectRegionsSummary').textContent.startsWith('No regions')");
  await check('Reusable settings are visible within Project settings', "document.getElementById('projectPresetsTitle').getBoundingClientRect().width>0");
  await evaluate(`(()=>{
    const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;

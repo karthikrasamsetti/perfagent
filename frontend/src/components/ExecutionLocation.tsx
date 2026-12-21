@@ -264,6 +264,7 @@ function RunOptions({ planId }: { planId: string }) {
               </section>
               {project && <RegressionSchedule projectId={project.project_id} planId={planId} commit={review?.ready && review.script_identity === 'matched' ? review.commit : undefined} scriptId={scriptId} />}
               <MachineCount id="githubParts" value={parts} onChange={setParts} disabled={review ? !review.splits : false}
+                regions={(project as { load_regions?: { name: string; machines: number }[] } | null)?.load_regions}
                 note={review && !review.splits ? 'This workflow runs on one machine. Export the framework again to split the load.' : undefined} />
               <p className="hint">Release label: uses the value entered on Verify.</p>
               <p role="status">{status}</p>

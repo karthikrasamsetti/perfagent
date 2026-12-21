@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { requestJson } from '../api/client'
 import { MachineCount } from './MachineCount'
+import { runnerProject } from '../workspace/controller'
 
 type Azure = { organization?: string; project?: string; pipelines?: {id:number; name:string}[] }
 type Publisher = {id:string; provider:string; plan_id:string; name:string; target:string; environment:string}
@@ -145,7 +146,7 @@ export function AzureRun({projectId,planId,scriptId}: {projectId:string;planId:s
         {pools.hint && <small>{pools.hint}</small>}</label>
     </div>
     <label>Committed test folder<input name="test" required /></label>
-    <MachineCount id="azureParts" name="parts" />
+    <MachineCount id="azureParts" name="parts" regions={(runnerProject() as { load_regions?: { name: string; machines: number }[] } | null)?.load_regions} />
     <label>Result publisher<select required name="publisher" defaultValue=""><option value="">Select publisher</option>{publishers.map(p=><option key={p.id} value={p.id}>{p.name} · {p.environment} · {p.target}</option>)}</select></label>
     {!publishers.length && <Link to={'/projects/'+projectId+'/integrations?setup=azure'}>Set up an Azure result publisher for this test</Link>}
     <p className="hint">Use the PerfAgent Azure pipeline template and configure its publisher URL and token in Azure.</p>
