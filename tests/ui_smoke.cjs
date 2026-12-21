@@ -8,7 +8,7 @@ const spaMode=process.env.PERFAGENT_UI_MODE!=='legacy';
 const webRoot=path.resolve('src/perfagent/web/spa');
 const html=fs.readFileSync(spaMode?path.join(webRoot,'index.html'):'src/perfagent/web/index.html');
 const gitExports=[];
-let brandingSaved={company_name:'',prepared_by:'',client_name:'',footer:'',accent:'',logo:null},pdfOutcome='ok';const brandingPuts=[];
+let brandingSaved={company_name:'',prepared_by:'',client_name:'',footer:'',accent:'',logo:null},pdfOutcome='ok';const brandingPuts=[];const rowSpecsChecked=[];
 let gitExportOutcome='committed', azureConnected=false, azureRecheckMatches=true, apmSaved=null;const apmBodies=[];
 const azureRechecks=[];
 const projectPuts=[];
@@ -177,6 +177,9 @@ async function main(){
    data={deleted:'project-new',name:projects[index]?.name,tests:0};if(index>=0)projects.splice(index,1);
   }else if(p==='/api/projects/project-a'&&req.method==='PUT'){
    projectPuts.push(body);data={...projects[0],...body};  // not stored: later checks keep the plain project
+  }else if(p==='/api/data/generate'&&req.method==='POST'){
+   rowSpecsChecked.push(body.spec);
+   data={filename:body.filename,fields:body.spec.columns.map(c=>c.name),row_count:body.spec.rows,env_columns:{},sample_rows:[{email:'user00001+preview@example.test'}]};
   }else if(p==='/api/projects/project-a/report-branding'){
    if(req.method==='PUT'){brandingPuts.push(body);brandingSaved={...body,logo:null};}
    data=brandingSaved;
@@ -1311,6 +1314,27 @@ async function main(){
     details.open=false;
     return result;
  })()`);
+ await evaluate("window.__dataBefore={file:planModel.data_file,columns:dataColumns,info:dataFileInfo,mode:dataRowMode,id:currentDataFileId};document.getElementById('dataFile').closest('details').open=true;removeDataFile()");
+ await check('Test data offers Make rows when no file is attached', "!!document.querySelector('#dataCard [data-act=open-row-maker]')?.offsetWidth");
+ await evaluate("document.querySelector('#dataCard [data-act=open-row-maker]').click()");
+ await check('Make rows opens with unique sign-in emails and focuses the row count', "document.activeElement.id==='rmRows'&&document.getElementById('rmRows').value==='1000'&&document.querySelector('#rowMaker .rm-summary').textContent.includes('a different value on every row')&&getComputedStyle(document.getElementById('dz')).display==='none'");
+ await check('A bad column name is explained, blocks Use, and typing keeps focus', `(()=>{
+    const name=document.querySelector('#rowMaker [data-act=rm-col-name]');name.focus();name.value='1x';name.dispatchEvent(new Event('input',{bubbles:true}));
+    const blocked=document.querySelector('#rowMaker [data-act=rm-use]').disabled&&document.getElementById('rmStatus').textContent.includes('Column 1x: use letters, digits and _ only');
+    const kept=document.activeElement===name;
+    name.value='email';name.dispatchEvent(new Event('input',{bubbles:true}));
+    return blocked&&kept&&!document.querySelector('#rowMaker [data-act=rm-use]').disabled;
+ })()`);
+ await evaluate("document.querySelector('#rowMaker [data-act=rm-col-add]').click()");
+ await check('Add column rebuilds the form and moves focus to the new name', "document.querySelectorAll('#rowMaker .rm-col').length===2&&document.activeElement.matches('[data-act=rm-col-name][data-col=\"1\"]')");
+ await evaluate("document.getElementById('rowMaker').scrollIntoView({block:'center'})");await capture('review-make-rows-form');
+ await evaluate("document.querySelector('#rowMaker [data-act=rm-col-remove][data-col=\"1\"]').click()");
+ await evaluate("document.querySelector('#rowMaker [data-act=rm-use]').click()");
+ await waitFor("!!planModel.data_file?.generator");
+ await check('Use these rows puts the spec in the plan, each row once, and shows the made-rows card', "planModel.data_file.generator.columns[0].name==='email'&&planModel.data_file.row_mode==='unique'&&dataRowMode==='unique'&&document.querySelector('#dataCard .dfile-head').textContent.includes('made rows · 1,000 rows')&&!!document.querySelector('#dataCard [data-act=open-row-maker]')&&dataColumns.includes('email')");
+ checks.push({name:'The form checks the spec with the server before using it',result:rowSpecsChecked.length>0&&rowSpecsChecked.at(-1).rows===1000});
+ await capture('review-make-rows');
+ await evaluate("const b=window.__dataBefore;planModel.data_file=b.file;dataColumns=b.columns;dataFileInfo=b.info;dataRowMode=b.mode;currentDataFileId=b.id;renderPlanForm();document.getElementById('dataFile').closest('details').open=false");
  await evaluate("document.querySelector('.review-editor summary').click()");
  await check('Editing target opens only its section', "document.querySelectorAll('.review-editor[open]').length===1&&document.getElementById('pfTarget').offsetWidth>0");
  await evaluate("document.querySelector('.review-editor summary').click()");

@@ -104,7 +104,9 @@ def _load(script_id: str, body: ExportBody) -> tuple[LoadModel, str, tuple[str, 
             )
 
         data = None
-        if frozen is not None and frozen.data_filename:
+        if model.data_file and model.data_file.generator is not None:
+            data = None  # the spec goes with the plan; make_data.py makes the rows on the runner
+        elif frozen is not None and frozen.data_filename:
             data = (frozen.data_filename, frozen.data_content)
         elif model.data_file:
             row = s.get(DataFileRow, body.data_file_id) if body.data_file_id else None

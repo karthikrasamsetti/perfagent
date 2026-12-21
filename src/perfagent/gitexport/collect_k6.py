@@ -462,6 +462,8 @@ def main():
     if output.is_file():
         summary = json.loads(output.read_bytes())
         summary["perfagent_evidence"] = evidence.finish(parts)
+        if status == 108:  # the script stopped the test, e.g. its unique data rows ran out
+            summary["perfagent_evidence"]["stopped_reason"] = "aborted"
         if region:
             summary["perfagent_evidence"].update(
                 region=region, segment=env.get("PERFAGENT_SEGMENT") or "0:1", started_at=round(started_at, 3)

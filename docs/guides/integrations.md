@@ -234,7 +234,8 @@ One runner can only drive so many users. In the **Where should k6 run?** dialog,
 - Counts, error rates and checks add up exactly.
 - Response-time percentiles come from merged histograms, within 0.5%.
 - Pass rules are judged again on the merged numbers.
-- Unique test-data rows stay unique across machines.
+- Test-data rows used **once per user** (a sign-in) differ across machines: user numbers count across the whole test. Frameworks exported before 21 December 2026 gave user 1 on every machine the same row; export again to fix that.
+- **Unique** and **sequential** rows also differ across machines, because k6 numbers iterations across the whole test. Sequential rows start again at the top when they run out; unique rows stop the test instead.
 - If a machine sends no result, the merge fails and names that machine.
 - Only machine 1 sends live telemetry, so the live view shows one machine's share until the run finishes.
 

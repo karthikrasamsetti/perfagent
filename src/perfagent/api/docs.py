@@ -958,6 +958,30 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "show what is available to map into requests.",
         returns="`data_file_id`, `filename`, `fields`, `row_count`, `source_format`, `sample_rows`.",
     ),
+    ("POST", "/api/data/generate"): _e(
+        "Request data",
+        "Check generated rows",
+        "Checks a row spec (rows, seed, start and up to 12 columns: pattern with {n}, {n:06} "
+        "and {run}, pick, number, text, or env read from a PERF_FILL_* value) and returns "
+        "the columns with three masked sample rows. Nothing is stored; rows are made again "
+        "at the start of each run.",
+        returns="`filename`, `fields`, `row_count`, `env_columns`, `sample_rows`.",
+    ),
+    ("POST", "/api/data/generate.csv"): _e(
+        "Request data",
+        "Download generated rows",
+        "The rows of a spec as a CSV file. Env columns are never written to the file.",
+        returns="A CSV file.",
+    ),
+    ("POST", "/api/data/rows-needed"): _e(
+        "Request data",
+        "Rows needed for a full run",
+        "Whether a plan's data has enough rows: exact for fixed iterations, planned for "
+        "arrival rates (+2%), estimated from the plan's latest full run for looping users "
+        "(+10%); per-user rows need one per user; each extra machine adds 2%. Also warns "
+        "when a column of an uploaded file repeats in a unique-rows test.",
+        returns="`status` (ok, warn, short or none), `needed`, `available`, `users`, `basis`, `row_mode`, `detail`.",
+    ),
     ("POST", "/api/dynamize"): _e(
         "Request data",
         "Suggest a source for each body field",

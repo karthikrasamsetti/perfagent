@@ -15,7 +15,7 @@ from perfagent.contracts.script_files import write_side_files
 from perfagent.data.filenames import safe_runner_data_filename
 
 _IMAGE = re.compile(r"(?:[a-z0-9][a-z0-9./:_-]*@)?sha256:[a-f0-9]{64}")
-_MAX_INPUT_SIZE = 5 * 1024 * 1024
+_MAX_INPUT_SIZE = 32 * 1024 * 1024  # a 25 MiB data file (F5) plus the script
 
 
 class WorkerUnavailable(RuntimeError):
@@ -39,7 +39,7 @@ def docker_worker(
     if not 1 <= max_seconds <= 3600 or not 1 <= max_clients <= 1000:
         raise ValueError("Worker limits are out of range.")
     if len(content.encode()) + len(data_content.encode()) > _MAX_INPUT_SIZE:
-        raise ValueError("The worker inputs exceed 5 MiB.")
+        raise ValueError("The worker inputs exceed 32 MiB.")
     bridge = bridge.resolve(strict=True)
     identity = bridge.stat()
     if not stat.S_ISSOCK(identity.st_mode) or stat.S_IMODE(identity.st_mode) != 0o600:

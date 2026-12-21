@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from perfagent.analyzer.requirements import approved_requirements
 from perfagent.api.test_identity import model_identity
 from perfagent.contracts.load_model import LoadModel
+from perfagent.data.run_data import spec_version
 from perfagent.db import DataFileRow
 from perfagent.db.models import ScriptSnapshotRow
 from perfagent.generator.k6_renderer import scenario_key, steady_request_tolerance
@@ -128,7 +129,10 @@ def freeze_script(session, script, model: LoadModel, *, generated=False):
     if saved is not None:
         return saved
     filename, content = "", ""
-    if model.data_file:
+    spec = model.data_file.generator if model.data_file else None
+    if spec is not None:
+        filename = model.data_file.filename  # rows are made at each run start; the spec is in the model
+    elif model.data_file:
         data = (
             session.get(DataFileRow, model.data_file.data_file_id)
             if model.data_file.data_file_id
@@ -154,7 +158,9 @@ def freeze_script(session, script, model: LoadModel, *, generated=False):
         ),
         **model_identity(model, script.filename),
         "workload_version": signature,
-        "data_version": hashlib.sha256(content.encode()).hexdigest() if content else None,
+        "data_version": spec_version(spec)
+        if spec is not None
+        else (hashlib.sha256(content.encode()).hexdigest() if content else None),
         "environment": model.environment,
         "test_intent": model.test_intent,
         "step_names": [step.name for scenario in model.scenarios for step in scenario.steps],

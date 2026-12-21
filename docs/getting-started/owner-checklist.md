@@ -123,6 +123,13 @@ Check that each region's job ran on its own runner, and that the regions started
    - your logo is sharp and the colour looks right.
 4. Say what you would change in the wording or layout. Also attach the PDF, unless it holds client details.
 
+## M. A full run with made rows (F5)
+
+1. Open a test that signs up or signs in on the practice shop or a real app you may load. In Review → **Test data**, choose **Make rows** and keep the email column (`user{n:05}+{run}@example.test`). Set rows to about twice the users × iterations you plan. Add a password column of kind **Secret from .env** if the site needs one, and set that `PERF_FILL_` value in `.env`.
+2. Press **Show sample**, then **Use these rows**, and leave **Use the rows** on **Each row once**. Use the email column in the sign-up or sign-in request.
+3. Approve, open Verify and check that **Test data** says Ready (or warns of a thin margin). Run the full test twice.
+4. Check that both runs passed, that no email was refused as already taken, and that the second run used new emails. Say what was unclear.
+
 ## Later (no rush)
 
 - **C1:** a pilot on one client's test environment, cross-checked with their current tool. Do this after B–D.

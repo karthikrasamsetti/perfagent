@@ -69,6 +69,7 @@ from perfagent.api.assist_routes import router as assist_router
 from perfagent.api.azure_pipelines import router as azure_router
 from perfagent.api.browser_security import LEGACY_CONTENT_SECURITY_POLICY, BrowserWriteProtection
 from perfagent.api.chat_routes import router as chat_router
+from perfagent.api.data_generate import router as data_generate_router
 from perfagent.api.docs import API_DESCRIPTION, API_TITLE, TAGS, doc
 from perfagent.api.export_routes import router as export_router
 from perfagent.api.external_runs import router as external_runs_router
@@ -127,6 +128,8 @@ from perfagent.contracts.load_model import (
 )
 from perfagent.data import load_data
 from perfagent.data.filenames import safe_filename, safe_runner_data_filename
+from perfagent.data.run_data import rows_for_run
+from perfagent.data.stats import MAX_DATA_BYTES, column_stats, row_limit_problem
 from perfagent.db import DataFileRow, PlanRow, RunResultRow, ScriptRow, SlaProfileRow, get_session
 from perfagent.db.models import (
     ProjectRow,
@@ -248,6 +251,7 @@ app.include_router(git_push_router)
 app.include_router(sample_router)
 app.include_router(ai_quality_router)
 app.include_router(test_data_router)
+app.include_router(data_generate_router)
 app.include_router(ai_costs_router)
 app.include_router(ai_settings_router)
 _configure_logging()
@@ -830,16 +834,18 @@ def create_next_experiment(result_id: str) -> dict:
 _MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 
-async def _read_text_upload(file: UploadFile, default: str, extensions: set[str]) -> tuple[str, str]:
+async def _read_text_upload(
+    file: UploadFile, default: str, extensions: set[str], limit: int = _MAX_UPLOAD_BYTES
+) -> tuple[str, str]:
     try:
         filename = safe_filename(file.filename or default)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     if Path(filename).suffix.lower() not in extensions:
         raise HTTPException(415, "Unsupported file extension.")
-    raw = await file.read(_MAX_UPLOAD_BYTES + 1)
-    if len(raw) > _MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "Files must be 5 MiB or smaller.")
+    raw = await file.read(limit + 1)
+    if len(raw) > limit:
+        raise HTTPException(413, f"Files must be {limit // (1024 * 1024)} MiB or smaller.")
     try:
         content = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -1296,13 +1302,16 @@ async def upload_data(file: UploadFile) -> dict:
     planning.
     """
     filename, content = await _read_text_upload(
-        file, "data.csv", {".csv", ".tsv", ".txt", ".json", ".jsonl", ".ndjson"}
+        file, "data.csv", {".csv", ".tsv", ".txt", ".json", ".jsonl", ".ndjson"}, limit=MAX_DATA_BYTES
     )
     try:
         safe_runner_data_filename(filename)
         dataset = load_data(filename, content)
     except (ValueError, RecursionError) as e:
         raise HTTPException(status_code=400, detail=f"invalid data file: {str(e)[:200]}") from e
+    if too_many := row_limit_problem(dataset.row_count):
+        raise HTTPException(413, too_many)
+    stats = column_stats(dataset.fields, dataset.rows)
 
     with get_session() as s:
         row = DataFileRow(
@@ -1311,6 +1320,7 @@ async def upload_data(file: UploadFile) -> dict:
             columns_csv=",".join(dataset.fields),
             row_count=dataset.row_count,
             content=content,
+            stats_json=json.dumps(stats, separators=(",", ":")),
         )
         s.add(row)
         s.commit()
@@ -1324,6 +1334,7 @@ async def upload_data(file: UploadFile) -> dict:
         "source_format": dataset.source_format,
         "warnings": dataset.warnings,
         "sample_rows": [explorer_mask(r) for r in dataset.rows[:_SAMPLE_ROWS]],
+        "column_repeats": {name: value["repeats"] for name, value in stats.items() if value["repeats"]},
     }
 
 
@@ -1738,6 +1749,10 @@ def request_preview(body: RequestPreviewBody) -> dict:
                 raise HTTPException(status_code=404, detail="This test data file was not found. Upload it again.")
             model.data_file = _attach_data_file(model, data_row, body.data_row_mode)
             rows = _data_rows(data_row)
+    elif model.data_file is not None and model.data_file.generator is not None:
+        rows = load_data(*rows_for_run(model, "", "", "preview")).rows  # F5: made from the spec
+        if body.data_row_mode:
+            model.data_file = model.data_file.model_copy(update={"row_mode": _row_mode(body.data_row_mode)})
     elif model.data_file is not None:
         # A plan reopened later: find its file by name, as the runner does.
         with get_session() as s:
@@ -2258,7 +2273,7 @@ def api_preflight(body: PreflightBody) -> dict:
                 raise HTTPException(
                     400, "Pre-flight requires a generated script. Validate the imported script instead."
                 )
-            data_filename, data_content = saved.data_filename, saved.data_content
+            data_filename, data_content = rows_for_run(saved.load_model_json, saved.data_filename, saved.data_content)
             script_content = script.content if script is not None and script.tool == "k6" else None
         if script_content is not None:
             started_at = time.time()
@@ -2326,7 +2341,9 @@ def api_validate_script(script_id: str) -> dict:
         plan = s.get(PlanRow, row.plan_id)
         frozen = s.get(ScriptSnapshotRow, row.id)
         if frozen is not None:
-            data_filename, data_content = frozen.data_filename, frozen.data_content
+            data_filename, data_content = rows_for_run(
+                frozen.load_model_json, frozen.data_filename, frozen.data_content
+            )
         elif plan is not None:
             data_filename, data_content = _data_for_plan(s, plan)
         content = row.content
@@ -2353,7 +2370,11 @@ def api_browser_try(script_id: str) -> dict:
         if saved is None and plan is None:
             raise HTTPException(400, "The script's plan is missing.")
         model = LoadModel.model_validate_json(saved.load_model_json if saved else plan.load_model_json)
-        filename, data = (saved.data_filename, saved.data_content) if saved else _data_for_plan(s, plan)
+        filename, data = (
+            rows_for_run(saved.load_model_json, saved.data_filename, saved.data_content)
+            if saved
+            else _data_for_plan(s, plan)
+        )
         content = script.content
     if script.tool != "k6":
         raise HTTPException(400, "Try in browser needs a k6 script.")
@@ -2515,6 +2536,8 @@ def _data_for_plan(session, plan_row) -> tuple[str, str]:
         return "", ""
     if not model.data_file:
         return "", ""
+    if model.data_file.generator is not None:
+        return rows_for_run(model, "", "")
     if model.data_file.data_file_id:
         data = session.get(DataFileRow, model.data_file.data_file_id)
         if data is None:
@@ -2559,7 +2582,11 @@ def execution_readiness(script_id: str) -> dict:
             raise HTTPException(400, "The script's plan is missing.")
         model = LoadModel.model_validate_json(saved.load_model_json if saved else plan.load_model_json)
         metadata = json.loads(saved.metadata_json) if saved else {}
-        filename, content = (saved.data_filename, saved.data_content) if saved else _data_for_plan(s, plan)
+        filename, content = (
+            rows_for_run(saved.load_model_json, saved.data_filename, saved.data_content)
+            if saved
+            else _data_for_plan(s, plan)
+        )
         blocked = managed_execution_blocked()
         checks = [
             {
@@ -2575,6 +2602,7 @@ def execution_readiness(script_id: str) -> dict:
                 "ok": not model.data_file or bool(content),
                 "detail": filename or "No data file required",
             },
+            *([rows] if (rows := _rows_check(s, model, script.plan_id)) else []),
             {
                 "key": "version",
                 "name": "Execution version",
@@ -2656,6 +2684,33 @@ def execution_readiness(script_id: str) -> dict:
             and bool(metadata.get("generated"))
             and not metadata.get("script_edited"),
         }
+
+
+def _rows_check(session, model: LoadModel, plan_id: str | None) -> dict | None:
+    """Readiness row "Enough rows" (F5): None when the test reads no data."""
+    from perfagent.api.test_data import _latest_full_iterations
+    from perfagent.data.rows_needed import rows_needed
+    from perfagent.generator.k6_data import referenced_fields
+
+    if not model.data_file:
+        return None
+    repeats = {}
+    if model.data_file.data_file_id and model.data_file.row_mode == "unique":
+        stored = session.get(DataFileRow, model.data_file.data_file_id)
+        stats = json.loads(stored.stats_json or "{}") if stored is not None else {}
+        used = referenced_fields(model)
+        repeats = {name: value["repeats"] for name, value in stats.items() if name in used and value.get("repeats")}
+    last = _latest_full_iterations(session, [plan_id]).get(plan_id, {}) if plan_id else {}
+    verdict = rows_needed(model, last_iterations=last.get("iterations"), repeats=repeats)
+    if verdict is None:
+        return None
+    return {
+        "key": "data_rows",
+        "name": "Enough rows",
+        "ok": verdict["status"] != "short",
+        "warn": verdict["status"] == "warn",
+        "detail": verdict["detail"],
+    }
 
 
 def _journey_values_check(model: LoadModel) -> dict:
@@ -2751,7 +2806,11 @@ def run_script(script_id: str, body: RunOptions | None = None) -> dict:
             saved = freeze_script(s, row, LoadModel.model_validate_json(plan.load_model_json))
         metadata = json.loads(saved.metadata_json)
         if not body.smoke:
-            check_run_limits(LoadModel.model_validate_json(saved.load_model_json), current_org_id())
+            frozen_model = LoadModel.model_validate_json(saved.load_model_json)
+            check_run_limits(frozen_model, current_org_id())
+            enough = _rows_check(s, frozen_model, row.plan_id)
+            if enough and not enough["ok"]:
+                raise HTTPException(409, enough["detail"] + " Add rows in Review → Test data, or let rows repeat.")
         if body.smoke:
             if not metadata.get("generated") or metadata.get("script_edited"):
                 raise HTTPException(

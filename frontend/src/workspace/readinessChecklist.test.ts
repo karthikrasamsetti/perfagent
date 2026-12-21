@@ -49,6 +49,13 @@ describe('checklistState', () => {
     expect(list.fixes).toEqual(['test data'])
   })
 
+  it('joins Enough rows to the data row: short needs a fix, a thin margin is said while ready', () => {
+    const withRows = (row: { ok: boolean, warn?: boolean, detail: string }) => checklistState({ readiness: { ...local, checks: [...local.checks, { key: 'data_rows', name: 'Enough rows', ...row }] } }).items[2]
+    expect(withRows({ ok: true, warn: false, detail: '5,000 rows for about 1,200 needed.' })).toMatchObject({ state: 'ready', detail: 'users.csv' })
+    expect(withRows({ ok: true, warn: true, detail: 'Only 4% spare.' })).toMatchObject({ state: 'ready', detail: 'users.csv Only 4% spare.' })
+    expect(withRows({ ok: false, detail: 'Needs 1,200 rows; the file has 500.' })).toMatchObject({ state: 'fix', detail: 'Needs 1,200 rows; the file has 500.' })
+  })
+
   it('drops syntax and journey results when the script has unsaved edits', () => {
     const list = checklistState({ readiness: local, syntax: { state: 'ready' }, journeys: { state: 'ready' }, edited: true })
     expect(state(list).syntax).toBe('unchecked')

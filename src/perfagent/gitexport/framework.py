@@ -21,6 +21,7 @@ Layout written inside the repository (``<framework>`` is the user's name, slugge
       scripts/validate-tests.sh     k6 inspect each test, no traffic  (managed)
       scripts/workload_identity.py  record which workload ran         (managed)
       scripts/release_gate.py       PerfAgent release gate for CI     (managed)
+      scripts/make_data.py          make generated test data rows     (managed)
       ci/Jenkinsfile                                                  (managed)
       ci/azure-pipelines.yml                                          (managed)
       ci/gitlab-ci.yml                                                (managed)
@@ -327,9 +328,20 @@ def build_framework(
         fname = model.data_file.filename
         if "/" in fname or "\\" in fname or fname.startswith("."):
             raise ExportError(f"unsafe data file name {fname!r}")
-        committed = bool(include_data and data_file)
+        spec = model.data_file.generator
+        committed = bool(include_data and data_file) and spec is None
         data_meta = {"filename": fname, "rows": model.data_file.row_count, "committed": committed}
-        if committed:
+        if spec is not None:
+            # F5: commit the spec, not the rows; scripts/make_data.py makes them on the runner.
+            data_meta["generated"] = "data.spec.json"
+            data_changed = _write(repo_root, tdir + "data.spec.json", json.dumps(spec, indent=2) + "\n", result)
+            _write(repo_root, tdir + ".gitignore", f"# made on the runner from data.spec.json\n{fname}\n", result)
+            needed = [c["env"] for c in spec["columns"] if c["kind"] == "env"]
+            result.warnings.append(
+                f"Test data '{fname}' is made on the runner from data.spec.json ({spec['rows']:,} rows)."
+                + (f" Set {', '.join(needed)} as CI secrets." if needed else "")
+            )
+        elif committed:
             data_changed = _write(repo_root, tdir + fname, data_file[1], result)  # type: ignore[index]
             result.warnings.append(
                 f"Test data '{fname}' was committed to Git. Make sure it holds no real customer data."
@@ -417,6 +429,8 @@ def build_framework(
     _write(repo_root, f"{fw_rel}results/.gitkeep", "", result, overwrite=False)
     collector = Path(__file__).with_name("collect_k6.py").read_text(encoding="utf-8")
     _write(repo_root, f"{fw_rel}scripts/collect_k6.py", collector, result)
+    maker = Path(__file__).parent.parent.joinpath("data", "generate.py").read_text(encoding="utf-8")
+    _write(repo_root, f"{fw_rel}scripts/make_data.py", maker, result)
     merger = Path(__file__).with_name("merge_k6.py").read_text(encoding="utf-8")
     _write(repo_root, f"{fw_rel}scripts/merge_k6.py", merger, result)
     _write(repo_root, f"{fw_rel}scripts/run-tests.sh", templates.RUN_SH, result, executable=True)

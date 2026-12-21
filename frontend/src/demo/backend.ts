@@ -233,6 +233,20 @@ export function createDemoBackend(origin = location.origin, now = Date.now) {
       scripts.set(id, generate[1])
       return json({ ...script, script_id: id, content: sampleScript })
     }
+    // Make rows (F5): the demo shows a few rows from the spec; nothing is stored.
+    if ((path === '/api/data/generate' || path === '/api/data/generate.csv') && method === 'POST') {
+      const { spec, filename = 'generated.csv' } = await request.json()
+      const columns: { name: string, kind: string, pattern?: string, values?: string[], min?: number, env?: string }[] = spec?.columns || []
+      const value = (column: typeof columns[number], n: number) => column.kind === 'pattern'
+        ? String(column.pattern).replace(/\{n(?::0(\d+))?\}/g, (_, width) => String(n).padStart(Number(width) || 0, '0')).replaceAll('{run}', 'demo')
+        : column.kind === 'pick' ? column.values?.[(n - 1) % (column.values?.length || 1)] ?? ''
+          : column.kind === 'number' ? String(column.min ?? 1) : column.kind === 'env' ? 'from ' + column.env : 'x7k2m9q4'
+      const rows = Array.from({ length: Math.min(Number(spec?.rows) || 0, 3) }, (_, i) =>
+        Object.fromEntries(columns.map(column => [column.name, value(column, i + 1)])))
+      const fields = columns.map(column => column.name)
+      if (path.endsWith('.csv')) return new Response([fields.join(','), ...rows.map(row => fields.map(f => row[f]).join(','))].join('\n') + '\n', { headers: { 'Content-Type': 'text/csv' } })
+      return json({ filename, fields, row_count: Number(spec?.rows) || 0, env_columns: {}, sample_rows: rows })
+    }
     if (path === '/api/request-preview') {
       const form = await request.json()
       return json({ steps: (form.load_model?.scenarios || initial.scenarios).flatMap(

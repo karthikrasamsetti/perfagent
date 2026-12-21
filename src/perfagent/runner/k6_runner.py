@@ -38,6 +38,7 @@ from perfagent.config import get_settings
 from perfagent.contracts.load_model import LoadModel
 from perfagent.contracts.script_files import write_side_files
 from perfagent.data.filenames import safe_runner_data_filename
+from perfagent.data.run_data import rows_for_run
 from perfagent.generator import render
 from perfagent.guardrails.redaction import redact_text, restore
 from perfagent.observability.hooks import on_aggregator_snapshot, on_k6_point
@@ -167,6 +168,8 @@ def start_run(
         model = LoadModel.model_validate_json(load_model_json) if load_model_json else None
         if model and model.auth:
             run._oauth_client_secret = model.auth.client_secret
+    # Generated rows (F5) are made now, tagged with this run, so each run uses new values.
+    data_filename, data_content = rows_for_run(load_model_json, data_filename, data_content, run_id[:8])
     run.data_filename = data_filename
     run.data_content = data_content
     run.metadata = dict(metadata or {})
@@ -176,9 +179,9 @@ def start_run(
             run._browser_path = find_browser() or ""
             if not run._browser_path:
                 raise ValueError(BROWSER_MISSING)
-            run._fill_env = browser_fill_environment(browser_model)
-            # Typed secrets never show in the run log.
-            run._log_secrets = (*run._log_secrets, *run._fill_env.values())
+        run._fill_env = browser_fill_environment(browser_model)
+        # Typed secrets and env data columns never show in the run log.
+        run._log_secrets = (*run._log_secrets, *run._fill_env.values())
     if managed:
         model = LoadModel.model_validate_json(load_model_json)
         checks = admission_checks(

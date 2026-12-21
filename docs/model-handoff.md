@@ -4,6 +4,22 @@
 
 **Picking up after 4 December 2026?** Start with the [short Claude Code handoff](development/claude-handoff.md) for the current status, pending work, and a copy-ready prompt. The notes below retain the earlier project history.
 
+## F5 test data at scale (21 December 2026, built)
+
+F5 is built in batches 1–6 ([plan-f5-test-data.md](status/plan-f5-test-data.md)).
+
+- **Generator** (`data/generate.py`, standard library only, so CI runners can run it): `DataFile.generator` holds `rows` (≤100,000), `seed`, `start` and up to 12 columns of kind pattern (`{n}`, `{n:06}`, `{run}`), pick, number, text or env (`PERF_FILL_*`).
+- **Runs** (`data/run_data.py`): the snapshot keeps only the spec, `data_version` is its hash, and `start_run` makes the rows tagged with `run_id[:8]`. Every app path (preflight, validate, Try in browser, readiness, preview) goes through `rows_for_run`.
+- **Bug fixed:** per-user rows used `__VU`, which repeats on every machine. Now `exec.vu.idInTest`; unique per-user mode stops instead of wrapping.
+- **Uploads:** 25 MiB and 100,000 rows (`data/stats.py`), column repeat counts in `DataFileRow.stats_json` (migration 0027), Docker worker 32 MiB.
+- **Rows needed** (`data/rows_needed.py`): readiness row `data_rows` ("Enough rows"); a full run with an exact shortage gets 409. API: `POST /api/data/generate`, `/api/data/generate.csv`, `/api/data/rows-needed`.
+- **CI export:** `tests/<t>/data.spec.json`, `scripts/make_data.py --test`, run by `run-tests.sh`, `run-tests.ps1` and `validate-tests.sh`; k6 exit 108 sets `stopped_reason` "aborted".
+- **UI:** Review → Test data → **Make rows** (`workspace/generatedRows.ts` holds the checks; the form lives in `controller.js` `rowMakerHtml`). Typing refreshes only the status so focus stays; adding, removing or changing a column's kind rebuilds the form. The Verify data row joins `data_rows`: short is a fix, a thin margin shows while ready.
+- **Known gap:** asking AI to redraft the plan keeps an uploaded file but drops made rows; add them again.
+- **Tests:** 1,940 backend (including real k6 over two segments), 613 smoke checks, 100 vitest in `src/workspace`.
+- **Still open:** owner checklist item M, a full run with made rows on a real app.
+- **Next in the 3b order:** F6, bot protection and single sign-on (planner first).
+
 ## F4 client report (21 December 2026, built)
 
 F4 is built in batches 1–6 ([plan-f4-client-report.md](status/plan-f4-client-report.md)).

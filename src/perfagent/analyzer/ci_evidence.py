@@ -147,6 +147,8 @@ class CiEvidence(EvidenceModel):
     started_at: Number | None = None
     regions: list[RegionResult] = Field(default_factory=list, max_length=6)  # 5 plus "unknown"
     start_spread_s: Number | None = None
+    # F5: k6 exited 108 (the script stopped the test, e.g. its unique data rows ran out).
+    stopped_reason: Literal["aborted"] | None = None
 
     @model_validator(mode="after")
     def valid_order(self):

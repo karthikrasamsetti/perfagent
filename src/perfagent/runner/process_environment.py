@@ -7,9 +7,10 @@ _SYSTEM_KEYS = {"LANG", "LC_ALL", "LC_CTYPE", "TZ", "SYSTEMROOT", "WINDIR", "SSL
 
 
 def browser_fill_environment(model) -> dict[str, str]:
-    """The PERF_FILL_* values a plan's browser journeys type, read from PerfAgent's own
-    environment. Only names the plan references are passed; a missing one is left out,
-    so the journey step fails with "is not set" instead of typing an empty value."""
+    """The PERF_FILL_* values a plan uses, read from PerfAgent's own environment: what its
+    browser journeys type and its generated data's env columns (F5). Only names the plan
+    references are passed; a missing one is left out, so a journey step fails with
+    "is not set" instead of typing an empty value."""
     from perfagent.contracts.load_model import fill_source
 
     names = {
@@ -18,6 +19,8 @@ def browser_fill_environment(model) -> dict[str, str]:
         for step in journey.steps
         if step.kind == "fill" and fill_source(step.value)[0] == "env"
     }
+    spec = model.data_file.generator if model and model.data_file else None
+    names |= {column["env"] for column in (spec or {}).get("columns", []) if column["kind"] == "env"}
     return {name: os.environ[name] for name in sorted(names) if os.environ.get(name)}
 
 

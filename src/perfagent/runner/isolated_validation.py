@@ -21,8 +21,8 @@ def validate_isolated(image: str, content: str, filename: str, data: str) -> dic
             "status": "unavailable",
             "message": "A digest-pinned k6 image is required.",
         }
-    if len(content.encode()) + len(data.encode()) > 5 * 1024 * 1024:
-        return {"ok": False, "status": "invalid", "message": "Isolated inputs exceed 5 MiB."}
+    if len(content.encode()) + len(data.encode()) > 32 * 1024 * 1024:
+        return {"ok": False, "status": "invalid", "message": "Isolated inputs exceed 32 MiB."}
     if not _SLOT.acquire(blocking=False):
         return {"ok": False, "status": "busy", "message": "The isolated validator is busy."}
     name = "perfagent-inspect-" + uuid4().hex

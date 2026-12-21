@@ -458,6 +458,8 @@ def merge_summaries(summaries, missing=()):
     evidence = merge_evidence(evidences)
     if evidence is not None:
         evidence["approximate_metrics"] = approximate
+        if any((e or {}).get("stopped_reason") for e in evidences):
+            evidence["stopped_reason"] = "aborted"
         regions, spread = merge_regions(summaries, missing)
         if regions is not None:
             evidence["regions"] = regions

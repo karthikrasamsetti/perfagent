@@ -22,6 +22,7 @@ from fastapi import APIRouter, HTTPException, UploadFile
 from perfagent import audit, fastjson
 from perfagent.api.docs import doc
 from perfagent.data.loader import load_data
+from perfagent.data.stats import MAX_DATA_BYTES, row_limit_problem, stats_json
 from perfagent.db import DataFileRow, PlanRow, RunResultRow, ScriptRow, get_session
 from perfagent.db.models import ProjectRow, ScriptSnapshotRow
 
@@ -165,7 +166,7 @@ def list_data_files(project_id: str) -> dict:
 async def refresh_data_file(project_id: str, data_file_id: str, file: UploadFile) -> dict:
     from perfagent.api.app import _read_text_upload
 
-    _, content = await _read_text_upload(file, "data.csv", DATA_EXTENSIONS)
+    _, content = await _read_text_upload(file, "data.csv", DATA_EXTENSIONS, limit=MAX_DATA_BYTES)
     with get_session() as s:
         if s.get(ProjectRow, project_id) is None:
             raise HTTPException(404, "Project not found")
@@ -189,10 +190,13 @@ async def refresh_data_file(project_id: str, data_file_id: str, file: UploadFile
             )
         if not dataset.row_count:
             raise HTTPException(400, "The new file has no rows.")
+        if too_many := row_limit_problem(dataset.row_count):
+            raise HTTPException(413, too_many)
         before = row.row_count
         row.content = content
         row.columns_csv = ",".join(dataset.fields)
         row.row_count = dataset.row_count
+        row.stats_json = stats_json(dataset.fields, dataset.rows)
         s.commit()
         filename = row.filename
         files = project_data_files(s, project_id)

@@ -2214,6 +2214,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/data/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check generated rows
+         * @description Checks a row spec (rows, seed, start and up to 12 columns: pattern with {n}, {n:06} and {run}, pick, number, text, or env read from a PERF_FILL_* value) and returns the columns with three masked sample rows. Nothing is stored; rows are made again at the start of each run.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        post: operations["preview_generated_rows_api_data_generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/data/generate.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download generated rows
+         * @description The rows of a spec as a CSV file. Env columns are never written to the file.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        post: operations["download_generated_rows_api_data_generate_csv_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/data/rows-needed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rows needed for a full run
+         * @description Whether a plan's data has enough rows: exact for fixed iterations, planned for arrival rates (+2%), estimated from the plan's latest full run for looping users (+10%); per-user rows need one per user; each extra machine adds 2%. Also warns when a column of an uploaded file repeats in a unique-rows test.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        post: operations["plan_rows_needed_api_data_rows_needed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai-costs": {
         parameters: {
             query?: never;
@@ -4209,6 +4275,13 @@ export interface components {
              * @default random
              */
             row_mode?: string;
+            /**
+             * Generator
+             * @description Rows made at the start of each run from a spec instead of an uploaded file (F5): rows, seed, start and up to 12 columns of kind pattern, pick, number, text or env. See perfagent/data/generate.py.
+             */
+            generator?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** DeleteIn */
         DeleteIn: {
@@ -5088,6 +5161,29 @@ export interface components {
         RoleIn: {
             /** Role */
             role: string;
+        };
+        /** RowSpecBody */
+        RowSpecBody: {
+            /** Spec */
+            spec: {
+                [key: string]: unknown;
+            };
+            /**
+             * Filename
+             * @default generated.csv
+             */
+            filename?: string;
+        };
+        /** RowsNeededBody */
+        RowsNeededBody: {
+            load_model: components["schemas"]["LoadModel"];
+            /**
+             * Machines
+             * @default 1
+             */
+            machines?: number;
+            /** Plan Id */
+            plan_id?: string | null;
         };
         /** RunOptions */
         RunOptions: {
@@ -9638,6 +9734,109 @@ export interface operations {
         };
         responses: {
             /** @description `file`, `warnings`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_generated_rows_api_data_generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RowSpecBody"];
+            };
+        };
+        responses: {
+            /** @description `filename`, `fields`, `row_count`, `env_columns`, `sample_rows`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_generated_rows_api_data_generate_csv_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RowSpecBody"];
+            };
+        };
+        responses: {
+            /** @description A CSV file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plan_rows_needed_api_data_rows_needed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RowsNeededBody"];
+            };
+        };
+        responses: {
+            /** @description `status` (ok, warn, short or none), `needed`, `available`, `users`, `basis`, `row_mode`, `detail`. */
             200: {
                 headers: {
                     [name: string]: unknown;

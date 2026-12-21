@@ -37,6 +37,7 @@ from perfagent.generator.k6_data import (
     EXEC_IMPORT,
     k6_data_loader,
     k6_row_pick,
+    k6_user_row,
     needs_exec_import,
     uses_data,
 )
@@ -894,8 +895,9 @@ def _scenario_js(
         out.append("    } else {")
         out.append("      {")
         if data_on:
-            out.append("        // Each virtual user uses its own row (row = user number).")
-            out.append("        const row = DATA.length ? DATA[(__VU - 1) % DATA.length] : {};")
+            out.append("        // Each virtual user uses its own row, numbered across every machine.")
+            for line in k6_user_row(row_mode).splitlines():
+                out.append("        " + line)
         for index, step in enumerate(per_user):
             emit(index, step, indent="        ")
         out.append("      }")
