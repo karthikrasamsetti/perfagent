@@ -845,6 +845,7 @@ RESERVED_KEYS = frozenset(
         "git_push",
         "sample",
         "apm",  # server-metrics source; holds a sealed key (observability/project_settings.py)
+        "report_branding",  # client report logo and names (api/report_branding.py); the logo is large
     }
 )
 # Plans of the built-in sample project (perfagent/sample_project). Their recorded runs are

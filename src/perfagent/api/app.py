@@ -89,6 +89,7 @@ from perfagent.api.projects import router as projects_router
 from perfagent.api.rate_limits import RateLimit
 from perfagent.api.release_policies import release_readiness
 from perfagent.api.release_policies import router as release_policy_router
+from perfagent.api.report_branding import router as report_branding_router
 from perfagent.api.reporting_routes import router as reporting_router
 from perfagent.api.run_checkpoints import (
     OWNER_LEASE_SECONDS,
@@ -240,6 +241,7 @@ app.include_router(targets_router)
 app.include_router(schedule_router)
 app.include_router(azure_router)
 app.include_router(apm_router)
+app.include_router(report_branding_router)
 app.include_router(assist_router)
 app.include_router(github_connection_router)
 app.include_router(git_push_router)
@@ -3348,6 +3350,7 @@ def run_report_download(run_id: str) -> HTMLResponse:
         payload = fastjson.loads(row.report_json) if row is not None else None
         if row is not None:
             payload["release_readiness"] = release_readiness(s, row, payload, comparison_details=True)
+        _, branding = _project_branding(s, payload)
     if payload is None:
         payload = run_report(run_id)
     report_html = render_report_html(
@@ -3364,6 +3367,7 @@ def run_report_download(run_id: str) -> HTMLResponse:
         logs=payload.get("logs"),
         release_readiness=payload.get("release_readiness"),
         server_metrics=(payload.get("diagnostics") or {}).get("server_metrics"),
+        branding=branding,
     )
     test_name = (payload.get("execution") or {}).get("test_name") or ""
     name = re.sub(r"[^a-z0-9]+", "-", test_name.lower())[:60].strip("-") or "report"
@@ -3377,23 +3381,85 @@ def run_report_download(run_id: str) -> HTMLResponse:
     )
 
 
-@app.get("/api/runs/{run_id}/summary", response_class=HTMLResponse, **doc("GET", "/api/runs/{run_id}/summary"))
-def run_client_summary(run_id: str, client: str = "") -> HTMLResponse:
-    """A one-page summary for the client, answer first; prints on one A4 page (G5)."""
-    from perfagent.analyzer.client_summary import SUMMARY_POLICY, render_client_summary
+def _project_branding(s, payload: dict | None):
+    """The run's project and its report branding (None when the project has none)."""
+    from perfagent.analyzer.branding import load_branding
 
+    plan = s.get(PlanRow, payload.get("plan_id")) if payload and payload.get("plan_id") else None
+    project = s.get(ProjectRow, plan.project_id) if plan is not None and plan.project_id else None
+    branding = load_branding(json.loads(project.settings_json or "{}").get("report_branding")) if project else None
+    return project, branding
+
+
+def _client_report_inputs(run_id: str) -> tuple[dict, dict, object, str, dict | None, datetime | None]:
+    """A run's payload, evidence, the project's report branding and name, release decision and run date."""
     with get_session() as s:
         row = _saved_report(s, run_id)
         payload = fastjson.loads(row.report_json) if row is not None else None
-        plan = s.get(PlanRow, payload.get("plan_id")) if payload and payload.get("plan_id") else None
-        project = s.get(ProjectRow, plan.project_id) if plan is not None and plan.project_id else None
+        project, branding = _project_branding(s, payload)
         project_name = project.name if project is not None else ""
+        readiness = release_readiness(s, row, payload, comparison_details=True) if row is not None else None
+        run_date = row.created_at if row is not None else None
     if payload is None:
         payload = run_report(run_id)
-    prepared_for = " ".join(client.split())[:80] or project_name or "Your team"
-    page = render_client_summary(payload, report_evidence(payload), prepared_for=prepared_for, run_id=run_id)
+    return payload, report_evidence(payload), branding, project_name, readiness, run_date
+
+
+def _client_report_html(run_id: str, client: str, *, print_button: bool = True) -> tuple[str, dict]:
+    from perfagent.analyzer.client_summary import render_client_summary
+
+    payload, evidence, branding, project_name, readiness, run_date = _client_report_inputs(run_id)
+    prepared_for = (
+        " ".join(client.split())[:80] or (branding.client_name if branding else "") or project_name or "Your team"
+    )
+    page = render_client_summary(
+        payload,
+        evidence,
+        prepared_for=prepared_for,
+        run_id=run_id,
+        branding=branding,
+        release_readiness=readiness,
+        run_date=run_date,
+        print_button=print_button,
+    )
+    return page, payload
+
+
+@app.get("/api/runs/{run_id}/summary", response_class=HTMLResponse, **doc("GET", "/api/runs/{run_id}/summary"))
+def run_client_summary(run_id: str, client: str = "") -> HTMLResponse:
+    """The client report: an executive summary page and a details page; prints on A4 (G5, F4)."""
+    from perfagent.analyzer.client_summary import SUMMARY_POLICY
+
+    page, _ = _client_report_html(run_id, client)
     # The page's own policy allows only its print script, by hash; the default would block it.
     return HTMLResponse(page, headers={"Cache-Control": "no-store", "Content-Security-Policy": SUMMARY_POLICY})
+
+
+@app.get("/api/runs/{run_id}/summary.pdf", **doc("GET", "/api/runs/{run_id}/summary.pdf"))
+def run_client_summary_pdf(run_id: str, client: str = "") -> Response:
+    """The client report as a PDF, printed by headless Chrome on this computer (F4, local mode only)."""
+    from perfagent.analyzer.pdf import PdfError, print_pdf
+    from perfagent.api.access import managed_execution_blocked
+
+    if managed_execution_blocked():
+        raise HTTPException(
+            403, "PDFs are made in your browser here. Open the client report and use Print or save as PDF."
+        )
+    page, payload = _client_report_html(run_id, client, print_button=False)
+    try:
+        data = print_pdf(page)
+    except PdfError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+    name = re.sub(r"[^a-z0-9]+", "-", ((payload.get("execution") or {}).get("test_name") or "").lower())[:60].strip("-")
+    reference = re.sub(r"[^a-zA-Z0-9_-]", "", run_id)[:12]
+    return Response(
+        data,
+        media_type="application/pdf",
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="{name or "client-report"}-{reference}.pdf"',
+        },
+    )
 
 
 @app.get("/api/runs/{run_id}/guardrails", **doc("GET", "/api/runs/{run_id}/guardrails"))

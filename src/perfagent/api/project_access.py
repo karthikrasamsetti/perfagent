@@ -96,6 +96,10 @@ _PROJECT_ROUTES = {
     # Names, columns and row counts only; replacing rows is a data upload, unavailable when managed.
     ("GET", "/api/projects/{project_id}/data-files"): ("project_id", "viewer"),
     ("PUT", "/api/projects/{project_id}"): ("project_id", "editor"),
+    ("GET", "/api/projects/{project_id}/report-branding"): ("project_id", "viewer"),
+    ("PUT", "/api/projects/{project_id}/report-branding"): ("project_id", "editor"),
+    ("POST", "/api/projects/{project_id}/report-branding/logo"): ("project_id", "editor"),
+    ("DELETE", "/api/projects/{project_id}/report-branding/logo"): ("project_id", "editor"),
     ("DELETE", "/api/projects/{project_id}"): ("project_id", "editor"),
     ("GET", "/api/plans/{plan_id}"): ("plan_id", "editor"),
     ("GET", "/api/plans/{plan_id}/workloads"): ("plan_id", "viewer"),
@@ -122,6 +126,7 @@ _PROJECT_ROUTES = {
     ("POST", "/api/runs/{result_id}/ask"): ("result_id", "viewer"),
     ("GET", "/api/runs/{run_id}/report/download"): ("run_id", "viewer"),
     ("GET", "/api/runs/{run_id}/summary"): ("run_id", "viewer"),
+    ("GET", "/api/runs/{run_id}/summary.pdf"): ("run_id", "viewer"),
     ("GET", "/api/runs/{run_id}/guardrails"): ("run_id", "viewer"),
     ("POST", "/api/runs/{run_id}/server-metrics/refresh"): ("run_id", "editor"),
     ("POST", "/api/runs/{run_id}/ci-analysis"): ("run_id", "editor"),

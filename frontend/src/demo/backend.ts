@@ -169,6 +169,9 @@ export function createDemoBackend(origin = location.origin, now = Date.now) {
     return report
   }
 
+  // Report branding lives in memory; the demo does not take logo files.
+  let branding = { company_name: '', prepared_by: '', client_name: '', footer: '', accent: '', logo: null }
+
   function json(data: unknown, status = 200) {
     return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
   }
@@ -204,6 +207,14 @@ export function createDemoBackend(origin = location.origin, now = Date.now) {
         scripts: [...scripts].filter(([, id]) => id === planId).map(([script_id]) => ({ ...script, script_id })) })
     }
     if (path.endsWith('/workloads') && method === 'GET') return json({ workloads: [] })
+    if (path.endsWith('/report-branding') && method === 'GET') return json(branding)
+    if (path.endsWith('/report-branding') && method === 'PUT') {
+      const body = await request.json() as Partial<typeof branding>
+      const text = (value: unknown, limit: number) => typeof value === 'string' ? value.trim().slice(0, limit) : ''
+      branding = { company_name: text(body.company_name, 80), prepared_by: text(body.prepared_by, 80),
+        client_name: text(body.client_name, 80), footer: text(body.footer, 200), accent: text(body.accent, 7).toLowerCase(), logo: null }
+      return json(branding)
+    }
     if (path === '/api/plan' && method === 'POST') {
       const form = await request.json()
       const planId = 'demo-plan-' + ++revision

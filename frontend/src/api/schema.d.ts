@@ -1676,6 +1676,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/report-branding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Inspect report branding
+         * @description Read the company name, client name, prepared-by line, footer, accent colour and logo shown on client reports.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["get_report_branding_api_projects__project_id__report_branding_get"];
+        /**
+         * Save report branding
+         * @description Save the text and accent colour for client reports. The accent must be readable on white. The logo is kept.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        put: operations["put_report_branding_api_projects__project_id__report_branding_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/report-branding/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload report logo
+         * @description Upload a PNG or JPEG logo (at most 100 KB, 16 to 2000 pixels a side). Metadata such as EXIF is removed.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["upload_report_logo_api_projects__project_id__report_branding_logo_post"];
+        /**
+         * Remove report logo
+         * @description Remove the logo from client reports. The text branding is kept.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        delete: operations["delete_report_logo_api_projects__project_id__report_branding_logo_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/plan-diff": {
         parameters: {
             query?: never;
@@ -3533,11 +3589,33 @@ export interface paths {
         };
         /**
          * One-page summary for the client
-         * @description Answer first, in plain words: the headline and reasons, key numbers, how much load the site held, the slowest requests, each requirement's outcome and what to test next. Prints on one A4 page (Save as PDF in any browser). Optional `client` names who it is prepared for; the project name is used otherwise.
+         * @description Answer first, in plain words: the headline and reasons, key numbers, how much load the site held, what we found and recommend, then a details page with the slowest requests, each requirement's outcome and how pass or fail was decided. Uses the project's report branding. Prints on two A4 pages (Save as PDF in any browser). Optional `client` names who it is prepared for; the branding's client name or the project name is used otherwise.
          *
          *     **Access level:** `read` — only reads stored data.
          */
         get: operations["run_client_summary_api_runs__run_id__summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/summary.pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Client report as PDF
+         * @description The same two-page client report, printed to PDF by headless Chrome on this computer. Local mode only: a hosted workspace answers 403 and the browser's Print or save as PDF is used instead. 409 when Chrome or Edge is not installed, 429 while another PDF is being made, 502 when Chrome fails or takes longer than 60 seconds. Optional `client` as for the HTML report.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["run_client_summary_pdf_api_runs__run_id__summary_pdf_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3840,6 +3918,14 @@ export interface components {
         };
         /** Body_upload_data_api_data_post */
         Body_upload_data_api_data_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
+        /** Body_upload_report_logo_api_projects__project_id__report_branding_logo_post */
+        Body_upload_report_logo_api_projects__project_id__report_branding_logo_post: {
             /**
              * File
              * Format: binary
@@ -8636,6 +8722,142 @@ export interface operations {
             };
         };
     };
+    get_report_branding_api_projects__project_id__report_branding_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_report_branding_api_projects__project_id__report_branding_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_report_logo_api_projects__project_id__report_branding_logo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_report_logo_api_projects__project_id__report_branding_logo_post"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_report_logo_api_projects__project_id__report_branding_logo_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     plan_diff_api_plan_diff_post: {
         parameters: {
             query?: never;
@@ -11482,6 +11704,39 @@ export interface operations {
                 };
                 content: {
                     "text/html": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_client_summary_pdf_api_runs__run_id__summary_pdf_get: {
+        parameters: {
+            query?: {
+                client?: string;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A PDF file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
