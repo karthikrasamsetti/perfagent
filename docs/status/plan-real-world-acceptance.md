@@ -127,7 +127,7 @@ Measured on 17 December 2026 on a 10-core, 16 GB Mac, before S1. The figures bel
 
 ## 5. Tracker
 
-Done, next and left, in priority order. Update this table whenever an item changes.
+Done, next and left, in priority order. Update this table whenever an item changes. The owner's items, step by step, are in [owner-checklist.md](../getting-started/owner-checklist.md).
 
 | # | Item | Status | Who | Notes |
 | --- | --- | --- | --- | --- |

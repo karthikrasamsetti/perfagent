@@ -21,6 +21,7 @@ Images and diagrams live in separate places: screenshots of the app in [`screens
 | [Your database](getting-started/database.md) | Know where your data lives, choose SQLite or PostgreSQL, back up and reset |
 | [Hands-on testing guide](getting-started/testing-guide.md) | Try the sample project, then every main feature against a safe local site |
 | [Hands-on UI check](getting-started/ui-check-practice-shop.md) | A tick-box run through the new UI (toasts, bell, Home, Runs, report) and every way to create a test, on the practice shop |
+| [Owner checklist](getting-started/owner-checklist.md) | Internal: what only the owner can do (push, real-app checks, live CI, AI key, accounts), one item at a time |
 | [Real-app check](getting-started/real-world-check.md) | Test PerfAgent against real open-source apps in Docker (Juice Shop, Gitea, Keycloak, Saleor) and, with one user only, public practice sites |
 
 ## Using PerfAgent
