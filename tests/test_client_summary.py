@@ -87,3 +87,143 @@ def test_the_summary_route_for_a_real_run(setup, shop):  # noqa: F811
     assert "POST" in page.text or "sign in" in page.text
     default = client.get(f"/api/runs/{run_id}/summary").text
     assert "Prepared for<b>" in default
+
+
+# ---- F4: executive summary page ------------------------------------------------------------
+
+from datetime import datetime, timezone  # noqa: E402
+
+from perfagent.analyzer.branding import ReportBranding, logo_from_upload  # noqa: E402
+from tests.test_report_branding import png  # noqa: E402
+
+WHEN = datetime(2026, 12, 21, 9, 0, tzinfo=timezone.utc)
+RICH = {
+    **PAYLOAD,
+    "target": "https://shop.example.com/checkout?token=SECRET-TARGET",
+    "execution": {**PAYLOAD["execution"], "environment": "staging", "release_label": "v2.4", "peak_users": 50},
+    "snapshot": {
+        **PAYLOAD["snapshot"],
+        "rps": 42.8,
+        "per_endpoint": [
+            {"name": "GET /orders?api_key=SECRET-QUERY", "requests": 900, "failed": 0, "p95_ms": 300},
+        ],
+        "per_region": [
+            {"name": "eu-west", "share": 0.6, "requests": 7000, "error_rate": 0, "p95_ms": 120},
+            {"name": "us-east", "share": 0.4, "requests": 5840, "error_rate": 0.01, "p95_ms": 600},
+        ],
+    },
+    "logs": ["Authorization: Bearer SECRET-HEADER", "row email=SECRET-DATA@example.test"],
+    "diagnostics": {
+        "findings": [
+            {"severity": "info", "title": "Latency spreads under load", "detail": "x", "recommendation": "info only"},
+            {"severity": "medium", "title": "Slower from us-east", "detail": "d", "recommendation": "Compare regions."},
+            {
+                "severity": "high",
+                "title": "The load machine was the bottleneck",
+                "detail": "d",
+                "recommendation": "Use a bigger machine.",
+            },
+            {
+                "severity": "low",
+                "title": "Regions did not start together",
+                "detail": "d",
+                "recommendation": "Free runners.",
+            },
+            {"severity": "low", "title": "Fourth finding", "detail": "d", "recommendation": "not shown"},
+        ]
+    },
+}
+RULES = {
+    **EVIDENCE,
+    "thresholds": [
+        {"metric": "p95_ms", "op": "<", "target": 800, "actual": 212.4, "passed": True},
+        {"metric": "p95_ms", "op": "<", "target": 100, "actual": 480, "passed": False, "endpoint": "POST /orders"},
+        {"metric": "error_rate", "op": "<", "target": 0.0001, "actual": 0.0004, "passed": False},
+    ],
+}
+
+
+def _page(**kw):
+    args = dict(prepared_for="Shop Ltd", run_id="run-1", generated_at=WHEN, run_date=WHEN)
+    args.update(kw)
+    return render_client_summary(RICH, RULES, **args)
+
+
+def test_page_one_is_the_executive_summary_in_order():
+    page = _page()
+    order = [
+        "Both requirements met",
+        "Rule: under 800 ms · Met",
+        "What we found",
+        "What was tested",
+        "What we recommend",
+    ]
+    positions = [page.index(text) for text in order]
+    assert positions == sorted(positions) and positions[-1] < page.index("Slowest requests")
+    assert "Rule: under 0.01% · Not met" in page  # the error-rate rule, not the endpoint's p95 rule
+    assert "Rule: under 100" not in page
+    assert page.count("class='found'") == 1
+    found = page[page.index("What we found") : page.index("What was tested")]
+    assert found.index("The load machine was the bottleneck") < found.index("Slower from us-east")
+    assert "Latency spreads" not in found and "Fourth finding" not in found
+    assert "part of the slowness may come from our test machine" in page
+    assert "eu-west and us-east" in page and "<h3>By region</h3>" in page
+    assert (
+        "up to 50 users for 5.0 minutes (busiest-time test)" in page and "v2.4" in page and "21 December 2026" in page
+    )
+
+
+def test_release_line_only_when_decided():
+    assert "Release decision:</strong> ready" in _page(release_readiness={"status": "ready"})
+    blocked = _page(release_readiness={"status": "blocked", "explanation": "p95 grew 40% over the baseline."})
+    assert "Release decision:</strong> blocked. 95% of responses grew 40%" in blocked
+    assert "Release decision" not in _page(release_readiness={"status": "needs_evidence"})
+
+
+def test_nothing_secret_reaches_the_client_report():
+    for page in (_page(), _page(print_button=False)):
+        for secret in ("SECRET-TARGET", "SECRET-QUERY", "SECRET-HEADER", "SECRET-DATA", "/checkout"):
+            assert secret not in page
+        assert "shop.example.com" in page and "GET /orders</th>" in page
+
+
+def test_branding_shows_logo_names_and_accent():
+    plain_page = _page()
+    assert "<img" not in plain_page and "--navy:#1b2a4a" in plain_page
+    branding = ReportBranding(
+        company_name="Acme <QA>",
+        prepared_by="Jane Doe",
+        footer="Confidential. Prepared for Shop Ltd.",
+        accent="#1f4e9c",
+        logo=logo_from_upload(png()),
+    )
+    page = _page(branding=branding)
+    assert "src='data:image/png;base64,iVBOR" in page and "Acme &lt;QA&gt;" in page and "<QA>" not in page
+    assert "Prepared by Jane Doe" in page and "--navy:#1f4e9c" in page
+    assert page.count("Confidential. Prepared for Shop Ltd.") == 2  # on both pages
+
+
+def test_the_pdf_input_has_no_script_and_output_is_repeatable():
+    assert "<script" not in _page(print_button=False) and "Print or save as PDF" not in _page(print_button=False)
+    assert _page() == _page()
+    assert _page().count('<main class="page') == 2 and ".page + .page {{ break-before:page; }}" not in _page()
+    assert ".page + .page { break-before:page; }" in _page()
+
+
+def test_the_summary_route_names_the_client(setup, monkeypatch):  # noqa: F811
+    import perfagent.api.app as module
+    from perfagent.analyzer.branding import load_branding
+
+    client, *_ = setup
+    branding = load_branding({"company_name": "Acme QA", "client_name": "Shop Ltd"})
+    inputs = (PAYLOAD, EVIDENCE, branding, "Project X", None, WHEN)
+    monkeypatch.setattr(module, "_client_report_inputs", lambda run_id: inputs)
+    page = client.get("/api/runs/any/summary").text
+    assert "Prepared for<b>Shop Ltd</b>" in page and "Acme QA" in page
+    assert "Prepared for<b>Other Co</b>" in client.get("/api/runs/any/summary", params={"client": "Other Co"}).text
+    monkeypatch.setattr(
+        module,
+        "_client_report_inputs",
+        lambda run_id: (PAYLOAD, EVIDENCE, load_branding(None), "Project X", None, WHEN),
+    )
+    assert "Prepared for<b>Project X</b>" in client.get("/api/runs/any/summary").text

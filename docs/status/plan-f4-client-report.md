@@ -56,8 +56,8 @@ Goal: from any saved run, a tester can give the client a branded document. Page 
 | # | Batch | Status |
 | --- | --- | --- |
 | 1 | Branding contract and logo checks (`analyzer/branding.py`) | Done |
-| 2 | Storage and routes | |
-| 3 | Executive summary page | |
+| 2 | Storage and routes | Done |
+| 3 | Executive summary page | Done |
 | 4 | Branding in the full HTML report | |
 | 5 | PDF (`analyzer/pdf.py`, `/summary.pdf`) | |
 | 6 | UI (Project settings branding panel, Download menu), docs, build | |
