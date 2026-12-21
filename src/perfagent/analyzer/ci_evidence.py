@@ -108,6 +108,10 @@ class CiEvidence(EvidenceModel):
     checks: list[Check] = Field(max_length=128)
     sampled_percentiles: bool
     omitted_labels: bool
+    # Written by scripts/merge_k6.py when one test was split over several machines (S3).
+    parts: Annotated[int, Field(ge=1, le=20)] | None = None
+    approximate_metrics: list[Annotated[str, Field(max_length=512)]] = Field(default_factory=list, max_length=1000)
+    missing_parts: list[Annotated[str, Field(max_length=255)]] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
     def valid_order(self):

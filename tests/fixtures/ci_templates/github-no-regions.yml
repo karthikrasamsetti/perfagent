@@ -1,0 +1,246 @@
+# Managed by PerfAgent - regenerated on every export of the 'fw' framework.
+# Add the secrets listed under env: in Settings > Secrets and variables > Actions.
+name: "Performance - fw"
+
+on:
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Test folder under fw/tests, or 'all'"
+        default: all
+        required: true
+      environment:
+        description: "Environment file under fw/environments (without .env)"
+        default: dev
+        required: true
+      release:
+        description: "Optional release or commit label"
+        required: false
+        type: string
+      commit:
+        description: "Optional commit SHA to test instead of the branch head (PerfAgent sends the reviewed commit)"
+        required: false
+        type: string
+      tier:
+        description: "Load tier: load (the approved plan) or smoke (1 user per journey, 30 seconds)"
+        required: false
+        default: load
+        type: string
+      parts:
+        description: "Machines to split the load over (1 to 20). Each runs an even share; the results job merges them."
+        required: false
+        default: "1"
+        type: string
+  # Uncomment to run on every pull request that touches the framework:
+  # pull_request:
+  #   paths: ["fw/**"]
+  # Uncomment for a nightly run (UTC):
+  # schedule:
+  #   - cron: "30 20 * * *"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+      count: ${{ steps.parts.outputs.count }}
+    steps:
+      - name: Choose the machines
+        id: parts
+        env:
+          PARTS: ${{ inputs.parts || '1' }}
+        run: |
+          case "$PARTS" in ''|*[!0-9]*) echo "parts must be a number from 1 to 20" >&2; exit 2 ;; esac
+          if [ "$PARTS" -lt 1 ] || [ "$PARTS" -gt 20 ]; then echo "parts must be from 1 to 20" >&2; exit 2; fi
+          echo "count=$PARTS" >> "$GITHUB_OUTPUT"
+          echo "parts=[$(seq 1 "$PARTS" | paste -sd, -)]" >> "$GITHUB_OUTPUT"
+
+  performance:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    defaults:
+      run:
+        working-directory: fw
+    env:
+      TEST: ${{ inputs.test || 'all' }}
+      PERF_ENV: ${{ inputs.environment || 'dev' }}
+      CI_RELEASE: ${{ inputs.release || inputs.commit || github.sha }}
+      PERF_TIER: ${{ inputs.tier || 'load' }}
+      PERFAGENT_PART: ${{ matrix.part }}
+      PERFAGENT_PARTS: ${{ needs.plan.outputs.count }}
+      PERF_HEADER_AUTHORIZATION: ${{ secrets.PERF_HEADER_AUTHORIZATION }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit || github.ref }}
+
+      - name: Install k6 v1.3.0 (pinned, checksum-verified)
+        run: |
+          curl -fsSL -o /tmp/k6.tgz https://github.com/grafana/k6/releases/download/v1.3.0/k6-v1.3.0-linux-amd64.tar.gz
+          echo "84d26fc1f7bc03e02f2e016b3b1b20c032e05dfe461fca82de4e3a6ebe72ddbd  /tmp/k6.tgz" | sha256sum -c -
+          tar -xzf /tmp/k6.tgz -C /tmp
+          sudo mv /tmp/k6-v1.3.0-linux-amd64/k6 /usr/local/bin/k6
+          k6 version
+
+      - name: Validate scripts (k6 inspect, no traffic)
+        run: sh scripts/validate-tests.sh "$TEST" "$PERF_ENV" "$PERF_TIER"
+
+      - name: Run performance tests
+        env:
+          PERFAGENT_COLLECT_EVIDENCE: "1"
+          PERFAGENT_TELEMETRY_URL: ${{ vars.PERFAGENT_TELEMETRY_URL }}
+          PERFAGENT_TELEMETRY_TOKEN: ${{ secrets.PERFAGENT_TELEMETRY_TOKEN }}
+          CI_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: sh scripts/run-tests.sh "$TEST" "$PERF_ENV" "$PERF_TIER"
+
+      - name: Record workload identity
+        if: always()
+        run: |
+          python3 - <<'PYCODE'
+          import hashlib, json, os, re, subprocess
+          from pathlib import Path
+
+          test, environment = os.environ["TEST"], os.environ["PERF_ENV"]
+          if not all(re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", value)
+                     for value in (test, environment)):
+              raise SystemExit(0)
+          summary = Path("results") / f"{test}-summary.json"
+          if not summary.is_file():
+              raise SystemExit(0)
+          root = Path("tests") / test
+          inputs = [p for p in root.rglob("*") if p.is_file()
+                    and p.name not in {"test.json", "plan.json"}]
+          inputs += [Path("environments") / f"{environment}.env", Path("scripts/run-tests.sh"), Path("scripts/collect_k6.py")]
+          inputs += [p for p in Path("lib").rglob("*") if p.is_file()]
+          inputs += [p for p in (Path("config") / f"{environment}.json",) if p.is_file()]
+          digest = hashlib.sha256()
+          for path in sorted(inputs):
+              digest.update(str(path).encode() + bytes(1))
+              digest.update(hashlib.sha256(path.read_bytes()).digest())
+          version_file = Path("results/k6-version.txt")  # written by jobs whose image has k6 but no Python
+          digest.update(version_file.read_bytes() if version_file.is_file() else subprocess.check_output(["k6", "version"]))
+          summary.with_name(f"{test}-workload.json").write_text(json.dumps({
+              "version": digest.hexdigest(), "test": test, "environment": environment,
+              "commit": os.environ.get("CI_COMMIT_SHA")
+              or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+              "tier": os.environ.get("PERF_TIER", "load"),
+          }))
+          PYCODE
+
+      - name: Upload this machine's k6 results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-results-fw-part-${{ matrix.part }}
+          path: fw/results/
+
+  # Merges every machine's results into one (a single machine's are copied unchanged),
+  # so PerfAgent imports perf-results-fw the same way however many machines ran.
+  results:
+    needs: [plan, performance]
+    if: ${{ always() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fw
+    env:
+      TEST: ${{ inputs.test || 'all' }}
+      CI_RELEASE: ${{ inputs.release || inputs.commit || github.sha }}
+      PERF_TIER: ${{ inputs.tier || 'load' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit || github.ref }}
+
+      - name: Download every machine's results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: perf-results-fw-part-*
+          path: fw/parts
+
+      - name: Merge the results
+        run: python3 scripts/merge_k6.py parts results
+
+      - name: Upload k6 results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-results-fw
+          path: fw/results/
+
+      # Optional release gate. Create a result publisher in PerfAgent (Integrations) for this test
+      # and environment, then set the Actions variable PERFAGENT_RESULTS_URL to its .../results URL
+      # and the secret PERFAGENT_RESULTS_TOKEN to its token. The job fails when the release is
+      # Blocked; set the variable PERFAGENT_GATE_STRICT to true to fail on Needs evidence too.
+      - name: PerfAgent release gate
+        if: ${{ always() && vars.PERFAGENT_RESULTS_URL != '' && env.TEST != 'all' && env.PERF_TIER == 'load' }}
+        env:
+          PERFAGENT_RESULTS_URL: ${{ vars.PERFAGENT_RESULTS_URL }}
+          PERFAGENT_RESULTS_TOKEN: ${{ secrets.PERFAGENT_RESULTS_TOKEN }}
+          PERFAGENT_GATE_STRICT: ${{ vars.PERFAGENT_GATE_STRICT }}
+          CI_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 - <<'PYCODE'
+          import json, os, sys, urllib.error, urllib.request, uuid
+          from pathlib import Path
+
+          strict = os.environ.get("PERFAGENT_GATE_STRICT", "").strip().lower() == "true"
+          test = os.environ.get("TEST", "all")
+          if test == "all":
+              print("PerfAgent release gate: runs for a single test, not 'all'.")
+              sys.exit(0)
+          summary = Path("results") / f"{test}-summary.json"
+          token = os.environ.get("PERFAGENT_RESULTS_TOKEN", "")
+          if not token:
+              print("PerfAgent release gate: set the secret PERFAGENT_RESULTS_TOKEN to the publisher token.")
+              sys.exit(1)
+          if not summary.is_file():
+              print("PerfAgent release gate: Needs evidence. k6 wrote no summary for this test.")
+              sys.exit(1 if strict else 0)
+          fields = {"release": os.environ.get("CI_RELEASE", "")[:100], "pipeline_url": os.environ.get("CI_RUN_URL", "")}
+          manifest = summary.with_name(f"{test}-workload.json")
+          if manifest.is_file():
+              fields["workload"] = manifest.read_text()
+          boundary = uuid.uuid4().hex
+          body = b"".join(
+              f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
+              for name, value in fields.items()
+          )
+          body += (
+              f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{summary.name}"\r\n'
+              "Content-Type: application/json\r\n\r\n"
+          ).encode() + summary.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+          request = urllib.request.Request(
+              os.environ["PERFAGENT_RESULTS_URL"],
+              data=body,
+              method="POST",
+              headers={"Authorization": "Bearer " + token, "Content-Type": "multipart/form-data; boundary=" + boundary},
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=120) as response:
+                  decision = json.load(response).get("release") or {}
+          except urllib.error.HTTPError as error:
+              print(f"PerfAgent refused the results ({error.code}): {error.read()[:300].decode(errors='replace')}")
+              sys.exit(1)
+          except (OSError, ValueError) as error:
+              print(f"PerfAgent release gate: could not reach PerfAgent ({error}).")
+              sys.exit(1 if strict else 0)
+          if os.environ.get("PERF_TIER", "load") != "load":
+              print("PerfAgent saved the result. Smoke runs are not release candidates, so the gate does not apply.")
+              sys.exit(0)
+          label = {"ready": "Ready", "blocked": "Blocked"}.get(decision.get("status"), "Needs evidence")
+          lines = [f"PerfAgent release decision: {label}. {decision.get('reason', '')}"]
+          for rule in decision.get("rules") or []:
+              result = {True: "met", False: "BREACHED", None: "unavailable"}[rule.get("passed")]
+              lines.append(f"- {rule.get('name')}: {rule.get('actual')} {rule.get('op')} {rule.get('limit')} {rule.get('unit')} ({result})")
+          print("\n".join(lines))
+          if os.environ.get("GITHUB_STEP_SUMMARY"):
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as step_summary:
+                  step_summary.write("\n".join(lines) + "\n")
+          sys.exit(1 if label == "Blocked" or (strict and label != "Ready") else 0)
+          PYCODE

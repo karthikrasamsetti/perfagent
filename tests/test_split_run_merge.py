@@ -147,6 +147,11 @@ def test_two_segments_merge_to_the_whole_run(tmp_path, server):
     endpoints = {item["name"]: item for item in evidence["per_endpoint"]}
     assert endpoints["GET /missing"]["status_codes"] == {"404": 40}
     assert endpoints["GET /fast"]["requests"] == 400
+    # PerfAgent imports the merged file (it used to refuse the merge's own keys).
+    from perfagent.api.projects import _parse_ci_artifact
+
+    snapshot, _, _, imported = _parse_ci_artifact((out / "demo-summary.json").read_bytes())
+    assert imported["parts"] == 2 and snapshot["requests"] == one["http_reqs"]["count"]
 
 
 def test_segment_flags_split_evenly():

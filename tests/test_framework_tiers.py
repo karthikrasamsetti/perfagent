@@ -295,3 +295,22 @@ def test_validate_script_runs_k6_inspect(tmp_path):
         ["sh", "scripts/validate-tests.sh", "all", "dev"], cwd=fw, capture_output=True, text=True, timeout=120, env=env
     )
     assert missing.returncode == 1 and "INVALID  checkout" in missing.stdout
+
+
+GOLDEN = {
+    ".github/workflows/perf-fw.yml": "github-no-regions.yml",
+    "fw/ci/azure-pipelines.yml": "azure-no-regions.yml",
+    "fw/ci/Jenkinsfile": "Jenkinsfile",
+    "fw/ci/gitlab-ci.yml": "gitlab-ci.yml",
+    "fw/scripts/run-tests.sh": "run-tests.sh",
+}
+
+
+def test_ci_files_without_regions_match_the_frozen_copies(tmp_path):
+    """F3 adds regions; a framework without them must export exactly what it did before."""
+    from pathlib import Path
+
+    golden = Path(__file__).parent / "fixtures" / "ci_templates"
+    _build(tmp_path)
+    for written, frozen in GOLDEN.items():
+        assert (tmp_path / written).read_bytes() == (golden / frozen).read_bytes(), written

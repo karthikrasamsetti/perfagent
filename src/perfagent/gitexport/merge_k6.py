@@ -274,7 +274,8 @@ def merge_evidence(evidences):
                 )
                 if requests
                 else 0,
-                "retained": sum(item.get("retained") or 0 for item in items),
+                # Each part keeps at most 2048 examples; the merged count stays within that bound.
+                "retained": min(2048, sum(item.get("retained") or 0 for item in items)),
             }
         )
     journey_buckets = {}
@@ -392,7 +393,8 @@ def merge_folder(parts_dir, out_dir):
             continue
         merged, failed = merge_summaries(summaries)
         if missing:
-            merged.setdefault("perfagent_evidence", {})["missing_parts"] = missing
+            if isinstance(merged.get("perfagent_evidence"), dict):
+                merged["perfagent_evidence"]["missing_parts"] = missing
             status = 1
             print(f"MISSING {test}: no result from {', '.join(missing)}", file=sys.stderr)
         elif failed and status == 0:

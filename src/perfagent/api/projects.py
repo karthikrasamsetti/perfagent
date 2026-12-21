@@ -228,6 +228,20 @@ def _tool_details(tool: str) -> dict:
     return {"imported_tool": TOOL_NAMES[tool]}
 
 
+def _evidence_details(evidence: dict) -> dict:
+    """Execution fields taken from the collector's evidence, including a split run's parts."""
+    details = {
+        "ci_evidence_version": 1,
+        "sampled_percentiles": evidence["sampled_percentiles"],
+        "omitted_labels": evidence["omitted_labels"],
+    }
+    if evidence.get("parts"):
+        details["parts"] = evidence["parts"]
+    if evidence.get("missing_parts"):
+        details["missing_parts"] = evidence["missing_parts"]
+    return details
+
+
 def _parse_ci_artifact(raw: bytes):
     """Parse a k6 summary and its optional bounded PerfAgent evidence."""
     try:
@@ -319,11 +333,7 @@ async def _import_ci_result(
         if tool != "k6":
             execution["script_name"] = f"Not recorded ({TOOL_NAMES[tool]} result)"
         if evidence:
-            execution.update(
-                ci_evidence_version=1,
-                sampled_percentiles=evidence["sampled_percentiles"],
-                omitted_labels=evidence["omitted_labels"],
-            )
+            execution.update(_evidence_details(evidence))
         if workload:
             execution.update(
                 workload_version="github:" + workload["version"], commit=workload["commit"], script_name="loadtest.js"
@@ -482,11 +492,7 @@ async def import_k6_result_artifact(
             **_tool_details(tool),
         }
         if evidence:
-            execution.update(
-                ci_evidence_version=1,
-                sampled_percentiles=evidence["sampled_percentiles"],
-                omitted_labels=evidence["omitted_labels"],
-            )
+            execution.update(_evidence_details(evidence))
         payload = {
             "run_id": run_id,
             "plan_id": plan.id,
