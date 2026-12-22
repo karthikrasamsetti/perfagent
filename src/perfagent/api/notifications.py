@@ -78,6 +78,11 @@ def _test_name(model, fallback):
         return str(fallback or "Load test")[:120]
 
 
+def _percent(rate) -> str:
+    """0.002 -> '0.2%', 1.0 -> '100%': never scientific notation."""
+    return f"{(rate or 0) * 100:.2f}".rstrip("0").rstrip(".") + "%"
+
+
 def _audit_item(row, project_id, model, goal, verdict, p95, error_rate, requests):
     base = "/projects/" + quote(project_id, safe="")
     report = base + "/runs/" + quote(row.entity_id, safe="")
@@ -88,9 +93,9 @@ def _audit_item(row, project_id, model, goal, verdict, p95, error_rate, requests
         )
         title = f"{_test_name(model, goal)} {outcome}"
         detail = (
-            f"p95 {p95:g} ms · {error_rate * 100:.2g}% errors"
+            f"p95 {p95:g} ms · {_percent(error_rate)} errors"
             if p95 > 0
-            else (f"{requests:,} requests · {error_rate * 100:.2g}% errors")
+            else (f"{requests:,} requests · {_percent(error_rate)} errors")
         )
     elif row.action == "release.budget_breached":
         kind, level, title = "release", "fail", "Release budget breached"

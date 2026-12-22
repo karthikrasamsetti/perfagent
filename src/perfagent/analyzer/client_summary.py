@@ -46,6 +46,11 @@ def plain(text: str) -> str:
     text = re.sub(r"(\w) sampled p95 (\d[\d.,]*) ms", r"\1, 95% of responses took \2 ms or less", text)
     text = re.sub(r"\bsampled p95 (\d[\d.,]*) ms", r"95% of responses took \1 ms or less", text)
     text = re.sub(r"\bp95 response time\b", "95% of responses", text, flags=re.I)
+    # Release budget names ("p95 latency", "p95 change from baseline") read as sentences of their own.
+    text = re.sub(r"(^|[.!?]\s+)p95 latency\b", r"\1Response time for 95% of requests", text)
+    text = re.sub(r"\bp95 latency\b", "response time for 95% of requests", text)
+    text = re.sub(r"(^|[.!?]\s+)p95 change\b", r"\1The change in response time for 95% of requests", text)
+    text = re.sub(r"\bp95 change\b", "the change in response time for 95% of requests", text)
     text = re.sub(r"\bp95\b", "95% of responses", text)
     text = re.sub(r"\biterations/s\b", "journeys per second", text)
     text = re.sub(r"\breq/s\b", "requests per second", text)
@@ -123,8 +128,11 @@ def render_client_summary(
     from perfagent.analyzer.branding import accent, logo_data_url
 
     esc = html.escape
-    summary = evidence.get("stakeholder_summary") or {}
+    summary = dict(evidence.get("stakeholder_summary") or {})
     tone = summary.get("tone") or ("pass" if (payload.get("verdict") or {}).get("overall_passed") else "fail")
+    if (release_readiness or {}).get("status") == "blocked" and tone == "pass":
+        # Never lead with a green "met" above a blocked release decision.
+        summary["headline"], tone = "Release blocked", "fail"
     mark = {"pass": "✓", "fail": "✕"}.get(tone, "!")
     snapshot = payload.get("snapshot") or {}
     latency = snapshot.get("latency") or {}

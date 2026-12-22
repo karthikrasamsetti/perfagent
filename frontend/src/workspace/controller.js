@@ -3571,8 +3571,10 @@ function renderReportVerdict(j){
   const checks=j.verdict.checks||[];
   const total=j.evidence?.total_thresholds??checks.length;
   const passed=j.evidence?.passed_count??checks.filter(check=>check.passed===true).length;
-  const thresholdLine=total?passed+' of '+total+' pass rules met':n.headline||'';
-  document.getElementById('verdictSub').textContent=release?
+  // A run that did not finish judges no pass rule, so the header never claims one was met.
+  const judged=j.evidence?.pass_rules_judged??(!j.status||j.status==='finished');
+  const thresholdLine=total?(judged?passed+' of '+total+' pass rules met':'Pass rules not judged: the run did not finish'):n.headline||'';
+  document.getElementById('verdictSub').textContent=release&&judged?
     [(v===true?'Pass rules met':v===false?'A pass rule failed':'Pass rules inconclusive'),total?passed+' of '+total+' passed':''].filter(Boolean).join(' · '):thresholdLine;
 }
 
@@ -3593,7 +3595,8 @@ function renderReport(j){
   document.getElementById('rerunNote').textContent=reportContext.scriptId?'Opens Verify with the saved script so you can label the next run.':reportContext.planId?'Older report: opens the saved plan for review before running.':'This report has no saved plan to rerun.';
   try{
     // Metrics belong to this report; older reports can have unavailable fields.
-    const s=j.snapshot||{}; const lat=s.latency||{};
+    // k6 times a request that got no response as 0 ms; with no responses there is no latency.
+    const s=j.snapshot||{}; const lat=j.evidence?.no_http_response?{}:s.latency||{};
     const setK=(id,val)=>{const el=document.getElementById(id); if(el) el.textContent=val;};
     setK('kRequests', s.requests==null?'Unavailable':formatCount(s.requests));
     const er=s.error_rate==null?null:s.error_rate*100; const erEl=document.getElementById('kErr');
@@ -4421,6 +4424,8 @@ export function swapRunComparison(){
   const baseline=document.getElementById('sdCompareA'),candidate=document.getElementById('sdCompareB');
   [baseline.value,candidate.value]=[candidate.value,baseline.value];
   renderRunComparison();
+  // Keep the address bar in step, so a reload or a copied address keeps the swap.
+  if(/\/compare\/?$/.test(location.pathname))history.replaceState(history.state,'',comparisonPath(baseline.value,candidate.value));
 }
 function changeTone(metric, delta){
   if(!delta||metric==='requests')return 'neutral';
@@ -5076,8 +5081,8 @@ async function uploadExisting(){
                 test_name:document.getElementById('exTestName').value.trim(),
                 content, target_base_url:document.getElementById('exTarget').value.trim(), tool:'k6'};
     if(!document.getElementById('exFile').files.length&&body.test_name){body.filename=(body.test_name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,100)||'test')+'.js';}
-    const r=await fetch('/api/scripts/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    const j=await r.json(); if(!r.ok) throw new Error(j.detail||'upload failed');
+    // requestJson turns a validation list (for example a script over the size limit) into words.
+    const j=await requestJson('/api/scripts/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     currentScriptId=j.script_id; currentPlanId=j.plan_id; currentDataFileId=null;
     applyIntegrations(j.plan_id);
     document.getElementById('scriptOut').textContent=j.content;
@@ -5153,8 +5158,11 @@ export function renderReadinessChecklist(){
   const checks=verifyChecksFor(currentScriptId);
   const state=checklistState({...checks,edited:scriptHasEdits()});
   const words={unchecked:'Not checked',checking:'Checking…',ready:'Ready',fix:'Needs a fix'};
-  const accessRow=list.querySelector('[data-item="access"]');
-  if(accessRow) accessRow.hidden=!state.items.some(item=>item.key==='access');
+  // Rows the server checks only for some plans stay hidden until it returns them.
+  for(const key of ['access','machine']){
+    const row=list.querySelector('[data-item="'+key+'"]');
+    if(row) row.hidden=!state.items.some(item=>item.key===key);
+  }
   for(const item of state.items){
     const row=list.querySelector('[data-item="'+item.key+'"]');
     if(!row)continue;
@@ -5230,7 +5238,8 @@ async function doValidate(){
     mark('checking','Checking syntax and configuration. Sends no traffic.');
     const r=await fetch(`/api/scripts/${currentScriptId}/validate`,{method:'POST'});
     const j=await r.json();
-    if(!r.ok) throw new Error(j.detail||j.message||'Script validation failed');
+    // A busy server or a rate limit says nothing about the script, so it is never "Needs a fix".
+    if(!r.ok){const error=new Error(j.detail||j.message||'Script validation failed');error.notChecked=r.status===429||r.status>=500;throw error;}
     if(j.ok)mark('ready','Syntax and configuration are valid.');
     else if(j.status==='k6_missing')mark('unchecked',j.message||'Install k6 to check the syntax.');
     else mark('fix','The script failed validation. The error and an explanation are below.');
@@ -5259,7 +5268,12 @@ async function doValidate(){
       };
       el.append(help);
     }
-  }catch(e){ el.className='note err'; el.textContent='Validation error: '+e.message; if(currentScriptId)mark('fix',e.message); }
+  }catch(e){
+    if(e.notChecked){
+      el.className='note warn'; el.textContent='Syntax not checked. '+e.message;
+      if(currentScriptId)mark('unchecked','Not checked yet. '+e.message);
+    }else{ el.className='note err'; el.textContent='Validation error: '+e.message; if(currentScriptId)mark('fix',e.message); }
+  }
   finally{ setWorkflowBusy(button,false); }
 }
 
@@ -6774,7 +6788,7 @@ function renderReportEvidenceSummary(report){
   });
   if(baseline) items.push({title:'Worse than baseline',text:baseline.label+' '+baseline.previous_fmt+' → '+baseline.current_fmt,destination:'reportDiagnosisDetails'});
   if(endpoint) items.push({title:'Most HTTP failures',text:endpoint.name+' · '+endpoint.failed,destination:'reportEndpointDetails'});
-  if(!items.length&&checks.length&&checks.every(check=>check.passed===true)){
+  if(!items.length&&checks.length&&report.evidence?.pass_rules_judged!==false&&checks.every(check=>check.passed===true)){
     items.push({title:checks.length+' of '+checks.length+' pass rules met',text:'View the measured values and their limits',destination:'reportHighlights'});
   }
   panel.hidden=!items.length;

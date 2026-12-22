@@ -466,6 +466,7 @@ async def _import_run(plan_id, run_id, config, connection, release, status):
         project_id = plan.project_id
     filename = config["test"] + "-summary.json"
     raw, workload = await run_in_threadpool(_download_summary, repo, artifact_id, filename, token)
+    tier = workload.get("tier") if isinstance(workload, dict) and isinstance(workload.get("tier"), str) else ""
     if not (
         isinstance(workload, dict)
         and workload.get("test") == config["test"]
@@ -487,5 +488,6 @@ async def _import_run(plan_id, run_id, config, connection, release, status):
         workload=workload,
         interrupted=interrupted,
         k6_only=True,
+        tier=tier.strip().lower()[:20],
     )
     return {**result, "project_id": project_id, "commit": workload["commit"] if workload else None}

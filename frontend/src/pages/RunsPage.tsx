@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { requestJson } from '../api/client'
 import { resolveRoute } from '../routing/routes'
-import { localLivePath, relativeTime, runPath, runTimestamp, savedRunPath, stageLabels, stageOf, type ActiveLocalRun, type ExternalRun, type LocalRun, type RunMeasurements, type Stage } from '../runs/model'
+import { localLivePath, needsAttention, relativeTime, runPath, runTimestamp, savedRunPath, stageLabels, stageOf, type ActiveLocalRun, type ExternalRun, type LocalRun, type RunMeasurements, type Stage } from '../runs/model'
 
 import { loadRunFilters, matchesRunPeriod, storeRunFilters, type RunFilter, type SavedRunFilter } from '../runs/savedFilters'
 import { followWorkspaceUpdates } from '../workspace/updates'
@@ -131,10 +131,10 @@ function RunsList({ projectId }: { projectId: string }) {
   }, [external, local, activeLocal, projectId])
 
   const visible = rows.filter(row =>
-    (filter === 'all' || (filter === 'active' ? row.active : row.stage === 'attention')) &&
+    (filter === 'all' || (filter === 'active' ? row.active : needsAttention(row.stage))) &&
     (verdict === 'any' || row.stage === verdict) &&
     matchesRunPeriod(row.when, period))
-  const counts = { active: rows.filter(row => row.active).length, attention: rows.filter(row => row.stage === 'attention').length }
+  const counts = { active: rows.filter(row => row.active).length, attention: rows.filter(row => needsAttention(row.stage)).length }
 
   return <div className="viewwrap runs-page">
     <div className="runs-toolbar">

@@ -53,7 +53,7 @@ from perfagent.analyzer.capacity import stage_findings
 from perfagent.analyzer.diagnostics import diagnose, server_findings
 from perfagent.analyzer.report_evidence import report_evidence, traffic_delivery
 from perfagent.analyzer.requirements import TRAFFIC_REF, approved_requirements, requirement_catalog
-from perfagent.analyzer.verdict import evaluate_k6_summary
+from perfagent.analyzer.verdict import evaluate_k6_summary, no_http_responses, withhold_unmeasured_latency
 from perfagent.api import access
 from perfagent.api.access import (
     MANAGED_EXECUTION_DETAIL,
@@ -100,7 +100,13 @@ from perfagent.api.run_checkpoints import (
     record_launch,
     saved_checkpoint,
 )
-from perfagent.api.run_inputs import freeze_script, planned_phases, planned_stages, script_workload_version
+from perfagent.api.run_inputs import (
+    freeze_script,
+    planned_peak_users,
+    planned_phases,
+    planned_stages,
+    script_workload_version,
+)
 from perfagent.api.sample_routes import router as sample_router
 from perfagent.api.schedules import router as schedule_router
 from perfagent.api.share_links import router as share_links_router
@@ -2982,7 +2988,7 @@ def run_status(run_id: str) -> dict:
             "iterations": run.metadata.get("planned_iterations")
             if run.metadata.get("generated") and not run.metadata.get("script_edited")
             else None,
-            "peak_users": run.metadata.get("peak_users")
+            "peak_users": planned_peak_users(run.metadata)
             if run.metadata.get("generated")
             and not run.metadata.get("script_edited")
             and not run.metadata.get("arrival_rate")
@@ -3053,7 +3059,7 @@ def _build_report(run) -> tuple[dict, str]:
             '"thresholds":[]}'
         )
 
-    verdict = evaluate(model, run.snapshot)
+    verdict = withhold_unmeasured_latency(evaluate(model, run.snapshot), run.snapshot or {})
 
     provider = None
     if not run.metadata.get("script_edited") and not (model and model.scenarios[0].name == "uploaded"):
@@ -3064,7 +3070,10 @@ def _build_report(run) -> tuple[dict, str]:
     tracing.set_subject(run_id=run.run_id)
     tracing.set_step("narrate")
     delivery = traffic_delivery(run.metadata, run.snapshot, run.samples, run.status) or {}
-    narrative = narrate(run.target, {**run.snapshot, "traffic_objective": delivery.get("objective")}, verdict, provider)
+    narrated = {**run.snapshot, "traffic_objective": delivery.get("objective")}
+    if no_http_responses(run.snapshot or {}):
+        narrated["latency"] = {}  # k6 times refused requests as 0 ms; that is not a latency
+    narrative = narrate(run.target, narrated, verdict, provider)
 
     report_html = render_report_html(
         target=run.target,
@@ -3213,6 +3222,7 @@ def _finish_report(run_id: str) -> dict:
         verdict = evaluate(model, run.snapshot)
     else:
         verdict = {"overall_passed": None, "checks": []}
+    verdict = withhold_unmeasured_latency(verdict, run.snapshot or {})
     if run.status != "finished":
         verdict["overall_passed"] = None
     provider = None
@@ -3228,7 +3238,10 @@ def _finish_report(run_id: str) -> dict:
     tracing.set_subject(run_id=run.run_id)
     tracing.set_step("narrate")
     delivery = traffic_delivery(run.metadata, run.snapshot, run.samples, run.status) or {}
-    narrative = narrate(run.target, {**run.snapshot, "traffic_objective": delivery.get("objective")}, verdict, provider)
+    narrated = {**run.snapshot, "traffic_objective": delivery.get("objective")}
+    if no_http_responses(run.snapshot or {}):
+        narrated["latency"] = {}  # k6 times refused requests as 0 ms; that is not a latency
+    narrative = narrate(run.target, narrated, verdict, provider)
 
     # Check the AI narrative cites only real, computed numbers.
     narrative_text = " ".join(
@@ -3366,6 +3379,10 @@ def _finish_report(run_id: str) -> dict:
                 if existing is None:
                     raise
                 return fastjson.loads(existing.report_json)
+            # A manual run that the release budgets block shows in the bell, as scheduled runs do.
+            from perfagent.api.schedules import notify_release_breach
+
+            notify_release_breach(run.run_id)
             return report_payload
 
     return {
@@ -3473,7 +3490,9 @@ def _client_report_inputs(run_id: str) -> tuple[dict, dict, object, str, dict | 
         run_date = row.created_at if row is not None else None
     if payload is None:
         payload = run_report(run_id)
-    return payload, report_evidence(payload), branding, project_name, readiness, run_date
+    # The headline must agree with the release decision shown beside it, so judge with it.
+    judged = {**payload, "release_readiness": readiness} if readiness else payload
+    return payload, report_evidence(judged), branding, project_name, readiness, run_date
 
 
 def _client_report_html(

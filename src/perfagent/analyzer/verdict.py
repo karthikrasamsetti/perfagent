@@ -320,6 +320,55 @@ def evaluate(model: LoadModel, snapshot: dict) -> dict:
     }
 
 
+HTTP_LATENCY_METRICS = frozenset({"p50_ms", "p90_ms", "p95_ms", "p99_ms", "avg_ms", "median_ms", "max_ms"})
+NO_RESPONSE_REASON = "No HTTP response was received, so latency could not be measured."
+
+
+def _responses_received(endpoints: list) -> int | None:
+    """Requests that got an HTTP response (status 100-599), or None when the run has no status counts."""
+    counted, received = False, 0
+    for endpoint in endpoints:
+        for status, count in (endpoint.get("status_codes") or {}).items():
+            if type(count) is not int:
+                continue
+            counted = True
+            code = str(status)
+            if code.isascii() and code.isdigit() and 100 <= int(code) <= 599:
+                received += count
+    return received if counted else None
+
+
+def no_http_responses(snapshot: dict, step: str = "") -> bool:
+    """True when requests were sent but not one got a response (for one step, or the whole test).
+
+    k6 times a refused or timed-out request as about 0 ms, so a latency figure from such a run
+    measures nothing and must never count as a met rule."""
+    endpoints = snapshot.get("per_endpoint") or []
+    if step:
+        endpoints = [item for item in endpoints if item.get("name") == step] or endpoints
+    return bool(snapshot.get("requests")) and _responses_received(endpoints) == 0
+
+
+def withhold_unmeasured_latency(verdict: dict, snapshot: dict) -> dict:
+    """Mark HTTP latency rules unjudged when no response arrived in their scope."""
+    changed, checks = False, []
+    for check in verdict.get("checks") or []:
+        if (
+            check.get("metric") in HTTP_LATENCY_METRICS
+            and not check.get("page")
+            and not check.get("browser_journey")
+            and (check.get("actual") is not None or check.get("passed") is not None)
+            and no_http_responses(snapshot or {}, check.get("step") or "")
+        ):
+            check = {**check, "actual": None, "passed": None, "reason": NO_RESPONSE_REASON}
+            changed = True
+        checks.append(check)
+    if not changed:
+        return verdict
+    overall = verdict.get("overall_passed")
+    return {**verdict, "checks": checks, "has_unevaluable": True, "overall_passed": None if overall else overall}
+
+
 def _no_samples(base: str, values: dict) -> bool:
     """True when k6 recorded no value for this metric (it still prints zeros)."""
     if "count" in values and "avg" in values:

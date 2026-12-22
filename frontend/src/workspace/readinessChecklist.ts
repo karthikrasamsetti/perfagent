@@ -27,7 +27,7 @@ export function smokeDetail(smoke: Smoke) {
 }
 
 export type CheckState = 'unchecked' | 'checking' | 'ready' | 'fix'
-export type ItemKey = 'engine' | 'target' | 'data' | 'access' | 'syntax' | 'journeys' | 'smoke'
+export type ItemKey = 'engine' | 'machine' | 'target' | 'data' | 'access' | 'syntax' | 'journeys' | 'smoke'
 
 /** warn: passes, but the detail is worth reading (Enough rows with a thin margin). */
 export type ReadinessCheck = { key?: string, name: string, ok: boolean, warn?: boolean, detail?: string | null }
@@ -56,7 +56,7 @@ export type ChecklistItem = { key: ItemKey, label: string, state: CheckState, de
 export type Checklist = { items: ChecklistItem[], ready: boolean, checked: number, required: number, unchecked: string[], fixes: string[] }
 
 const LABELS: Record<ItemKey, string> = {
-  engine: 'Load engine', target: 'Target', data: 'Test data', access: 'Sign-in and access', syntax: 'Script syntax', journeys: 'Each journey', smoke: 'Smoke test',
+  engine: 'Load engine', machine: 'This machine', target: 'Target', data: 'Test data', access: 'Sign-in and access', syntax: 'Script syntax', journeys: 'Each journey', smoke: 'Smoke test',
 }
 
 function byKey(readiness: Readiness | null, key: string) {
@@ -87,7 +87,11 @@ export function checklistState(input: ChecklistInput): Checklist {
   const tried = journeys.filter(journey => journey.tried).length
   const triedNote = tried ? ` ${tried === journeys.length ? (journeys.length === 1 ? 'It' : 'All of them') : tried + ' of ' + journeys.length} worked when you tried ${journeys.length === 1 ? 'it' : 'them'} in Describe.` : ''
 
-  const engine = serverRow(input, ['engine'], checks => checks[0].detail || 'Ready')
+  // Chrome is part of the engine for browser journeys and page timings: a missing browser needs a fix here.
+  const engine = serverRow(input, ['engine', 'browser'], checks => checks.find(check => check.key === 'engine')?.detail || 'Ready')
+  // Whether this computer can hold the planned users; shown only when the server checked it (local runs).
+  const hasMachine = byKey(readiness, 'machine').length > 0
+  const machine = serverRow(input, ['machine'], checks => checks[0].detail || 'Ready')
   const target = serverRow(input, ['target', 'admission', 'limits'], checks => checks.find(check => check.key === 'target')?.detail || 'Ready')
   // Enough rows (F5) joins the data row: a shortage needs a fix, a thin margin is said even when ready.
   const data = serverRow(input, ['data', 'version', 'data_rows'], checks => {
@@ -129,6 +133,7 @@ export function checklistState(input: ChecklistInput): Checklist {
 
   const items: ChecklistItem[] = [
     { key: 'engine', label: LABELS.engine, required: !hosted, ...engine },
+    ...(hasMachine ? [{ key: 'machine' as const, label: LABELS.machine, required: true, ...machine }] : []),
     { key: 'target', label: LABELS.target, required: true, ...target },
     { key: 'data', label: LABELS.data, required: true, ...data },
     ...(hasAccess ? [{ key: 'access' as const, label: LABELS.access, required: true, ...access }] : []),

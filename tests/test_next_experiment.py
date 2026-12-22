@@ -49,6 +49,37 @@ def test_breaking_at_the_first_stage_proposes_lower_loads():
     assert proposal["kind"] == "find_floor" and proposal["loads"] == [1, 2, 4]
 
 
+def test_lower_loads_never_include_the_load_that_broke():
+    """QA C-10: "Find a load that holds below 2 VUs" proposed 1 and 2 VUs."""
+    capacity = {
+        "stages": [{"index": 1, "kind": "hold", "target_load": 2, "unit": "VUs"}],
+        "first_breach": {"index": 1},
+    }
+    assert propose({"capacity": capacity}, "finished")["loads"] == [1]
+    one = {**capacity, "stages": [{**capacity["stages"][0], "target_load": 1}]}
+    assert propose({"capacity": one}, "finished") is None
+
+
+def test_a_request_that_always_fails_asks_for_a_fix_not_less_load():
+    """QA C-10: every /search returned 401 at any load, yet it suggested lowering the load."""
+    capacity = {
+        "stages": [{"index": 1, "kind": "hold", "target_load": 2, "unit": "VUs"}],
+        "first_breach": {"index": 1},
+    }
+    snapshot = {
+        "per_endpoint": [
+            {"name": "GET /products", "requests": 8, "status_codes": {"200": 8}},
+            {"name": "GET /search", "requests": 8, "status_codes": {"401": 8}},
+        ]
+    }
+    proposal = propose({"capacity": capacity}, "finished", snapshot)
+    assert proposal["kind"] == "fix_request" and proposal["loads"] == []
+    assert proposal["title"] == "Fix GET /search before testing more load"
+    assert "HTTP 401" in proposal["why"]
+    throttled = {"per_endpoint": [{"name": "GET /search", "requests": 8, "status_codes": {"429": 8}}]}
+    assert propose({"capacity": capacity}, "finished", throttled)["kind"] == "find_floor"
+
+
 def test_a_partial_run_proposes_repeating_it():
     assert propose({}, "stopped")["kind"] == "repeat"
     assert propose({"capacity": None}, "finished") is None

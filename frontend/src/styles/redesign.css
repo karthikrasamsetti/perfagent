@@ -25,6 +25,7 @@
 .verify-checklist { list-style: none; margin: 4px 0 16px; padding: 0; border: 1px solid var(--surface-line, var(--line)); border-radius: 12px; overflow: hidden; background: var(--pa-surface); }
 .verify-check { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 4px 16px; align-items: start; padding: 16px 16px; }
 .verify-check + .verify-check { border-top: 1px solid var(--line); }
+.verify-check[hidden] { display: none; }
 .verify-check h3 { margin: 1px 0 2px; font-size: 15px; }
 .verify-check .hint { margin: 0; }
 .verify-check-body > .note { margin: 8px 0 0; }
