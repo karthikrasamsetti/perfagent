@@ -42,6 +42,7 @@ secret value (or, when not committed, any data-file content) ended up in a file.
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -108,6 +109,18 @@ def is_secret_header(header: str, value: str) -> bool:
 # ------------------------------------------------------------------------ rendering
 
 
+def hidden_value_names(model: LoadModel) -> list[str]:
+    """PERF_FILL_* names the exported script reads (F6): ${env:} header values, the bot protection
+    bypass header, sign-in fields and TOTP seeds, browser sign-in steps. Browser journeys are not
+    exported, and generated data's env columns are listed with the data warning."""
+    from perfagent.contracts.load_model import BrowserCaptureAuth, header_env_names
+
+    names = set(header_env_names(model))
+    if isinstance(model.auth, BrowserCaptureAuth):
+        names |= model.auth.env_names()
+    return sorted(names)
+
+
 def render_export_script(model: LoadModel) -> tuple[str, dict[str, str], LoadModel]:
     """Render the k6 script with secret header values replaced by __ENV lookups.
 
@@ -149,10 +162,12 @@ def render_export_script(model: LoadModel) -> tuple[str, dict[str, str], LoadMod
         env = OAUTH_SECRET_ENV
         secrets[env] = "OAuth client secret"
         portable_model.auth = model.auth.model_copy(update={"client_secret": f"<from environment variable {env}>"})
+    for env in hidden_value_names(model):
+        secrets[env] = "hidden value"  # the renderer reads it as (__ENV.NAME || '')
     _filename, script = render(render_model, "k6")
 
     for env in secrets:
-        if env == OAUTH_SECRET_ENV:
+        if env == OAUTH_SECRET_ENV or env.startswith("PERF_FILL_"):
             continue  # the renderer emits this reference directly
         quoted = json.dumps(_SENTINEL.format(env))
         if quoted not in script:  # renderer changed shape; never silently ship a literal
@@ -290,6 +305,13 @@ def build_framework(
 
     result = ExportResult(framework=fw, test=test)
     result.warnings.extend(region_warnings(regions, ci_set, model.load_profile.peak_users))
+    bypass = model.access.bypass_header if model.access else None
+    if bypass:
+        result.warnings.append(f"Bot protection: every request sends {bypass.name}. Set {bypass.env} as a CI secret.")
+    elif regions:
+        from perfagent.runner.load_addresses import CI_NOTE
+
+        result.warnings.append("If the site has bot protection: " + CI_NOTE)
     fw_dir = repo_root / fw
     _check_folder_is_ours(repo_root, fw)
     fw_rel = fw + "/"
@@ -350,6 +372,8 @@ def build_framework(
             _write(repo_root, tdir + ".gitignore", f"# test data is supplied by CI, never committed\n{fname}\n", result)
             result.warnings.append(f"Test data '{fname}' was NOT committed. CI must place it in {tdir} before the run.")
 
+    capture_changed = _write_browser_sign_in(repo_root, tdir, model, result, ci_set)
+
     test_meta = {
         "test": test,
         "plan_id": plan_id,
@@ -364,7 +388,8 @@ def build_framework(
         "data_file": data_meta,
     }
     unchanged_test = (
-        not (script_changed or plan_changed or data_changed) and {**prior_test, "exported_at": now} == test_meta
+        not (script_changed or plan_changed or data_changed or capture_changed)
+        and {**prior_test, "exported_at": now} == test_meta
     )
     test_meta["exported_at"] = (prior_test.get("exported_at") or now) if unchanged_test else now
     _write(repo_root, tdir + "test.json", json.dumps(test_meta, indent=2) + "\n", result)
@@ -431,6 +456,8 @@ def build_framework(
     _write(repo_root, f"{fw_rel}scripts/collect_k6.py", collector, result)
     maker = Path(__file__).parent.parent.joinpath("data", "generate.py").read_text(encoding="utf-8")
     _write(repo_root, f"{fw_rel}scripts/make_data.py", maker, result)
+    signer = Path(__file__).with_name("browser_sign_in.py").read_text(encoding="utf-8")
+    _write(repo_root, f"{fw_rel}scripts/browser_sign_in.py", signer, result)
     merger = Path(__file__).with_name("merge_k6.py").read_text(encoding="utf-8")
     _write(repo_root, f"{fw_rel}scripts/merge_k6.py", merger, result)
     _write(repo_root, f"{fw_rel}scripts/run-tests.sh", templates.RUN_SH, result, executable=True)
@@ -466,8 +493,46 @@ def build_framework(
     forbidden = [v for n, v in (model.headers or {}).items() if is_secret_header(n, v) and len(v) >= 6]
     if data_file and not (include_data and data_file):
         forbidden += [ln.strip() for ln in data_file[1].splitlines()[1:] if len(ln.strip()) >= 8][:500]
+    # Hidden values (bypass header, passwords, TOTP seeds) set where PerfAgent runs never ship either.
+    forbidden += [v for name in hidden_value_names(model) if len(v := os.environ.get(name, "")) >= 6]
     scan_for_leaks(repo_root, result.files, forbidden)
     return result
+
+
+def _write_browser_sign_in(
+    repo_root: Path, tdir: str, model: LoadModel, result: ExportResult, ci_set: set[str]
+) -> bool:
+    """Browser sign-in (F6): the capture script run before the load, or remove a stale one."""
+    from perfagent.contracts.load_model import BrowserCaptureAuth
+    from perfagent.runner.browser_capture import accounts_to_sign_in, capture_script
+
+    auth = model.auth
+    path = repo_root / tdir / "perfagent-capture.js"
+    if not isinstance(auth, BrowserCaptureAuth):
+        if path.is_file():
+            path.unlink()
+            return True
+        return False
+    if auth.columns() and model.data_file and model.data_file.source_format not in ("csv", "tsv"):
+        raise ExportError("browser sign-in reads its accounts from a CSV or TSV data file in CI")
+    rows = model.data_file.row_count if model.data_file else 0
+    count = accounts_to_sign_in(auth, [{}] * rows)
+    changed = _write(
+        repo_root, tdir + "perfagent-capture.js", capture_script(model, auth, count, from_data_file=True), result
+    )
+    ignore = repo_root / tdir / ".gitignore"
+    lines = ignore.read_text(encoding="utf-8").splitlines() if ignore.is_file() else []
+    if "perfagent-sessions.json" not in lines:
+        lines.append("perfagent-sessions.json")
+        _write(repo_root, tdir + ".gitignore", "\n".join(lines) + "\n", result)
+    note = (
+        f"Browser sign-in: before the load, scripts/browser_sign_in.py signs {count} "
+        f"{'account' if count == 1 else 'accounts'} in through Chrome on the runner."
+    )
+    if "gitlab" in ci_set:
+        note += " On GitLab use the grafana/k6:latest-with-browser image."
+    result.warnings.append(note)
+    return changed
 
 
 def _check_folder_is_ours(repo_root: Path, fw: str) -> None:

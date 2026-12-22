@@ -1439,13 +1439,86 @@ class SignInAuth(BaseModel):
         return {column for value in values if (column := value_column(value))}
 
 
+_ORIGIN = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
+_STORAGE_KEY = re.compile(r"^[A-Za-z0-9_.:@-]{1,200}$")
+MAX_CAPTURE_POOL = 500
+
+
+class BrowserCaptureAuth(BaseModel):
+    """Sign test accounts in through a real browser before the test (F6), for single sign-on
+    pages (authorization code with PKCE, MFA, SAML) that no plain request can walk.
+
+    PerfAgent walks `steps` in headless Chrome once per account (pool_size accounts, spaced to
+    rate_per_second), reads the token the site keeps in local or session storage, or a cookie,
+    and the load test sends it. The browser may visit the target and `idp_origins` only. The
+    captured sessions stay in the run folder and are deleted when the run ends."""
+
+    kind: Literal["browser_capture"] = "browser_capture"
+    steps: list[BrowserStep] = Field(..., min_length=1, max_length=15)
+    idp_origins: list[str] = Field(
+        default_factory=list,
+        max_length=5,
+        description="Sign-in sites the browser may visit, like https://login.example.com",
+    )
+    store: Literal["local_storage", "session_storage", "cookie"] = "local_storage"
+    key: str = Field(..., description="The storage key or cookie name that holds the session.")
+    token_field: str = Field(default="", max_length=200, description="When the stored value is JSON: the field.")
+    send_as: Literal["bearer", "cookie"] = "bearer"
+    session: Literal["pool", "shared"] = "pool"
+    pool_size: int = Field(default=10, ge=1, le=MAX_CAPTURE_POOL)
+    rate_per_second: float = Field(default=1, gt=0, le=10)
+    lifetime_seconds: int = Field(default=3600, ge=60, le=86_400, description="How long a captured session works.")
+    var: str = Field(default="token", description="Saved-value name, usable as ${token}.")
+    add_header: bool = Field(default=True, description="Send the session with every request.")
+
+    @field_validator("var")
+    @classmethod
+    def var_is_identifier(cls, v: str) -> str:
+        if not v.isidentifier():
+            raise ValueError(f"The token name must be a simple name such as token: {v!r}")
+        return v
+
+    @field_validator("key")
+    @classmethod
+    def key_shape(cls, v: str) -> str:
+        v = v.strip()
+        if not _STORAGE_KEY.match(v):
+            raise ValueError("The storage key or cookie name: letters, digits and _ . : @ - only.")
+        return v
+
+    @field_validator("idp_origins")
+    @classmethod
+    def origins_shape(cls, v: list[str]) -> list[str]:
+        out = []
+        for origin in v:
+            origin = origin.strip().rstrip("/").lower()
+            if not _ORIGIN.match(origin):
+                raise ValueError(f"A sign-in site is an origin like https://login.example.com: {origin!r}")
+            out.append(origin)
+        return out
+
+    @model_validator(mode="after")
+    def starts_with_goto(self) -> BrowserCaptureAuth:
+        if self.steps[0].kind != "goto":
+            raise ValueError("The browser sign-in must start by opening a page (goto).")
+        return self
+
+    def env_names(self) -> set[str]:
+        return {n for step in self.steps if step.kind == "fill" for n in value_env_names(step.value)}
+
+    def columns(self) -> set[str]:
+        return {column for step in self.steps if step.kind == "fill" and (column := value_column(step.value))}
+
+
 def _auth_kind(value) -> str:
     kind = value.get("kind") if isinstance(value, dict) else getattr(value, "kind", None)
     return kind or "client_credentials"  # plans saved before F6 have no kind
 
 
 AuthSettings = Annotated[
-    Annotated[ClientCredentialsAuth, Tag("client_credentials")] | Annotated[SignInAuth, Tag("sign_in")],
+    Annotated[ClientCredentialsAuth, Tag("client_credentials")]
+    | Annotated[SignInAuth, Tag("sign_in")]
+    | Annotated[BrowserCaptureAuth, Tag("browser_capture")],
     Discriminator(_auth_kind),
 ]
 
@@ -1492,7 +1565,7 @@ def header_env_names(model) -> set[str]:
     if access and access.bypass_header:
         names.add(access.bypass_header.env)
     auth = getattr(model, "auth", None)
-    if isinstance(auth, SignInAuth):
+    if isinstance(auth, SignInAuth | BrowserCaptureAuth):
         names |= auth.env_names()
     return names
 
@@ -1634,7 +1707,7 @@ class LoadModel(BaseModel):
     @model_validator(mode="after")
     def validate_browser_fills(self):
         columns = set(self.data_file.fields) if self.data_file else set()
-        if isinstance(self.auth, SignInAuth):
+        if isinstance(self.auth, SignInAuth | BrowserCaptureAuth):
             missing = sorted(self.auth.columns() - columns)
             if missing:
                 raise ValueError(f"Sign-in reads the data column {missing[0]!r}, which the data file does not have.")

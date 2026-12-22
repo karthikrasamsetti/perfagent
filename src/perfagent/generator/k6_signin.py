@@ -22,7 +22,7 @@ from __future__ import annotations
 import json
 import math
 
-from perfagent.contracts.load_model import SignInAuth, fill_source
+from perfagent.contracts.load_model import BrowserCaptureAuth, SignInAuth, fill_source
 
 SIGN_IN_STEP = "Sign in"
 MFA_STEP = "Sign in: MFA code"
@@ -228,4 +228,31 @@ function perfagentAuthToken() {{
   if (session.token) return perfagentKeep(session);
   PERFAGENT_AUTH.retryAt = Date.now() + {RETRY_SECONDS * 1000};  // never hammer the identity provider
   return PERFAGENT_AUTH.token;
+}}"""
+
+
+CAPTURE_FILE = "perfagent-sessions.json"
+CAPTURE_EXPIRED = "Signed-in browser sessions expired"
+CAPTURE_MISSING = "No signed-in browser sessions"
+
+
+def capture_helper_js(auth: BrowserCaptureAuth) -> str:
+    """perfagentAuthToken() for browser sign-in: sessions Chrome signed in before the test,
+    read from the run folder. The file is never part of the script, the plan or an export."""
+    return f"""// Browser sign-in (F6): accounts were signed in through Chrome before the test started.
+let PERFAGENT_CAPTURED = [];
+try {{ PERFAGENT_CAPTURED = JSON.parse(open('./{CAPTURE_FILE}')).sessions || []; }} catch (e) {{ PERFAGENT_CAPTURED = []; }}
+const PERFAGENT_CAPTURE_LIFETIME_MS = {auth.lifetime_seconds * 1000};
+function perfagentVuIndex() {{
+  try {{ return Math.max(0, perfagentExecution.vu.idInTest - 1); }} catch (e) {{ return 0; }}
+}}
+function perfagentAuthToken() {{
+  if (!PERFAGENT_CAPTURED.length) {{
+    perfagentExecution.test.abort('{CAPTURE_MISSING}: the browser sign-in did not run or signed nobody in.');
+  }}
+  const session = PERFAGENT_CAPTURED[{"0" if auth.session == "shared" else "perfagentVuIndex() % PERFAGENT_CAPTURED.length"}];
+  if (Date.now() > session.at + PERFAGENT_CAPTURE_LIFETIME_MS) {{
+    perfagentExecution.test.abort('{CAPTURE_EXPIRED} after {auth.lifetime_seconds // 60} minutes. Shorten the test or raise the session lifetime.');
+  }}
+  return session.token;
 }}"""

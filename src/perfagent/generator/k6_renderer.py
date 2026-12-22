@@ -20,6 +20,7 @@ from jinja2 import Environment, PackageLoader, StrictUndefined
 
 from perfagent.contracts.load_model import (
     GRPC_STATUSES,
+    BrowserCaptureAuth,
     LoadModel,
     SignInAuth,
     fill_source,
@@ -53,6 +54,7 @@ from perfagent.generator.k6_data import (
 )
 from perfagent.generator.k6_signin import (
     TOTP_HELPER,
+    capture_helper_js,
     pooled,
     setup_timeout_seconds,
     sign_in_helper_js,
@@ -1323,7 +1325,11 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     headers = dict(getattr(model, "headers", {}) or {})
     auth = model.auth
     auth_var = auth.var if auth else None
-    if auth and auth.add_header and not any(name.lower() == "authorization" for name in headers):
+    if isinstance(auth, BrowserCaptureAuth) and auth.send_as == "cookie":
+        # A captured cookie goes back as a cookie (F6); a Cookie header the plan sets wins.
+        if auth.add_header and not any(name.lower() == "cookie" for name in headers):
+            headers["Cookie"] = auth.key + "=${" + auth.var + "}"
+    elif auth and auth.add_header and not any(name.lower() == "authorization" for name in headers):
         headers["Authorization"] = "Bearer ${" + auth.var + "}"
     bypass = model.access.bypass_header if model.access else None
     if bypass:
@@ -1454,6 +1460,8 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         decl_parts.append(PER_USER_DECLS)
     if isinstance(auth, SignInAuth):
         decl_parts.append(sign_in_helper_js(auth))
+    elif isinstance(auth, BrowserCaptureAuth):
+        decl_parts.append(capture_helper_js(auth))
     elif auth:
         decl_parts.append(auth_helper_js(auth))
     if uses_totp(model):
@@ -1474,7 +1482,9 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         decl_parts.append(RESPONSE_SHAPE_HELPER)
     if any(step.kind == "http" for sc in model.scenarios for step in sc.steps):
         decl_parts.append(FAILED_REPLY_HELPER)
-    if any(step.kind == "http" for sc in model.scenarios for step in sc.steps) or isinstance(auth, SignInAuth):
+    if any(step.kind == "http" for sc in model.scenarios for step in sc.steps) or isinstance(
+        auth, SignInAuth | BrowserCaptureAuth
+    ):
         decl_parts.append(BOT_HELPER)  # also imports k6/execution for the sign-in helper
     if websocket_steps(model):
         decl_parts.append(WS_DECLS)

@@ -22,7 +22,7 @@ from perfagent.api import azure_urls
 from perfagent.api.docs import doc
 from perfagent.api.project_access import project_grants
 from perfagent.config import get_settings
-from perfagent.contracts.load_model import LoadModel, LoadProfile, Threshold
+from perfagent.contracts.load_model import BypassHeader, LoadModel, LoadProfile, Threshold
 from perfagent.db import PlanRow, RunResultRow, get_session
 from perfagent.db.models import CiPublisherRow, ExternalRunRow, ProjectRow, WorkloadRow, WorkspaceDraftRow
 from perfagent.gitexport import ALL_CI, slugify
@@ -46,6 +46,8 @@ class ProjectBody(BaseModel):
     ci: list[str] = Field(default_factory=lambda: ["jenkins"])
     # F3: load from several regions in CI. Checked strictly: the values are written into CI files.
     load_regions: list[dict] = Field(default_factory=list, max_length=5)
+    # F6: the bypass header new tests start with. Names only; the value stays in .env.
+    bot_bypass: BypassHeader | None = None
 
     @model_validator(mode="after")
     def valid_regions(self):
@@ -90,6 +92,8 @@ def _settings(body: ProjectBody) -> dict:
     settings = body.model_dump(exclude={"name", "description"})
     if not settings["load_regions"]:
         del settings["load_regions"]
+    if settings["bot_bypass"] is None:
+        del settings["bot_bypass"]
     return settings
 
 
@@ -644,6 +648,22 @@ def list_ci_publishers(project_id: str):
                 for row in session.query(CiPublisherRow).filter_by(project_id=project_id).order_by(CiPublisherRow.id)
             ]
         }
+
+
+@router.get("/api/projects/{project_id}/load-addresses", **doc("GET", "/api/projects/{project_id}/load-addresses"))
+def project_load_addresses(project_id: str, lookup: bool = False):
+    """Addresses the client can allow-list (F6). lookup=true makes one request to the echo service."""
+    from perfagent.api import access
+    from perfagent.config import get_settings
+    from perfagent.runner.load_addresses import load_addresses
+
+    with get_session() as session:
+        require_project(session, project_id)
+    return load_addresses(
+        hosted=access.managed_execution_blocked(),
+        configured=get_settings().perfagent_egress_addresses,
+        lookup=lookup,
+    )
 
 
 @router.post("/api/projects/{project_id}/ci-publishers", **doc("POST", "/api/projects/{project_id}/ci-publishers"))

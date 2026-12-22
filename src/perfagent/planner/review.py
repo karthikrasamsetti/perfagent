@@ -584,7 +584,8 @@ def _step_option_findings(model: LoadModel) -> list[Finding]:
                     field="auth",
                 )
             )
-        sign_in_url = getattr(auth, "token_url", None) or auth.url  # client credentials or account sign-in (F6)
+        # client credentials, account sign-in or browser sign-in (F6)
+        sign_in_url = getattr(auth, "token_url", None) or getattr(auth, "url", None) or model.target_base_url
         endpoint = sign_in_url if "://" in sign_in_url else model.target_base_url
         try:
             token_url = urlsplit(endpoint)

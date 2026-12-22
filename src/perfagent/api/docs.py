@@ -671,6 +671,13 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
     ("GET", "/api/projects/{project_id}/ci-publishers"): _e(
         "Integrations", "List result publishers", "List project result publishers and last imported results."
     ),
+    ("GET", "/api/projects/{project_id}/load-addresses"): _e(
+        "Integrations",
+        "Addresses to allow-list",
+        "The load machines' public addresses for the client's bot protection allow-list. With `lookup=true` "
+        "on a local install, makes one request to the named echo service to find this computer's address.",
+        returns="`mode` (local or hosted), `addresses`, `looked_up`, `echo_service`, `message` and `ci_note`.",
+    ),
     ("POST", "/api/projects/{project_id}/ci-publishers"): _e(
         "Integrations",
         "Create result publisher",

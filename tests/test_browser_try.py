@@ -191,11 +191,11 @@ def test_readiness_names_the_browser_and_the_missing_values(saved_script, monkey
     def checks():
         return {c["key"]: c for c in client.get(f"/api/scripts/{script_id}/readiness").json()["checks"]}
 
-    browser, values = checks()["browser"], checks()["journey_values"]
+    browser, values = checks()["browser"], checks()["access_values"]
     assert browser["name"] == "Browser for journeys" and "Browser journeys need Chrome" in browser["detail"]
     assert not values["ok"] and "PERF_FILL_SHOP_PASSWORD" in values["detail"]
     monkeypatch.setenv("PERF_FILL_SHOP_PASSWORD", PASSWORD)
-    values = checks()["journey_values"]
+    values = checks()["access_values"]
     assert values["ok"] and values["detail"] == "PERF_FILL_SHOP_PASSWORD set" and PASSWORD not in values["detail"]
 
 

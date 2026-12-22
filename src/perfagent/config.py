@@ -107,6 +107,8 @@ class Settings(BaseSettings):
     perfagent_managed_max_vus: int = Field(default=20, ge=1, le=1000)
     perfagent_managed_max_seconds: int = Field(default=120, ge=1, le=3600)
     perfagent_managed_max_rps: int = Field(default=25, ge=1, le=1000)
+    # F6: the load machines' public addresses (comma-separated), shown for the client to allow-list.
+    perfagent_egress_addresses: str = ""
 
     # Additional exact browser origins for deployments behind a reverse proxy.
     # Same-origin requests work without configuration. This does not enable CORS.

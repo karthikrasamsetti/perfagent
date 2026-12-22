@@ -331,6 +331,11 @@ for t in $TESTS; do
     status=1
     continue
   fi
+  if [ -f "tests/$t/perfagent-capture.js" ] && ! python3 scripts/browser_sign_in.py "tests/$t"; then
+    echo "ERROR  $t - browser sign-in signed nobody in"
+    status=1
+    continue
+  fi
   echo "=== $t (environment: $ENVIRONMENT, tier: $TIER) ==="
   if [ "${PERFAGENT_COLLECT_EVIDENCE:-0}" = 1 ]; then
     python3 scripts/collect_k6.py "$t" "$ENVIRONMENT"
@@ -338,6 +343,7 @@ for t in $TESTS; do
     k6 run --summary-trend-stats "avg,min,med,max,p(90),p(95),p(99)" --summary-export "results/$t-summary.json" "tests/$t/loadtest.js"
   fi
   rc=$?
+  rm -f "tests/$t/perfagent-sessions.json"
   case $rc in
     0)  echo "PASS   $t" ;;
     99) echo "FAIL   $t - thresholds breached"; status=1 ;;
@@ -434,13 +440,20 @@ foreach ($t in $tests) {
     if ($LASTEXITCODE -eq 0) { Write-Host "VALID    $t" } else { Write-Host "INVALID  $t"; $status = 1 }
     continue
   }
+  if (Test-Path "tests/$t/perfagent-capture.js") {
+    $python = if (Get-Command python3 -ErrorAction SilentlyContinue) { "python3" } else { "python" }
+    & $python scripts/browser_sign_in.py "tests/$t"
+    if ($LASTEXITCODE -ne 0) { Write-Host "ERROR  $t - browser sign-in signed nobody in"; $status = 1; continue }
+  }
   Write-Host "=== $t (environment: $Environment, tier: $Tier) ==="
   & k6 run --summary-trend-stats "avg,min,med,max,p(90),p(95),p(99)" --summary-export "results/$t-summary.json" "tests/$t/loadtest.js"
-  switch ($LASTEXITCODE) {
+  $rc = $LASTEXITCODE
+  Remove-Item -ErrorAction SilentlyContinue "tests/$t/perfagent-sessions.json"
+  switch ($rc) {
     0  { Write-Host "PASS   $t" }
     99 { Write-Host "FAIL   $t - thresholds breached"; $status = 1 }
     108 { Write-Host "STOPPED $t - the test stopped itself, for example because its data rows ran out"; $status = 1 }
-    default { Write-Host "ERROR  $t - k6 exited with code $LASTEXITCODE"; $status = 1 }
+    default { Write-Host "ERROR  $t - k6 exited with code $rc"; $status = 1 }
   }
 }
 exit $status

@@ -49,6 +49,8 @@ results/*
 # local secrets
 *.local.env
 .env
+# signed-in sessions from browser sign-in, made on the runner
+perfagent-sessions.json
 """
 
 
@@ -89,7 +91,7 @@ made = set()  # rows made on the runner from data.spec.json differ per run; the 
 if (root / "data.spec.json").is_file() and (root / "test.json").is_file():
     made.add((json.loads((root / "test.json").read_text()).get("data_file") or {}).get("filename"))
 inputs = [p for p in root.rglob("*") if p.is_file()
-          and p.name not in {"test.json", "plan.json"} | made]
+          and p.name not in {"test.json", "plan.json", "perfagent-sessions.json"} | made]
 inputs += [Path("environments") / f"{environment}.env", Path("scripts/run-tests.sh"), Path("scripts/collect_k6.py")]
 inputs += [p for p in Path("lib").rglob("*") if p.is_file()]
 inputs += [p for p in (Path("config") / f"{environment}.json",) if p.is_file()]
