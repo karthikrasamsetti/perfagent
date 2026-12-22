@@ -49,7 +49,9 @@ weight. A small runtime in the generated file handles:
 Known gaps:
 
 - Pass/fail rules are checked once at the end, from Locust's own (approximated)
-  percentiles; other k6 metrics are ignored.
+  percentiles; other k6 metrics are ignored. A rule for one step uses that step's
+  statistics; journey and tag rules are not checked and are listed when the run ends.
+- The bot protection bypass header reads its value from its environment variable.
 - Realistic fake data uses a small built-in list, so values differ from k6.
 - Unique data rows are shared per Locust process; distributed runs can reuse rows.
 - Think time also follows the last step of a journey.
@@ -63,11 +65,13 @@ Known gaps:
 - Captured values are not wired up. Later steps reference `${name}` JMeter
   variables; add a JSON Extractor (or similar) to define them.
 - Plan headers (including authorization) and data files are not added. Add an HTTP
-  Header Manager and a CSV Data Set Config.
+  Header Manager and a CSV Data Set Config. The bot protection bypass header is added
+  and reads its value from a property: run JMeter with `-J<NAME>=value`.
 - No think time between steps.
 - One linear ramp over 20% of the duration replaces the plan's stages.
-- JSON field checks become "response contains" text checks; response-time,
-  not-contains and comparison checks are skipped.
+- Status checks keep their comparison (`< 400` becomes a status-code pattern).
+  JSON field checks become "response contains" text checks (equals and exists only);
+  response-time and JSON comparison checks are listed in a disabled assertion on the step.
 - Pass/fail rules (thresholds) are not added.
 
 ## Gatling
@@ -79,8 +83,12 @@ Known gaps:
 - Captured values are not saved. Later steps reference `#{name}` session values;
   add `jsonPath(...).saveAs(...)` checks.
 - Plan headers (including authorization) and data files are not added; add them to
-  the HTTP protocol and a feeder.
-- Generated values such as `${uuid}` become `#{uuid}` session references that need a feeder.
+  the HTTP protocol and a feeder. The bot protection bypass header is added and reads
+  its value from the environment.
+- `${uuid}`, `${timestamp}` and `${randomInt(a,b)}` become Gatling EL functions; other
+  generated values become `#{name}` session references that need a feeder. A literal
+  `#{` in plan text is written `##{`, so Gatling does not evaluate it.
 - One ramp over 20% of the duration replaces the plan's stages.
-- Only status, "body contains" and JSON-equals checks are translated.
+- Status, body text, response time and JSON field checks are translated; a check with
+  no Gatling equivalent is listed in a comment on the step.
 - Pass/fail rules (thresholds) are not added as Gatling assertions.

@@ -59,7 +59,10 @@ TOOLS: dict[str, ToolInfo] = {
         known_gaps=_COMMON_GAPS
         + (
             "Pass/fail rules are checked once, when Locust stops, from Locust's own "
-            "statistics (p95/p99/average/max response time and error rate only).",
+            "statistics (p95/p99/average/max response time and error rate only). Rules for one "
+            "step use that step's statistics; journey and tag rules are not checked and are "
+            "listed when the run ends.",
+            "The bot protection bypass header is read from its environment variable where Locust runs.",
             "Realistic fake data (names, cities, phone numbers) uses a small built-in list, "
             "not the k6 helpers, so values differ.",
             "Unique data rows are shared per Locust worker process; distributed runs can reuse rows.",
@@ -78,12 +81,14 @@ TOOLS: dict[str, ToolInfo] = {
             "Captured values (extract) are not wired up: later steps reference ${name} "
             "JMeter variables you must define, for example with a JSON Extractor.",
             "Plan headers (including authorization) and data files are not added; add an "
-            "HTTP Header Manager and a CSV Data Set Config.",
+            "HTTP Header Manager and a CSV Data Set Config. The bot protection bypass header "
+            "is added and reads its value from a property: run JMeter with -J<NAME>=value.",
             "Think time is not added between steps.",
             "File uploads (multipart bodies) are not translated; the step sends no file.",
             "Ramp-up uses one linear ramp over 20% of the duration instead of the plan's stages.",
-            "JSON field checks become 'response contains' text checks; response-time, "
-            "not-contains and comparison checks are skipped.",
+            "JSON field checks become 'response contains' text checks (equals and exists only); "
+            "response-time and JSON comparison checks are not translated and are listed in a "
+            "disabled assertion on the step.",
             "Pass/fail rules (thresholds) are not added.",
         ),
     ),
@@ -99,10 +104,13 @@ TOOLS: dict[str, ToolInfo] = {
             "Captured values (extract) are not saved: later steps reference #{name} session "
             "values you must set, for example with jsonPath(...).saveAs(...).",
             "Plan headers (including authorization) and data files are not added; add them "
-            "to the HTTP protocol and a feeder.",
-            "Generated values such as ${uuid} become #{uuid} session references that need a feeder.",
+            "to the HTTP protocol and a feeder. The bot protection bypass header is added and "
+            "reads its value from the environment.",
+            "${uuid}, ${timestamp} and ${randomInt(a,b)} become Gatling EL functions; other "
+            "generated values such as ${randomEmail} become #{name} session references that need a feeder.",
             "Injection is one ramp over 20% of the duration instead of the plan's stages.",
-            "Only status, 'body contains' and JSON-equals checks are translated.",
+            "Status, body text, response time and JSON field checks are translated; a check "
+            "with no Gatling equivalent is listed in a comment on the step.",
             "Pass/fail rules (thresholds) are not added as Gatling assertions.",
             "File uploads (multipart bodies) are not translated; the step sends no file.",
         ),

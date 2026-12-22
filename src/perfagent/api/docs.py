@@ -1345,7 +1345,8 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Git",
         "Download a test as a framework zip",
         "The same framework as 'Save a test to Git', as a .zip download instead of a push.",
-        returns="A .zip file, as an attachment.",
+        returns="A .zip file, as an attachment. Header `X-Required-Secrets` lists the CI secrets "
+        "(comma-separated) and `X-Export-Warnings` holds the export notes as percent-encoded JSON.",
     ),
     ("POST", "/api/git/scan"): _e(
         "Git",

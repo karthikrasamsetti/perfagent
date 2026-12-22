@@ -295,6 +295,12 @@ def _parse_ci_artifact(raw: bytes):
     try:
         snapshot, verdict, metrics = parse_ci_summary(raw)
         supplied = json.loads(raw).get("perfagent_evidence")
+        if isinstance(supplied, dict) and "histograms" in supplied:
+            # collect_k6 keeps histograms only in one machine's part of a split run (S3).
+            raise ValueError(
+                "Unexpected file: this is one machine's part of a test split over several machines. "
+                "Import the merged perf-results-<framework> artifact (made by scripts/merge_k6.py) instead."
+            )
         evidence = CiEvidence.model_validate(supplied).model_dump() if supplied is not None else None
         if evidence:
             if sum(item["requests"] for item in evidence["per_endpoint"]) > snapshot["requests"]:

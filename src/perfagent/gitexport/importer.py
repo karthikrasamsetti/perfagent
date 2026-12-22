@@ -32,7 +32,7 @@ from pydantic import ValidationError
 from perfagent.contracts.load_model import LoadModel
 from perfagent.data import DataValidationError, load_data
 
-from .framework import ExportError, export_script_variants
+from .framework import ExportError, export_script_variants, hidden_value_names
 
 MAX_FILE_BYTES = 1_000_000  # plan/test/script files we will read
 MAX_DATA_BYTES = 20_000_000  # committed test-data file
@@ -142,6 +142,34 @@ def _load_plan(repo: Path, test_dir: str) -> LoadModel:
         raise ExportError(f"plan.json is not a valid plan ({where}: {first.get('msg')})") from None
 
 
+def _placeholder(value) -> str | None:
+    m = _SECRET_PLACEHOLDER.match(str(value))
+    return m.group(1) if m else None
+
+
+def _placeholder_secrets(model: LoadModel) -> list[str]:
+    """Secrets the export replaced with placeholders: plan headers, step headers, the OAuth client secret."""
+    values = list((model.headers or {}).values())
+    values += [v for scenario in model.scenarios for step in scenario.steps for v in step.headers.values()]
+    if model.auth is not None and model.auth.kind == "client_credentials":
+        values.append(model.auth.client_secret)
+    return [name for value in values if (name := _placeholder(value))]
+
+
+def _restore(headers: dict[str, str], secrets: dict[str, str], missing: list[str]) -> dict[str, str]:
+    """Headers with each secret placeholder filled from secrets, or left out (and named in missing)."""
+    out: dict[str, str] = {}
+    for name, value in headers.items():
+        env = _placeholder(value)
+        if env is None:
+            out[name] = value
+        elif env in secrets:
+            out[name] = secrets[env]
+        elif env not in missing:
+            missing.append(env)
+    return out
+
+
 def _scan_test(repo: Path, fw_rel: str, test_dir: Path) -> TestInfo:
     name = test_dir.name
     rel = f"{fw_rel}/tests/{name}" if fw_rel else f"tests/{name}"
@@ -161,9 +189,7 @@ def _scan_test(repo: Path, fw_rel: str, test_dir: Path) -> TestInfo:
     info.profile = model.load_profile.type.value
     info.peak_users = model.load_profile.peak_users
     info.duration_seconds = model.load_profile.total_seconds
-    info.required_secrets = sorted(
-        m.group(1) for v in (model.headers or {}).values() if (m := _SECRET_PLACEHOLDER.match(str(v)))
-    )
+    info.required_secrets = sorted(set(_placeholder_secrets(model)) | set(hidden_value_names(model)))
     if model.data_file:
         info.data_file = model.data_file.filename
         try:
@@ -285,20 +311,31 @@ def import_test(repo: Path, framework_path: str, test: str, secrets: dict[str, s
             "plan, so those hand edits are not imported - put the change in the plan instead."
         )
 
-    headers: dict[str, str] = {}
-    for name, value in (model.headers or {}).items():
-        m = _SECRET_PLACEHOLDER.match(str(value))
-        if not m:
-            headers[name] = value
-        elif m.group(1) in secrets:
-            headers[name] = secrets[m.group(1)]
-        else:
-            result.missing_secrets.append(m.group(1))
-    if result.missing_secrets:
+    headers = _restore(model.headers or {}, secrets, result.missing_secrets)
+    # Step headers were exported as PERF_HEADER_<NAME>_S<journey>_<step> placeholders.
+    model = model.model_copy(deep=True)
+    for scenario in model.scenarios:
+        for step in scenario.steps:
+            step.headers = _restore(step.headers, secrets, result.missing_secrets)
+    if model.auth is not None and model.auth.kind == "client_credentials":
+        env = _placeholder(model.auth.client_secret)
+        if env and env in secrets:
+            model.auth = model.auth.model_copy(update={"client_secret": secrets[env]})
+        elif env:
+            result.missing_secrets.append(env)
+            result.warnings.append(f"No value given for {env}; set the OAuth client secret in the plan before running.")
+    header_missing = [name for name in result.missing_secrets if name.startswith("PERF_HEADER_")]
+    if header_missing:
         result.warnings.append(
             "No value given for "
-            + ", ".join(result.missing_secrets)
+            + ", ".join(header_missing)
             + "; those headers were left out. Add them under Custom headers before generating."
+        )
+    hidden = hidden_value_names(model)
+    if hidden:
+        result.warnings.append(
+            "This test reads " + ", ".join(hidden) + " where it runs (hidden values, never stored in "
+            "PerfAgent or Git). Set them in PerfAgent's .env before running it here."
         )
 
     if model.data_file:

@@ -139,6 +139,45 @@ def generator_js(token: str) -> str | None:
     return None
 
 
+_JS_RANDOM_INT = re.compile(r"\(Math\.floor\(Math\.random\(\) \* \((-?\d+) - (-?\d+) \+ 1\)\) \+ (-?\d+)\)")
+_JS_RANDOM_STR = re.compile(r"Math\.random\(\)\.toString\(36\)\.slice\(2\)\.padEnd\((\d+),'0'\)\.slice\(0,(\d+)\)")
+_JS_DATE_OFFSET = re.compile(r"new Date\(Date\.now\(\) \+ \((-?\d+) \* (\d+)\)\)\.toISOString\(\)")
+_JS_RANDOM_FROM = re.compile(r"(\[.*\])\[Math\.floor\(Math\.random\(\) \* (\d+)\)\]")
+_UNIT_MS = {86400000: "days", 3600000: "hours", 60000: "minutes"}
+
+
+def generator_token(expr: str) -> str | None:
+    """The ${...} token whose k6 expression (from generator_js) is expr, or None.
+
+    Lets a script PerfAgent generated be read back into the same plan (G-11)."""
+    text = expr.strip()
+    for token in _SIMPLE:
+        if _SIMPLE[token] == text:
+            return token
+    m = _JS_RANDOM_INT.fullmatch(text)
+    if m and m.group(2) == m.group(3):
+        return f"randomInt({m.group(2)},{m.group(1)})"
+    m = _JS_RANDOM_STR.fullmatch(text)
+    if m and m.group(1) == m.group(2):
+        return f"randomString({m.group(1)})"
+    m = _JS_DATE_OFFSET.fullmatch(text)
+    if m and int(m.group(2)) in _UNIT_MS:
+        return f"dateOffset({m.group(1)},{_UNIT_MS[int(m.group(2))]})"
+    m = _JS_RANDOM_FROM.fullmatch(text)
+    if m:
+        try:
+            items = json.loads(m.group(1))
+        except json.JSONDecodeError:
+            return None
+        if (
+            isinstance(items, list)
+            and len(items) == int(m.group(2))
+            and all(isinstance(i, (str, int, float)) and "," not in str(i) and ")" not in str(i) for i in items)
+        ):
+            return "randomFrom(" + ",".join(str(i) for i in items) + ")"
+    return None
+
+
 # ${uuid} uses k6's built-in Web Crypto (k6 v1.x, which PerfAgent pins), so the script
 # no longer downloads a helper library while it runs. Kept for callers that import it.
 UUID_IMPORT = ""

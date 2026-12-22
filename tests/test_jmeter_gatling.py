@@ -132,7 +132,8 @@ def test_gatling_keeps_hostile_text_inside_string_literals():
     assert "sys.process" not in outside
     assert "pwned" not in outside
     assert "+ evil" not in outside  # the val name Buy_evil_next is a sanitised identifier
-    assert "exec(evil" not in code  # a non-numeric status check is dropped
+    # A non-numeric status check is dropped; it is only named in a // comment, never in code.
+    assert "exec(evil" not in "\n".join(line.split("//", 1)[0] for line in code.splitlines())
     assert _scala_strings_closed(code)
 
 

@@ -19,6 +19,7 @@ applied after each step.
 import base64
 import csv
 import json
+import os
 import random
 import re
 import string
@@ -31,10 +32,19 @@ from locust import HttpUser, LoadTestShape, SequentialTaskSet, between, events, 
 from locust.exception import StopUser
 
 HEADERS = {{ headers_literal }}
+{% if bypass_header %}
+# Bot protection bypass header: its value is read from the environment, never written here.
+HEADERS[{{ bypass_header }}] = os.environ.get({{ bypass_env }}, "")
+if not HEADERS[{{ bypass_header }}]:
+    print("WARNING: " + {{ bypass_env }} + " is not set, so the bot protection bypass header is empty.")
+{% endif %}
 DATA_FILE = {{ data_file_literal }}
 DATA_FORMAT = {{ data_format_literal }}
 ROW_MODE = {{ row_mode_literal }}
+# (metric, op, limit, step): a rule for one step is checked on that step's statistics.
 THRESHOLDS = {{ thresholds_literal }}
+# Rules Locust cannot check (journey and tag rules), listed when the run ends.
+NOT_CHECKED = {{ not_checked_literal }}
 INSECURE_TLS = {{ insecure_tls }}
 
 _TOKEN = re.compile(r"\$\{([^}]+)\}")
@@ -315,26 +325,41 @@ class GeneratedLoadShape(LoadTestShape):
 
 @events.quitting.add_listener
 def check_thresholds(environment, **_kwargs):
-    """Fail the run (exit code 1) when a pass/fail rule from the plan is broken."""
+    """Fail the run (exit code 1) when a pass/fail rule from the plan is broken.
+
+    A rule for one step uses that step's own statistics (requests are named after their step)."""
+    for rule in NOT_CHECKED:
+        print(f"NOT CHECKED in Locust: {rule}")
     total = environment.stats.total
     if not THRESHOLDS or not total.num_requests:
         return
-    measured = {
-        "p50_ms": total.get_response_time_percentile(0.50),
-        "median_ms": total.get_response_time_percentile(0.50),
-        "p90_ms": total.get_response_time_percentile(0.90),
-        "p95_ms": total.get_response_time_percentile(0.95),
-        "p99_ms": total.get_response_time_percentile(0.99),
-        "avg_ms": total.avg_response_time,
-        "max_ms": total.max_response_time,
-        "error_rate": total.fail_ratio,
-    }
+
+    def measure(entry):
+        return {
+            "p50_ms": entry.get_response_time_percentile(0.50),
+            "median_ms": entry.get_response_time_percentile(0.50),
+            "p90_ms": entry.get_response_time_percentile(0.90),
+            "p95_ms": entry.get_response_time_percentile(0.95),
+            "p99_ms": entry.get_response_time_percentile(0.99),
+            "avg_ms": entry.avg_response_time,
+            "max_ms": entry.max_response_time,
+            "error_rate": entry.fail_ratio,
+        }
+
     compare = {"<": lambda a, b: a < b, "<=": lambda a, b: a <= b,
                ">": lambda a, b: a > b, ">=": lambda a, b: a >= b}
-    for metric, op, limit in THRESHOLDS:
-        value = measured.get(metric)
+    for metric, op, limit, step in THRESHOLDS:
+        if step:
+            entries = [entry for (name, _method), entry in environment.stats.entries.items() if name == step]
+            if not entries or not entries[0].num_requests:
+                print(f"NOT CHECKED in Locust: {metric} {op} {limit} for step {step!r} (no requests)")
+                continue
+            value = measure(entries[0]).get(metric)
+        else:
+            value = measure(total).get(metric)
         if value is None or op not in compare:
             continue
         if not compare[op](value, limit):
-            print(f"FAIL {metric} = {value} breaks the rule {metric} {op} {limit}")
+            scope = f" for step {step!r}" if step else ""
+            print(f"FAIL {metric} = {value} breaks the rule {metric} {op} {limit}{scope}")
             environment.process_exit_code = 1

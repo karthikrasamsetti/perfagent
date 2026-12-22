@@ -70,6 +70,13 @@ function perfagentTotpFresh(seed) {
 }"""
 
 
+def _js_number(value: float) -> str:
+    """A number written the same whether the plan holds 5 or 5.0 (a JSON round trip turns the
+    first into the second), so a script rendered from the saved plan matches the generated one."""
+    number = float(value)
+    return str(int(number)) if number.is_integer() else repr(number)
+
+
 def _url(path: str) -> str:
     return json.dumps(path) if path.startswith(("http://", "https://")) else "BASE_URL + " + json.dumps(path)
 
@@ -165,7 +172,7 @@ function perfagentSessionFrom(data) {{
 }}"""
     index = f"(perfagentVuIndex() % {size})" if pooled(auth) else "perfagentVuIndex()"
     return f"""// Sign-in helper (F6): test accounts sign in, and the session is reused until it expires.
-const PERFAGENT_SIGN_IN_RATE = {auth.rate_per_second};
+const PERFAGENT_SIGN_IN_RATE = {_js_number(auth.rate_per_second)};
 const PERFAGENT_AUTH = {{ token: '', refresh: '', refreshAt: 0, retryAt: 0, started: false }};
 let PERFAGENT_POOL = null;
 function perfagentAuthForm(fields) {{
