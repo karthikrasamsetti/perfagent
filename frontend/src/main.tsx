@@ -1,10 +1,15 @@
 import { lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, MemoryRouter, useLocation } from 'react-router'
-import { App } from './App'
+import { WorkspaceLoading } from './components/WorkspaceLoading'
 import { demoReportPath, demoTestPath } from './demo/fixtures'
 import { tourStep } from './components/GuidedTour'
 import { installOrganizationScope, rememberInvitation } from './workspace/organizationScope'
+// The workspace's own stylesheets, kept here in the order they had before the workspace
+// code was split off, so the cascade does not change.
+import './design/runCharts.css'
+import './components/describe/tryExchange.css'
+import './components/describe/describeStart.css'
 import '@fontsource/ibm-plex-sans/latin-400.css'
 import '@fontsource/ibm-plex-sans/latin-500.css'
 import '@fontsource/ibm-plex-sans/latin-600.css'
@@ -24,6 +29,17 @@ import './styles/fixes.css'
 import './styles/ui-rules.css'
 import './styles/dashboard.css'
 import './styles/themes.css'
+
+// The workspace (and its legacy controller) is most of the code: the landing and sign-in
+// pages do not download it.
+const Workspace = lazy(async () => {
+  const { App } = await import('./App')
+  return { default: App }
+})
+
+function App() {
+  return <Suspense fallback={<WorkspaceLoading />}><Workspace /></Suspense>
+}
 
 const PublicPage = lazy(async () => {
   const { LandingPage } = await import('./pages/LandingPage')

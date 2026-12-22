@@ -17,6 +17,7 @@ import sqlite3
 import threading
 import uuid
 from collections.abc import Callable
+from pathlib import Path, PurePath
 from typing import Any
 
 from langgraph.checkpoint.memory import InMemorySaver
@@ -28,7 +29,7 @@ from perfagent.chat.prompts import MAX_COLLECTION_CHARS
 from perfagent.chat_intent import ChatIntent
 from perfagent.config import Settings, get_settings
 from perfagent.db import ChatSessionRow, get_session
-from perfagent.db.connection import is_postgres, libpq_url
+from perfagent.db.connection import is_postgres, libpq_url, normalise_url
 from perfagent.guardrails.collection import slim_collection
 from perfagent.guardrails.redaction import redact, restore
 from perfagent.logging_config import get_logger
@@ -76,12 +77,42 @@ class ProviderUnavailable(ChatError):
 # ---------- checkpointer ----------
 
 
+LEGACY_CHAT_DB = "perfagent_chat.db"
+
+
+def chat_checkpoint_path(path: str = "", database_url: str = "") -> str:
+    """Where conversations are kept, from the CHAT_CHECKPOINT_DB setting and DATABASE_URL.
+
+    A set CHAT_CHECKPOINT_DB wins. Otherwise conversations follow the main database:
+    on Postgres "" (the same database), and on SQLite a file beside it named after it, so
+    `sqlite:///perfagent.db` keeps `perfagent_chat.db` and `sqlite:////data/qa.db` uses
+    `/data/qa_chat.db`. Two instances with their own databases never share chats, and an
+    in-memory database keeps its chats in memory too.
+    """
+    path = (path or "").strip()
+    if path:
+        return path
+    if database_url and is_postgres(database_url):
+        return ""
+    parsed = normalise_url(database_url)
+    if parsed.get_backend_name() != "sqlite":
+        return LEGACY_CHAT_DB
+    database = parsed.database or ""
+    if not database or database == ":memory:" or "mode=memory" in database:
+        return ":memory:"
+    if database.startswith("file:"):  # a URI database name: keep the old default
+        return LEGACY_CHAT_DB
+    main = PurePath(database)
+    return str(main.with_name(f"{main.stem}_chat{main.suffix or '.db'}"))
+
+
 def make_checkpointer(path: str = "", database_url: str = "") -> tuple[Any, Callable[[], None]]:
     """Build the checkpoint store. Returns (saver, close).
 
     ``path`` is the CHAT_CHECKPOINT_DB setting:
       ""            follow the main database: the same Postgres database when
-                    ``database_url`` is Postgres, otherwise the file perfagent_chat.db
+                    ``database_url`` is Postgres, otherwise a SQLite file beside the
+                    main one (see ``chat_checkpoint_path``)
       ":memory:"    keep conversations in memory only
       postgresql://…  a Postgres database (LangGraph creates its own tables there)
       anything else a SQLite file
@@ -89,7 +120,8 @@ def make_checkpointer(path: str = "", database_url: str = "") -> tuple[Any, Call
     On Postgres the conversations live beside the app's tables, so every app instance
     sees them and a backup of the database includes them.
     """
-    path = (path or "").strip()
+    explicit = bool((path or "").strip())
+    path = chat_checkpoint_path(path, database_url)
     if path == ":memory:":
         return InMemorySaver(), (lambda: None)
 
@@ -118,7 +150,14 @@ def make_checkpointer(path: str = "", database_url: str = "") -> tuple[Any, Call
 
     from langgraph.checkpoint.sqlite import SqliteSaver
 
-    conn = sqlite3.connect(path or "perfagent_chat.db", check_same_thread=False)
+    if not explicit and path != LEGACY_CHAT_DB and Path(LEGACY_CHAT_DB).is_file() and not Path(path).exists():
+        _log.info(
+            "chat.checkpoint_file",
+            path=path,
+            note=f"Conversations are now kept beside the database. To keep using {LEGACY_CHAT_DB} "
+            f"in this folder, set CHAT_CHECKPOINT_DB={LEGACY_CHAT_DB}.",
+        )
+    conn = sqlite3.connect(path, check_same_thread=False)
     saver = SqliteSaver(conn)
     saver.setup()
     return saver, conn.close

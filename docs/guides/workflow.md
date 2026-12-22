@@ -64,13 +64,13 @@ shows the target, endpoints and load size as they firm up, so the plan is never 
   sees it; set real values in the review step or use a data file.
 
 Under the hood it is a small **LangGraph** graph — `understand → await_user → build_plan` —
-checkpointed per conversation in `perfagent_chat.db`. The wait for your reply is a LangGraph
+checkpointed per conversation in `perfagent_chat.db` (beside the SQLite database, named after it). The wait for your reply is a LangGraph
 *interrupt*, the same mechanism the approval gate will use when the run steps join the graph.
 
 | Setting (`.env`) | Default | Meaning |
 |---|---|---|
 | `CHAT_CONVERSATION_ENABLED` | `true` | Turn the mode off to hide the Conversation tab. |
-| `CHAT_CHECKPOINT_DB` | `perfagent_chat.db` | Where conversations are saved; `:memory:` keeps them in memory only. |
+| `CHAT_CHECKPOINT_DB` | *(empty)* | Where conversations are saved. Empty follows `DATABASE_URL`: the same Postgres database, or a SQLite file beside the main one named after it (`perfagent.db` gives `perfagent_chat.db`, `qa.db` gives `qa_chat.db`). `:memory:` keeps them in memory only. |
 | `CHAT_MAX_TURNS` | `40` | Most user messages in one conversation. |
 | `CHAT_HISTORY_WINDOW` | `12` | Recent messages replayed to the AI each turn (the draft carries the rest). |
 | `CHAT_MAX_MESSAGE_CHARS` | `8000` | Largest single message. |

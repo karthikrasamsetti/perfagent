@@ -43,9 +43,11 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from instructor.core.exceptions import InstructorRetryException
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import and_, delete, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
+from starlette.concurrency import run_in_threadpool
 from starlette.convertors import Convertor, register_url_convertor
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
 from perfagent import __version__, audit, fastjson, tracing
 from perfagent.analyzer.baseline import compare, metrics_from_snapshot, no_baseline, refresh_baseline_display
@@ -219,12 +221,33 @@ def _saved_kind(model_name: str) -> str:
     return "test" if model_name in ("LoadModel", "LoadProfile") else "item"
 
 
+_COMPRESSION_EXCLUDED = frozenset(
+    {
+        *DEFAULT_EXCLUDED_CONTENT_TYPES,  # event streams, images, fonts, zip and gzip
+        "application/pdf",
+        "application/x-7z-compressed",
+        "application/x-zip-compressed",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    }
+)
+
 app.add_middleware(OrganizationContext)
 app.add_middleware(AISubject)
 # Inside WorkspaceAccess, so limits apply per signed-in person and organization.
 app.add_middleware(RateLimit)
 app.add_middleware(WorkspaceAccess)
 app.add_middleware(BrowserWriteProtection)
+# Gzip for the screens' JS and CSS, HTML and API JSON when the browser asks (about 4x fewer
+# bytes on a first visit). Small replies, partial (Range) replies, event streams and files
+# that are compressed already are sent as they are.
+app.add_middleware(
+    GZipMiddleware,
+    minimum_size=1024,
+    compresslevel=6,
+    exclude_content_types=tuple(sorted(_COMPRESSION_EXCLUDED)),
+)
 # Outermost: times the whole request, including the middleware above.
 app.add_middleware(RequestTiming)
 app.include_router(timing_router)
@@ -314,16 +337,17 @@ def health() -> dict:
     """Is the app up and can it reach its database? Also says WHICH database is in
     use (SQLite or Postgres) and whether its schema is current — handy after
     switching DATABASE_URL, and usable as a container health check."""
+    from alembic.runtime.migration import MigrationContext
     from sqlalchemy import text
 
     from perfagent.db import models as dbmodels
-    from perfagent.db.migrate import current_revision, head_revision
+    from perfagent.db.migrate import head_revision
 
     try:
         engine = dbmodels.get_engine()
-        with engine.connect() as conn:
+        with engine.connect() as conn:  # one connection for both checks
             conn.execute(text("SELECT 1"))
-        revision = current_revision(engine)
+            revision = MigrationContext.configure(conn).get_current_revision() or ""
     except Exception as e:  # noqa: BLE001
         _log.error("health.database_unavailable", error=f"{type(e).__name__}: {e}"[:300])
         raise HTTPException(status_code=503, detail="database unavailable") from e
@@ -890,7 +914,7 @@ async def guided_post_columns(file: UploadFile) -> dict:
     require_local_execution()
     filename, content = await _read_text_upload(file, "data.csv", _GUIDED_DATA_EXTENSIONS)
     try:
-        dataset = load_data(filename, content)
+        dataset = await run_in_threadpool(load_data, filename, content)
     except (ValueError, RecursionError):
         raise HTTPException(422, "Use a supported data file with valid, consistently named columns.") from None
     return {"fields": dataset.fields, "row_count": dataset.row_count}
@@ -936,7 +960,7 @@ async def describe_import(file: UploadFile) -> dict:
     require_local_execution()
     filename, content = await _read_text_upload(file, "request.curl", {".curl", ".json", ".yaml", ".yml"})
     try:
-        result = import_endpoints(filename, content)
+        result = await run_in_threadpool(import_endpoints, filename, content)
     except (ImportError_, RecursionError):
         raise HTTPException(422, "Could not parse this cURL command or API specification.") from None
     if result.source not in {"curl", "openapi"}:
@@ -1015,8 +1039,6 @@ async def describe_read(
     file: UploadFile | None = None,
 ) -> dict:
     """Notes, an API description and the project's site, read together into a suggested journey."""
-    from starlette.concurrency import run_in_threadpool
-
     from perfagent.describe.compose import compose, from_recorded
     from perfagent.describe.discover import fetch_description, origin_of
 
@@ -1102,8 +1124,6 @@ async def describe_sample(
     file_b: UploadFile | None = None,
     draft_id: str | None = Form(default=None, max_length=32),
 ) -> dict:
-    from starlette.concurrency import run_in_threadpool
-
     require_local_execution()
     if not confirmed:
         raise HTTPException(422, "Confirm before sending one request to the target.")
@@ -1132,8 +1152,6 @@ async def describe_sample(
 @app.post("/api/describe/try-request", **doc("POST", "/api/describe/try-request"))
 async def describe_try_request(body: dict) -> dict:
     """Send one request once, after the tester confirms, and show the request and reply, masked."""
-    from starlette.concurrency import run_in_threadpool
-
     from perfagent.try_request import TryRequestBody, try_request
 
     require_local_execution()
@@ -1306,6 +1324,12 @@ async def upload_data(file: UploadFile) -> dict:
     filename, content = await _read_text_upload(
         file, "data.csv", {".csv", ".tsv", ".txt", ".json", ".jsonl", ".ndjson"}, limit=MAX_DATA_BYTES
     )
+    # Parsing a large file takes a few hundred ms: a worker thread does it, so other
+    # requests are not held up meanwhile.
+    return await run_in_threadpool(_save_data_upload, filename, content)
+
+
+def _save_data_upload(filename: str, content: str) -> dict:
     try:
         safe_runner_data_filename(filename)
         dataset = load_data(filename, content)
@@ -1376,7 +1400,7 @@ async def import_endpoints_api(file: UploadFile) -> dict:
         file, "import.json", {".json", ".har", ".yaml", ".yml", ".jmx", ".xml", ".curl", ".txt", ".sh"}
     )
     try:
-        result = import_endpoints(filename, content)
+        result = await run_in_threadpool(import_endpoints, filename, content)
     except ImportError_ as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     return result.to_dict()
@@ -1943,12 +1967,27 @@ def list_plans(project_id: str | None = None) -> dict:
         if project_id:
             query = query.filter(PlanRow.project_id == project_id)
         rows = query.order_by(PlanRow.created_at.desc()).all()
+        # One grouped count for every plan, not a lazy load of each plan's scripts.
+        script_counts = s.query(ScriptRow.plan_id, func.count(ScriptRow.id)).group_by(ScriptRow.plan_id)
+        if project_id:
+            script_counts = script_counts.join(PlanRow, PlanRow.id == ScriptRow.plan_id).filter(
+                PlanRow.project_id == project_id
+            )
+        script_counts = dict(script_counts.all())
         # Release status is the headline for tests with approved budgets; others keep the k6 verdict.
-        governed = {plan_id for (plan_id,) in s.query(ReleasePolicyRow.plan_id).distinct()}
+        policies = s.query(ReleasePolicyRow).all()
+        governed = {policy.plan_id for policy in policies}
+        latest = {r.id: run_id for r, run_id, _, _ in rows if run_id and r.id in governed}
+        # The latest runs and their baselines in one query. Holding them keeps them in the
+        # session, so release_readiness finds them (and the policies) without asking again.
+        wanted = set(latest.values()) | {policy.baseline_id for policy in policies if policy.plan_id in latest}
+        loaded = (
+            {row.id: row for row in s.query(RunResultRow).filter(RunResultRow.id.in_(sorted(wanted)))} if wanted else {}
+        )
         release = {}
-        for r, run_id, _, _ in rows:
-            if run_id and r.id in governed:
-                row = s.get(RunResultRow, run_id)
+        for run_id in latest.values():
+            row = loaded.get(run_id)
+            if row is not None:
                 try:
                     release[run_id] = release_readiness(s, row, fastjson.loads(row.report_json))["status"]
                 except Exception:  # noqa: BLE001 - a corrupt report must not hide the library
@@ -1962,7 +2001,7 @@ def list_plans(project_id: str | None = None) -> dict:
                     "target": r.target_base_url,
                     "goal": r.goal,
                     "created_at": r.created_at.isoformat(),
-                    "script_count": len(r.scripts),
+                    "script_count": script_counts.get(r.id, 0),
                     "origin": "imported_result" if is_imported_result_plan(r) else None,
                     "latest_report": {
                         "run_id": run_id,
