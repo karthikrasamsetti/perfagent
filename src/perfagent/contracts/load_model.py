@@ -13,9 +13,9 @@ from __future__ import annotations
 import json
 import re
 from enum import Enum
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
+from pydantic import BaseModel, Discriminator, Field, Tag, field_validator, model_serializer, model_validator
 
 from perfagent.contracts.response_shape import response_shape
 from perfagent.contracts.script_files import MAX_PROTO_FILES, check_proto
@@ -916,11 +916,15 @@ STEP_KINDS = ("goto", "click", "fill", "press", "wait_for", "expect_text")
 PRESS_KEYS = ("Enter", "Tab", "Escape", "ArrowDown", "ArrowUp")
 _FILL_COLUMN = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]{0,63})\}$")
 _FILL_ENV = re.compile(r"^\$\{env:(PERF_FILL_[A-Z0-9_]{1,40})\}$")
+# A one-time code (F6): ${totp:PERF_FILL_SEED} or ${totp:column}, made from a base32 seed when used.
+_FILL_TOTP = re.compile(r"^\$\{totp:(PERF_FILL_[A-Z0-9_]{1,40}|[A-Za-z_][A-Za-z0-9_]{0,63})\}$")
 _SECRET_WORDS = re.compile(r"password|passwd|passcode|secret|token|\bpwd\b|\bpin\b|\botp\b", re.IGNORECASE)
 
 
 def fill_source(value: str) -> tuple[str, str]:
-    """('column', name), ('env', name) or ('text', value) for a fill step's value."""
+    """('column', name), ('env', name), ('totp', seed name) or ('text', value) for a fill step's value."""
+    if found := _FILL_TOTP.match(value):
+        return "totp", found.group(1)
     if found := _FILL_COLUMN.match(value):
         return "column", found.group(1)
     if found := _FILL_ENV.match(value):
@@ -1320,6 +1324,252 @@ class ClientCredentialsAuth(BaseModel):
         return v
 
 
+def value_env_names(value: str) -> set[str]:
+    """PERF_FILL_* names a value reads: ${env:NAME} or a ${totp:NAME} seed."""
+    source, name = fill_source(value)
+    return {name} if source == "env" or (source == "totp" and name.startswith("PERF_FILL_")) else set()
+
+
+def value_column(value: str) -> str | None:
+    """The data column a value reads: ${column} or a ${totp:column} seed."""
+    source, name = fill_source(value)
+    return name if source == "column" or (source == "totp" and not name.startswith("PERF_FILL_")) else None
+
+
+def _path_or_url(v: str, label: str) -> str:
+    v = v.strip()
+    if not (v.startswith("/") or v.startswith("http://") or v.startswith("https://")):
+        raise ValueError(f"{label} must be a path starting with / or a full http(s) URL.")
+    return v
+
+
+class SignInMfa(BaseModel):
+    """The second step of an MFA sign-in: send the ticket from the first reply with a TOTP code."""
+
+    url: str = Field(..., min_length=1, max_length=2000, examples=["/auth/mfa"])
+    ticket_field: str = Field(
+        default="mfa_token", min_length=1, max_length=200, description="Reply field with the ticket."
+    )
+    send_ticket_as: str = Field(default="mfa_token", min_length=1, max_length=100)
+    code_field: str = Field(default="code", min_length=1, max_length=100)
+    seed: str = Field(
+        ...,
+        max_length=110,
+        description="The base32 TOTP seed: ${env:PERF_FILL_NAME} or ${column}.",
+        examples=["${env:PERF_FILL_TOTP_SEED}"],
+    )
+
+    @field_validator("url")
+    @classmethod
+    def url_shape(cls, v: str) -> str:
+        return _path_or_url(v, "The MFA URL")
+
+    @field_validator("seed")
+    @classmethod
+    def seed_hidden(cls, v: str) -> str:
+        if fill_source(v)[0] not in ("env", "column"):
+            raise ValueError("Read the TOTP seed from ${env:PERF_FILL_NAME} or a data column, never as plain text.")
+        return v
+
+
+class SignInAuth(BaseModel):
+    """Sign test accounts in (F6): the app's own sign-in request or an OIDC password grant,
+    with an optional TOTP step, and reuse the session so the identity provider is not hammered.
+
+    session: per_user signs each virtual user in once and keeps its token, refreshing it before it
+    expires; pool signs pool_size accounts in before the test and shares them out; shared signs one
+    account in for everyone. Sign-ins are spaced to rate_per_second on each machine."""
+
+    kind: Literal["sign_in"] = "sign_in"
+    url: str = Field(..., min_length=1, max_length=2000, examples=["/auth/login"])
+    body_format: Literal["json", "form"] = "json"
+    fields: dict[str, str] = Field(
+        ..., min_length=1, max_length=12, description="Body fields: text, ${column} or ${env:PERF_FILL_NAME}."
+    )
+    token_field: str = Field(default="access_token", min_length=1, max_length=200)
+    expires_field: str = Field(default="expires_in", max_length=200)
+    default_lifetime_seconds: int = Field(default=300, ge=1, le=86_400)
+    refresh_before_seconds: int = Field(default=30, ge=0, le=3600)
+    refresh_url: str = Field(default="", max_length=2000, description="Swap a refresh token here before expiry.")
+    refresh_token_field: str = Field(default="refresh_token", max_length=200)
+    mfa: SignInMfa | None = None
+    session: Literal["per_user", "pool", "shared"] = "per_user"
+    pool_size: int = Field(default=10, ge=1, le=500)
+    rate_per_second: float = Field(default=5, gt=0, le=50)
+    var: str = Field(default="token", description="Saved-value name, usable as ${token}.")
+    add_header: bool = Field(default=True, description="Send 'Authorization: Bearer <token>' with every request.")
+
+    @field_validator("var")
+    @classmethod
+    def var_is_identifier(cls, v: str) -> str:
+        if not v.isidentifier():
+            raise ValueError(f"The token name must be a simple name such as token: {v!r}")
+        return v
+
+    @field_validator("url")
+    @classmethod
+    def url_shape(cls, v: str) -> str:
+        return _path_or_url(v, "The sign-in URL")
+
+    @field_validator("refresh_url")
+    @classmethod
+    def refresh_shape(cls, v: str) -> str:
+        return _path_or_url(v, "The refresh URL") if v.strip() else ""
+
+    @field_validator("fields")
+    @classmethod
+    def secrets_hidden(cls, v: dict[str, str]) -> dict[str, str]:
+        for name, value in v.items():
+            if not name or len(name) > 100:
+                raise ValueError("Sign-in field names are 1 to 100 characters.")
+            if len(value) > 500:
+                raise ValueError(f"The sign-in field {name!r} is longer than 500 characters.")
+            if _SECRET_WORDS.search(name) and fill_source(value)[0] == "text":
+                raise ValueError(
+                    f"Read {name!r} from a data column or ${{env:PERF_FILL_NAME}} so it never sits in the plan."
+                )
+        return v
+
+    def env_names(self) -> set[str]:
+        names = {n for value in self.fields.values() for n in value_env_names(value)}
+        return names | (value_env_names(self.mfa.seed) if self.mfa else set())
+
+    def columns(self) -> set[str]:
+        values = [*self.fields.values(), *([self.mfa.seed] if self.mfa else [])]
+        return {column for value in values if (column := value_column(value))}
+
+
+_ORIGIN = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
+_STORAGE_KEY = re.compile(r"^[A-Za-z0-9_.:@-]{1,200}$")
+MAX_CAPTURE_POOL = 500
+
+
+class BrowserCaptureAuth(BaseModel):
+    """Sign test accounts in through a real browser before the test (F6), for single sign-on
+    pages (authorization code with PKCE, MFA, SAML) that no plain request can walk.
+
+    PerfAgent walks `steps` in headless Chrome once per account (pool_size accounts, spaced to
+    rate_per_second), reads the token the site keeps in local or session storage, or a cookie,
+    and the load test sends it. The browser may visit the target and `idp_origins` only. The
+    captured sessions stay in the run folder and are deleted when the run ends."""
+
+    kind: Literal["browser_capture"] = "browser_capture"
+    steps: list[BrowserStep] = Field(..., min_length=1, max_length=15)
+    idp_origins: list[str] = Field(
+        default_factory=list,
+        max_length=5,
+        description="Sign-in sites the browser may visit, like https://login.example.com",
+    )
+    store: Literal["local_storage", "session_storage", "cookie"] = "local_storage"
+    key: str = Field(..., description="The storage key or cookie name that holds the session.")
+    token_field: str = Field(default="", max_length=200, description="When the stored value is JSON: the field.")
+    send_as: Literal["bearer", "cookie"] = "bearer"
+    session: Literal["pool", "shared"] = "pool"
+    pool_size: int = Field(default=10, ge=1, le=MAX_CAPTURE_POOL)
+    rate_per_second: float = Field(default=1, gt=0, le=10)
+    lifetime_seconds: int = Field(default=3600, ge=60, le=86_400, description="How long a captured session works.")
+    var: str = Field(default="token", description="Saved-value name, usable as ${token}.")
+    add_header: bool = Field(default=True, description="Send the session with every request.")
+
+    @field_validator("var")
+    @classmethod
+    def var_is_identifier(cls, v: str) -> str:
+        if not v.isidentifier():
+            raise ValueError(f"The token name must be a simple name such as token: {v!r}")
+        return v
+
+    @field_validator("key")
+    @classmethod
+    def key_shape(cls, v: str) -> str:
+        v = v.strip()
+        if not _STORAGE_KEY.match(v):
+            raise ValueError("The storage key or cookie name: letters, digits and _ . : @ - only.")
+        return v
+
+    @field_validator("idp_origins")
+    @classmethod
+    def origins_shape(cls, v: list[str]) -> list[str]:
+        out = []
+        for origin in v:
+            origin = origin.strip().rstrip("/").lower()
+            if not _ORIGIN.match(origin):
+                raise ValueError(f"A sign-in site is an origin like https://login.example.com: {origin!r}")
+            out.append(origin)
+        return out
+
+    @model_validator(mode="after")
+    def starts_with_goto(self) -> BrowserCaptureAuth:
+        if self.steps[0].kind != "goto":
+            raise ValueError("The browser sign-in must start by opening a page (goto).")
+        return self
+
+    def env_names(self) -> set[str]:
+        return {n for step in self.steps if step.kind == "fill" for n in value_env_names(step.value)}
+
+    def columns(self) -> set[str]:
+        return {column for step in self.steps if step.kind == "fill" and (column := value_column(step.value))}
+
+
+def _auth_kind(value) -> str:
+    kind = value.get("kind") if isinstance(value, dict) else getattr(value, "kind", None)
+    return kind or "client_credentials"  # plans saved before F6 have no kind
+
+
+AuthSettings = Annotated[
+    Annotated[ClientCredentialsAuth, Tag("client_credentials")]
+    | Annotated[SignInAuth, Tag("sign_in")]
+    | Annotated[BrowserCaptureAuth, Tag("browser_capture")],
+    Discriminator(_auth_kind),
+]
+
+
+_HEADER_NAME = re.compile(r"^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$")
+
+
+class BypassHeader(BaseModel):
+    """A header the client gave so their bot protection lets the load through (F6).
+    Only the name of the hidden value is kept; the value is read where the test runs."""
+
+    name: str = Field(..., max_length=64, examples=["X-Load-Test"])
+    env: str = Field(..., max_length=50, examples=["PERF_FILL_BOT_BYPASS"])
+
+    @field_validator("name")
+    @classmethod
+    def header_name(cls, v: str) -> str:
+        v = v.strip()
+        if not _HEADER_NAME.match(v):
+            raise ValueError("A header name: letters, digits and - only.")
+        if v.lower() in ("host", "authorization", "cookie", "content-type", "content-length"):
+            raise ValueError(f"{v} cannot be the bypass header.")
+        return v
+
+    @field_validator("env")
+    @classmethod
+    def env_name(cls, v: str) -> str:
+        if not re.fullmatch(r"PERF_FILL_[A-Z0-9_]{1,40}", v):
+            raise ValueError("A hidden value name like PERF_FILL_BOT_BYPASS, set in .env where the test runs.")
+        return v
+
+
+class AccessSettings(BaseModel):
+    """How the test gets past the client's front door (F6)."""
+
+    bypass_header: BypassHeader | None = None
+
+
+def header_env_names(model) -> set[str]:
+    """PERF_FILL_* names that headers and sign-in send: ${env:NAME} header values, the bypass
+    header, and the sign-in fields and TOTP seed."""
+    names = {n for value in (model.headers or {}).values() for n in value_env_names(value)}
+    access = getattr(model, "access", None)
+    if access and access.bypass_header:
+        names.add(access.bypass_header.env)
+    auth = getattr(model, "auth", None)
+    if isinstance(auth, SignInAuth | BrowserCaptureAuth):
+        names |= auth.env_names()
+    return names
+
+
 class LoadModel(BaseModel):
     test_name: str = Field(default="", max_length=120)
     script_filename: str = Field(default="", max_length=120)
@@ -1333,7 +1583,7 @@ class LoadModel(BaseModel):
     success_criteria: list[SuccessCriterion] = Field(default_factory=list, max_length=30)
     test_intent: TestIntent | None = None
     headers: dict[str, str] = Field(default_factory=dict)
-    auth: ClientCredentialsAuth | None = Field(
+    auth: AuthSettings | None = Field(
         default=None, description="Optional sign-in helper that fetches and refreshes a token."
     )
     environment: str = Field(default="", description="Environment label (dev/staging/prod).")
@@ -1346,6 +1596,9 @@ class LoadModel(BaseModel):
     )
     browser: BrowserPlan | None = Field(
         default=None, description="Optional pages and journeys timed in a real browser while the load runs."
+    )
+    access: AccessSettings | None = Field(
+        default=None, description="Bot protection bypass for the target (F6). Values live in .env, never here."
     )
 
     @model_serializer(mode="wrap")
@@ -1361,6 +1614,7 @@ class LoadModel(BaseModel):
                 "guided_post_bindings": None,
                 "guided_post_revision": None,
                 "browser": None,
+                "access": None,
             },
         )
 
@@ -1453,10 +1707,14 @@ class LoadModel(BaseModel):
     @model_validator(mode="after")
     def validate_browser_fills(self):
         columns = set(self.data_file.fields) if self.data_file else set()
+        if isinstance(self.auth, SignInAuth | BrowserCaptureAuth):
+            missing = sorted(self.auth.columns() - columns)
+            if missing:
+                raise ValueError(f"Sign-in reads the data column {missing[0]!r}, which the data file does not have.")
         for journey in self.browser.journeys if self.browser else []:
             for name, step in zip(journey.step_names(), journey.steps, strict=True):
-                source, column = fill_source(step.value) if step.kind == "fill" else ("", "")
-                if source == "column" and column not in columns:
+                column = value_column(step.value) if step.kind == "fill" else None
+                if column is not None and column not in columns:
                     raise ValueError(
                         f"Step {name!r} of journey {journey.name!r} types the data column {column!r}, "
                         "which the data file does not have."

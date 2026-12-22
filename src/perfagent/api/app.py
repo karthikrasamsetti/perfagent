@@ -2277,12 +2277,16 @@ def api_preflight(body: PreflightBody) -> dict:
             script_content = script.content if script is not None and script.tool == "k6" else None
         if script_content is not None:
             started_at = time.time()
-            if model.auth:
-                result = preflight_script(
-                    script_content, data_filename, data_content, oauth_client_secret=model.auth.client_secret
-                )
-            else:
-                result = preflight_script(script_content, data_filename, data_content)
+            from perfagent.runner.process_environment import browser_fill_environment
+
+            result = preflight_script(
+                script_content,
+                data_filename,
+                data_content,
+                oauth_client_secret=getattr(model.auth, "client_secret", "") if model.auth else "",
+                fill_env=browser_fill_environment(model),
+                model=model,
+            )
             completed_at = time.time()
             from perfagent.verify_help import suggest_fixes
 
@@ -2623,8 +2627,7 @@ def execution_readiness(script_id: str) -> dict:
                     "detail": browser_path or (JOURNEY_BROWSER_MISSING if journeys else BROWSER_MISSING),
                 }
             )
-            if journeys:
-                checks.append(_journey_values_check(model))
+        checks.extend(_access_checks(s, model, script.plan_id, metadata.get("workload_version")))
         if not blocked and script.tool == "k6":
             checks.append(
                 load_machine_check(
@@ -2713,27 +2716,34 @@ def _rows_check(session, model: LoadModel, plan_id: str | None) -> dict | None:
     }
 
 
-def _journey_values_check(model: LoadModel) -> dict:
-    """Every PERF_FILL_* name the journeys type must be set where PerfAgent runs."""
-    from perfagent.contracts.load_model import fill_source
-    from perfagent.runner.process_environment import browser_fill_environment
+def _access_checks(session, model: LoadModel, plan_id: str | None, workload_version: str | None) -> list[dict]:
+    """F6 rows: sign-in and access values, the sign-in plan and bot protection."""
+    from perfagent.runner.access_readiness import access_values_check, bot_check, sign_in_check
 
-    wanted = sorted(
-        {
-            fill_source(step.value)[1]
-            for journey in model.browser.journeys
-            for step in journey.steps
-            if step.kind == "fill" and fill_source(step.value)[0] == "env"
-        }
-    )
-    missing = [name for name in wanted if name not in browser_fill_environment(model)]
-    if missing:
-        detail = f"Set {', '.join(missing)} in .env (or the environment) and restart PerfAgent."
-    elif wanted:
-        detail = f"{', '.join(wanted)} set"
-    else:
-        detail = "The journeys type no hidden values"
-    return {"key": "journey_values", "name": "Journey values", "ok": not missing, "detail": detail}
+    rows = (model.data_file.row_count or None) if model.data_file else None
+    found = [
+        access_values_check(model),
+        sign_in_check(model, rows=rows),
+        bot_check(model, _latest_version_report(session, plan_id, workload_version)),
+    ]
+    return [check for check in found if check]
+
+
+def _latest_version_report(session, plan_id: str | None, workload_version: str | None) -> dict | None:
+    """The newest saved run report of this plan for exactly this script version (any mode)."""
+    if not plan_id or not workload_version:
+        return None
+    rows = session.execute(
+        select(RunResultRow).where(RunResultRow.plan_id == plan_id).order_by(RunResultRow.created_at.desc()).limit(20)
+    ).scalars()
+    for row in rows:
+        try:
+            report = fastjson.loads(row.report_json or "{}") or {}
+        except ValueError:
+            continue
+        if (report.get("execution") or {}).get("workload_version") == workload_version:
+            return report
+    return None
 
 
 def _readiness_journeys(model: LoadModel, plan: PlanRow | None) -> list[dict]:

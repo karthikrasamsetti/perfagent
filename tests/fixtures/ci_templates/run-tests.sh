@@ -65,6 +65,11 @@ for t in $TESTS; do
     status=1
     continue
   fi
+  if [ -f "tests/$t/perfagent-capture.js" ] && ! python3 scripts/browser_sign_in.py "tests/$t"; then
+    echo "ERROR  $t - browser sign-in signed nobody in"
+    status=1
+    continue
+  fi
   echo "=== $t (environment: $ENVIRONMENT, tier: $TIER) ==="
   if [ "${PERFAGENT_COLLECT_EVIDENCE:-0}" = 1 ]; then
     python3 scripts/collect_k6.py "$t" "$ENVIRONMENT"
@@ -72,6 +77,7 @@ for t in $TESTS; do
     k6 run --summary-trend-stats "avg,min,med,max,p(90),p(95),p(99)" --summary-export "results/$t-summary.json" "tests/$t/loadtest.js"
   fi
   rc=$?
+  rm -f "tests/$t/perfagent-sessions.json"
   case $rc in
     0)  echo "PASS   $t" ;;
     99) echo "FAIL   $t - thresholds breached"; status=1 ;;

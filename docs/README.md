@@ -31,6 +31,7 @@ Images and diagrams live in separate places: screenshots of the app in [`screens
 | [Workflow](guides/workflow.md) | Plan tests: Describe modes, traffic, dynamic data, checks and reports |
 | [UI field guide](guides/ui-field-guide.md) | Find every control and follow feature walkthroughs |
 | [Projects and Test Library](guides/project-workflow.md) | Organize tests by project, reuse settings, delete a project |
+| [Bot protection and sign-in](guides/bot-protection-and-sign-in.md) | Get past a client's bot protection and single sign-on with no secret in the plan |
 | [Peak-season example](guides/peak-season-example.md) | Go from a business question to a release decision |
 | [Git, CI and runners](guides/integrations.md) | Save to Git, push access, GitHub Actions, Azure Pipelines, Jenkins, results back |
 | [Monitoring](guides/observability.md) | Prometheus and Grafana, and service metrics in reports |

@@ -40,11 +40,14 @@ from perfagent.contracts.script_files import write_side_files
 from perfagent.data.filenames import safe_runner_data_filename
 from perfagent.data.run_data import rows_for_run
 from perfagent.generator import render
+from perfagent.generator.k6_bot import abort_vendor
+from perfagent.generator.k6_signin import CAPTURE_EXPIRED, CAPTURE_MISSING
 from perfagent.guardrails.redaction import redact_text, restore
 from perfagent.observability.hooks import on_aggregator_snapshot, on_k6_point
 from perfagent.observability.metrics import MetricsSink
 from perfagent.runner.admission import admission_checks, https_origin
 from perfagent.runner.browser_binary import BROWSER_MISSING, find_browser
+from perfagent.runner.browser_capture import CaptureFailed, capture_auth, capture_sessions
 from perfagent.runner.docker_worker import docker_worker
 from perfagent.runner.k6_binary import K6Unavailable, ensure_k6, find_k6, k6_ready_or_provisionable
 from perfagent.runner.load_machine import LoadMachineMonitor, raise_open_file_limit
@@ -104,6 +107,7 @@ class RunState:
     _log_secrets: tuple[str, ...] = ()
     _oauth_client_secret: str = field(default="", repr=False)
     _browser_path: str = ""
+    _capture_browser: str = ""
     _fill_env: dict[str, str] = field(default_factory=dict, repr=False)
     _agg: Aggregator = field(default_factory=Aggregator)
     _tmpdir: str | None = None
@@ -167,7 +171,7 @@ def start_run(
     if "PERF_OAUTH_CLIENT_SECRET" in content:
         model = LoadModel.model_validate_json(load_model_json) if load_model_json else None
         if model and model.auth:
-            run._oauth_client_secret = model.auth.client_secret
+            run._oauth_client_secret = getattr(model.auth, "client_secret", "")
     # Generated rows (F5) are made now, tagged with this run, so each run uses new values.
     data_filename, data_content = rows_for_run(load_model_json, data_filename, data_content, run_id[:8])
     run.data_filename = data_filename
@@ -179,6 +183,11 @@ def start_run(
             run._browser_path = find_browser() or ""
             if not run._browser_path:
                 raise ValueError(BROWSER_MISSING)
+        if capture_auth(browser_model):
+            # Browser sign-in (F6) signs the accounts in through Chrome before k6 starts.
+            run._capture_browser = find_browser() or ""
+            if not run._capture_browser:
+                raise ValueError("Browser sign-in needs Chrome or Edge on this machine.")
         run._fill_env = browser_fill_environment(browser_model)
         # Typed secrets and env data columns never show in the run log.
         run._log_secrets = (*run._log_secrets, *run._fill_env.values())
@@ -383,6 +392,10 @@ def _run_worker(run: RunState, content: str, max_seconds: int) -> None:
         run.status = "error"
         return
 
+    if run._capture_browser:
+        if not _capture_before_run(run, tmpdir):
+            return
+
     # k6 --out json=- streams one JSON object per line to stdout.
     summary_path = Path(tmpdir) / "perfagent-summary.json"
     cmd = [
@@ -433,6 +446,41 @@ def _run_worker(run: RunState, content: str, max_seconds: int) -> None:
         run.status = _collect_run(run, proc, max_seconds, summary_path)
     finally:
         run._monitor.stop()
+
+
+def _capture_before_run(run: RunState, tmpdir: str) -> bool:
+    """Sign the accounts in through Chrome (F6). False, with the run marked failed, when nobody signed in."""
+    from perfagent.data import load_data
+    from perfagent.generator.k6_signin import CAPTURE_FILE
+
+    run.status = "preparing"
+    run.message = "Signing test accounts in through the browser..."
+    try:
+        rows = load_data(run.data_filename, run.data_content).rows if run.data_filename and run.data_content else []
+    except Exception:  # noqa: BLE001 - the capture then signs in without rows
+        rows = []
+    try:
+        info = capture_sessions(
+            LoadModel.model_validate_json(run.load_model_json),
+            tmpdir,
+            browser_path=run._capture_browser,
+            rows=rows,
+            fill_env=run._fill_env,
+        )
+    except CaptureFailed as exc:
+        run.status = "error"
+        run.message = str(exc)
+        run.ended_at = time.time()
+        return False
+    try:
+        tokens = [entry["token"] for entry in json.loads((Path(tmpdir) / CAPTURE_FILE).read_text())["sessions"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        tokens = []
+    # Captured sessions never show in the run log.
+    run._log_secrets = tuple(sorted({*run._log_secrets, *tokens}, key=len, reverse=True))
+    _append_log(run, info["message"])
+    run.message = ""
+    return True
 
 
 def _with_load_machine(run: RunState, snapshot: dict) -> dict:
@@ -537,12 +585,30 @@ def _collect_run(
     elif proc.returncode == _K6_SCRIPT_ABORTED:
         status = "stopped"
         reason = next((ln for ln in reversed(run.logs) if "Data file exhausted" in ln), "")
-        run.message = (
-            "The test stopped early: the data file ran out of rows (each row is "
-            "used once). Add rows, or let rows repeat."
-            if reason
-            else "The script stopped the test early. See the run logs for the reason."
-        )
+        blocked_by = abort_vendor(run.logs)
+        session_stop = next((ln for ln in reversed(run.logs) if CAPTURE_EXPIRED in ln or CAPTURE_MISSING in ln), "")
+        if session_stop:
+            run.message = (
+                "The test stopped early: the signed-in browser sessions expired. Shorten the test or raise "
+                "the session lifetime in Review."
+                if CAPTURE_EXPIRED in session_stop
+                else "The test stopped early: no account was signed in through the browser. Run Verify to see "
+                "which sign-in step fails."
+            )
+            run.metadata["stopped_reason"] = "session_expired" if CAPTURE_EXPIRED in session_stop else "no_session"
+        elif blocked_by:
+            run.message = (
+                f"The test stopped early: blocked by bot protection ({blocked_by}). The results measure the "
+                "block, not the site. Ask the client for a bypass header or to allow-list the load machines."
+            )
+            run.metadata["stopped_reason"] = "bot_protection"
+        else:
+            run.message = (
+                "The test stopped early: the data file ran out of rows (each row is "
+                "used once). Add rows, or let rows repeat."
+                if reason
+                else "The script stopped the test early. See the run logs for the reason."
+            )
     else:
         status = "error"
         run.message = f"k6 exited {proc.returncode}. See the run logs for details."

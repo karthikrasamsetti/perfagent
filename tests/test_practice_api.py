@@ -216,7 +216,7 @@ def test_client_credentials_tokens_expire(api, monkeypatch):
         == 200
     )
     assert api.post("/oauth/token", data=form | {"client_secret": "wrong"}).status_code == 401
-    assert api.post("/oauth/token", data=form | {"grant_type": "password"}).status_code == 400
+    assert api.post("/oauth/token", data=form | {"grant_type": "device_code"}).status_code == 400
     monkeypatch.setattr(practice.time, "time", lambda: time.time_ns() / 1e9 + 10_000)
     assert "expired" in api.get("/me", headers=auth).json()["detail"]
     monkeypatch.undo()

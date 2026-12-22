@@ -130,6 +130,23 @@ Check that each region's job ran on its own runner, and that the regions started
 3. Approve, open Verify and check that **Test data** says Ready (or warns of a thin margin). Run the full test twice.
 4. Check that both runs passed, that no email was refused as already taken, and that the second run used new emails. Say what was unclear.
 
+## N. A site behind bot protection (F6)
+
+Only use a site you may load, with the client's written permission.
+
+1. Run a short smoke test on the site **without** a bypass header. Check that Verify or the run says **Blocked by bot protection** and names the vendor (for example Cloudflare). If nothing blocks you, say so: that is also useful.
+2. Ask the client for a bypass header, or ask them to allow-list the address from Review → **Sign-in and access** → **Addresses to allow-list**.
+3. Add the header in Review by name, put its value in `.env` as `PERF_FILL_BOT_BYPASS=…`, restart PerfAgent and run again.
+4. Check that the second run is not blocked, and that the value appears nowhere in the plan, the report or an exported framework. Say what was unclear.
+
+## O. Sign in to a real identity provider with a one-time code (F6)
+
+1. Make a free Keycloak, Okta or Entra developer tenant (or use the Keycloak in `real-world/docker-compose.yml`). Create two test accounts with an authenticator (TOTP), and keep their setup seeds.
+2. Put the accounts in a CSV with `email`, `password` and `totp_seed` columns.
+3. In Review → **Sign-in and access**, choose **Sign in through a browser**. Enter the steps of the tenant's sign-in page and its address as a sign-in site. Choose where the app keeps the session.
+4. If the tenant allows a password grant (Keycloak "Direct access grants"), also try **Test accounts sign in** with **A form**.
+5. Verify, then run for two minutes. Check that each account signed in once, the load reused the sessions, and nothing failed with 401. Say what was unclear.
+
 ## Later (no rush)
 
 - **C1:** a pilot on one client's test environment, cross-checked with their current tool. Do this after B–D.

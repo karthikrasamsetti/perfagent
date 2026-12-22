@@ -1212,6 +1212,8 @@ export function attachDescribeDataFile(file){
 /** The test name chosen when the test was created, for the new Describe page. */
 export function currentTestName(){ return newTestName||''; }
 export function currentProjectId(){ return currentProject?.project_id||''; }
+/** The project's default bot protection bypass header (F6): names only, never a value. */
+export function currentProjectBypass(){ return currentProject?.bot_bypass||null; }
 export function currentProjectEnvironment(){ return currentProject?.environment||''; }
 
 function showGuardrail(g){
@@ -1911,7 +1913,8 @@ async function downloadRowSpec(){
 /* ----- preview: the requests that will be sent (nothing is sent now) ----- */
 async function fetchPreview(){
   const auth=planModel.auth;
-  const previewModel=auth ? {...planModel,auth:{...auth,client_secret:'<redacted>'}} : planModel;
+  const clientSecret=auth&&(auth.kind||'client_credentials')==='client_credentials';
+  const previewModel=clientSecret ? {...planModel,auth:{...auth,client_secret:'<redacted>'}} : planModel;
   const payload={load_model:previewModel, samples:2};
   if(currentDataFileId){ payload.data_file_id=currentDataFileId; payload.data_row_mode=dataRowMode; }
   else if(planModel.data_file){ payload.data_row_mode=dataRowMode; }
@@ -5150,6 +5153,8 @@ export function renderReadinessChecklist(){
   const checks=verifyChecksFor(currentScriptId);
   const state=checklistState({...checks,edited:scriptHasEdits()});
   const words={unchecked:'Not checked',checking:'Checking…',ready:'Ready',fix:'Needs a fix'};
+  const accessRow=list.querySelector('[data-item="access"]');
+  if(accessRow) accessRow.hidden=!state.items.some(item=>item.key==='access');
   for(const item of state.items){
     const row=list.querySelector('[data-item="'+item.key+'"]');
     if(!row)continue;
@@ -5481,7 +5486,11 @@ async function doPreflight(){
       const verifiedAt=j.verified_at?new Date(j.verified_at*1000).toLocaleString():'';
       el.className=j.all_ok?'note ok':'note warn';
       lastVerify={scriptId,journeys:j.journeys,diagnoses:{}};
-      el.innerHTML='<div class="verify-inspector">'+verifyFixNoticeHtml(scriptId)+'<strong>'+esc(j.message)+'</strong>'+(verifiedAt?'<p>'+esc(verifiedAt)+'</p>':'')+j.journeys.map((journey,journeyIndex)=>{
+      // F6: a bot protection block is not the plan's fault; say so before the details.
+      const blockedBy=(j.journeys.find(journey=>journey.blocked_by)||{}).blocked_by;
+      const blockedHtml=blockedBy?'<div class="verify-blocked" role="alert"><b>Blocked by bot protection ('+esc(blockedBy)+')</b>'+
+        '<span>These replies come from the site\'s front door, not the site. Add the client\'s bypass header in Review under Sign-in and access, or ask them to allow-list the load machines.</span></div>':'';
+      el.innerHTML='<div class="verify-inspector">'+verifyFixNoticeHtml(scriptId)+'<strong>'+esc(j.message)+'</strong>'+(verifiedAt?'<p>'+esc(verifiedAt)+'</p>':'')+blockedHtml+j.journeys.map((journey,journeyIndex)=>{
         const fixNote=fix=>fix?'<div class="verify-fix"><b>Fix it: '+esc(fix.title)+'</b><span>'+esc(fix.detail)+'</span>'+
           (fix.where?'<span class="verify-fix-where">Where: '+esc(fix.where)+'</span>':'')+'</div>':'';
         // Each check sits under the step it belongs to (check names start with the step name).
@@ -5503,7 +5512,7 @@ async function doPreflight(){
           (journey.completed?'':'<p>Journey did not complete.</p>')+fixNote(journey.fix)+
           '<ol class="verify-requests">'+requests.join('')+'</ol>'+
           checkList(checks)+
-          (journey.ok?'':'<div class="verify-ai" data-journey-ai="'+journeyIndex+'"><button type="button" class="btn ghost" data-verify-diagnose="'+journeyIndex+'">'+copy.askAiWhy+'</button>'+
+          (journey.ok||journey.blocked_by?'':'<div class="verify-ai" data-journey-ai="'+journeyIndex+'"><button type="button" class="btn ghost" data-verify-diagnose="'+journeyIndex+'">'+copy.askAiWhy+'</button>'+
             '<div class="verify-ai-out" aria-live="polite"></div></div>')+
           '<p class="hint">Failed replies are shown from their start, with data-file values, secrets and personal data hidden. They are not saved.</p></details>';
       }).join('')+'</div>';
@@ -6095,6 +6104,8 @@ function editProject(project=null){
   document.querySelectorAll('.projectCi').forEach(c=>c.checked=(project?.ci||['jenkins']).includes(c.value));
   projectRegions=(project?.load_regions||[]).map(region=>({...emptyRegion(),...region,github_runs_on:[...(region.github_runs_on||[])]}));
   renderProjectRegions();
+  document.getElementById('projectBypassName').value=project?.bot_bypass?.name||'';
+  document.getElementById('projectBypassEnv').value=project?.bot_bypass?.env||'';
   document.getElementById('projectSaveStatus').textContent='';
 
 publishRoute(project ? '/projects/' + encodeURIComponent(project.project_id) + '/settings' : '/projects/new');
@@ -6170,6 +6181,16 @@ async function saveProject(){
     const regionError=projectRegions.length?regionProblem(projectRegions,body.ci):'';
     if(regionError){document.querySelector('.project-git-defaults')?.setAttribute('open','');throw Error(regionError);}
     body.load_regions=projectRegions;
+    // F6: the bypass header new tests start with, by name only.
+    const bypassName=document.getElementById('projectBypassName').value.trim();
+    const bypassEnv=document.getElementById('projectBypassEnv').value.trim().toUpperCase();
+    if(bypassName||bypassEnv){
+      if(!bypassName||!/^PERF_FILL_[A-Z0-9_]{1,40}$/.test(bypassEnv)){
+        document.querySelector('.project-git-defaults')?.setAttribute('open','');
+        throw Error('Bot protection bypass: enter the header name and a hidden value name like PERF_FILL_BOT_BYPASS.');
+      }
+      body.bot_bypass={name:bypassName,env:bypassEnv};
+    }
     currentProject=await projectApi('/api/projects'+(editingProjectId?'/'+editingProjectId:''),{method:editingProjectId?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     projectRunnerChoices.delete(currentProject.project_id);
     document.getElementById('projectForm').style.display='none';await loadProjects();

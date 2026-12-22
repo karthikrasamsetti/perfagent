@@ -124,6 +124,20 @@ For each row, use a separate test or saved copy of the passing scenario. Start w
 | OpenAPI response shape | The built-in spec describes some responses generically. To test the shape feature, use this guide's [catalogue contract fixture](../../tests/fixtures/practice-catalogue-contract.json). Import it, select `GET /products`, and open **Imported JSON response shape** in Review. Then verify and run. | HTTP 200 and the shape check passes for the practice catalogue. The automated mismatch case documents IDs as strings and gets a failed check despite HTTP 200. |
 | Practice helpers | Check `GET /health` in the smoke test, download `GET /practice/users.csv`, and read `GET /practice/stats` after a run. Execute `POST /practice/reset` once in Swagger only when you want to clear practice data. | Health shows `ok`, CSV has 200 seeded accounts, and stats match the shop's requests. Reset invalidates old sessions and clears test-created records. |
 
+### Sign-in hurdles: MFA, single sign-on and bot protection (F6)
+
+These imitate what client sites put in front of a load test, so PerfAgent's handling can be practised. They are for this local shop only.
+
+- **MFA accounts.** `mfa001@practice.test` to `mfa020@practice.test`, password `Practice-123`, are listed in [mfa-users.csv](http://127.0.0.1:8010/practice/mfa-users.csv) with the column `totp_seed`. They all share the published practice seed `JBSWY3DPEHPK3PXP` (add it to any authenticator app to read the codes). Never use a published seed on a real account.
+  - **API:** `POST /auth/login` answers 401 with `mfa_required` and an `mfa_token`. Send `POST /auth/mfa` with the `mfa_token` and the current 6-digit `code`.
+  - **Browser:** `/shop/login` leads to `/shop/mfa`, which asks for the code.
+  - A code works once per account. Using it again in the same 30 seconds is refused, as real identity providers do.
+- **Practice identity provider.** It runs on the other loopback name, so it has its own origin: open the shop at `http://localhost:8010` and the identity provider is `http://127.0.0.1:8010` (and the other way round).
+  - `/shop/sso` signs in as a single-page app would: authorization code with PKCE (S256) at `/idp/authorize`, then the token swap at `/oauth/token`. The access token ends up in `localStorage` as `practice_access_token`.
+  - `POST /oauth/token` with `grant_type=password`, `client_id=practice-spa`, `username` and `password` is the resource-owner password grant. MFA accounts are refused, as Entra ID does.
+- **Bot protection.** `POST /practice/bot` with `{"mode": "cloudflare", "bypass_header": "X-Load-Test", "bypass_value": "<any value>"}` makes the shop answer like a Cloudflare challenge, unless a request sends that header and value. Other modes are `akamai`, `aws_waf` (405 captcha) and `rate` (429 above `per_second` requests per client). `{"mode": "off"}` or `POST /practice/reset` turns it off. `/practice/`, `/health`, `/idp/` and `/oauth/` are never blocked.
+- **Sign-in counts.** `/practice/stats` shows `logins`, `mfa_logins`, `idp_logins`, `browser_logins`, `peak_logins_per_second` and `bot_blocked`, so you can check that a test signs in once per user rather than once per iteration.
+
 ## 6. Exercise the performance decisions
 
 Use a **single `GET /products` per journey** in these workloads so journey starts and endpoint requests are easy to compare. Keep these runs on the local shop.

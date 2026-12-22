@@ -584,7 +584,9 @@ def _step_option_findings(model: LoadModel) -> list[Finding]:
                     field="auth",
                 )
             )
-        endpoint = auth.token_url if "://" in auth.token_url else model.target_base_url
+        # client credentials, account sign-in or browser sign-in (F6)
+        sign_in_url = getattr(auth, "token_url", None) or getattr(auth, "url", None) or model.target_base_url
+        endpoint = sign_in_url if "://" in sign_in_url else model.target_base_url
         try:
             token_url = urlsplit(endpoint)
             loopback = token_url.hostname in {"localhost", "127.0.0.1", "::1"}

@@ -49,6 +49,8 @@ results/*
 # local secrets
 *.local.env
 .env
+# signed-in sessions from browser sign-in, made on the runner
+perfagent-sessions.json
 """
 
 

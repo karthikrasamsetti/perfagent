@@ -37,6 +37,8 @@ def supported_tools() -> list[str]:
 def render(model: LoadModel, tool: str = DEFAULT_TOOL) -> tuple[str, str]:
     """Render a LoadModel for `tool`. Returns (filename, content)."""
     key = tool.lower()
+    if key != "k6" and model.auth is not None and model.auth.kind in ("sign_in", "browser_capture"):
+        raise ValueError("Signing test accounts in (with sessions and MFA) currently supports k6 only.")
     if (model.load_profile.arrival_rate or model.load_profile.executor_options) and key != "k6":
         raise ValueError("This traffic schedule currently supports k6 only.")
     if key != "k6" and any(

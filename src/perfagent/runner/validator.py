@@ -313,16 +313,19 @@ def _attach_session_errors(journeys: list[dict], stderr: str) -> None:
                 row["error"] = errors[row["name"]]
 
 
-def _hidden(data_filename: str, data_content: str, secret: str) -> list[str]:
-    rows: list[dict] = []
+def _data_rows(data_filename: str, data_content: str) -> list[dict]:
     if data_filename and data_content:
         try:
             from perfagent.data import load_data
 
-            rows = load_data(data_filename, data_content).rows
+            return load_data(data_filename, data_content).rows
         except Exception:  # noqa: BLE001 - a data file k6 could read but we cannot parse: hide nothing extra
-            rows = []
-    return hidden_values(rows, [secret])
+            return []
+    return []
+
+
+def _hidden(data_filename: str, data_content: str, secret: str) -> list[str]:
+    return hidden_values(_data_rows(data_filename, data_content), [secret])
 
 
 def preflight_script(
@@ -332,6 +335,8 @@ def preflight_script(
     timeout: float = 30.0,
     *,
     oauth_client_secret: str = "",
+    fill_env: dict[str, str] | None = None,
+    model=None,
 ) -> dict:
     """Exercise each configured journey once using one VU and a bounded runtime."""
     result = {"mode": "script", "all_ok": False, "journeys": []}
@@ -343,6 +348,23 @@ def preflight_script(
             write_side_files(directory, content)
             if data_filename and data_content:
                 (directory / safe_runner_data_filename(data_filename)).write_text(data_content, encoding="utf-8")
+            from perfagent.runner.browser_capture import CaptureFailed, capture_auth, capture_sessions
+
+            if capture_auth(model):
+                # Browser sign-in (F6): Verify signs one account in through Chrome first.
+                from perfagent.runner.browser_binary import find_browser
+
+                try:
+                    capture_sessions(
+                        model,
+                        directory,
+                        browser_path=find_browser() or "",
+                        rows=_data_rows(data_filename, data_content),
+                        fill_env=fill_env or {},
+                        verify=True,
+                    )
+                except CaptureFailed as exc:
+                    return {**result, "message": str(exc)}
             entry = directory / "perfagent-preflight.js"
             entry.write_text(_VERIFICATION_WRAPPER, encoding="utf-8")
             metrics = directory / "perfagent-verification.jsonl"
@@ -365,7 +387,9 @@ def preflight_script(
                     str(entry),
                 ],
                 cwd=tmpdir,
-                env=k6_process_environment(tmpdir, oauth_client_secret=oauth_client_secret, short_sessions=True),
+                env=k6_process_environment(
+                    tmpdir, oauth_client_secret=oauth_client_secret, short_sessions=True, fill_env=fill_env
+                ),
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
                 text=True,

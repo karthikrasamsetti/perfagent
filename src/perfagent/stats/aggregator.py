@@ -84,6 +84,7 @@ class Aggregator:
         self._failure_examples = defaultdict(dict)
         self._phases: dict[str, dict[str, Samples]] = {}
         self.throttled = 0  # HTTP 429 responses (rate limited)
+        self._bot_blocked: Counter = Counter()  # (vendor, request name) -> responses a WAF or CDN blocked (F6)
         self._window_started = self._start
         # per-interval series for the run charts (R5)
         self._timeline = Timeline()
@@ -106,6 +107,9 @@ class Aggregator:
         if flow:
             # Browser journeys too: their own breakdown, never the API figures.
             self._add_flow_point(str(flow), str(tags.get("pa_step") or ""), metric, value)
+            return
+        if metric == "perfagent_bot_blocked":
+            self._bot_blocked[(str(tags.get("vendor") or "unknown"), name)] += int(value)
             return
         self._timeline.add_point(obj)
         if metric in _WS_TRENDS or metric in ("ws_session_failed", "ws_msgs_sent", "ws_msgs_received"):
@@ -381,6 +385,13 @@ class Aggregator:
             return 0.0
         return round(values.percentile(p), 2)
 
+    def _bot_rows(self) -> list[dict]:
+        """Blocked responses by vendor and request, most first."""
+        return [
+            {"vendor": vendor, "name": name, "requests": count}
+            for (vendor, name), count in sorted(self._bot_blocked.items(), key=lambda item: (-item[1], item[0]))
+        ]
+
     def snapshot(self) -> dict:
         elapsed = max(0.001, time.time() - self._start)
         durations = self._durations
@@ -503,6 +514,7 @@ class Aggregator:
             **({"per_flow": self._flow_rows()} if self._by_flow else {}),
             **({"per_websocket": ws_rows} if (ws_rows := self._ws_rows()) else {}),
             **({"per_grpc": grpc_rows} if (grpc_rows := self._grpc_rows()) else {}),
+            **({"bot_blocked": self._bot_rows()} if self._bot_blocked else {}),
             "latency_histogram": latency_histogram(durations) if n else None,
             "timeline": self._timeline.series(),
         }

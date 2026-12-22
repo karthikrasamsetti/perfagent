@@ -18,9 +18,19 @@ import re
 
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
-from perfagent.contracts.load_model import GRPC_STATUSES, LoadModel, fill_source, page_key, tag_key
+from perfagent.contracts.load_model import (
+    GRPC_STATUSES,
+    BrowserCaptureAuth,
+    LoadModel,
+    SignInAuth,
+    fill_source,
+    page_key,
+    tag_key,
+    value_column,
+)
 from perfagent.contracts.script_files import embed_lines, proto_filename
 from perfagent.generator.generators import FAKER_HELPERS, UUID_IMPORT, needs_faker, needs_uuid_import
+from perfagent.generator.k6_bot import BOT_HELPER
 from perfagent.generator.k6_corr import (
     RESPONSE_SHAPE_HELPER,
     assertion_checks,
@@ -29,6 +39,7 @@ from perfagent.generator.k6_corr import (
     extract_code,
     headers_dynamic,
     headers_expr,
+    headers_from_env,
     path_expr,
     uses_correlation,
     wait_condition_js,
@@ -40,6 +51,14 @@ from perfagent.generator.k6_data import (
     k6_user_row,
     needs_exec_import,
     uses_data,
+)
+from perfagent.generator.k6_signin import (
+    TOTP_HELPER,
+    capture_helper_js,
+    pooled,
+    setup_timeout_seconds,
+    sign_in_helper_js,
+    uses_totp,
 )
 
 # Renders JavaScript, not HTML; each value is escaped as JS.
@@ -463,6 +482,7 @@ def _step_js(
         f"      const ok = check(res, {{ {all_checks} }}, {{ perfagent_endpoint: {json.dumps(name)}{phase_tag} }});"
     )
     lines.append(f"      errorRate.add(res.status >= 400 || !ok, {{ name: {json.dumps(name)}{tag_fields} }});")
+    lines.append(f"      perfagentBotCheck(res, {json.dumps(name)});")
     # Response bodies may contain credentials or user data.
     sname = json.dumps(step.name)
     lines.append(
@@ -829,14 +849,18 @@ def _scenario_js(
     measure_hold=False,
     auth_var: str | None = None,
     grpc_index: dict[str, int] | None = None,
+    auth_model=None,
 ) -> str:
     fn = _func_name(sc.name, si)
     key = scenario_key(sc, si)
     once = sc.setup_steps
+    pool = pooled(auth_model)
     # A gRPC stream is awaited, so its journey is async. k6's group() does not take async functions,
     # so such a journey runs its steps in an awaited inner function instead (Verify tags it itself).
     streams = any(step.kind == "grpc" and step.grpc.streaming != "none" for step in sc.steps)
-    out = [f"export {'async ' if streams else ''}function {fn}({'data' if once else ''}) {{"]
+    out = [f"export {'async ' if streams else ''}function {fn}({'data' if once or pool else ''}) {{"]
+    if pool:
+        out.append("  perfagentSessionFrom(data);")
     if needs_vars:
         out.append("  let vars = {};")
     if data_on:
@@ -926,6 +950,8 @@ def _setup_js(model, cap, data_on, has_headers, dynamic, auth_var: str | None = 
         "  if (__ENV.PERFAGENT_VERIFY === '1') return {};",
         "  const shared = {};",
     ]
+    if pooled(model.auth):
+        out.append("  shared.perfagentSessions = perfagentSignInPool();  // the session pool (F6)")
     for si, sc in enumerate(model.scenarios):
         if not sc.setup_steps:
             continue
@@ -987,7 +1013,7 @@ FAILED_REPLY_HELPER = """function perfagentFailedReply(name, res) {
   const headers = res.headers || {};
   console.error('[PA_REPLY] ' + encodeURIComponent(JSON.stringify({
     name: name, status: res.status, type: String(headers['Content-Type'] || headers['content-type'] || ''),
-    body: body.slice(0, 2048), size: body.length,
+    body: body.slice(0, 2048), size: body.length, blocked_by: perfagentBotVendor(res),
   })));
 }"""
 
@@ -1128,6 +1154,13 @@ def _fill_value_js(value: str) -> str:
         return f"String(row[{json.dumps(name)}] ?? '')"
     if source == "env":
         return f"perfagentFillEnv({json.dumps(name)})"
+    if source == "totp":
+        seed = (
+            f"perfagentFillEnv({json.dumps(name)})"
+            if name.startswith("PERF_FILL_")
+            else f"String(row[{json.dumps(name)}] ?? '')"
+        )
+        return f"perfagentTotp({seed})"
     return json.dumps(value)
 
 
@@ -1166,7 +1199,7 @@ def browser_journey_js(model: LoadModel, journey, meta: dict) -> str:
     """Walk one journey in the browser: time each step, check the page stayed on the site."""
     timeout = model.browser.timeout_seconds * 1000
     pause = int(journey.think_seconds * 1000)
-    uses_row = any(step.kind == "fill" and fill_source(step.value)[0] == "column" for step in journey.steps)
+    uses_row = any(step.kind == "fill" and value_column(step.value) for step in journey.steps)
     lines = [
         f"// Browser journey: {journey.name}",
         f"export async function {meta['func_name']}() {{",
@@ -1292,8 +1325,17 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     headers = dict(getattr(model, "headers", {}) or {})
     auth = model.auth
     auth_var = auth.var if auth else None
-    if auth and auth.add_header and not any(name.lower() == "authorization" for name in headers):
+    if isinstance(auth, BrowserCaptureAuth) and auth.send_as == "cookie":
+        # A captured cookie goes back as a cookie (F6); a Cookie header the plan sets wins.
+        if auth.add_header and not any(name.lower() == "cookie" for name in headers):
+            headers["Cookie"] = auth.key + "=${" + auth.var + "}"
+    elif auth and auth.add_header and not any(name.lower() == "authorization" for name in headers):
         headers["Authorization"] = "Bearer ${" + auth.var + "}"
+    bypass = model.access.bypass_header if model.access else None
+    if bypass:
+        # Every plan request goes to BASE_URL, so the header reaches only the target, never a token URL.
+        headers = {key: value for key, value in headers.items() if key.lower() != bypass.name.lower()}
+        headers[bypass.name] = "${env:" + bypass.env + "}"
     has_headers = bool(headers)
     dynamic = has_headers and headers_dynamic(headers)
     run_once = any(sc.setup_steps for sc in model.scenarios)
@@ -1388,6 +1430,7 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
                 measure_hold=(sc.target_request_rate or request_rate) if profile.request_hold else False,
                 auth_var=auth_var,
                 grpc_index={step.name: n for n, step in enumerate(grpc_steps(model))},
+                auth_model=model.auth,
             )
         )
 
@@ -1396,7 +1439,7 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     # header declaration (that was a bug: a reassignment wiped the import).
     decl_parts = []
     journey_rows = any(
-        step.kind == "fill" and fill_source(step.value)[0] == "column"
+        step.kind == "fill" and value_column(step.value)
         for journey in (model.browser.journeys if model.browser else [])
         for step in journey.steps
     )
@@ -1409,12 +1452,20 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
     if has_headers and dynamic:
         # DYN_HEADERS builds headers per request, substituting ${var}/${row} refs
         decl_parts.append("function DYN_HEADERS(vars, row) {\n  return " + headers_expr(headers, cap, data_on) + ";\n}")
+    elif has_headers and headers_from_env(headers):
+        decl_parts.append("const HEADERS = " + headers_expr(headers, cap, data_on) + ";")
     elif has_headers:
         decl_parts.append("const HEADERS = " + json.dumps(headers) + ";")
     if per_user:
         decl_parts.append(PER_USER_DECLS)
-    if auth:
+    if isinstance(auth, SignInAuth):
+        decl_parts.append(sign_in_helper_js(auth))
+    elif isinstance(auth, BrowserCaptureAuth):
+        decl_parts.append(capture_helper_js(auth))
+    elif auth:
         decl_parts.append(auth_helper_js(auth))
+    if uses_totp(model):
+        decl_parts.append(TOTP_HELPER)
     if any(
         step.body_format == "form"
         for sc in model.scenarios
@@ -1431,6 +1482,10 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         decl_parts.append(RESPONSE_SHAPE_HELPER)
     if any(step.kind == "http" for sc in model.scenarios for step in sc.steps):
         decl_parts.append(FAILED_REPLY_HELPER)
+    if any(step.kind == "http" for sc in model.scenarios for step in sc.steps) or isinstance(
+        auth, SignInAuth | BrowserCaptureAuth
+    ):
+        decl_parts.append(BOT_HELPER)  # also imports k6/execution for the sign-in helper
     if websocket_steps(model):
         decl_parts.append(WS_DECLS)
     if grpc_steps(model):
@@ -1469,11 +1524,14 @@ def render_k6(model: LoadModel, filename: str = "loadtest.js") -> str:
         data_loader=k6_data_loader(model) if data_on else "",
         header_decls=header_decls,
         scenario_funcs="\n\n".join(scenario_funcs),
-        setup_func=_setup_js(model, cap, data_on, has_headers, dynamic, auth_var) if run_once else "",
+        setup_func=_setup_js(model, cap, data_on, has_headers, dynamic, auth_var)
+        if run_once or pooled(model.auth)
+        else "",
+        setup_timeout=setup_timeout_seconds(model.auth),
         request_timeout=f"{model.request_timeout_seconds or DEFAULT_REQUEST_TIMEOUT_SECONDS}s",
         insecure_tls=getattr(model, "insecure_tls", False),
         keep_cookies=per_user,
-        basic_auth=bool(auth and auth.send_credentials == "basic"),
+        basic_auth=bool(auth and getattr(auth, "send_credentials", "") == "basic"),
         browser_pages=pages,
         browser_journeys=flows,
         browser_decls=(BROWSER_DECLS if pages or flows else "") + ("\n" + JOURNEY_DECLS if flows else ""),

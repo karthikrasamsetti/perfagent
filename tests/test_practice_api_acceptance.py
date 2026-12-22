@@ -262,9 +262,13 @@ def _run(
     extra: dict | None = None,
     *,
     verify: bool = False,
+    after_reset=None,
+    accounts_path: str = "/practice/users.csv",
 ) -> dict:
     httpx.post(shop + "/practice/reset")
-    accounts = httpx.get(shop + "/practice/users.csv").text
+    if after_reset:
+        after_reset()
+    accounts = httpx.get(shop + accounts_path).text
     uploaded = client.post("/api/data", files={"file": ("users.csv", accounts, "text/csv")})
     assert uploaded.status_code == 200, uploaded.text
     data = uploaded.json()
@@ -308,9 +312,9 @@ def _run(
     generated = client.post(f"/api/plan/{drafted.json()['plan_id']}/generate", json={"tool": "k6", "load_model": model})
     assert generated.status_code == 200, generated.text
     artifact = generated.json()
-    if model.get("auth"):
+    if (model.get("auth") or {}).get("client_secret"):
         assert model["auth"]["client_secret"] not in artifact["content"]
-    if verify or model.get("auth"):
+    if verify or (model.get("auth") or {}).get("client_secret"):
         verified = client.post("/api/preflight", json={"script_id": artifact["script_id"]})
         assert verified.is_success and verified.json()["all_ok"], verified.json()
         assert verified.json()["journeys"]

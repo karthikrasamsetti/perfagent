@@ -6,22 +6,29 @@ from pathlib import Path
 _SYSTEM_KEYS = {"LANG", "LC_ALL", "LC_CTYPE", "TZ", "SYSTEMROOT", "WINDIR", "SSL_CERT_FILE", "SSL_CERT_DIR"}
 
 
-def browser_fill_environment(model) -> dict[str, str]:
-    """The PERF_FILL_* values a plan uses, read from PerfAgent's own environment: what its
-    browser journeys type and its generated data's env columns (F5). Only names the plan
-    references are passed; a missing one is left out, so a journey step fails with
-    "is not set" instead of typing an empty value."""
-    from perfagent.contracts.load_model import fill_source
+def wanted_names(model) -> list[str]:
+    """Every PERF_FILL_* name a plan reads: headers and the bot protection bypass header,
+    sign-in fields and TOTP seeds, browser sign-in steps, journeys and generated data's env
+    columns (F5, F6)."""
+    from perfagent.contracts.load_model import BrowserCaptureAuth, header_env_names, value_env_names
 
-    names = {
-        fill_source(step.value)[1]
-        for journey in (model.browser.journeys if model and model.browser else [])
-        for step in journey.steps
-        if step.kind == "fill" and fill_source(step.value)[0] == "env"
-    }
-    spec = model.data_file.generator if model and model.data_file else None
+    if not model:
+        return []
+    names = set(header_env_names(model))
+    steps = [step for journey in (model.browser.journeys if model.browser else []) for step in journey.steps]
+    if isinstance(model.auth, BrowserCaptureAuth):
+        steps += model.auth.steps
+    names |= {name for step in steps if step.kind == "fill" for name in value_env_names(step.value)}
+    spec = model.data_file.generator if model.data_file else None
     names |= {column["env"] for column in (spec or {}).get("columns", []) if column["kind"] == "env"}
-    return {name: os.environ[name] for name in sorted(names) if os.environ.get(name)}
+    return sorted(names)
+
+
+def browser_fill_environment(model) -> dict[str, str]:
+    """The PERF_FILL_* values a plan uses, read from PerfAgent's own environment. Only names the
+    plan references are passed; a missing one is left out, so a step fails with "is not set"
+    instead of typing an empty value."""
+    return {name: os.environ[name] for name in wanted_names(model) if os.environ.get(name)}
 
 
 def k6_process_environment(

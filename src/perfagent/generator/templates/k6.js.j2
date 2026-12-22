@@ -131,7 +131,8 @@ export const options = {
     {{ th.expr }}
 {% endfor %}
   },
-{% if keep_cookies %}  noCookiesReset: true,  // keep each user's sign-in cookies between iterations
+{% if setup_timeout %}  setupTimeout: '{{ setup_timeout }}s',  // time to sign the session pool in at the rate cap
+{% endif %}{% if keep_cookies %}  noCookiesReset: true,  // keep each user's sign-in cookies between iterations
 {% endif %}{% if insecure_tls %}  insecureSkipTLSVerify: true,
 {% endif %}};
 {% if setup_func %}

@@ -408,7 +408,7 @@ def test_run_capacity_returns_rate_limit_status(setup, monkeypatch):
 def test_verification_is_saved_only_for_the_exact_script_version(setup, monkeypatch):
     client, _, api, script_id, _ = setup
     result = {"mode": "script", "all_ok": True, "journeys": [{"name": "browse"}], "message": "Passed"}
-    monkeypatch.setattr(api, "preflight_script", lambda *args: result)
+    monkeypatch.setattr(api, "preflight_script", lambda *args, **kwargs: result)
 
     original = client.post("/api/preflight", json={"script_id": script_id})
     assert original.status_code == 200, original.text

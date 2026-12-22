@@ -27,7 +27,7 @@ export function smokeDetail(smoke: Smoke) {
 }
 
 export type CheckState = 'unchecked' | 'checking' | 'ready' | 'fix'
-export type ItemKey = 'engine' | 'target' | 'data' | 'syntax' | 'journeys' | 'smoke'
+export type ItemKey = 'engine' | 'target' | 'data' | 'access' | 'syntax' | 'journeys' | 'smoke'
 
 /** warn: passes, but the detail is worth reading (Enough rows with a thin margin). */
 export type ReadinessCheck = { key?: string, name: string, ok: boolean, warn?: boolean, detail?: string | null }
@@ -56,7 +56,7 @@ export type ChecklistItem = { key: ItemKey, label: string, state: CheckState, de
 export type Checklist = { items: ChecklistItem[], ready: boolean, checked: number, required: number, unchecked: string[], fixes: string[] }
 
 const LABELS: Record<ItemKey, string> = {
-  engine: 'Load engine', target: 'Target', data: 'Test data', syntax: 'Script syntax', journeys: 'Each journey', smoke: 'Smoke test',
+  engine: 'Load engine', target: 'Target', data: 'Test data', access: 'Sign-in and access', syntax: 'Script syntax', journeys: 'Each journey', smoke: 'Smoke test',
 }
 
 function byKey(readiness: Readiness | null, key: string) {
@@ -97,6 +97,14 @@ export function checklistState(input: ChecklistInput): Checklist {
     return base || rows?.detail || 'Ready'
   })
 
+  // F6: hidden values, the sign-in plan and bot protection, shown only when the plan has them.
+  const accessKeys = ['access_values', 'sign_in', 'bot']
+  const hasAccess = accessKeys.some(key => byKey(readiness, key).length)
+  const access = serverRow(input, accessKeys, checks => {
+    const warned = checks.filter(check => check.warn && check.detail).map(check => check.detail)
+    return warned.length ? warned.join(' ') : checks.map(check => check.detail).filter(Boolean).join(' ') || 'Ready'
+  })
+
   let syntax: Pick<ChecklistItem, 'state' | 'detail'> = input.syntax && !input.edited
     ? { state: input.syntax.state, detail: input.syntax.detail || '' }
     : { state: 'unchecked', detail: input.edited ? 'The script changed. Check it again.' : 'Not checked yet. Sends no traffic.' }
@@ -123,6 +131,7 @@ export function checklistState(input: ChecklistInput): Checklist {
     { key: 'engine', label: LABELS.engine, required: !hosted, ...engine },
     { key: 'target', label: LABELS.target, required: true, ...target },
     { key: 'data', label: LABELS.data, required: true, ...data },
+    ...(hasAccess ? [{ key: 'access' as const, label: LABELS.access, required: true, ...access }] : []),
     { key: 'syntax', label: LABELS.syntax, required: true, ...syntax },
     { key: 'journeys', label: LABELS.journeys, required: !hosted, ...journeyRow },
     { key: 'smoke', label: LABELS.smoke, required: false, ...smoke },

@@ -4,6 +4,50 @@
 
 **Picking up after 4 December 2026?** Start with the [short Claude Code handoff](development/claude-handoff.md) for the current status, pending work, and a copy-ready prompt. The notes below retain the earlier project history.
 
+## F6 bot protection and single sign-on (22 December 2026, built)
+
+F6 is built in batches 1–6 ([plan-f6-bot-protection-sso.md](status/plan-f6-bot-protection-sso.md); user guide [bot-protection-and-sign-in.md](guides/bot-protection-and-sign-in.md)).
+
+- **Names, never values.** Bypass headers, passwords and TOTP seeds are `${env:PERF_FILL_*}` names or data columns. `runner/process_environment.wanted_names()` is the one list of names a plan reads. `browser_fill_environment()` passes their values to k6, now including Verify (`preflight_script(fill_env=…)` was missing them).
+- **Bot protection:**
+  - `LoadModel.access.bypass_header` holds a `{name, env}` pair, and the project default sits in `settings_json["bot_bypass"]`.
+  - `generator/k6_bot.py` checks every reply. Blocks feed `perfagent_bot_blocked`, and a user aborts once more than 20% of at least 20 requests are blocked.
+  - The runner sets `stopped_reason` to `bot_protection`. Verify marks the journey `blocked_by` and shows a banner instead of the AI fix, and reports add a finding.
+- **Sign-in:** `LoadModel.auth` is a discriminated union: `client_credentials` (the default for old plans), `sign_in` and `browser_capture`.
+  - `sign_in` (`generator/k6_signin.py`):
+    - per_user, pool (signed in in `setup()`) or shared sessions;
+    - a rate cap spaced from the scenario start, with `setupTimeout` sized to it;
+    - refresh, and an MFA ticket followed by a TOTP code made with `k6/crypto`.
+  - `browser_capture` (`runner/browser_capture.py`):
+    - before k6, a generated k6 browser script signs each account in once, kept to the target and the IdP origins, and reads local storage, session storage or a cookie;
+    - sessions are written to `perfagent-sessions.json` in the run folder, which the load script opens in init;
+    - captured tokens are added to the log mask, and the folder is removed with the run;
+    - Verify signs one account in.
+- **Readiness** (`runner/access_readiness.py`):
+  - `access_values` replaces `journey_values`: names set, seeds base32;
+  - `sign_in` checks a shared session against the test length, MFA accounts against users, pool time, and a repeating step that calls the sign-in URL;
+  - `bot` follows the newest run of the same workload version;
+  - the frontend shows all three as the **Sign-in and access** row.
+- **Load addresses:** `GET /api/projects/{id}/load-addresses` (`runner/load_addresses.py`). `PERFAGENT_EGRESS_ADDRESSES` holds hosted addresses, and a local lookup to `api.ipify.org` happens only with `lookup=true`.
+- **CI export:**
+  - `hidden_value_names()` become required secrets;
+  - for browser sign-in, `tests/<t>/perfagent-capture.js` reads the CSV, and `scripts/browser_sign_in.py` (standard library only) runs from `run-tests.sh` and `.ps1`;
+  - the sessions file is gitignored and deleted after each test;
+  - the leak scan includes `PERF_FILL_*` values.
+- **Practice shop:**
+  - MFA accounts (`/practice/mfa-users.csv`, seed `JBSWY3DPEHPK3PXP`);
+  - a PKCE IdP on the other loopback name (`/shop/sso`, `/idp/authorize`);
+  - bot modes through `POST /practice/bot`.
+
+  All are hidden from the OpenAPI.
+- **Tests:**
+  - backend `test_practice_sign_in_hurdles`, `test_bot_protection`, `test_sign_in_sessions`, `test_browser_capture`, `test_access_readiness` and `test_f6_export`, with real k6 and Chrome where it matters;
+  - 613 smoke checks;
+  - vitest readiness row.
+- **Known limits:** k6 only. There is no refresh for captured sessions; a test longer than `lifetime_seconds` stops with "sessions expired". `${totp:}` works in sign-in and typed steps, not in arbitrary request bodies.
+- **Still open:** owner checklist items N (a real bot-protected site) and O (a real IdP with TOTP).
+- **Next in the 3b order:** F7, the share link (planner first).
+
 ## F5 test data at scale (21 December 2026, built)
 
 F5 is built in batches 1–6 ([plan-f5-test-data.md](status/plan-f5-test-data.md)).
@@ -18,7 +62,7 @@ F5 is built in batches 1–6 ([plan-f5-test-data.md](status/plan-f5-test-data.md
 - **Known gap:** asking AI to redraft the plan keeps an uploaded file but drops made rows; add them again.
 - **Tests:** 1,940 backend (including real k6 over two segments), 613 smoke checks, 100 vitest in `src/workspace`.
 - **Still open:** owner checklist item M, a full run with made rows on a real app.
-- **Next in the 3b order:** F6, bot protection and single sign-on (planner first).
+- **Next in the 3b order:** F6 (built 22 December, see above).
 
 ## F4 client report (21 December 2026, built)
 

@@ -113,6 +113,20 @@ return <>
 <p id="projectRegionsSummary" className="hint" aria-live="polite"></p>
 <button type="button" id="projectRegionAdd" className="btn ghost sm" data-act="add-region">+ Add region</button>
 </section>
+<section className="project-bypass" aria-labelledby="projectBypassTitle">
+<h3 id="projectBypassTitle">Bot protection bypass</h3>
+<p className="hint">If the client's site gave you a header that lets load tests past its bot protection, new tests start with it. Only names are saved: put the value in .env where tests run, and as a CI secret.</p>
+<div className="grid2">
+<div className="field">
+<label htmlFor="projectBypassName">Header name</label>
+<input id="projectBypassName" placeholder="X-Load-Test" autoComplete="off" spellCheck={false} />
+</div>
+<div className="field">
+<label htmlFor="projectBypassEnv">Hidden value name</label>
+<input id="projectBypassEnv" placeholder="PERF_FILL_BOT_BYPASS" autoComplete="off" spellCheck={false} />
+</div>
+</div>
+</section>
 </details>
 <div className={"btnrow"}>
 <button id="projectSave" className={"btn"} onClick={handlers.h2}>

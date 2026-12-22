@@ -1277,7 +1277,8 @@ async function main(){
    try {
      const section=document.getElementById('reviewSignIn');
      section.open=true;
-     [...section.querySelectorAll('button')].find(button=>button.textContent==='Add a sign-in helper').click();await reviewTick();
+     const choose=(el,value)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('change',{bubbles:true}));};
+     choose(document.getElementById('signIn-method'),'client_credentials');await reviewTick();
      const added=planModel.auth?.token_url==='/oauth/token'&&planModel.auth.add_header===true;
      reviewType(document.getElementById('signIn-client_id'),'load-client');
      const secret=document.getElementById('signIn-client_secret');
@@ -1290,8 +1291,35 @@ async function main(){
      rawToggle.checked=false;toggleRaw();await reviewTick();
      const restored=planModel.auth?.client_secret==='fixture-oauth-secret';
      const summary=section.querySelector('summary').textContent.includes('token as \${token}');
-     [...section.querySelectorAll('button')].find(button=>button.textContent==='Remove the sign-in helper').click();await reviewTick();
+     choose(document.getElementById('signIn-method'),'none');await reviewTick();
      return added&&saved&&masked&&redacted&&restored&&summary&&planModel.auth===undefined;
+   } finally {
+     planModel=original;renderPlanForm();document.getElementById('reviewSignIn').open=false;
+   }
+ })()`);
+ await check('Sign-in and access keeps bypass values, passwords and seeds as names (F6)', `(async()=>{
+   const original=structuredClone(planModel);
+   try {
+     const section=document.getElementById('reviewSignIn');
+     section.open=true;
+     const choose=(el,value)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('change',{bubbles:true}));};
+     [...section.querySelectorAll('button')].find(button=>button.textContent==='Add a bypass header').click();await reviewTick();
+     reviewType(document.getElementById('bypass-env'),'bot bypass');await reviewTick();
+     const bypass=planModel.access?.bypass_header?.name==='X-Load-Test'&&planModel.access.bypass_header.env==='PERF_FILL_BOT_BYPASS';
+     const said=section.querySelector('summary').textContent.includes('bypass header X-Load-Test');
+     choose(document.getElementById('signIn-method'),'sign_in');await reviewTick();
+     const account=planModel.auth?.kind==='sign_in'&&planModel.auth.fields.password==='\${env:PERF_FILL_PASSWORD}';
+     [...section.querySelectorAll('input[type=checkbox]')].find(box=>box.parentElement.textContent.includes('one-time code')).click();await reviewTick();
+     const mfa=planModel.auth.mfa?.seed==='\${env:PERF_FILL_TOTP_SEED}'&&!!document.getElementById('signIn-mfa-seed');
+     choose(document.getElementById('signIn-session'),'pool');await reviewTick();
+     const pool=planModel.auth.session==='pool'&&!!document.getElementById('signIn-pool');
+     choose(document.getElementById('signIn-method'),'browser_capture');await reviewTick();
+     [...section.querySelectorAll('button')].find(button=>button.textContent==='Add a step').click();await reviewTick();
+     const steps=section.querySelectorAll('.review-signin-steps li').length===2&&planModel.auth.steps[1].kind==='fill';
+     choose(document.getElementById('capture-store'),'cookie');await reviewTick();
+     const cookie=planModel.auth.send_as==='cookie'&&document.querySelector('label[for=capture-key]').textContent==='Cookie name';
+     [...section.querySelectorAll('button')].find(button=>button.textContent==='Remove the bypass header').click();await reviewTick();
+     return bypass&&said&&account&&mfa&&pool&&steps&&cookie&&!planModel.access;
    } finally {
      planModel=original;renderPlanForm();document.getElementById('reviewSignIn').open=false;
    }

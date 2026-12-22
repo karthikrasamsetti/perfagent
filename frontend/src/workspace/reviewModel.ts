@@ -15,6 +15,43 @@ export type SignInHelper = {
   send_credentials?: 'body' | 'basic', token_field?: string, expires_field?: string,
   default_lifetime_seconds?: number, refresh_before_seconds?: number, var?: string, add_header?: boolean,
 }
+/** F6: test accounts sign in (the app's own sign-in or an OIDC password grant), optionally with a TOTP code. */
+export type AccountSignIn = {
+  kind: 'sign_in', url: string, body_format?: 'json' | 'form', fields: Record<string, string>,
+  token_field?: string, expires_field?: string, default_lifetime_seconds?: number, refresh_before_seconds?: number,
+  refresh_url?: string, refresh_token_field?: string,
+  mfa?: { url: string, ticket_field?: string, send_ticket_as?: string, code_field?: string, seed: string } | null,
+  session?: 'per_user' | 'pool' | 'shared', pool_size?: number, rate_per_second?: number, var?: string, add_header?: boolean,
+}
+export type SignInStep = { kind: string, path?: string, selector?: string, value?: string, key?: string, text?: string, navigates?: boolean }
+/** F6: Chrome signs accounts in on a single sign-on page before the test; the load sends their sessions. */
+export type BrowserSignIn = {
+  kind: 'browser_capture', steps: SignInStep[], idp_origins?: string[],
+  store?: 'local_storage' | 'session_storage' | 'cookie', key: string, token_field?: string, send_as?: 'bearer' | 'cookie',
+  session?: 'pool' | 'shared', pool_size?: number, rate_per_second?: number, lifetime_seconds?: number, var?: string, add_header?: boolean,
+}
+export type AuthHelper = SignInHelper | AccountSignIn | BrowserSignIn
+/** F6: the header the client gave so their bot protection lets the load through. Names only. */
+export type BypassHeader = { name: string, env: string }
+
+/** A PERF_FILL_* name: where hidden values (passwords, seeds, bypass values) are read from. */
+export const HIDDEN_NAME = /^PERF_FILL_[A-Z0-9_]{1,40}$/
+
+/** Turn typed text into a hidden-value name: "bot bypass" -> PERF_FILL_BOT_BYPASS. */
+export function hiddenName(text: string): string {
+  const core = text.toUpperCase().replace(/^PERF_FILL_/, '').replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40)
+  return core ? 'PERF_FILL_' + core : ''
+}
+
+/** A one-line description of the plan's sign-in, for the panel's summary. */
+export function authSummary(auth: AuthHelper | null | undefined): string {
+  if (!auth) return 'no sign-in'
+  const token = '${' + (auth.var || 'token') + '}'
+  if (auth.kind === 'sign_in') return 'test accounts sign in' + (auth.mfa ? ' with a one-time code' : '') + ', token as ' + token
+  if (auth.kind === 'browser_capture') return 'browser sign-in, session as ' + token
+  return 'client credentials, token as ' + token
+}
+
 export type PlanStep = {
   name?: string, method?: string, path?: string, body?: Record<string, Json> | null,
   headers?: Record<string,string>, query_params?: Record<string,string>, think_time?: {min_seconds:number,max_seconds:number},
@@ -96,7 +133,8 @@ export type Plan = {
   data_file?: { fields?: string[], filename?: string, row_mode?: string } | null,
   guided_post_bindings?: Record<string, { filename: string, column: string }> | null,
   success_criteria?: SuccessCriterion[],
-  auth?: SignInHelper | null,
+  auth?: AuthHelper | null,
+  access?: { bypass_header?: BypassHeader | null } | null,
 }
 /** A business statement and the stable references of the checks, rules or rate that prove it. */
 export type SuccessCriterion = { text: string, links: string[] }

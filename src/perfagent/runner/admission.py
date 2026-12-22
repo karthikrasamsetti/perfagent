@@ -82,7 +82,7 @@ def admission_checks(
             {
                 "name": "Sign-in helper",
                 "ok": False,
-                "detail": "Use local k6 or a CI runner to supply the client secret.",
+                "detail": "Use local k6 or a CI runner to supply the sign-in secrets.",
             }
         )
     if any(step.kind == "websocket" for scenario in model.scenarios for step in scenario.steps):

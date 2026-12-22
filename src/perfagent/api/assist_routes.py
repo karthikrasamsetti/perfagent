@@ -469,10 +469,12 @@ def _diagnose(script_id: str, journey: dict, *, source: str) -> dict:
     """Why a journey failed and the change that fixes it: a plan change for generated scripts,
     exact script edits for edited or imported ones. Saves nothing."""
     from perfagent.db.models import ScriptSnapshotRow
-    from perfagent.planner.verify_diagnosis import diagnose, sourced_instruction, unsourced, weakening
+    from perfagent.planner.verify_diagnosis import blocked_message, diagnose, sourced_instruction, unsourced, weakening
 
     if len(json.dumps(journey, default=str)) > 200_000:
         raise HTTPException(413, _TOO_LARGE)
+    if blocked := blocked_message(journey):
+        raise HTTPException(409, blocked)
     with get_session() as s:
         saved = s.get(ScriptSnapshotRow, script_id)
         script = s.get(ScriptRow, script_id)

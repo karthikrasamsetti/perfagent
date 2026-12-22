@@ -29,6 +29,11 @@ def referenced_fields(model) -> set[str]:
         for step in journey.steps:
             if step.kind == "fill":
                 found.update(_PLACEHOLDER.findall(step.value))  # ${env:...} has a colon, so it never matches
+                if step.value.startswith("${totp:") and not step.value.startswith("${totp:PERF_FILL_"):
+                    found.add(step.value[7:-1])  # a TOTP seed column (F6)
+    auth = getattr(model, "auth", None)
+    if getattr(auth, "kind", "") == "sign_in":
+        found.update(auth.columns())  # test accounts read their row (F6)
     return found
 
 

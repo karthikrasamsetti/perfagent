@@ -130,6 +130,26 @@ def _top_error_status(codes: dict) -> int | None:
     return int(code) if str(code).isdigit() and int(code) else None
 
 
+def bot_vendor_label(vendor) -> str:
+    from perfagent.generator.k6_bot import VENDOR_LABELS
+
+    return VENDOR_LABELS.get(str(vendor or ""), VENDOR_LABELS["unknown"])
+
+
+def blocked_message(journey: dict) -> str | None:
+    """Why no AI fix is offered when bot protection, not the test, failed the requests (F6)."""
+    vendor = journey.get("blocked_by") or next(
+        (row["blocked_by"] for row in journey.get("requests") or [] if isinstance(row, dict) and row.get("blocked_by")),
+        None,
+    )
+    if not vendor:
+        return None
+    return (
+        f"The site's bot protection ({vendor}) blocked these requests, so the test itself is not wrong. "
+        "Ask the client for a bypass header and add it in Review, or ask them to allow-list the load machines."
+    )
+
+
 def journey_from_run(report: dict) -> dict:
     """A smoke run's report as one journey, in the shape Verify returns, for ``diagnose``.
 
@@ -162,7 +182,9 @@ def journey_from_run(report: dict) -> dict:
         _rule(check) for check in (report.get("verdict") or {}).get("checks") or [] if check.get("passed") is False
     ]
     scenarios = (report.get("load_model") or {}).get("scenarios") or []
+    blocked = snapshot.get("bot_blocked") or []
     return {
+        **({"blocked_by": bot_vendor_label(blocked[0].get("vendor"))} if blocked else {}),
         "name": scenarios[0].get("name", "") if len(scenarios) == 1 and isinstance(scenarios[0], dict) else "",
         "completed": report.get("status", "finished") == "finished",
         "ok": all(r["ok"] for r in requests) and all(c["ok"] for c in checks) and not rules,

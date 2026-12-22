@@ -46,6 +46,11 @@ def test_logs_include_status_without_response_body():
     assert "status ${res.status}" in s
     # The reply body is read only by the Verify helper, and only Verify calls it
     # (PerfAgent masks what it prints before showing it). A load run never logs a body.
+    # The bot protection check (F6) reads the start of a blocked reply to name the vendor; it logs nothing.
+    bot_start = s.index("function perfagentBotVendor(res) {")
+    bot_end = s.index("\n}", s.index("function perfagentBotCheck(res, name) {")) + 2
+    assert "console." not in s[bot_start:bot_end]
+    s = s[:bot_start] + s[bot_end:]
     helper, _, rest = s.partition("function perfagentFailedReply(name, res) {")
     assert "res.body" not in helper
     body_reads = rest.split("\n}", 1)
