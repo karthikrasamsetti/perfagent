@@ -1,0 +1,1 @@
+{"script": "import http from 'k6/http';\nexport const options = { vus: 1, duration: '5s' };\nexport default function () {\n  http.get('http://127.0.0.1:8010/products');\n  http.get('http://127.0.0.1:8010/health', { headers: { 'X-Only-Here': 'yes' } });\n}\n", "kind": "k6"}

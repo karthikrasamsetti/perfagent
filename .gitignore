@@ -56,3 +56,8 @@ htmlcov/
 practice-shop.json
 # The sample project ships its practice-shop accounts (fake, public practice data).
 !src/perfagent/sample_project/practice-users.csv
+
+# QA fixtures are tracked (see tests/qa/README.md); QA dependencies stay outside the repo
+!tests/qa/**/*.csv
+!tests/qa/**/*.log
+tests/qa/**/node_modules/

@@ -1,0 +1,1 @@
+curl 'http://127.0.0.1:8010/search?q=mug&limit=5&sort=price%20asc' -H 'Accept: application/json' -H 'Authorization: Bearer CURLSECRET-777'

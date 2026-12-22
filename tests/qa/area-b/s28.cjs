@@ -1,0 +1,34 @@
+const L=require('./lib.cjs');
+L.run(async (r,page)=>{
+page.on('response', async res=>{ if(/plan-review/.test(res.url()) && res.status()>=400) console.log('RESP',res.status(), (await res.text()).slice(0,500)); });
+await L.openReview(r);
+await page.getByText('Full plan',{exact:true}).click(); await page.waitForTimeout(800);
+await page.locator('summary:has(.sr-only:text("Edit journeys a browser walks"))').click(); await page.waitForTimeout(600);
+const jp=page.locator('#journeysPanel');
+await jp.getByRole('button',{name:'+ Add journey'}).click(); await page.waitForTimeout(400);
+await jp.getByLabel('Name').first().fill('QA-B login'); await jp.getByLabel('Name').first().blur();
+await jp.getByLabel('Path on the site').first().fill('/shop/login'); await jp.getByLabel('Path on the site').first().blur();
+const addStep=async(kind)=>{ await jp.getByRole('button',{name:'+ Add step'}).click(); await page.waitForTimeout(200); const n=await jp.locator('[aria-label$=" action"]').count(); await jp.getByLabel('Step '+n+' action').selectOption({label:kind}); await page.waitForTimeout(300); return n; };
+let n=await addStep('Type'); await jp.getByLabel('Element (CSS)').nth(0).fill('#email'); await jp.getByLabel('Element (CSS)').nth(0).blur();
+console.log('labels', await page.evaluate(()=>[...document.querySelectorAll('#journeysPanel [aria-label]')].map(e=>e.getAttribute('aria-label')).filter(x=>/Step 2/.test(x))));
+await jp.getByLabel('Step 2 text to type').fill('Practice-123'); await jp.getByLabel('Step 2 text to type').blur(); await page.waitForTimeout(400);
+n=await addStep('Type'); await jp.getByLabel('Element (CSS)').nth(1).fill('#password'); await jp.getByLabel('Element (CSS)').nth(1).blur();
+await jp.getByLabel('Step 3 text to type').fill('Practice-123'); await jp.getByLabel('Step 3 text to type').blur(); await page.waitForTimeout(1500);
+console.log('FINDINGS', JSON.stringify(await page.locator('#reviewFindings li').allInnerTexts()));
+console.log('panel errs', await jp.locator('.err, [role=alert], .note').allInnerTexts());
+await jp.getByLabel('Step 3 value source').selectOption({label:'Hidden value'}); await page.waitForTimeout(400);
+await jp.getByLabel('Step 3 hidden value name').fill('shop password!'); await jp.getByLabel('Step 3 hidden value name').dispatchEvent('change'); await page.waitForTimeout(1200);
+console.log('hidden name now', await jp.getByLabel('Step 3 hidden value name').inputValue());
+n=await addStep('Click'); await jp.getByLabel('Element (CSS)').nth(2).fill('button[type=submit]'); await jp.getByLabel('Element (CSS)').nth(2).blur();
+n=await addStep('Check text');
+await page.waitForTimeout(300);
+console.log('labels5', await page.evaluate(()=>[...document.querySelectorAll('#journeysPanel input, #journeysPanel select')].map(e=>(e.getAttribute('aria-label')||e.closest('label')?.innerText?.split('\n')[0])+'='+e.value)));
+// move step 4 up
+await jp.getByLabel('Move step 4 up').click(); await page.waitForTimeout(400);
+console.log('after move', await page.evaluate(()=>[...document.querySelectorAll('#journeysPanel [aria-label$=" action"]')].map(e=>e.value)));
+await page.waitForTimeout(1500);
+console.log('FINDINGS2', JSON.stringify(await page.locator('#reviewFindings li').allInnerTexts()));
+console.log('overview', await page.locator('#reviewJourneysOverview').innerText());
+await r.shot('28-browser-journey');
+await page.getByRole('button',{name:'Save draft'}).click(); await page.waitForTimeout(1500);
+});

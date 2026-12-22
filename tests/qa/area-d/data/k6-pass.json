@@ -1,0 +1,1 @@
+{"metrics": {"http_reqs": {"values": {"count": 400, "rate": 20}}, "iterations": {"values": {"count": 200, "rate": 10}}, "http_req_duration": {"values": {"avg": 40.0, "p(95)": 80, "p(90)": 72.0, "med": 26.666666666666668, "min": 1, "max": 160}, "thresholds": {"p(95)<100": {"ok": true}}}, "http_req_failed": {"values": {"rate": 0.01}}}}

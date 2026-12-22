@@ -1,0 +1,5 @@
+window_start,window_seconds,method,route,requests
+2026-01-10T12:00:00Z,60,GET,/products,720
+2026-01-10T12:00:00Z,60,POST,/carts,180
+2026-01-10T12:01:00Z,60,GET,/products,420
+2026-01-10T12:01:00Z,60,POST,/orders,60

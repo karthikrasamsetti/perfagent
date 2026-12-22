@@ -1,0 +1,1 @@
+curl 'http://127.0.0.1:8010/search?q=mug&limit=5' -H 'Accept: application/json'
