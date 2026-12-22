@@ -166,7 +166,11 @@
 /* ---------- Recent runs ---------- */
 .app #view-dashboard .dashboard-history-title { margin: 0 0 var(--pa-space-3); font: 600 16px/1.3 var(--pa-font-sans); letter-spacing: 0; }
 .app #view-dashboard #sdTable { margin: 0; inline-size: 100%; border-collapse: collapse; background: none; }
-.app #view-dashboard #sdTable :is(th, td) { padding: var(--pa-space-3) var(--pa-space-2); border-bottom: 1px solid var(--pa-rule-soft); font-size: 13px; text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
+.app #view-dashboard #sdTable :is(th, td) { padding: var(--pa-space-3) var(--pa-space-2); border-bottom: 1px solid var(--pa-rule-soft); font-size: 13px; text-align: left; vertical-align: middle; overflow-wrap: break-word; }
+/* Words stay whole (no "Requ ests"); only the long free-text columns may break inside a word. */
+.app #view-dashboard #sdTable thead th { white-space: nowrap; }
+.app #view-dashboard #sdTable td:is([data-col="endpoint_summary"], [data-col="target"], [data-col="script_name"]) { min-inline-size: 16ch; overflow-wrap: anywhere; }
+.app #view-dashboard #sdTable td:is([data-col="requests"], [data-col="error_rate"], [data-col$="_ms"], [data-col="rps"], [data-col="mode"]) { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .app #view-dashboard #sdTable :is(th, td):first-child { padding-inline-start: 0; }
 .app #view-dashboard #sdTable td:last-child { padding-inline-end: 0; text-align: right; white-space: nowrap; }
 .app #view-dashboard #sdTable td:has(.pill) { white-space: nowrap; }

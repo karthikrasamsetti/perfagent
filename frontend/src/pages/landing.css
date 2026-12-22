@@ -304,8 +304,8 @@
 .public-intro h1 { font-family: var(--pa-font-condensed); font-weight: 600; letter-spacing: -.015em; line-height: 1.02;
   font-size: clamp(2.6rem, 5vw, 4.6rem); max-width: 13ch; }
 .public-intro p { max-width: 44ch; }
-.public-actions .public-primary { background: #7c6aff; color: #fff; box-shadow: 0 1px 2px #2a1f8a80, 0 10px 28px #5b45e059; }
-.public-actions .public-primary:hover { background: #8f7dff; }
+.public-actions .public-primary { background: var(--pa-action); color: var(--pa-on-action); box-shadow: 0 1px 2px #2a1f8a80, 0 10px 28px #5b45e059; }
+.public-actions .public-primary:hover { background: var(--pa-action-hover); }
 .public-hero { background: none; }
 
 .public-hero-art, .public-access-art { background: transparent; border: 0; box-shadow: none; overflow: visible; }

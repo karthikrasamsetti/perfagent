@@ -55,8 +55,8 @@ export function AzureConnection({projectId,onStatus}: {
     <details key={connection.organization || 'new'} open={!connection.organization}><summary>{connection.organization ? 'Manage connection' : 'Connect an Azure DevOps project'}</summary>
       <form onSubmit={save} className="integration-github-form"><label>Project URL<input name="url" type="url" required placeholder="https://dev.azure.com/organization/project" /></label>
         <label>Access token<input name="token" type="password" required minLength={10} autoComplete="off" /></label>
-        <small>Use Build read and execute access to list and queue pipelines. Add Code read access to recheck files in Azure Repos.</small>
-        <button disabled={busy} className="btn">Verify and save</button></form>
+        <p className="hint">Use Build read and execute access to list and queue pipelines. Add Code read access to recheck files in Azure Repos.</p>
+        <div className="btnrow"><button disabled={busy} className="btn">Verify and save</button></div></form>
       {connection.organization && <button className="btn ghost" disabled={busy} onClick={() => void disconnect()}>Disconnect Azure</button>}
     </details>{connection.organization && !connection.pipelines?.length && <p className="note info">Create a pipeline in Azure from the exported framework’s ci/azure-pipelines.yml, then verify the connection again to refresh the list.</p>}
     <p role="status">{message}</p></section>

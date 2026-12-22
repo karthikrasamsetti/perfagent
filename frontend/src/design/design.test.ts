@@ -36,6 +36,19 @@ it('chart lines stand out from the background they are drawn on', () => {
   for (const line of [dark.trace, dark.breach, dark.pass]) expect(contrast(line, dark.surface)).toBeGreaterThanOrEqual(3)
 })
 
+it('public pages fill their main button with the action token, readable at AA', () => {
+  const landingCss = readFileSync(fileURLToPath(new URL('../pages/landing.css', import.meta.url)), 'utf8')
+  const themesCss = readFileSync(fileURLToPath(new URL('../styles/themes.css', import.meta.url)), 'utf8')
+  const fills = landingCss.split('\n').filter(line => line.includes('.public-primary') && line.includes('background'))
+  expect(fills.length).toBeGreaterThan(0)
+  for (const line of fills) expect(line).toMatch(/background: var\(--pa-action(-hover)?\)/)
+  // Light: --pa-action is the trace, hover the trace text. Dark: the two hex values in themes.css.
+  const darkActions = [...themesCss.matchAll(/--pa-action(?:-hover)?: (#[0-9a-f]{6})/g)].map(match => match[1])
+  expect(darkActions).toHaveLength(2)
+  const lightTrace = palette.find(s => s.name === 'Trace')!.hex
+  for (const fill of [lightTrace, tints.trace.text, ...darkActions]) expect(contrast('#ffffff', fill)).toBeGreaterThanOrEqual(4.5)
+})
+
 it('rounds axis maxima to readable values', () => {
   expect(niceMax(0)).toBe(1)
   expect(niceMax(87)).toBe(100)

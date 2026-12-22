@@ -78,6 +78,8 @@ dialog, .app dialog { box-shadow: var(--pa-elev-3); }
 /* Headings and regions that receive focus after navigation (tabindex="-1") are not controls:
    no ring, so moving between pages does not draw a box around the whole area. */
 [tabindex="-1"]:focus-visible { outline: none; }
+/* A button-styled label around a visually hidden file input (Upload logo…) shows the input's ring. */
+label.btn:has(> input.sr-only:focus-visible) { outline: 2px solid var(--pa-trace); outline-offset: 2px; }
 
 /* ---------- Motion: one curve, colour and transform only ---------- */
 .app .btn, .app .sb-item, .ds-chip, .ds-option, .app .card { transition: background-color .15s var(--pa-ease), border-color .15s var(--pa-ease), color .15s var(--pa-ease), box-shadow .15s var(--pa-ease); }
@@ -393,6 +395,8 @@ dialog:has(> .dialog-close) { padding-block-start: var(--pa-space-12); }
   color: var(--pa-action);
 }
 .project-picker-verdict { display: block; margin-block-start: var(--pa-space-1); font-size: .75rem; }
+/* No verdict yet: the badge is hidden, so its dot must not draw either. */
+.project-picker-verdict[hidden] { display: none; }
 .project-picker-verdict::before {
   content: ''; display: inline-block; inline-size: .45rem; block-size: .45rem;
   border-radius: 50%; margin-inline-end: var(--pa-space-1); background: currentColor;

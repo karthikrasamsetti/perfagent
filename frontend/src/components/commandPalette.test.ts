@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { score } from './CommandPalette'
+import { paletteKey, score } from './CommandPalette'
+
+describe('keys in the search field', () => {
+  it('Esc closes the search at once, even with text typed', () => {
+    expect(paletteKey('Escape')).toBe('close')
+  })
+  it('arrows move and Enter opens', () => {
+    expect(paletteKey('ArrowDown')).toBe('down')
+    expect(paletteKey('ArrowUp')).toBe('up')
+    expect(paletteKey('Enter')).toBe('open')
+    expect(paletteKey('a')).toBeNull()
+  })
+})
 
 const entry = (label: string, detail = '') => ({ label, detail })
 

@@ -26,6 +26,7 @@ function buildEntries(projects: Project[], plans: Plan[], runs: Run[]): Entry[] 
     entries.push({ id: 'project:' + project.project_id, label: project.name, detail: project.is_sample ? 'Sample project' : project.description || 'Project', kind: 'Project', href: base })
     entries.push({ id: 'dash:' + project.project_id, label: project.name + ' dashboard', detail: 'Release decision and trends', kind: 'Screen', href: base + '/dashboard' })
     entries.push({ id: 'runs:' + project.project_id, label: project.name + ' runs', detail: 'Every run and report', kind: 'Screen', href: base + '/runs' })
+    entries.push({ id: 'settings:' + project.project_id, label: project.name + ' settings', detail: 'Project settings, branding and load regions', kind: 'Screen', href: base + '/settings' })
   }
   for (const plan of plans) {
     if (!plan.project_id) continue
@@ -60,6 +61,13 @@ export function score(entry: Pick<Entry, 'label' | 'detail'>, query: string): nu
     else return null
   }
   return total
+}
+
+/** What a key does in the search field. Esc closes at once: a search field would otherwise
+ *  spend the first Esc clearing its text. */
+const PALETTE_KEYS: Record<string, 'down' | 'up' | 'open' | 'close'> = { ArrowDown: 'down', ArrowUp: 'up', Enter: 'open', Escape: 'close' }
+export function paletteKey(key: string) {
+  return Object.hasOwn(PALETTE_KEYS, key) ? PALETTE_KEYS[key] : null
 }
 
 export function CommandPalette() {
@@ -140,9 +148,13 @@ export function CommandPalette() {
           placeholder="Search projects, tests, runs and screens" value={query}
           onChange={event => { setQuery(event.target.value); setActive(0) }}
           onKeyDown={event => {
-            if (event.key === 'ArrowDown') { event.preventDefault(); setActive(index => Math.min(index + 1, results.length - 1)) }
-            else if (event.key === 'ArrowUp') { event.preventDefault(); setActive(index => Math.max(index - 1, 0)) }
-            else if (event.key === 'Enter') { event.preventDefault(); go(results[active]) }
+            const action = paletteKey(event.key)
+            if (!action || event.nativeEvent.isComposing) return
+            event.preventDefault()
+            if (action === 'down') setActive(index => Math.min(index + 1, results.length - 1))
+            else if (action === 'up') setActive(index => Math.max(index - 1, 0))
+            else if (action === 'open') go(results[active])
+            else dialog.current?.close()
           }} />
         <ul id="commandPaletteList" role="listbox" aria-label="Results">
           {results.map((entry, index) => (

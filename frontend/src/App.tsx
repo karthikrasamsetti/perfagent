@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router'
 import { GuidedTourOverlay } from './components/GuidedTour'
 import { WorkspaceLayout } from './components/WorkspaceLayout'
 import { applyRoute, dispose, initialize } from './workspace/controller'
+import { workspaceTabTitle } from './workspace/wording'
 
 const StableWorkspace = memo(WorkspaceLayout)
 
@@ -57,6 +58,16 @@ export function App() {
     }
     void restore()
   }, [location.pathname, location.search])
+
+  // The error page names itself in the tab; leaving it gives the tab back to the workspace heading.
+  useEffect(() => {
+    if (!error) return
+    const title = workspaceTabTitle('Page unavailable')
+    document.title = title
+    return () => {
+      if (document.title === title) document.title = workspaceTabTitle(document.getElementById('viewTitle')?.textContent || '')
+    }
+  }, [error])
 
   const touring = document.documentElement.dataset.tour === 'true'
   useEffect(() => {
