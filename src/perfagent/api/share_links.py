@@ -29,7 +29,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy import func, select
 
 from perfagent import audit
@@ -198,7 +198,7 @@ class ShareLinkIn(BaseModel):
     run_id: str | None = Field(default=None, max_length=64)
     environment: str | None = Field(default=None, max_length=100)
     client_name: str = Field(default="", max_length=80)
-    expires_days: int = DEFAULT_EXPIRY_DAYS
+    expires_days: StrictInt = DEFAULT_EXPIRY_DAYS  # true or "7" are refused, not read as 1 or 7
 
 
 def _creator(request: Request) -> str:

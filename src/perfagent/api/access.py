@@ -81,6 +81,13 @@ class WorkspaceAccess:
         ):
             await self.app(scope, receive, send)
             return
+        if scope["method"] in {"GET", "HEAD"} and path.startswith("/share/"):
+            # Any other /share/ address is a link that does not open: the same page as an
+            # unknown token, answered here without reading the database or the app.
+            from perfagent.api.share_links import not_found
+
+            await not_found()(scope, receive, send)
+            return
 
         expected = config.perfagent_gateway_secret.get_secret_value()
         allowed = config.perfagent_workspace_members

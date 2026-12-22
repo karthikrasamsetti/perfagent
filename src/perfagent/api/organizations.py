@@ -27,6 +27,7 @@ from perfagent.api import access
 from perfagent.api.docs import doc
 from perfagent.db import get_session
 from perfagent.db.models import InvitationRow, MembershipRow, OrganizationRow, UserRow
+from perfagent.guardrails.redaction import is_secret_key, remove_secrets
 from perfagent.tenancy import LOCAL_ORG_ID, unscoped
 
 ROLES = ("viewer", "member", "admin", "owner")
@@ -377,15 +378,21 @@ _DROPPED_COLUMNS = {"token_hash"}
 
 
 def _redact(value):
-    """Remove anything that looks like a secret from exported JSON values."""
+    """Remove anything that looks like a secret from exported values.
+
+    Keys are checked twice: by the substrings above (the first rule, which also catches
+    "accesstoken") and by the guardrails' is_secret_key (api_key, Authorization, Cookie,
+    session and the like, through remove_secrets). Text loses Authorization, Cookie and
+    Bearer values, secret query parameters, URL logins and known key formats.
+    """
     if isinstance(value, dict):
-        return {
+        value = {
             k: ("[removed]" if _SECRET_KEY.search(k) and not k.endswith(("_count", "tokens")) else _redact(v))
             for k, v in value.items()
         }
-    if isinstance(value, list):
-        return [_redact(item) for item in value]
-    return value
+    elif isinstance(value, list):
+        value = [_redact(item) for item in value]
+    return remove_secrets(value)
 
 
 def _export_value(column: str, value):
@@ -397,8 +404,10 @@ def _export_value(column: str, value):
 
             return _redact(json.loads(value))
         except ValueError:
-            return value
-    return _redact(value) if isinstance(value, (dict, list)) else value
+            pass
+    if isinstance(value, str) and is_secret_key(column):
+        return "[removed]"
+    return _redact(value) if isinstance(value, (dict, list, str)) else value
 
 
 def _tenant_tables():

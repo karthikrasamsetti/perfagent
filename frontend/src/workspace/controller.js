@@ -14,6 +14,7 @@ import { resolveRoute } from '../routing/routes'
 import { maxTrafficBytes, summarizeTraffic } from './trafficSummary'
 import { renderCapacityReport } from './capacityReport'
 import { SOURCE_LABELS, serverChart } from './serverChart'
+import { checkMonitoringUrl } from './monitoringUrl'
 import { stateFromPlan } from '../components/describe/describeRead'
 import { renderReportTrace } from './reportTrace'
 import { hasRunCharts, renderRunCharts } from './runCharts'
@@ -4527,7 +4528,7 @@ async function rerunReport(){
     }
     note.textContent='Loading the saved script…';
     const [response, savedPlan]=await Promise.all([
-      fetch('/api/scripts/'+encodeURIComponent(context.scriptId)+'/download'),
+      fetch('/api/scripts/'+encodeURIComponent(context.scriptId)+'/download?view=true'),
       requestJson('/api/plans/'+encodeURIComponent(context.planId)),
     ]);
     if(!response.ok)throw Error('The original script is unavailable. Open the saved test from the project workspace.');
@@ -4537,7 +4538,7 @@ async function rerunReport(){
     if(scripts.find(item=>item.script_id===scriptId)?.mode==='smoke'){
       const full=scripts.filter(item=>item.mode!=='smoke').pop();
       if(full){
-        const fullResponse=await fetch('/api/scripts/'+encodeURIComponent(full.script_id)+'/download');
+        const fullResponse=await fetch('/api/scripts/'+encodeURIComponent(full.script_id)+'/download?view=true');
         if(fullResponse.ok){ content=await fullResponse.text(); scriptId=full.script_id; }
       }
     }
@@ -4863,7 +4864,7 @@ async function openPlan(id, saved, step){
   if(scripts.length&&!j.approval_pending&&!j.review_draft){
     const latest=scripts[scripts.length-1];   // most recent
     try{
-      const response=await fetch('/api/scripts/'+encodeURIComponent(latest.script_id)+'/download');
+      const response=await fetch('/api/scripts/'+encodeURIComponent(latest.script_id)+'/download?view=true');
       if(!response.ok) throw Error('Saved script could not be loaded.');
       const content=await response.text();
       currentScriptId=latest.script_id; currentDataFileId=null;
@@ -4953,7 +4954,7 @@ function loadScriptHistory(){
         preview.hidden=false;
         preview.textContent='Loading script…';
         try{
-          const response=await fetch(button.dataset.previewScript);
+          const response=await fetch(button.dataset.previewScript+'?view=true');
           if(!response.ok) throw Error('This script could not be loaded.');
           const content=await response.text();
           if(planId===currentPlanId&&selection===scriptHistoryRequest) preview.textContent=content;
@@ -5664,6 +5665,8 @@ const AUDIT_LABELS={
   'git.exported_zip':'Framework downloaded','integrations.forgotten':'Saved connection details removed',
   'jenkins.triggered':'Jenkins build started','jenkins.finished':'Jenkins build finished','jenkins.stopped':'Jenkins build stopped',
   'jenkins.job_configured':'Jenkins job set up','api.explored':'API explored',
+  'result.imported':'Result imported','result.published':'CI result published',
+  'ci_publisher.created':'CI connection created','ci_publisher.revoked':'CI connection revoked',
 };
 function auditLabel(action){
   if(AUDIT_LABELS[action])return AUDIT_LABELS[action];
@@ -5766,10 +5769,11 @@ function monSave(dashboards){localStorage.setItem(MON_KEY,JSON.stringify(dashboa
 export function monAdd(){
   const tool=document.getElementById('monTool').value;
   const field=document.getElementById('monUrl');
-  const url=monitoringUrl(field.value.trim());
+  const checked=checkMonitoringUrl(field.value.trim());
   const status=document.getElementById('monStatus');
   status.className='statusline err';
-  if(!url){status.textContent='Enter a full HTTP or HTTPS URL without embedded credentials.';return;}
+  if('error' in checked){status.textContent=checked.error;return;}
+  const url=checked.url;
   const saved=monLoad();
   if(saved.some(item=>new URL(item.url).href===url.href)){status.textContent='This dashboard is already linked.';return;}
   try{monSave([...saved,{tool,url:url.href}]);}

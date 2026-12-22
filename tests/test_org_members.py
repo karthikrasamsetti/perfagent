@@ -26,7 +26,7 @@ def _new_org(call, who="founder", slug="acme"):
 def _join(call, org_id, email, role, who):
     invited = call("POST", "/api/organization/invitations", "founder", org_id, json={"email": email, "role": role})
     assert invited.status_code == 200, invited.text
-    accepted = call("POST", "/api/invitations/accept", who, json={"token": invited.json()["token"]})
+    accepted = call("POST", "/api/invitations/accept", who, email=email, json={"token": invited.json()["token"]})
     assert accepted.status_code == 200, accepted.text
     return accepted.json()
 
@@ -65,9 +65,12 @@ def test_an_invitation_works_once_and_only_its_hash_is_stored(hosted):
     with unscoped(), get_session() as session:
         stored = session.scalars(select(InvitationRow)).one()
         assert stored.token_hash != token and len(stored.token_hash) == 64
-    assert hosted("POST", "/api/invitations/accept", "dana", json={"token": token}).json()["role"] == "member"
-    assert hosted("POST", "/api/invitations/accept", "eve", json={"token": token}).status_code == 404
-    assert hosted("POST", "/api/invitations/accept", "eve", json={"token": "x" * 40}).status_code == 404
+    dana, eve = "dana@example.com", "eve@example.com"
+    assert (
+        hosted("POST", "/api/invitations/accept", "dana", email=dana, json={"token": token}).json()["role"] == "member"
+    )
+    assert hosted("POST", "/api/invitations/accept", "eve", email=eve, json={"token": token}).status_code == 404
+    assert hosted("POST", "/api/invitations/accept", "eve", email=eve, json={"token": "x" * 40}).status_code == 404
 
 
 def test_one_waiting_invitation_per_address(hosted):
@@ -101,7 +104,10 @@ def test_one_waiting_invitation_per_address(hosted):
     assert third.status_code == 200
 
     # Once accepted, the address is a member and cannot be invited again.
-    assert hosted("POST", "/api/invitations/accept", "dana", json={"token": third.json()["token"]}).status_code == 200
+    accepted = hosted(
+        "POST", "/api/invitations/accept", "dana", email="dana@example.com", json={"token": third.json()["token"]}
+    )
+    assert accepted.status_code == 200
     member = invite(" Dana@example.com")
     assert member.status_code == 409
     assert member.json()["detail"] == "dana@example.com is already a member of this organization."

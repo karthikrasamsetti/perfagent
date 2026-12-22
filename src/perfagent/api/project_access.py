@@ -3,6 +3,7 @@
 from fastapi import HTTPException, Request
 
 from perfagent.api import access
+from perfagent.api.rate_limits import kinds_for
 from perfagent.db import PlanRow, RunResultRow, ScriptRow, get_session
 from perfagent.db.models import ProjectRow
 
@@ -177,6 +178,25 @@ def project_grants(request: Request) -> dict | None:
     return _OrganizationGrants(found["role"]) if found else {}
 
 
+AI_VIEWER_DETAIL = (
+    "Viewers cannot use AI features, because each call spends the organization's AI budget. "
+    "Ask an administrator for the member role."
+)
+
+
+def _may_use_ai(request: Request, grants: dict) -> bool:
+    """AI routes (rate-limit kind "ai") spend the organization's budget: members and above only.
+
+    People named in PERFAGENT_PROJECT_GRANTS need an editor grant on at least one project.
+    """
+    found = getattr(request.state, "organization", None)
+    if found and found.get("role") == "viewer":
+        return False
+    if isinstance(grants, _OrganizationGrants):
+        return grants.level == "editor"
+    return "editor" in grants.values()
+
+
 def enforce_project_access(request: Request) -> None:
     route = request.scope["route"].path
     if not route.startswith("/api/"):
@@ -189,6 +209,8 @@ def enforce_project_access(request: Request) -> None:
         raise HTTPException(
             403, "This view covers every project in the organization; your access is limited to some projects."
         )
+    if "ai" in kinds_for(request.method, request.url.path) and not _may_use_ai(request, grants):
+        raise HTTPException(403, AI_VIEWER_DETAIL)
     if key in _WORKSPACE_ROUTES:
         return
     if key in _EXECUTION_ROUTES:

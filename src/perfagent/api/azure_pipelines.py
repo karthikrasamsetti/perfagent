@@ -5,12 +5,13 @@ import hashlib
 import json
 import re
 import time
+from typing import Annotated, Any
 from urllib.parse import quote
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, Field, SecretStr, model_validator
+from pydantic import BaseModel, Field, WithJsonSchema
 
 from perfagent import audit
 from perfagent.api import azure_urls
@@ -28,24 +29,41 @@ PATH = "/api/projects/{project_id}/azure-pipelines"
 KEY = "azure_pipeline_connection"
 
 
-class AzureConnection(BaseModel):
-    url: str | None = Field(default=None, max_length=2048)
-    organization: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9-]{0,49}$")
-    project: str | None = Field(default=None, pattern=r"^[\w][\w .-]{0,99}$")
-    token: SecretStr = Field(min_length=10, max_length=512)
+_ORGANIZATION = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,49}")
+_PROJECT = re.compile(r"[\w][\w .-]{0,99}")
+_TOKEN_SCHEMA = WithJsonSchema({"type": "string", "format": "password", "writeOnly": True, "minLength": 10})
 
-    @model_validator(mode="after")
-    def _locate(self):
-        if self.url:
-            located = azure_urls.parse_project_url(self.url)
-            if not located:
-                raise ValueError(
-                    "Paste a URL from your Azure DevOps project, such as https://dev.azure.com/org/project."
-                )
-            self.organization, self.project = located
-        if not self.organization or not self.project:
-            raise ValueError("Enter the Azure DevOps project URL.")
-        return self
+
+class AzureConnection(BaseModel):
+    # Every field is checked in code (connection_details), so a 422 can never echo the
+    # access token back: FastAPI's validation errors repeat the input they refused.
+    url: str | None = None
+    organization: str | None = None
+    project: str | None = None
+    token: Annotated[Any, _TOKEN_SCHEMA] = None
+
+
+def connection_details(body: AzureConnection) -> tuple[dict, str]:
+    """(organization and project, token), or a 422 that names the problem and repeats nothing."""
+    token = body.token
+    if not isinstance(token, str) or not 10 <= len(token.strip()) <= 512:
+        raise HTTPException(422, "Paste an Azure DevOps personal access token (10 to 512 characters).")
+    organization, project = body.organization, body.project
+    if body.url:
+        located = azure_urls.parse_project_url(body.url) if len(body.url) <= 2048 else None
+        if not located:
+            raise HTTPException(
+                422, "Paste a URL from your Azure DevOps project, such as https://dev.azure.com/org/project."
+            )
+        organization, project = located
+    elif organization is not None or project is not None:
+        if not (isinstance(organization, str) and _ORGANIZATION.fullmatch(organization)):
+            raise HTTPException(422, "Use the Azure DevOps organization name: letters, digits and hyphens.")
+        if not (isinstance(project, str) and _PROJECT.fullmatch(project)):
+            raise HTTPException(422, "Use the Azure DevOps project name as it appears in its URL.")
+    if not organization or not project:
+        raise HTTPException(422, "Enter the Azure DevOps project URL.")
+    return {"organization": organization, "project": project}, token.strip()
 
 
 class AzureWorkload(BaseModel):
@@ -142,8 +160,7 @@ def azure_connection(project_id: str):
 @router.put(PATH, **doc("PUT", PATH))
 def save_connection(project_id: str, body: AzureConnection):
     _saved(project_id)
-    connection = body.model_dump(exclude={"token", "url"})
-    token = body.token.get_secret_value()
+    connection, token = connection_details(body)
     connection["pipelines"] = _choices(_call(connection, token, "GET", ""))
     with get_session() as session:
         begin_name_write(session)

@@ -67,7 +67,7 @@ from perfagent.api.ai_settings import router as ai_settings_router
 from perfagent.api.apm_settings import router as apm_router
 from perfagent.api.assist_routes import router as assist_router
 from perfagent.api.azure_pipelines import router as azure_router
-from perfagent.api.browser_security import LEGACY_CONTENT_SECURITY_POLICY, BrowserWriteProtection
+from perfagent.api.browser_security import LEGACY_CONTENT_SECURITY_POLICY, BrowserWriteProtection, page_policy
 from perfagent.api.chat_routes import router as chat_router
 from perfagent.api.data_generate import router as data_generate_router
 from perfagent.api.docs import API_DESCRIPTION, API_TITLE, TAGS, doc
@@ -200,6 +200,7 @@ app = FastAPI(
     version=__version__,
     openapi_tags=TAGS,
     dependencies=[Depends(enforce_project_access)],
+    docs_url=None,  # served below with its own Content-Security-Policy
 )
 
 
@@ -367,6 +368,31 @@ def legacy_workspace() -> HTMLResponse:
     return HTMLResponse(
         (_WEB_DIR / "index.html").read_text(encoding="utf-8"),
         headers={"Content-Security-Policy": LEGACY_CONTENT_SECURITY_POLICY},
+    )
+
+
+SWAGGER_JS = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"
+SWAGGER_CSS = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css"
+
+
+@app.get("/docs", response_class=HTMLResponse, include_in_schema=False)
+def api_docs(request: Request) -> HTMLResponse:
+    """Swagger UI. Its policy allows exactly the two CDN files and the page's own inline script."""
+    from fastapi.openapi.docs import get_swagger_ui_html
+
+    root_path = request.scope.get("root_path", "").rstrip("/")
+    page = get_swagger_ui_html(
+        openapi_url=root_path + app.openapi_url,
+        title=f"{app.title} - Swagger UI",
+        swagger_js_url=SWAGGER_JS,
+        swagger_css_url=SWAGGER_CSS,
+        swagger_favicon_url="data:,",  # no request to a third-party site for an icon
+        oauth2_redirect_url=None,
+    )
+    html = bytes(page.body).decode()
+    return HTMLResponse(
+        html,
+        headers={"Content-Security-Policy": page_policy(html, scripts=(SWAGGER_JS,), styles=(SWAGGER_CSS,))},
     )
 
 
@@ -2178,12 +2204,21 @@ def get_plan(plan_id: str) -> dict:
     response_class=PlainTextResponse,
     **doc("GET", "/api/scripts/{script_id}/download"),
 )
-def download_script(script_id: str) -> PlainTextResponse:
+def download_script(
+    script_id: str,
+    view: bool = Query(
+        default=False,
+        description="True when the app reads the script to show it. Only real downloads are logged in Activity.",
+    ),
+) -> PlainTextResponse:
     with get_session() as s:
         row = s.get(ScriptRow, script_id)
         if row is None:
             raise HTTPException(status_code=404, detail="This script was not found. Generate or import it again.")
-        audit.record("script.downloaded", entity="script", entity_id=script_id, summary=f"Downloaded {row.filename}")
+        if not view:
+            audit.record(
+                "script.downloaded", entity="script", entity_id=script_id, summary=f"Downloaded {row.filename}"
+            )
         return PlainTextResponse(
             row.content,
             headers={"Content-Disposition": f'attachment; filename="{row.filename}"'},
@@ -2461,6 +2496,24 @@ class UploadScriptBody(BaseModel):
     tool: str = "k6"
 
 
+def _uploaded_target(value: str) -> str:
+    """The target of an uploaded script: blank means the local default, else an http(s) address."""
+    value = value.strip()
+    if not value:
+        return "http://127.0.0.1:8000"
+    try:
+        url = urlsplit(value)
+        valid = url.scheme in {"http", "https"} and bool(url.hostname) and not (url.username or url.password)
+    except ValueError:
+        valid = False
+    if not valid or len(value) > 500 or any(ch.isspace() for ch in value):
+        raise HTTPException(
+            422,
+            "Enter the target as an http:// or https:// address without a login, such as https://staging.example.com.",
+        )
+    return value
+
+
 @app.post("/api/scripts/upload", **doc("POST", "/api/scripts/upload"))
 def upload_script(body: UploadScriptBody) -> dict:
     """Store a hand-written / existing script and make it runnable, skipping planning.
@@ -2482,7 +2535,7 @@ def upload_script(body: UploadScriptBody) -> dict:
     if len(filename) > 120 or not filename.endswith(extension):
         raise HTTPException(400, f"Use a script filename of up to 120 characters ending in {extension}.")
 
-    target = body.target_base_url.strip() or "http://127.0.0.1:8000"
+    target = _uploaded_target(body.target_base_url)
     uploaded_model = {
         "target_base_url": target,
         "scenarios": [{"name": "uploaded", "steps": [{"name": "request", "path": "/"}]}],

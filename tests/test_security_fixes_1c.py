@@ -69,13 +69,22 @@ def test_invitation_works_only_for_the_verified_email_it_was_sent_to(hosted):
     assert accepted.status_code == 200
 
 
-def test_invitations_can_require_a_verified_email(hosted, monkeypatch):
+def test_invitations_require_a_verified_email_by_default(hosted):
+    # QA E-1: without the gateway's email, a forwarded or leaked link must not work.
+    invited = _invite(hosted)
+    refused = _accept(hosted, invited["token"], "eve")
+    assert refused.status_code == 403
+    assert refused.json()["detail"] == "Invitations need a verified email address from the sign-in gateway."
+    # The refused attempt does not use up the invitation.
+    assert _accept(hosted, invited["token"], "dana", email="dana@example.com").status_code == 200
+
+
+def test_owners_can_turn_the_email_requirement_off(hosted, monkeypatch):
     from perfagent.api import access
 
     invited = _invite(hosted)
-    monkeypatch.setattr(access.get_settings(), "perfagent_invitations_require_email", True)
-    assert _accept(hosted, invited["token"], "dana").status_code == 403
-    assert _accept(hosted, invited["token"], "dana", email="dana@example.com").status_code == 200
+    monkeypatch.setattr(access.get_settings(), "perfagent_invitations_require_email", False)
+    assert _accept(hosted, invited["token"], "dana").status_code == 200
 
 
 # ---- finding 19: health does not describe the database to hosted members ----

@@ -91,11 +91,13 @@ In managed mode the sign-in gateway says who the person is; PerfAgent decides wh
 - People listed in `PERFAGENT_WORKSPACE_MEMBERS` become owners of the local organization the first time they sign in, so existing deployments keep working.
 - Someone who belongs to no organization yet can only call `/api/me`, accept an invitation or create an organization.
 - Invitations are one-time tokens that expire after seven days; only a SHA-256 hash is stored.
+- An invitation only works for the address it was sent to. The gateway must send the person's verified email in `X-PerfAgent-Email` (after stripping any client-supplied value); without it, accepting is refused with 403 and the invitation stays open. This is the default (`PERFAGENT_INVITATIONS_REQUIRE_EMAIL=true`). Set it to `false` only behind a gateway that cannot send a verified email: then anyone who holds the link can accept it, so treat invitation links as passwords.
 - `PERFAGENT_PROJECT_GRANTS` still applies to the people it names; everyone else gets project access from their role (viewer reads, member and above edit).
+- AI features spend the organization's AI budget, so they need the member role or higher (or an editor grant in `PERFAGENT_PROJECT_GRANTS`). Viewers get 403 on every AI route (script and validation explanations, *Ask about this run* and the rest).
 
 ### Export and deletion
 
-Owners can download everything their organization owns as JSON (`GET /api/organization/export`, or **Members and invitations → Download all data**). Token hashes are dropped and any JSON key that looks like a token, secret, password or credential is replaced with `[removed]`. Owners can also delete a hosted organization (`DELETE /api/organization`) by typing its address name. Deletion is scheduled seven days ahead; any owner can cancel it until then (`POST /api/organization/deletion/cancel`). A background task then removes every project, test, run, report, setting, member and invitation in it, and nothing in other organizations. The built-in local organization cannot be deleted.
+Owners can download everything their organization owns as JSON (`GET /api/organization/export`, or **Members and invitations → Download all data**). Token hashes are dropped, and any key that names a secret (token, secret, password, credential, API key, `Authorization`, `Cookie`, session and the like, using the same check as the AI guardrails) is replaced with `[removed]`, as is the value of a `{"name": "Cookie", "value": ...}` pair. Text keeps everything except Authorization, Cookie and Bearer values, secret query parameters, logins in URLs and known key formats (AWS, GitHub, Slack, Google, Stripe, JWT, private keys). Owners can also delete a hosted organization (`DELETE /api/organization`) by typing its address name. Deletion is scheduled seven days ahead; any owner can cancel it until then (`POST /api/organization/deletion/cancel`). A background task then removes every project, test, run, report, setting, member and invitation in it, and nothing in other organizations. The built-in local organization cannot be deleted.
 
 ### Usage and limits
 
@@ -117,7 +119,7 @@ Verify's readiness checklist reads `GET /api/scripts/{id}/readiness` (load engin
 
 Hosted workspaces can make read-only client links (`/share/<token>`, [guide](../guides/share-with-client.md), [`api/share_links.py`](../../src/perfagent/api/share_links.py)). It is the one page that serves customer data without sign-in, so:
 
-- **Gateway:** pass `GET` and `HEAD` on `/share/*` through to PerfAgent without asking for a sign-in. PerfAgent itself lets through only exactly `/share/` plus a 43-character token; every other path still needs the gateway's headers.
+- **Gateway:** pass `GET` and `HEAD` on `/share/*` through to PerfAgent without asking for a sign-in. PerfAgent itself lets through only exactly `/share/` plus a 43-character token. Any other `GET` or `HEAD` under `/share/` gets the same not-found page as an unknown link, without reading the database; other methods still need the gateway's headers.
 - **Client addresses:** opens are limited per client address (30 a minute) and per link (120 a minute), in each process. Behind a proxy, run uvicorn with `--proxy-headers --forwarded-allow-ips=<proxy address>`, or every client shares one limit.
 - **Storage:** only the token's SHA-256 is stored. The page is stored with the link (up to 1.5 MB) and deleted on revoke or expiry; ended links are forgotten after 90 days. Raising `RENDER_VERSION` in `share_links.py` retires every stored page at once.
 - **Logs:** the server's access log shows `/share/…` instead of the token.
@@ -125,7 +127,9 @@ Hosted workspaces can make read-only client links (`/share/<token>`, [guide](../
 
 ## API reference
 
-Interactive docs are at **`/docs`** (and the raw OpenAPI file at `/openapi.json`). Every
+Interactive docs are at **`/docs`** (and the raw OpenAPI file at `/openapi.json`). The page
+loads Swagger UI from cdn.jsdelivr.net, so it needs internet access; its Content-Security-Policy
+allows exactly those two files and the page's own inline script (by hash). Every
 endpoint is documented — what it does, what it returns — and sorted into groups:
 
 | Group | What is in it |
