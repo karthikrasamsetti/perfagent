@@ -55,6 +55,7 @@ Images and diagrams live in separate places: screenshots of the app in [`screens
 | [Frontend development](development/frontend-development.md) | React structure, API types, building, browser checks and screenshots |
 | [Release verification](development/release-verification.md) | CI jobs and the release checklist, including real k6 |
 | [UI rules](development/ui-rules.md) | The design rules every screen follows |
+| [QA runbook](development/qa-runbook.md) | Internal: how to repeat the full seven-area QA run, safely, and compare it with the last one |
 
 ## Project status
 
@@ -67,6 +68,7 @@ Images and diagrams live in separate places: screenshots of the app in [`screens
 | [Real-world testing plan](status/plan-real-world-testing.md) | Guided flow, complex endpoints, browser tests and the runner machine |
 | [Describe usability](status/describe-usability.md) | Making Describe work in real use: what is done, what is open |
 | [Cleanup audit](status/cleanup-audit.md) | Repository cleanup: done, kept on purpose, still open |
+| [QA run, 22 Dec 2026](status/qa-2026-12-22/README.md) | Internal: full test report, with the [test case catalogue](status/qa-2026-12-22/test-cases.md) and [bug tracker](status/qa-2026-12-22/bugs.md) for the next run |
 | [Health check offer](business/health-check-offer.md) | What a client gives and gets from a performance health check |
 
 Also: [CHANGELOG](../CHANGELOG.md) (what changed), the [handoff note](model-handoff.md) (internal running notes), and the [archive](archive/README.md) (finished plans, the November briefing and old roadmaps).

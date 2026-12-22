@@ -1,0 +1,20 @@
+const { run } = require('./lib.cjs');
+const [PID, RREADY, RFAIL] = process.argv.slice(2);
+run(async ({ page, BASE, shot, text }) => {
+  await page.goto(BASE + `/projects/${PID}/runs/${RREADY}`); await page.waitForTimeout(4000);
+  await page.click('#comparePreviousRun'); await page.waitForTimeout(3500);
+  console.log('COMPARE URL', page.url());
+  console.log((await text()).slice(0, 2500));
+  await shot('compare-previous');
+  await page.goto(BASE + `/projects/${PID}/runs/${RFAIL}`); await page.waitForTimeout(4000);
+  await page.click('button:has-text("Which requests failed?")'); await page.waitForTimeout(4000);
+  let t = await text(); let i = t.indexOf('Ask about this run'); console.log('ASK:', t.slice(i, i + 800));
+  await page.click('a:has-text("Inspect failure evidence")'); await page.waitForTimeout(800);
+  await page.click('button:has-text("View example")').catch(e => console.log('no view example', e.message.slice(0,60))); await page.waitForTimeout(1500);
+  const dlg = await page.$$eval('dialog[open], [role=dialog]', e => e.map(x => x.innerText).filter(Boolean)); console.log('EXAMPLE', JSON.stringify(dlg).slice(0, 1500));
+  await shot('failure-evidence');
+  await page.keyboard.press('Escape');
+  await page.click('#nextExperimentCreate'); await page.waitForTimeout(4000);
+  console.log('NEXT EXP URL', page.url()); t = await text(); console.log(t.slice(0, 1200));
+  await shot('next-experiment');
+});

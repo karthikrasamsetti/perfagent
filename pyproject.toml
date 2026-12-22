@@ -53,7 +53,7 @@ packages = ["src/perfagent"]
 [tool.ruff]
 line-length = 120
 target-version = "py311"
-extend-exclude = ["src/perfagent/web/spa"]
+extend-exclude = ["src/perfagent/web/spa", "tests/qa"]  # tests/qa: hand-run QA scripts, not part of the suite
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

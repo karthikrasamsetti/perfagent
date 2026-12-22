@@ -1,0 +1,4 @@
+route,count
+/products,500
+/carts,120
+/orders,40

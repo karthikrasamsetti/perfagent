@@ -1,0 +1,25 @@
+const L=require('./lib.cjs');
+L.run(async (r,page)=>{
+let dialogs=0; page.on('dialog', d=>{dialogs++; console.log('DIALOG',d.message()); d.dismiss()});
+page.on('response', async res=>{ if(/api\//.test(res.url()) && res.request().method()!=='GET') console.log('RESP',res.status(),res.url().replace(r.BASE,''), res.status()>=400?(await res.text()).slice(0,300):''); });
+await L.openDescribe(r);
+await page.getByRole('tab',{name:/Manual form/}).click(); await page.waitForTimeout(1000);
+let t=await L.panelText(page); console.log('--- manual\n', t.slice(0,2500)); await r.shot('20-manual');
+await page.fill('#manualTestName','QA-B Manual <img src=x onerror=alert(7)>');
+await page.fill('#target','http://127.0.0.1:8010');
+const eps=page.locator('#endpoints .endpoint'); console.log('endpoint rows initially', await eps.count());
+if(await eps.count()===0) await page.getByRole('button',{name:'Add request'}).click();
+await eps.nth(0).locator('select').first().selectOption('GET'); await eps.nth(0).getByPlaceholder('/path').fill('/products');
+await page.getByRole('button',{name:'Add request'}).click();
+await eps.nth(1).locator('select').first().selectOption('POST'); await eps.nth(1).getByPlaceholder('/path').fill('/carts');
+await eps.nth(1).getByPlaceholder(/body JSON/).fill('{}');
+await page.waitForTimeout(500);
+t=await L.panelText(page); const i=t.indexOf('Requests in this journey'); console.log('--- after adding\n', t.slice(i,i+1500));
+console.log('dialogs',dialogs,'img', await page.locator('img[src=x]').count());
+await r.shot('20-manual-filled');
+await page.getByRole('button',{name:'Review test plan'}).last().click(); await page.waitForTimeout(6000);
+console.log('URL', page.url());
+console.log((await page.locator('main').innerText()).slice(0,1500));
+console.log('dialogs',dialogs,'img', await page.locator('img[src=x]').count());
+await r.shot('20-manual-review');
+});

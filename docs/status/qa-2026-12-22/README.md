@@ -1,5 +1,7 @@
 # PerfAgent full test report — 22 December 2026
 
+> **For the next run:** [test case catalogue](test-cases.md) (every check with its 22 Dec result and a Next run column) · [bug tracker](bugs.md) (the 75 bugs, fix batch and retest cases) · [QA runbook](../../development/qa-runbook.md) (how to repeat this run) · [QA scripts](../../../tests/qa/README.md).
+
 > **Internal.** Release candidate: `develop` at `1d1e7db` (F1–F7 built). Seven test agents worked in parallel for about 75 minutes, each on one area. Every bug below was reproduced, and the most serious were re-checked against the code by the lead. Detailed reports with steps to reproduce, evidence and suspected causes (file:line) are next to this file: [A](A-shell-home-projects.md) · [B](B-describe-review.md) · [C](C-verify-run-report.md) · [D](D-dashboard-tools.md) · [E](E-security-api-hosted.md) · [F](F-performance-reliability.md) · [G](G-exports-imports-ci.md).
 
 ## 1. Verdict

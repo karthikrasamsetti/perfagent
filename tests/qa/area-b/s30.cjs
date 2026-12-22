@@ -1,0 +1,27 @@
+const L=require('./lib.cjs');
+L.run(async (r,page)=>{
+page.on('response', async res=>{ if(/plan-review/.test(res.url()) && res.status()>=400) console.log('RESP',res.status(), (await res.text()).slice(0,400)); });
+await L.openReview(r);
+await page.getByText('Full plan',{exact:true}).click(); await page.waitForTimeout(800);
+await page.locator('summary:has-text("Journey tools")').click(); await page.waitForTimeout(300);
+const si=page.locator('#reviewSignIn'); if(!(await si.evaluate(e=>e.open))) await si.locator('summary').first().click();
+await page.selectOption('#signIn-method','browser_capture'); await page.waitForTimeout(400);
+await si.getByLabel('Step 1 path').fill('/shop/login');
+const add=async(kind)=>{ await si.getByRole('button',{name:'Add a step'}).click(); const n=await si.locator('select[aria-label^="Step "]:not([aria-label$="key"])').count(); await si.getByLabel('Step '+n,{exact:true}).selectOption({label:kind}); return n; };
+let n=await add('Type into'); await si.getByLabel('Step '+n+' selector').fill('#email'); await si.getByLabel('Step '+n+' value').fill('${email}');
+n=await add('Type into'); await si.getByLabel('Step '+n+' selector').fill('#password'); await si.getByLabel('Step '+n+' value').fill('Practice-123');
+await page.waitForTimeout(1500);
+console.log('FINDINGS plain', JSON.stringify(await page.locator('#reviewFindings li').allInnerTexts()));
+await si.getByLabel('Step '+n+' value').fill('${env:PERF_FILL_PASSWORD}');
+n=await add('Type into'); await si.getByLabel('Step '+n+' selector').fill('#code'); await si.getByLabel('Step '+n+' value').fill('${totp:PERF_FILL_TOTP_SEED}');
+n=await add('Click'); await si.getByLabel('Step '+n+' selector').fill('button[type=submit]');
+await page.fill('#capture-idp','https://login.example.com, javascript:alert(1)'); await page.fill('#capture-key','access_token');
+await page.waitForTimeout(1500);
+console.log('FINDINGS', JSON.stringify(await page.locator('#reviewFindings li').allInnerTexts()));
+console.log('summary', await si.locator('summary').first().innerText());
+await r.shot('30-browser-signin-filled');
+await page.fill('#capture-idp','https://login.example.com'); await page.waitForTimeout(1500);
+console.log('FINDINGS after idp fix', JSON.stringify(await page.locator('#reviewFindings li').allInnerTexts()));
+await page.getByRole('button',{name:'Save draft'}).click(); await page.waitForTimeout(1500);
+console.log('draft:', await page.locator('#reviewDraftStatus').innerText());
+});
