@@ -27,6 +27,20 @@ export async function requestJson<T>(url: string, options: RequestInit = {}): Pr
 const FIELD_NAMES: Record<string, string> = {
   target_url: 'Target URL', repo_url: 'Repository URL', name: 'Name', description: 'Description',
   environment: 'Environment', branch: 'Branch', framework_name: 'Framework folder', default_runner: 'Default runner', ci: 'CI',
+  idp_origins: 'Sign-in sites', token_field: 'Token field', client_secret: 'Client secret', target_base_url: 'Site address',
+}
+const PLACES: Record<string, string> = { journeys: 'Browser journey', scenarios: 'Journey', steps: 'step', thresholds: 'Pass rule', pages: 'Page' }
+
+/** Where in a plan an error is: ["load_model", "scenarios", 0, "steps", 1, "path"] -> "Journey 1, step 2". */
+function planPlace(loc: unknown[]): string {
+  const words = loc.flatMap((part, i) => typeof loc[i + 1] === 'number' && PLACES[String(part)] ? [PLACES[String(part)] + ' ' + ((loc[i + 1] as number) + 1)] : [])
+  return words.join(', ').replace(/^\w/, letter => letter.toUpperCase())
+}
+
+/** A plan the server rejects, as one sentence ending in one full stop. */
+export function planRejectedMessage(message: string): string {
+  const text = message.trim().replace(/\.+$/, '') || 'A value is not valid'
+  return 'The server cannot accept this plan yet. ' + text + '.'
 }
 
 /* FastAPI validation errors name the field and the problem. Only the field and the message are
@@ -38,7 +52,7 @@ export function validationMessage(detail: unknown) {
     const { loc, msg } = item as { loc?: unknown; msg?: unknown }
     if (typeof msg !== 'string' || !msg.trim()) return []
     const key = Array.isArray(loc) ? String(loc[loc.length - 1] ?? '') : ''
-    const field = FIELD_NAMES[key] || (key && !/^\d+$/.test(key) && key !== 'body'
+    const field = (Array.isArray(loc) && planPlace(loc)) || FIELD_NAMES[key] || (key && !/^\d+$/.test(key) && key !== 'body'
       ? key.replace(/_/g, ' ').replace(/^\w/, letter => letter.toUpperCase()) : '')
     const message = msg.replace(/^Value error,\s*/i, '').replace(/^\w/, letter => letter.toUpperCase())
     return [(field ? field + ': ' : '') + message.replace(/\.?$/, '.')]

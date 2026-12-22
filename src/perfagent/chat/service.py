@@ -296,7 +296,11 @@ class ChatService:
         try:
             self._provider_factory()
         except ValueError as e:
-            raise ProviderUnavailable(str(e)) from e
+            from perfagent.providers.factory import ai_off_message
+
+            raise ProviderUnavailable(
+                ai_off_message("hold a conversation", "Use Quick start or Manual to describe the test")
+            ) from e
 
     def _lock(self, session_id: str) -> threading.Lock:
         with self._locks_guard:

@@ -69,6 +69,12 @@ class AIConfigError(ValueError):
     """The AI settings name a provider or model that cannot be used."""
 
 
+def ai_off_message(task: str, instead: str) -> str:
+    """What people read when AI is not set up: what cannot happen, and what to do instead.
+    The settings detail (which key is missing) stays in the server log, not on screen."""
+    return f"AI is not set up, so PerfAgent cannot {task}. {instead}, or add an AI provider in Settings."
+
+
 def job_for_step(step: str) -> str:
     return STEP_JOBS.get(step, "planning")
 

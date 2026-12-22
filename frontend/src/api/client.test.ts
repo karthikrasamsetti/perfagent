@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, api, requestJson } from './client'
+import { ApiError, api, planRejectedMessage, requestJson, validationMessage } from './client'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -30,5 +30,20 @@ describe('API client', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>bad gateway</html>', { status: 502 })))
     await expect(requestJson('/api/projects')).rejects.toBeInstanceOf(ApiError)
     await expect(requestJson('https://other.example/api/projects')).rejects.toThrow('application API')
+  })
+})
+
+describe('validation messages say where, in plain words (QA B-12)', () => {
+  it('names the journey and step, and a plain field name', () => {
+    expect(validationMessage([{ loc: ['body', 'load_model', 'browser', 'journeys', 0, 'steps', 1, 'selector'], msg: 'Value error, The element must be a CSS selector on one line.' }]))
+      .toBe('Browser journey 1, step 2: The element must be a CSS selector on one line.')
+    expect(validationMessage([{ loc: ['body', 'load_model', 'access', 'sign_in', 'idp_origins'], msg: 'Use https addresses' }]))
+      .toBe('Sign-in sites: Use https addresses.')
+    expect(validationMessage([{ loc: ['body', 'target_url'], msg: 'Bad URL.' }])).toBe('Target URL: Bad URL.')
+  })
+  it('never ends a rejected plan with two full stops', () => {
+    expect(planRejectedMessage('Journey 1, step 2: Use a path that starts with /.'))
+      .toBe('The server cannot accept this plan yet. Journey 1, step 2: Use a path that starts with /.')
+    expect(planRejectedMessage('')).toBe('The server cannot accept this plan yet. A value is not valid.')
   })
 })

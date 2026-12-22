@@ -7,9 +7,11 @@ import { copy, responseCheckLabel as checkLabel, verdictLabel, verdictTone } fro
  */
 import { dismissStaleErrors, notify } from '../components/Toasts'
 import { consumeStartedRun, rememberStartedRun } from './notifications'
-import { ApiError, requestJson } from '../api/client'
+import { ApiError, planRejectedMessage, requestJson } from '../api/client'
 import { followWorkspaceUpdates, publishWorkspaceUpdate, subscribeWorkspaceUpdates } from './updates'
 import { plannedLoadArea } from './plannedLoad'
+import { countOf, loadInputProblem, loadShapeText } from './loadInput'
+import { leavesThisPage } from './leaveReview'
 import { resolveRoute } from '../routing/routes'
 import { maxTrafficBytes, summarizeTraffic } from './trafficSummary'
 import { renderCapacityReport } from './capacityReport'
@@ -18,7 +20,7 @@ import { stateFromPlan } from '../components/describe/describeRead'
 import { renderReportTrace } from './reportTrace'
 import { hasRunCharts, renderRunCharts } from './runCharts'
 import { journeyRouteOptions, normalizedJourneyWeights } from './journeyWeights'
-import { analyzePlan, sortFindings } from './reviewModel'
+import { analyzePlan, hiddenNameFrom, sortFindings } from './reviewModel'
 import { checklistState, isHosted, launchNote, smokeDetail } from './readinessChecklist'
 import { KIND_LABELS, MAX_COLUMNS, MAX_ROWS, columnSummary, freeName, generatedDataFile, newColumn, pickValues, specProblems, starterSpec } from './generatedRows'
 import { REGION_LIMITS, emptyRegion, parseLabels, regionProblem, regionShares } from './loadRegions'
@@ -636,7 +638,7 @@ async function dynamizeBody(){
     n.className='note ok';
     n.innerHTML = '✅ '+esc(j.notes||'Dynamic data added')+
       (j.changed_fields&&j.changed_fields.length ? '<br><span class="muted">Changed: '+j.changed_fields.map(esc).join(', ')+'</span>' : '');
-  }catch(e){ n.className='note err'; n.textContent='Error: '+e.message; }
+  }catch(e){ n.className='note err'; n.textContent=e.message; }
   finally{ document.getElementById('dynBtn').disabled=false; }
 }
 
@@ -888,11 +890,12 @@ export async function saveWorkspaceDraft(stage,button){
       raw:raw?maskDraftOAuthSecret(document.getElementById('planJson').value):null,
       dataFileId:currentDataFileId,rowMode:dataRowMode,
     };
-    await requestJson(workspaceDraftUrl(stage,projectId,planId),{
+    const saved=await requestJson(workspaceDraftUrl(stage,projectId,planId),{
       method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({payload}),
     });
     if(currentProject?.project_id===projectId&&(stage==='describe'||currentPlanId===planId)){
-      status.textContent='Draft saved. Restore it when you return.';
+      // A draft keeps unfinished work; it says what is still to fix before Approve (QA B-9).
+      status.textContent='Draft saved. Restore it when you return.'+(saved?.still_to_fix?' Still to fix: '+saved.still_to_fix:'');
       if(stage==='review') markReviewSaved();
       notify({kind:'success',text:'Saved'});
     }
@@ -997,6 +1000,26 @@ function reviewHasUnsavedEdits(){
   try{ return Boolean(planModel&&reviewBaseline!=null&&JSON.stringify(reviewCheckpoint())!==reviewBaseline); }catch{ return false; }
 }
 window.addEventListener('beforeunload',event=>{ if(reviewHasUnsavedEdits()){ event.preventDefault(); event.returnValue=''; } });
+
+/* Leaving Review inside the app keeps the edits: they are saved as this test's Review draft,
+   which opens again with the test (QA B-11). A full reload still asks first (above). */
+function keepReviewOnLeave(){
+  const projectId=currentProject?.project_id, planId=currentPlanId;
+  if(!projectId||!planId||!document.getElementById('panel2')?.classList.contains('show')||!reviewHasUnsavedEdits())return;
+  let payload;
+  try{ payload=reviewCheckpoint(); }catch{ return; }
+  requestJson(workspaceDraftUrl('review',projectId,planId),{
+    method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({payload}),
+  }).then(()=>notify({kind:'success',text:'Your Review changes were kept as a draft. They open again with this test.'}))
+    .catch(error=>notify({kind:'error',text:'Your Review changes could not be kept as a draft. '+(error?.message||'')}));
+}
+document.addEventListener('click',event=>{
+  const link=event.target instanceof Element?event.target.closest('a[href]'):null;
+  if(!link)return;
+  if(leavesThisPage({href:link.href,target:link.target,button:event.button,
+    modified:event.metaKey||event.ctrlKey||event.shiftKey||event.altKey},window.location))keepReviewOnLeave();
+},true);
+window.addEventListener('popstate',keepReviewOnLeave);
 
 function reviewCheckpoint(){
   return {model:{...planModel,headers:readHeaders()}, dataFileId:currentDataFileId, rowMode:dataRowMode};
@@ -1293,7 +1316,7 @@ async function runSuggestChecks(){
           (c.reason?`<div class="muted" style="font-size:11px">${esc(c.reason)}</div>`:'')+`</div></label>`;
       }).join('');
     document.getElementById('applySuggestBtn').style.display='inline-flex';
-  }catch(e){ n.className='note err'; n.textContent='Error: '+e.message; }
+  }catch(e){ n.className='note err'; n.textContent=e.message; }
   finally{ document.getElementById('suggestBtn').disabled=false; }
 }
 function applySuggestedChecks(){
@@ -1447,7 +1470,7 @@ function renderSummary(){
 
   const modes={random:'Random rows',sequential:'Read in order',unique:'Use each row once'};
   document.getElementById('reviewDataOverview').textContent=dataFileInfo
-    ? dataFileInfo.filename+' · '+(dataFileInfo.row_count||0).toLocaleString('en-US')+' rows · '+(modes[dataRowMode]||modes.random)
+    ? dataFileInfo.filename+' · '+countOf(dataFileInfo.row_count,'row')+' · '+(modes[dataRowMode]||modes.random)
     : 'No dataset attached.';
   document.getElementById('reviewRationale').textContent=planRationale;
   const explanation=document.getElementById('reviewDraftExplanation');
@@ -1532,7 +1555,7 @@ function scheduleServerReview(){
       // A plan the server cannot read must not look ready: say why, as a Must fix.
       const rejected=error instanceof ApiError&&error.status===422;
       setReviewFindings(localReviewFindings.concat(rejected?[{severity:'error',code:'plan_rejected',
-        message:'The server cannot accept this plan yet: '+(error.message||'a value is not valid')+'. Fix the value it names.'}]:[]));
+        message:planRejectedMessage(error.message||'')}]:[]));
     }
   },250);
 }
@@ -1552,7 +1575,7 @@ function resetReviewState(){
   serverReviewFindings=null;localReviewFindings=[];reviewFindings=[];reviewBlocking=0;
   // A raw-JSON session belongs to the plan it was opened on; a new plan starts in the review sections.
   if(document.getElementById('rawToggle')?.checked) setRawMode(false);
-  _loadAsked=null;
+  _loadAsked=null; _loadProblem='';
   document.getElementById('previewBox').style.display='none';
   document.getElementById('journeyWeightCsv').value='';
   document.getElementById('journeyWeightStatus').textContent='';
@@ -1629,8 +1652,7 @@ function renderLoad(){
   if(rateLabel) rateLabel.textContent=planModel.load_profile.target_request_rate?
     'Target HTTP requests per second':'Target journey starts per second (optional)';
   document.getElementById('pfArrivalVus').disabled=Boolean(options);
-  document.getElementById('pfShape').textContent = l.stages.length
-    ? 'Load shape: '+l.stages.map(s=>s.target_users+' users for '+s.duration_seconds+'s').join(' → ') : '';
+  document.getElementById('pfShape').textContent = loadShapeText(l.stages);
   if(options) document.getElementById('pfShape').textContent=options.executor;
   renderExecutorOptions(options);
 }
@@ -1694,17 +1716,33 @@ function renderExecutorOptions(options){
     });
   }
 }
+/* A load value that cannot be used is shown beside the fields and blocks Approve, so the plan
+   never keeps an old value while the field shows another (QA B-6). */
+let _loadProblem='';
+function showLoadProblem(message,field){
+  _loadProblem=message;
+  const box=document.getElementById('pfLoadError');
+  if(box){ box.textContent=message; box.hidden=!message; }
+  for(const id of ['pfUsers','pfDuration']){
+    const input=document.getElementById(id);
+    if(!input)continue;
+    if(message&&(!field||field===id)){ input.setAttribute('aria-invalid','true'); input.setAttribute('aria-errormessage','pfLoadError'); }
+    else { input.removeAttribute('aria-invalid'); input.removeAttribute('aria-errormessage'); }
+  }
+}
 async function updateLoad(){
-  const users=parseInt(document.getElementById('pfUsers').value,10);
-  const duration=parseInt(document.getElementById('pfDuration').value,10);
+  const usersText=document.getElementById('pfUsers').value, durationEl=document.getElementById('pfDuration');
+  const problem=loadInputProblem(usersText, durationEl.disabled?'60':durationEl.value, Number(durationEl.min)||1);
+  if(problem){ showLoadProblem(problem, problem.startsWith('Peak')?'pfUsers':'pfDuration'); renderSummary(); return; }
+  const users=parseInt(usersText,10);
+  const duration=parseInt(durationEl.value,10);
   const status=document.getElementById('genStatus');
-  if(!(users>0) || !(duration>0)){ status.className='statusline err'; status.textContent='Peak users and duration must be whole numbers above 0.'; return; }
-  if(status.textContent==='Peak users and duration must be whole numbers above 0.'){ status.textContent=''; status.className='statusline'; }
   const options=planModel.load_profile.executor_options;
   if(options){
     if(options.executor==='shared-iterations'&&users>options.iterations){
-      status.className='statusline err'; status.textContent='Shared iterations must be at least the number of virtual users.';return;
+      showLoadProblem('Total iterations must be at least the number of peak users.','pfUsers');return;
     }
+    showLoadProblem('');
     planModel.load_profile.stages=[{target_users:users,duration_seconds:duration}];
     _loadAsked=null;
     renderLoad();renderSummary();return;
@@ -1716,9 +1754,10 @@ async function updateLoad(){
     const {arrival_rate:arrival, pre_allocated_vus:vus, target_request_rate:requestRate}=planModel.load_profile;
     planModel.load_profile={...j.load_profile,arrival_rate:arrival,target_request_rate:requestRate,pre_allocated_vus:vus||10};
     _loadAsked={users,duration};                 // what was asked for, not the rounded total
-    status.className='statusline'; status.textContent='';
+    showLoadProblem('');
+    if(status.textContent.startsWith('Fix the load'))status.textContent='';
     renderLoad(); renderSummary();
-  }catch(e){ status.className='statusline err'; status.textContent='Could not update the load: '+e.message; }
+  }catch(e){ showLoadProblem('Could not use this load: '+e.message+'. Check the peak users and duration.'); }
 }
 function renderConnCount(){
   const n=document.querySelectorAll('#headersList .endpoint').length;
@@ -1758,7 +1797,7 @@ function renderDataCard(){
   }
   const tool=document.getElementById('tool').value;
   card.innerHTML='<div class="dfile"><div class="dfile-head"><b>'+esc(dataFileInfo.filename)+'</b>'+
-    '<span class="muted">'+(made?'made rows · ':'')+(dataFileInfo.row_count||0).toLocaleString()+' rows · '+cols.length+' column'+(cols.length===1?'':'s')+'</span>'+
+    '<span class="muted">'+(made?'made rows · ':'')+countOf(dataFileInfo.row_count,'row')+' · '+cols.length+' column'+(cols.length===1?'':'s')+'</span>'+
     '<div class="spacer"></div>'+
     (made?'<button class="btn ghost sm" data-act="open-row-maker">Edit</button>':'<button class="btn ghost sm" data-act="pick-data-file">Replace</button>')+
     '<button class="btn danger sm" data-act="remove-data-file">Remove</button></div>'+table+
@@ -2310,7 +2349,11 @@ function renderJourneys(){
           }else if(source==='env'){
             input=document.createElement('input');input.setAttribute('aria-label',label+' hidden value name');
             input.value=current.replace(/^PERF_FILL_/,'');input.maxLength=40;input.placeholder='SHOP_PASSWORD';
-            input.addEventListener('change',()=>{step.value='${env:PERF_FILL_'+input.value.trim().toUpperCase().replace(/[^A-Z0-9_]/g,'_')+'}';renderPlanForm();});
+            input.addEventListener('change',()=>{
+              // A pasted value is refused, never turned into a name and saved in the plan (QA B-10).
+              const typed=hiddenNameFrom(input.value);
+              if(typed.error){ input.setAttribute('aria-invalid','true'); input.title=typed.error; showError(typed.error); return; }
+              step.value=typed.name?'${env:'+typed.name+'}':'';renderPlanForm();});
           }else{
             input=document.createElement('input');input.setAttribute('aria-label',label+' text to type');
             input.value=current;input.maxLength=500;input.placeholder='lamp';
@@ -2433,6 +2476,12 @@ async function doGenerate(){
   const status=document.getElementById('genStatus');
   const button=document.getElementById('genBtn');
   if(button.disabled) return;
+  if(_loadProblem&&!document.getElementById('rawToggle').checked){
+    status.className='statusline err';
+    status.textContent='Fix the load first: '+_loadProblem;
+    document.getElementById(document.getElementById('pfUsers')?.getAttribute('aria-invalid')?'pfUsers':'pfDuration')?.focus();
+    return;
+  }
   if(reviewBlocking&&!document.getElementById('rawToggle').checked){
     status.className='statusline err';
     status.textContent='Fix the problems marked Must fix in “Before you approve” first.';

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { requestJson } from '../../api/client'
 import { currentProjectBypass, currentProjectId } from '../../workspace/controller'
 import { editPlan, useReviewState } from '../../workspace/planStore'
-import { HIDDEN_NAME, hiddenName, type BypassHeader } from '../../workspace/reviewModel'
+import { HIDDEN_NAME, hiddenNameFrom, type BypassHeader } from '../../workspace/reviewModel'
 
 type Addresses = { mode: 'local' | 'hosted', addresses: string[], looked_up: boolean, echo_service: string, message: string, ci_note: string }
 
@@ -12,6 +12,8 @@ const NEW_BYPASS: BypassHeader = { name: 'X-Load-Test', env: 'PERF_FILL_BOT_BYPA
  *  and the addresses they can allow-list instead. */
 export function BotProtection() {
   const plan = useReviewState().plan
+  // Text that looks like the secret value is shown back but never put in the plan (QA B-10).
+  const [refused, setRefused] = useState<{ text: string, error: string } | null>(null)
   if (!plan) return null
   const bypass = plan.access?.bypass_header || null
   const projectDefault = currentProjectBypass() as BypassHeader | null
@@ -37,10 +39,15 @@ export function BotProtection() {
         </div>
         <div className="field">
           <label htmlFor="bypass-env">Hidden value name</label>
-          <input id="bypass-env" value={bypass.env} autoComplete="off" spellCheck={false} aria-invalid={envProblem || undefined}
-            aria-describedby="bypass-env-hint" onChange={event => set({ ...bypass, env: hiddenName(event.target.value) || event.target.value })} />
+          <input id="bypass-env" value={refused?.text ?? bypass.env} autoComplete="off" spellCheck={false} aria-invalid={Boolean(refused || envProblem) || undefined}
+            aria-describedby="bypass-env-hint" onChange={event => {
+              const typed = hiddenNameFrom(event.target.value)
+              if ('error' in typed) { setRefused({ text: event.target.value, error: typed.error }); set({ ...bypass, env: '' }); return }
+              setRefused(null)
+              set({ ...bypass, env: typed.name || event.target.value })
+            }} />
           <small className="hint" id="bypass-env-hint">
-            {envProblem ? 'Use a name like PERF_FILL_BOT_BYPASS.' : <>Put the value in <code>.env</code> as <code>{bypass.env}=…</code> where the test runs, and as a CI secret. The value is never saved in the plan.</>}
+            {refused ? refused.error : envProblem ? 'Use a name like PERF_FILL_BOT_BYPASS.' : <>Put the value in <code>.env</code> as <code>{bypass.env}=…</code> where the test runs, and as a CI secret. The value is never saved in the plan.</>}
           </small>
         </div>
       </div>

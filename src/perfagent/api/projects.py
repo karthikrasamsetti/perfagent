@@ -130,11 +130,17 @@ def save_workspace_draft(
     payload = json.dumps(body.payload, separators=(",", ":"))
     if len(payload.encode()) > 256_000:
         raise HTTPException(413, "Draft exceeds the 256 KB size limit.")
+    still_to_fix = ""
     if stage == "review":
         try:
             LoadModel.model_validate(body.payload.get("model"))
         except ValidationError as error:
-            raise HTTPException(422, "Fix the invalid Review fields before saving the draft.") from error
+            first = error.errors(include_input=False)[0]
+            message = review_field_message(first)
+            # A draft keeps unfinished work, but never a secret typed where a hidden value belongs.
+            if _SECRET_PROBLEM.search(str(first.get("msg", ""))):
+                raise HTTPException(422, message) from None
+            still_to_fix = message
     with get_session() as session:
         begin_name_write(session)
         key = _draft_key(session, project_id, stage, plan_id, lock=True)
@@ -144,7 +150,42 @@ def save_workspace_draft(
         else:
             row.payload_json = payload
         session.commit()
-    return {"saved": True}
+    return {"saved": True, **({"still_to_fix": still_to_fix} if still_to_fix else {})}
+
+
+_SECRET_PROBLEM = re.compile(r"PERF_FILL|plain text|never|secret|password|so it is not stored", re.I)
+
+
+def _where(loc: tuple) -> str:
+    """("browser", "journeys", 0, "steps", 1, ...) -> "Browser journey 1, step 2"."""
+    parts = list(loc)
+    words: list[str] = []
+    for index, part in enumerate(parts):
+        nxt = parts[index + 1] if index + 1 < len(parts) else None
+        if not isinstance(nxt, int):
+            continue
+        if part == "journeys":
+            words.append(f"Browser journey {nxt + 1}")
+        elif part == "scenarios":
+            words.append(f"Journey {nxt + 1}")
+        elif part == "steps":
+            words.append(f"step {nxt + 1}")
+        elif part == "thresholds":
+            words.append(f"Pass rule {nxt + 1}")
+        elif part == "pages":
+            words.append(f"Page {nxt + 1}")
+    if not words:
+        field = next((p for p in reversed(parts) if isinstance(p, str) and not p.startswith(("function-", "<"))), "")
+        return field.replace("_", " ").capitalize() if field else "The plan"
+    return ", ".join(words)
+
+
+def review_field_message(error: dict) -> str:
+    """One validation error as "Where: what to do." in plain words."""
+    message = str(error.get("msg", "")).removeprefix("Value error, ").strip()
+    if message and not message.endswith((".", "?", "!")):
+        message += "."
+    return f"{_where(tuple(error.get('loc') or ()))}: {message}"
 
 
 def _report_url(value: str) -> str:

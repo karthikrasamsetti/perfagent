@@ -261,6 +261,25 @@ def choose_by_words(notes: str, catalogue: list[tuple[int, ImportedEndpoint]]) -
     return ChosenJourney(steps=chosen[:MAX_STEPS])
 
 
+START_STEPS = 3
+
+
+def choose_to_start(catalogue: list[tuple[int, ImportedEndpoint]]) -> ChosenJourney:
+    """No notes: the lists the API offers (a GET with no id in the path and no required query),
+    in the description's order. Sign-in is added later when one of them needs it."""
+    reads = [
+        index
+        for index, ep in catalogue
+        if ep.method == "GET" and not PARAM.search(ep.path) and not ep.required_query and not _is_sign_in(ep)
+    ]
+    return ChosenJourney(
+        steps=[
+            ChosenStep(index=i, why="A list to start with. Say what users do to choose other requests.")
+            for i in reads[:START_STEPS]
+        ]
+    )
+
+
 # ---------------------------------------------------------------- order and wiring
 
 
@@ -409,7 +428,9 @@ class Composed:
     left_out: list[dict]
     needs: list[dict]
     question: str = ""
-    chosen_by: str = "rules"  # ai | rules
+    chosen_by: str = "rules"  # ai | rules | start (no notes) | file
+    # Plain sentences about what the read left out, such as a recorded sign-in header.
+    notices: list[str] = field(default_factory=list)
 
 
 def compose(endpoints: list[ImportedEndpoint], notes: str, *, provider=None, base_path: str = "") -> Composed:
@@ -438,6 +459,9 @@ def compose(endpoints: list[ImportedEndpoint], notes: str, *, provider=None, bas
         fallback = choose_by_words(notes, catalogue)
         if fallback.steps:
             chosen, chosen_by = fallback, "rules"
+    if not notes.strip():
+        # An API description on its own: start with what anyone can read, so the test is not empty.
+        chosen, chosen_by = choose_to_start(catalogue), "start"
 
     picks: list[_Pick] = []
     seen: set[int] = set()
@@ -532,4 +556,20 @@ def from_recorded(endpoints: list[ImportedEndpoint]) -> Composed:
             step["query_params"] = dict(ep.query_params)
             steps.append(step)
     needs = [{"kind": "account", "columns": sorted(needs_map)}] if needs_map else []
-    return Composed(steps=steps, left_out=left_out, needs=needs, chosen_by="file")
+    return Composed(steps=steps, left_out=left_out, needs=needs, chosen_by="file", notices=left_out_headers(endpoints))
+
+
+def left_out_headers(endpoints: list[ImportedEndpoint]) -> list[str]:
+    """Say which recorded sign-in headers were left out. Their values expire and are never kept."""
+    names: list[str] = []
+    for ep in endpoints:
+        for name in [*ep.secret_headers, *ep.dropped_headers]:
+            if name.lower() not in {n.lower() for n in names}:
+                names.append(name)
+    if not names:
+        return []
+    listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return [
+        f"Left out the recorded {listed} header{'s' if len(names) > 1 else ''}: recorded sign-in values expire. "
+        "Add a sign-in request and a test account, or set up sign-in in Review under Sign-in and access."
+    ]

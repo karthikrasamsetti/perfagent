@@ -941,8 +941,10 @@ async def describe_import(file: UploadFile) -> dict:
         raise HTTPException(422, "Could not parse this cURL command or API specification.") from None
     if result.source not in {"curl", "openapi"}:
         raise HTTPException(422, "Choose a cURL command or OpenAPI specification.")
-    if result.source == "curl" and result.warnings:
-        raise HTTPException(422, "Some cURL options change the request and need the advanced editor.")
+    from perfagent.describe.compose import left_out_headers
+
+    notices = [w for w in result.warnings if not w.startswith("Sign-in values (")]
+    notices = [*left_out_headers(result.endpoints), *notices]
     try:
         base = urlsplit(result.base_url)
         if base.username is not None or base.password is not None or base.query or base.fragment:
@@ -972,14 +974,15 @@ async def describe_import(file: UploadFile) -> dict:
     if not requests:
         raise HTTPException(
             422,
-            "This request needs the advanced editor. Quick import supports GET or JSON POST without credentials or custom headers."
-            + (" " + reasons[0] + "." if reasons else ""),
+            "None of these requests can be added here."
+            + (" " + reasons[0][:1].upper() + reasons[0][1:] + "." if reasons else ""),
         )
     return {
         "target": origin,
         "requests": requests,
         "skipped": len(result.endpoints) - len(requests),
         "skipped_reasons": reasons[:5],
+        "notices": notices[:10],
     }
 
 
@@ -990,8 +993,8 @@ def _quick_import_blocker(endpoint, headers: dict[str, str]) -> str:
     """Why Quick start cannot take this request as it is, or "" when it can."""
     if endpoint.method not in {"GET", "POST"}:
         return "only GET and POST can be added here; use the Manual form"
-    if endpoint.secret_headers or any(_SECRET_QUERY.search(name) for name in endpoint.query_params):
-        return "it carries a credential; add a test account under Test data instead"
+    if any(_SECRET_QUERY.search(name) for name in endpoint.query_params):
+        return "it carries a credential in the address; add a test account under Test data instead"
     if endpoint.files or endpoint.body_format not in {None, "json"}:
         return "its body is not JSON; use the Manual form"
     if any(key not in {"content-type", "accept"} for key in headers) or headers.get("accept", "*/*") not in {
@@ -1036,6 +1039,7 @@ async def describe_read(
     source: dict = {"kind": "none"}
     endpoints: list = []
     base_path = ""
+    warnings: list[str] = []
     if file is not None:
         filename, content = await _read_text_upload(
             file, "api.json", {".json", ".yaml", ".yml", ".har", ".curl", ".txt", ".jmx"}
@@ -1046,6 +1050,8 @@ async def describe_read(
             raise HTTPException(422, "Could not read this file. Use OpenAPI, Postman, HAR, JMeter or cURL.") from None
         source = {"kind": result.source, "filename": filename, "operations": len(result.endpoints)}
         endpoints = result.endpoints
+        # Sign-in headers are named by the read itself (they are left out, not kept hidden).
+        warnings = [w for w in result.warnings if not w.startswith("Sign-in values (")]
         if result.base_url:
             try:
                 target = target or origin_of(result.base_url)
@@ -1090,6 +1096,7 @@ async def describe_read(
         "needs": composed.needs,
         "question": composed.question,
         "chosen_by": composed.chosen_by,
+        "notices": [*composed.notices, *warnings][:10],
     }
 
 
@@ -1594,7 +1601,11 @@ def dynamize(req: DynamizeBody) -> dict:
     try:
         provider = build_provider()
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
+        from perfagent.providers.factory import ai_off_message
+
+        raise HTTPException(
+            status_code=400, detail=ai_off_message("choose the values that change", "Pick them yourself")
+        ) from e
 
     # look up the uploaded data file's columns, if one is attached
     columns: list[str] = []
@@ -1634,7 +1645,9 @@ def suggest_checks(body: SuggestChecksBody) -> dict:
     try:
         provider = build_provider()
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
+        from perfagent.providers.factory import ai_off_message
+
+        raise HTTPException(status_code=400, detail=ai_off_message("suggest checks", "Add checks yourself")) from e
 
     tracing.set_step("suggest_checks")
     result: SuggestedChecks = provider.structured(
@@ -1784,6 +1797,9 @@ def request_preview(body: RequestPreviewBody) -> dict:
             }
             for index, row in enumerate(rows[: body.samples])
         ]
+    else:
+        # Secret-named columns (password, token) show as ••• here, as in the test data card.
+        rows = [explorer_mask(row) for row in rows]
     result = preview_requests(model, rows, samples=body.samples)
     if model.guided_post_bindings is not None:
         return redact(result).text

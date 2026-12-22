@@ -719,6 +719,7 @@ return <>
 </label>
 <input id={"pfDuration"} type={"number"} min={"3"} onChange={handlers.h38} />
 </div>
+<p id="pfLoadError" className="note err" role="alert" hidden style={{"gridColumn": "1 / -1"} as CSSProperties} />
 <div className={"field"} style={{"gridColumn": "span 2"} as CSSProperties}>
 <div className={"lblrow"} style={{"marginTop": "0"} as CSSProperties}>
 <label htmlFor={"pfType"}>
