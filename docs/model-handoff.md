@@ -4,6 +4,19 @@
 
 **Picking up after 4 December 2026?** Start with the [short Claude Code handoff](development/claude-handoff.md) for the current status, pending work, and a copy-ready prompt. The notes below retain the earlier project history.
 
+## F7 share link for the client (22 December 2026, built)
+
+F7 is built in batches 1–5 ([plan-f7-share-link.md](status/plan-f7-share-link.md); user guide [share-with-client.md](guides/share-with-client.md)). Hosted only.
+
+- **Storage:** `ShareLinkRow` (migration `0028_share_links`, RLS like 0019): `kind` run or releases, `token_hash` (sha256, unique), the rendered `html` snapshot (≤1.5 MB), `render_version`, `expires_at`, `revoked_at`, `view_count`, `last_opened_at`, `last_audited_at`. Project delete removes them; organization purge covers the table.
+- **Pages:** run links use `_client_report_html(..., share=True)` in `api/app.py`, which renders `client_summary` with a neutral `<title>`, noindex and no run-id `title`. Release links use `analyzer/release_comparison.py` over `build_timeline()` for one environment (latest 6, no ids).
+- **API** (`api/share_links.py`): `POST/GET /api/projects/{id}/share-links` (editor/viewer), `DELETE …/{link_id}` (editor), `PUT /api/organization/sharing` (admin; stored as `limits_json["share_links"] = false`, kept by `PUT /api/organization/limits`). Local mode: create is 403, the list says `hosted: false`.
+- **Public page** `GET|HEAD /share/{token}`: `access.PUBLIC_SHARE` lets exactly 43 token characters through without the gateway. Lookup in `unscoped()`, then organization (exists, not being deleted, sharing on) and source checks; counter and `share.opened` audit run inside `organization(link.org_id)` (the anonymous default would be `local`). Every refusal is `share_links.not_found()`, byte-identical. Headers: no-store, `X-Robots-Tag`, `Referrer-Policy: no-referrer` (`BrowserWriteProtection` now keeps a route's own policy), `SUMMARY_POLICY` plus `frame-ancestors 'none'`. Limits in `share_links.opens`: 30/min per address, 120/min per link. `HideShareTokens` filters `uvicorn.access`.
+- **UI:** `components/ShareLinkDialog.tsx` (report header and Release timeline; reads hosted mode when it opens), `ProjectShareLinks.tsx` (Project settings → *Client links*), `workspace/shareLinks.ts` (+ test). Vite proxies `/share`.
+- **Tests:** `tests/test_share_links.py` (14, including the uniform-404, narrow-path, organization-isolation, rate-limit and log checks), the cross-organization route test seeds a link, 6 smoke checks.
+- **Still open:** owner item P (open a link on 8090 as a client would). Deferred: password-restricted links, copying a link later (needs F8), notify on open, shared rate-limit store.
+- **Next in the 3b order:** S5 only if needed; F8 (secret store) waits for owner item H.
+
 ## F6 bot protection and single sign-on (22 December 2026, built)
 
 F6 is built in batches 1–6 ([plan-f6-bot-protection-sso.md](status/plan-f6-bot-protection-sso.md); user guide [bot-protection-and-sign-in.md](guides/bot-protection-and-sign-in.md)).
@@ -46,7 +59,7 @@ F6 is built in batches 1–6 ([plan-f6-bot-protection-sso.md](status/plan-f6-bot
   - vitest readiness row.
 - **Known limits:** k6 only. There is no refresh for captured sessions; a test longer than `lifetime_seconds` stops with "sessions expired". `${totp:}` works in sign-in and typed steps, not in arbitrary request bodies.
 - **Still open:** owner checklist items N (a real bot-protected site) and O (a real IdP with TOTP).
-- **Next in the 3b order:** F7, the share link (planner first).
+- **Next in the 3b order:** F7, the share link (built; see above).
 
 ## F5 test data at scale (21 December 2026, built)
 

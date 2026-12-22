@@ -6,6 +6,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ### Added
 
+- **Share a report with a client** (hosted workspaces). **Share with client** in the report header makes a read-only link to the client report; the **Release timeline** makes one to a release comparison for one environment (latest six releases, each test's 95% time, change, errors and throughput). The client needs no account. Links end after 1, 7, 30 or 90 days, are shown once, and can be revoked; **Project settings → Client links** lists them with how often each was opened. The page is made when the link is made and never shows request details, data, logs, the script or ids. In a local workspace the dialog explains why and points to the report files. See [the guide](docs/guides/share-with-client.md).
 - **Bot protection and sign-in.** Review → **Sign-in and access** handles the two things between a load test and a client's app. See [the guide](docs/guides/bot-protection-and-sign-in.md).
   - **Bot protection:** add the client's bypass header by name; its value stays in `.env` as a `PERF_FILL_*` value. A project can hold a default bypass header. **Addresses to allow-list** shows this computer's public address on request, or the operator's load machines.
   - **Spotting blocks:** PerfAgent recognises Cloudflare, Akamai, AWS WAF, Azure Front Door and Imperva blocks. Verify says **Blocked by bot protection** instead of offering an AI fix, a run stops early when more than 20% of requests are blocked, and the report says the results measure the block.

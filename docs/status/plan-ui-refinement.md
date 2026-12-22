@@ -190,7 +190,7 @@ In rough order of value to a tester:
 7. **AI budget warning** (S). A notification at 90% of the monthly AI budget, for admins.
 8. **Keyboard shortcuts sheet** (S). The `?` key lists the command palette shortcuts that already exist.
 9. **Saved filters on Runs** (M). For example "Failed this week, project Checkout".
-10. **Share a report link** (M). Copies a link to the report with a note on who can open it. Hosted mode only.
+10. **Share a report link** (M). Copies a link to the report with a note on who can open it. Hosted mode only. **Done:** *Copy report link* for the team, and F7 *Share with client* for people outside the workspace ([plan-f7-share-link.md](plan-f7-share-link.md)).
 
 ## 5. Recommended order
 

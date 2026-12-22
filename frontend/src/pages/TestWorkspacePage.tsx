@@ -9,7 +9,8 @@ import { RunLink } from '../components/RunLink'
 import { ReleaseContext } from '../components/ReleaseContext'
 import { Icon } from '../components/Icon'
 import type { CSSProperties } from 'react'
-import { actions, applyDescribePreset, checkEverything, comparePreviousRun, closeGitDialog, gitDialogClosed, openGitDialog, refreshGitDialog, createNextExperiment, currentReportId, applyTestIntent, assistScript, clearTestIntent, applyTrafficRate, chooseProjectRunner, downloadReportJson, downloadClientPdf, openClientSummary, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, setMode, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
+import { ShareLinkDialog } from '../components/ShareLinkDialog'
+import { actions, applyDescribePreset, checkEverything, comparePreviousRun, closeGitDialog, gitDialogClosed, openGitDialog, refreshGitDialog, createNextExperiment, currentProjectId, currentReportId, applyTestIntent, assistScript, clearTestIntent, applyTrafficRate, chooseProjectRunner, downloadReportJson, downloadClientPdf, openClientSummary, drawChart, handlers, openRunComparison, openReviewEditor, previewJourneyWeights, restoreWorkspaceDraft, saveWorkspaceDraft, setMode, updateDescribeWorkload, updateVerifyExecution, updateTestFocus } from '../workspace/controller'
 import { initializeDisabled } from '../components/initializeDisabled'
 
 import { TrafficImport } from '../components/TrafficImport'
@@ -1355,6 +1356,7 @@ return <>
   <div className="report-header-actions">
     <RunLink kind="report" />
     <button className="btn ghost sm" type="button" id="comparePreviousRun" hidden onClick={comparePreviousRun}>Compare with previous run</button>
+    {document.documentElement.dataset.demo !== 'true' && <ShareLinkDialog kind="run" projectId={currentProjectId} runId={currentReportId} />}
     <details className="menu-button">
       <summary className="btn ghost sm"><Icon name="download" /> Download</summary>
       <div className="menu-popover" role="group" aria-label="Download report">

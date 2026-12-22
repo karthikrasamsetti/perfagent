@@ -1152,11 +1152,12 @@ flowchart LR
 - **Where it lives in the code:** `src/perfagent/analyzer/pdf.py`; `GET /api/runs/{id}/summary.pdf`.
 - **What's missing:** In a hosted workspace the browser makes the PDF (Print or save as PDF). The full technical report has no PDF button.
 
-### 103. Shared report links · Not built
-- **What it is:** A read-only link to a report that expires, for clients.
-- **Why we have it:** It's easier than emailing files.
-- **How to find it:** Not built. Use **Download HTML** for now.
-- **Where it lives in the code:** Nothing yet.
+### 103. Shared report links · Works (tested by computer)
+- **What it is:** A read-only link to a run's client report, or to a release comparison for one environment, that a client opens without an account. It expires after 1 to 90 days and can be revoked.
+- **Why we have it:** It's easier than emailing files, and you can take it back.
+- **How to find it:** Report header → **Share with client**; Dashboard → Release timeline → **Share with client**; Project settings → **Client links**. Hosted workspaces only. See [the guide](share-with-client.md).
+- **Where it lives in the code:** `src/perfagent/api/share_links.py` (routes and the public `/share/{token}` page), `src/perfagent/analyzer/release_comparison.py`; `frontend/src/components/ShareLinkDialog.tsx`, `ProjectShareLinks.tsx`.
+- **What's missing:** No password or email-restricted links, and a link cannot be shown again after it is made. A local workspace sends the report as a file instead.
 
 ### 104. Environments screen · Designed
 - **What it is:** Dev, staging and production per project, each with its own target, data and limits.

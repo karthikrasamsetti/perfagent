@@ -1,6 +1,6 @@
 # F7: a read-only share link for the client
 
-Status: in progress (planned 22 December 2026 by the planner agent). Item 7 of [plan-real-world-acceptance.md](plan-real-world-acceptance.md) §3b; also item 10 of [plan-ui-refinement.md](plan-ui-refinement.md) ("Share a report link").
+Status: built 22 December 2026 (planned the same day by the planner agent); owner check P waits. Item 7 of [plan-real-world-acceptance.md](plan-real-world-acceptance.md) §3b; also item 10 of [plan-ui-refinement.md](plan-ui-refinement.md) ("Share a report link").
 
 Goal: a tester makes a link to a run's client report, or to a release comparison, and sends it to the client. The client opens it in any browser without a PerfAgent account. The link shows only what the F4 client report shows. It expires, can be revoked, and every create, revoke and open is recorded in the activity log.
 
@@ -26,7 +26,7 @@ Goal: a tester makes a link to a run's client report, or to a release comparison
 - **Expiry.** 1, 7, 30 or 90 days; default 30; no "never".
 - **Revocation** sets `revoked_at` and clears the stored HTML. Expired HTML is cleared when the link is next listed or opened.
 - **Limits.** At most 50 active links per project.
-- **Who.** Create and revoke: project editor. List: viewer. Org admins can turn sharing off with `limits_json["share_links"] = false`. Demo mode cannot share. Only finished runs can be shared (409 otherwise).
+- **Who.** Create and revoke: project editor. List: viewer. Org admins can turn sharing off with `limits_json["share_links"] = false`. The demo hides the Share button. Only finished runs can be shared (409 otherwise).
 - **Audit.** `share.created`, `share.revoked`; `share.opened` at most once per link per hour, actor "client link", no IP stored. Never the token.
 - **Open counts.** `view_count` and `last_opened_at`, written at most once a minute per link; approximate because link scanners open links too.
 - **Public route `GET /share/{token}`**, outside `/api/`:
@@ -44,11 +44,11 @@ Goal: a tester makes a link to a run's client report, or to a release comparison
 
 | # | Batch | Status |
 | --- | --- | --- |
-| 1 | Storage and snapshot: migration `0028_share_links`, `ShareLinkRow`, token and expiry rules, share-mode render (neutral title, no ids), shared client-report helpers, project delete removes links | Planned |
-| 2 | Management API: create, list, revoke; roles; local-mode 403; demo refusal; 50-link cap; org switch; audit; docs entries | Planned |
-| 3 | Public route `/share/{token}`: public path, IP rate limit, headers, uniform 404, org-scoped writes, throttled counter and open audit, token redacted in logs | Planned |
-| 4 | Release comparison page and the `releases` kind | Planned |
-| 5 | UI (Share with client dialog in the report header and on the release timeline, Client links panel in project settings), docs, smoke check, build | Planned |
+| 1 | Storage and snapshot: migration `0028_share_links`, `ShareLinkRow`, token and expiry rules, share-mode render (neutral title, no ids), shared client-report helpers, project delete removes links | Done |
+| 2 | Management API: create, list, revoke; roles; local-mode 403; the demo hides the button; 50-link cap; org switch; audit; docs entries | Done |
+| 3 | Public route `/share/{token}`: public path, IP rate limit, headers, uniform 404, org-scoped writes, throttled counter and open audit, token redacted in logs | Done |
+| 4 | Release comparison page and the `releases` kind | Done |
+| 5 | UI (Share with client dialog in the report header and on the release timeline, Client links panel in project settings), docs, smoke check, build | Done |
 
 ### Security tests (batch 3 is the gate)
 

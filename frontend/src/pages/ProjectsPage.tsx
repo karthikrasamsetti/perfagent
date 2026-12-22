@@ -4,6 +4,7 @@ import { ProjectPresets } from '../components/ProjectPresets'
 import { ProjectDelete } from '../components/ProjectDelete'
 import { ProjectPushAccess } from '../components/ProjectPushAccess'
 import { ProjectReportBranding } from '../components/ProjectReportBranding'
+import { ProjectShareLinks } from '../components/ProjectShareLinks'
 import { resolveRoute } from '../routing/routes'
 import { Icon } from '../components/Icon'
 import type { CSSProperties } from 'react'
@@ -143,6 +144,7 @@ return <>
 {route.kind === 'settings' && route.projectId && document.documentElement.dataset.demo !== 'true' && <ProjectPushAccess key={'push-' + route.projectId} projectId={route.projectId} />}
 {route.kind === 'settings' && route.projectId && <ProjectPresets key={route.projectId} projectId={route.projectId} />}
 {route.kind === 'settings' && route.projectId && <ProjectReportBranding key={'branding-' + route.projectId} projectId={route.projectId} />}
+{route.kind === 'settings' && route.projectId && <ProjectShareLinks key={'share-' + route.projectId} projectId={route.projectId} />}
 {route.kind === 'settings' && route.projectId && document.documentElement.dataset.demo !== 'true' && <ProjectDelete key={'delete-' + route.projectId} projectId={route.projectId} />}
 <div id={"activeProject"} className={"card"} style={{"display": "none"} as CSSProperties}>
 <h2 id={"activeProjectName"}>
