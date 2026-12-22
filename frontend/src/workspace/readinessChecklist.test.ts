@@ -56,6 +56,23 @@ describe('checklistState', () => {
     expect(withRows({ ok: false, detail: 'Needs 1,200 rows; the file has 500.' })).toMatchObject({ state: 'fix', detail: 'Needs 1,200 rows; the file has 500.' })
   })
 
+  it('adds Sign-in and access only for plans with hidden values, sign-in or bot protection (F6)', () => {
+    expect(checklistState({ readiness: local }).items.some(item => item.key === 'access')).toBe(false)
+    const withAccess = (...rows: { key: string, ok: boolean, warn?: boolean, detail: string }[]) =>
+      checklistState({ readiness: { ...local, checks: [...local.checks, ...rows.map(row => ({ name: row.key, ...row }))] } })
+    const ready = withAccess(
+      { key: 'access_values', ok: true, detail: 'PERF_FILL_BOT_BYPASS set' },
+      { key: 'bot', ok: true, detail: 'Sends the bypass header X-Load-Test' },
+    )
+    expect(ready.items[3]).toMatchObject({ key: 'access', state: 'ready', required: true, label: 'Sign-in and access' })
+    expect(ready.items[3].detail).toBe('PERF_FILL_BOT_BYPASS set Sends the bypass header X-Load-Test')
+    const warned = withAccess({ key: 'access_values', ok: true, detail: 'set' }, { key: 'sign_in', ok: true, warn: true, detail: '10 users share 4 MFA accounts.' })
+    expect(warned.items[3]).toMatchObject({ state: 'ready', detail: '10 users share 4 MFA accounts.' })
+    const blocked = withAccess({ key: 'bot', ok: false, detail: 'The last run of this version was stopped by bot protection (Cloudflare).' })
+    expect(blocked.items[3]).toMatchObject({ state: 'fix' })
+    expect(blocked.fixes).toEqual(['sign-in and access'])
+  })
+
   it('drops syntax and journey results when the script has unsaved edits', () => {
     const list = checklistState({ readiness: local, syntax: { state: 'ready' }, journeys: { state: 'ready' }, edited: true })
     expect(state(list).syntax).toBe('unchecked')

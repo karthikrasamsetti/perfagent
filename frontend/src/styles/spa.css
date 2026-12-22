@@ -1218,3 +1218,28 @@ dialog.execution-dialog {
 .ai-settings-state { font-weight: 600; font-size: 13px; }
 .ai-settings-state.off { color: var(--muted); font-weight: 400; }
 .ai-settings-cache { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; font-size: 13px; }
+/* F6: Review → Sign-in and access. Two parts (bot protection, sign-in), each a titled band. */
+.review-signin .review-access-part { display: grid; gap: 10px; margin-top: 12px; padding: 14px 16px; border: 1px solid var(--pa-rule);
+  border-radius: var(--pa-radius-panel); background: var(--pa-surface); }
+.review-signin .review-access-part h4 { margin: 0; font-size: 14px; color: var(--pa-ink); }
+.review-signin .review-access-part .hint { margin: 0; }
+.review-signin .review-access-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.review-signin .review-allow-list { margin-top: 4px; }
+.review-signin .review-addresses { margin: 4px 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.review-signin .review-addresses code { display: inline-block; padding: 3px 8px; border-radius: var(--pa-radius-control);
+  background: var(--pa-info-tint); color: var(--pa-info-text); font: 13px var(--pa-font-mono); }
+.review-signin .review-access-error { color: var(--pa-breach-text); }
+.review-signin .review-signin-fields { display: grid; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-control); }
+.review-signin .review-signin-fields legend { padding: 0 4px; font-size: 13px; font-weight: 600; }
+.review-signin .review-signin-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 8px; align-items: center; }
+.review-signin .review-signin-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; counter-reset: signin-step; }
+.review-signin .review-signin-steps .review-signin-row { grid-template-columns: 24px minmax(120px, max-content) minmax(0, 1fr) minmax(0, 1fr) auto;
+  counter-increment: signin-step; }
+.review-signin .review-signin-steps .review-signin-row::before { content: counter(signin-step); display: grid; place-items: center; width: 22px; height: 22px;
+  border-radius: 50%; background: var(--pa-trace-tint); color: var(--pa-trace-text); font-size: 11px; font-weight: 600; }
+.review-signin .review-signin-steps .review-signin-row > :last-child { grid-column: -2; }
+@media (max-width: 720px) {
+  .review-signin .review-signin-row, .review-signin .review-signin-steps .review-signin-row { grid-template-columns: 1fr; }
+  .review-signin .review-signin-steps .review-signin-row::before { display: none; }
+  .review-signin .review-signin-steps .review-signin-row > :last-child { grid-column: auto; justify-self: start; }
+}

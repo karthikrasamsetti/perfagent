@@ -680,6 +680,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/load-addresses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Addresses to allow-list
+         * @description The load machines' public addresses for the client's bot protection allow-list. With `lookup=true` on a local install, makes one request to the named echo service to find this computer's address.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["project_load_addresses_api_projects__project_id__load_addresses_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/ci-publishers/{publisher_id}": {
         parameters: {
             query?: never;
@@ -3743,6 +3765,13 @@ export interface components {
             /** Token */
             token: string;
         };
+        /**
+         * AccessSettings
+         * @description How the test gets past the client's front door (F6).
+         */
+        AccessSettings: {
+            bypass_header?: components["schemas"]["BypassHeader"] | null;
+        };
         /** AskRunBody */
         AskRunBody: {
             /** Question */
@@ -3999,6 +4028,88 @@ export interface components {
             file: string;
         };
         /**
+         * BrowserCaptureAuth
+         * @description Sign test accounts in through a real browser before the test (F6), for single sign-on
+         *     pages (authorization code with PKCE, MFA, SAML) that no plain request can walk.
+         *
+         *     PerfAgent walks `steps` in headless Chrome once per account (pool_size accounts, spaced to
+         *     rate_per_second), reads the token the site keeps in local or session storage, or a cookie,
+         *     and the load test sends it. The browser may visit the target and `idp_origins` only. The
+         *     captured sessions stay in the run folder and are deleted when the run ends.
+         */
+        BrowserCaptureAuth: {
+            /**
+             * Kind
+             * @default browser_capture
+             * @constant
+             */
+            kind?: "browser_capture";
+            /** Steps */
+            steps: components["schemas"]["BrowserStep"][];
+            /**
+             * Idp Origins
+             * @description Sign-in sites the browser may visit, like https://login.example.com
+             */
+            idp_origins?: string[];
+            /**
+             * Store
+             * @default local_storage
+             * @enum {string}
+             */
+            store?: "local_storage" | "session_storage" | "cookie";
+            /**
+             * Key
+             * @description The storage key or cookie name that holds the session.
+             */
+            key: string;
+            /**
+             * Token Field
+             * @description When the stored value is JSON: the field.
+             * @default
+             */
+            token_field?: string;
+            /**
+             * Send As
+             * @default bearer
+             * @enum {string}
+             */
+            send_as?: "bearer" | "cookie";
+            /**
+             * Session
+             * @default pool
+             * @enum {string}
+             */
+            session?: "pool" | "shared";
+            /**
+             * Pool Size
+             * @default 10
+             */
+            pool_size?: number;
+            /**
+             * Rate Per Second
+             * @default 1
+             */
+            rate_per_second?: number;
+            /**
+             * Lifetime Seconds
+             * @description How long a captured session works.
+             * @default 3600
+             */
+            lifetime_seconds?: number;
+            /**
+             * Var
+             * @description Saved-value name, usable as ${token}.
+             * @default token
+             */
+            var?: string;
+            /**
+             * Add Header
+             * @description Send the session with every request.
+             * @default true
+             */
+            add_header?: boolean;
+        };
+        /**
          * BrowserJourney
          * @description Steps a real browser walks through on the target, timed one by one (local runs only).
          */
@@ -4123,6 +4234,23 @@ export interface components {
              * @default false
              */
             navigates?: boolean;
+        };
+        /**
+         * BypassHeader
+         * @description A header the client gave so their bot protection lets the load through (F6).
+         *     Only the name of the hidden value is kept; the value is read where the test runs.
+         */
+        BypassHeader: {
+            /**
+             * Name
+             * @example X-Load-Test
+             */
+            name: string;
+            /**
+             * Env
+             * @example PERF_FILL_BOT_BYPASS
+             */
+            env: string;
         };
         /**
          * ChatBuildBody
@@ -4855,8 +4983,11 @@ export interface components {
             headers?: {
                 [key: string]: string;
             };
-            /** @description Optional sign-in helper that fetches and refreshes a token. */
-            auth?: components["schemas"]["ClientCredentialsAuth"] | null;
+            /**
+             * Auth
+             * @description Optional sign-in helper that fetches and refreshes a token.
+             */
+            auth?: (components["schemas"]["ClientCredentialsAuth"] | components["schemas"]["SignInAuth"] | components["schemas"]["BrowserCaptureAuth"]) | null;
             /**
              * Environment
              * @description Environment label (dev/staging/prod).
@@ -4876,6 +5007,8 @@ export interface components {
             request_timeout_seconds?: number | null;
             /** @description Optional pages and journeys timed in a real browser while the load runs. */
             browser?: components["schemas"]["BrowserPlan"] | null;
+            /** @description Bot protection bypass for the target (F6). Values live in .env, never here. */
+            access?: components["schemas"]["AccessSettings"] | null;
         };
         /** LoadProfile */
         LoadProfile: {
@@ -5108,6 +5241,7 @@ export interface components {
             load_regions?: {
                 [key: string]: unknown;
             }[];
+            bot_bypass?: components["schemas"]["BypassHeader"] | null;
         };
         /** RateStage */
         RateStage: {
@@ -5326,6 +5460,134 @@ export interface components {
              * @default
              */
             git_credentials_id?: string;
+        };
+        /**
+         * SignInAuth
+         * @description Sign test accounts in (F6): the app's own sign-in request or an OIDC password grant,
+         *     with an optional TOTP step, and reuse the session so the identity provider is not hammered.
+         *
+         *     session: per_user signs each virtual user in once and keeps its token, refreshing it before it
+         *     expires; pool signs pool_size accounts in before the test and shares them out; shared signs one
+         *     account in for everyone. Sign-ins are spaced to rate_per_second on each machine.
+         */
+        SignInAuth: {
+            /**
+             * Kind
+             * @default sign_in
+             * @constant
+             */
+            kind?: "sign_in";
+            /**
+             * Url
+             * @example /auth/login
+             */
+            url: string;
+            /**
+             * Body Format
+             * @default json
+             * @enum {string}
+             */
+            body_format?: "json" | "form";
+            /**
+             * Fields
+             * @description Body fields: text, ${column} or ${env:PERF_FILL_NAME}.
+             */
+            fields: {
+                [key: string]: string;
+            };
+            /**
+             * Token Field
+             * @default access_token
+             */
+            token_field?: string;
+            /**
+             * Expires Field
+             * @default expires_in
+             */
+            expires_field?: string;
+            /**
+             * Default Lifetime Seconds
+             * @default 300
+             */
+            default_lifetime_seconds?: number;
+            /**
+             * Refresh Before Seconds
+             * @default 30
+             */
+            refresh_before_seconds?: number;
+            /**
+             * Refresh Url
+             * @description Swap a refresh token here before expiry.
+             * @default
+             */
+            refresh_url?: string;
+            /**
+             * Refresh Token Field
+             * @default refresh_token
+             */
+            refresh_token_field?: string;
+            mfa?: components["schemas"]["SignInMfa"] | null;
+            /**
+             * Session
+             * @default per_user
+             * @enum {string}
+             */
+            session?: "per_user" | "pool" | "shared";
+            /**
+             * Pool Size
+             * @default 10
+             */
+            pool_size?: number;
+            /**
+             * Rate Per Second
+             * @default 5
+             */
+            rate_per_second?: number;
+            /**
+             * Var
+             * @description Saved-value name, usable as ${token}.
+             * @default token
+             */
+            var?: string;
+            /**
+             * Add Header
+             * @description Send 'Authorization: Bearer <token>' with every request.
+             * @default true
+             */
+            add_header?: boolean;
+        };
+        /**
+         * SignInMfa
+         * @description The second step of an MFA sign-in: send the ticket from the first reply with a TOTP code.
+         */
+        SignInMfa: {
+            /**
+             * Url
+             * @example /auth/mfa
+             */
+            url: string;
+            /**
+             * Ticket Field
+             * @description Reply field with the ticket.
+             * @default mfa_token
+             */
+            ticket_field?: string;
+            /**
+             * Send Ticket As
+             * @default mfa_token
+             */
+            send_ticket_as?: string;
+            /**
+             * Code Field
+             * @default code
+             */
+            code_field?: string;
+            /**
+             * Seed
+             * @description The base32 TOTP seed: ${env:PERF_FILL_NAME} or ${column}.
+             * @example ${env:PERF_FILL_TOTP_SEED}
+             */
+            seed: string;
         };
         /** SlaProfileBody */
         SlaProfileBody: {
@@ -7083,6 +7345,39 @@ export interface operations {
         };
         responses: {
             /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    project_load_addresses_api_projects__project_id__load_addresses_get: {
+        parameters: {
+            query?: {
+                lookup?: boolean;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `mode` (local or hosted), `addresses`, `looked_up`, `echo_service`, `message` and `ci_note`. */
             200: {
                 headers: {
                     [name: string]: unknown;

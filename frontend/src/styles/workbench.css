@@ -169,3 +169,8 @@ dialog.execution-dialog { padding: clamp(1rem,3vw,1.8rem); border-radius: 16px; 
 @media (max-width: 720px) {
   .server-metrics-row, .server-metrics-row:has(> .field + .field + .field) { grid-template-columns: 1fr; }
 }
+/* F6: Verify says when bot protection, not the plan, answered. */
+.verify-inspector .verify-blocked { display: grid; gap: 4px; margin: 4px 0 10px; padding: 10px 12px; border-radius: 8px;
+  border: 1px solid var(--pa-caution); border-left-width: 4px; background: var(--pa-caution-tint); color: var(--pa-ink); }
+.verify-inspector .verify-blocked b { color: var(--pa-caution-text); }
+.verify-inspector .verify-blocked span { font-size: 13px; }
