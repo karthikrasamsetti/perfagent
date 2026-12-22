@@ -855,6 +855,7 @@ async function main(){
    field.value='';field.dispatchEvent(new Event('input',{bubbles:true}));
    return filtered.join()==='Payments'&&document.querySelectorAll('#projectCards .project-card:not([hidden])').length===2;
  })()`);
+ await pause(1100); // let the shared project-list answer expire (SHARED_FOR_MS) so the refresh really reads
  await evaluate(`(async()=>{
    const original=window.fetch;
    window.fetch=(url,options)=>url==='/api/projects'?Promise.resolve(new Response('{}',{status:503})):original(url,options);

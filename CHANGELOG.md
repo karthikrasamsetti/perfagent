@@ -4,6 +4,62 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ## Unreleased (develop)
 
+### Fixed: QA run of 22 December 2026
+
+74 of the 75 bugs in the [QA report](docs/status/qa-2026-12-22/README.md) are fixed ([bug tracker](docs/status/qa-2026-12-22/bugs.md)); B-4 waits for the secret store (F8). The run can be repeated with the [QA runbook](docs/development/qa-runbook.md), the [test catalogue](docs/status/qa-2026-12-22/test-cases.md) (385 cases) and the scripts in `tests/qa/`.
+
+- **Describe and Review**
+  - Describe reads a cURL copied from the browser, even with a cookie or sign-in header: the header is left out and named, and the query is kept.
+  - Postman collections that use `{{base}}` import with the right paths, query and headers.
+  - Dropping an API description with no notes starts the test with its list requests instead of an empty test.
+  - A cURL sign-in request becomes test-account values instead of hidden text, and Describe names the recorded sign-in headers it left out.
+  - Sample bodies no longer send placeholder text such as "string"; a recorded query string stays on the request; a guessed sign-in token is read from `access_token`.
+  - The request preview hides passwords from the test data file.
+  - Review shows an error for invalid peak users, duration or think time and blocks Approve until it is fixed.
+  - A Review draft saves unfinished work and says what is still to fix; leaving Review inside the app keeps your edits as a draft.
+  - A secret pasted as a hidden-value name is refused.
+  - Error messages name the journey and step in plain words; messages when AI is not set up say what to do; "1 user" and "1 row".
+  - In "Try them on my site" the chosen kind of site shows as selected.
+- **Secrets, safety and audit**
+  - Hosted invitations need the verified email from the sign-in gateway by default (`PERFAGENT_INVITATIONS_REQUIRE_EMAIL=false` turns this off only behind a gateway that cannot send one).
+  - The organization export also removes API keys, Authorization and Cookie headers, session values and credentials inside text.
+  - Viewers can no longer use AI features in hosted workspaces; members and above can.
+  - `/docs` loads under its own narrow security policy; the legacy page no longer loads Google Fonts.
+  - Share-link expiry must be a whole number of days; any malformed `/share/` address shows the same "Link not available" page.
+  - Connecting Azure Pipelines with a bad URL or token no longer sends the token back; the admin dashboard answers 403, not 500, to a non-ASCII token.
+  - Opening a saved test no longer logs a false "Script downloaded"; Activity records imported and CI-published results and CI connection tokens created or revoked.
+  - Script upload refuses a target that is not http(s); Monitoring refuses dashboard links that carry an access token.
+- **Exports, imports and CI**
+  - Sign-in tests with the default sign-in rate export to Git and zip again.
+  - Made test data values read from the environment are listed as required CI secrets and passed to GitHub, Azure, Jenkins and GitLab jobs; made data gets a fresh run tag on Jenkins and GitLab.
+  - JMeter and Gatling keep check comparisons (`status < 400`, not-equals, field exists) and list checks they cannot express; JMeter keeps the target port.
+  - Locust, JMeter and Gatling send the bot protection bypass header; Locust checks step rules on that step's numbers.
+  - Git export warns about a literal password, token or key in a body or query; the zip download shows the same export notes.
+  - Importing from Git fills step-level secret headers and lists every secret the test needs.
+  - The GitLab job installs python3. Gatling no longer evaluates a literal `#{...}` from plan text.
+  - Wrong-typed HAR or OpenAPI files give a clear error instead of a server error; re-imported generated k6 scripts keep values such as `${randomInt(1,16)}`; one machine's part of a split run explains that the merged file is needed.
+- **Verdicts and report screens**
+  - A latency rule is no longer "Met" when no request got a response (Insufficient evidence, tiles read Unavailable); a stopped run says its rules were not judged.
+  - Verify shows a "This machine" check; opening Verify no longer uses up the runs-started limit, and a rate-limited syntax check no longer says the script needs a fix.
+  - The client report reads "Response time for 95% of requests" and never shows a green "met" headline above a blocked release.
+  - The bell shows "100% errors", and a run blocked by release budgets shows "Release budget breached".
+  - Next experiment says to fix a request that fails every time instead of lowering the load.
+  - Runs → Needs attention includes failed runs; the release timeline includes CI and imported full-load results.
+  - Live peak counts browser users; browser-journey rules name their journey; Compare → Swap runs updates the address bar; Import script and the pipeline demo show readable errors.
+- **Speed**
+  - The server gzips JS, CSS, HTML and JSON: a first visit moves about 0.4 MB instead of 1.55 MB.
+  - Landing and sign-in no longer download the workspace code (21 KB instead of 964 KB).
+  - The project and test lists make a fixed small number of queries however many rows there are.
+  - Pages read the project list and session once instead of up to four times; Home no longer polls pipeline runs twice.
+  - The health check no longer re-reads migration files; large test-data uploads no longer block other requests.
+  - Conversations are saved beside the configured SQLite database (`qa.db` gives `qa_chat.db`); the default keeps `perfagent_chat.db`.
+- **Shell and polish**
+  - Add the sample project opens its latest report; the public pages' main button meets AA contrast.
+  - Esc closes search on the first press, and project settings appear in search.
+  - No stray dot under the project picker; the Upload logo focus ring shows; focus returns after closing Usage and limits.
+  - The not-found page has its own tab title and its button is not underlined in dark mode.
+  - Recent runs no longer splits words, "Pass rate" replaces "k6 pass rate", and the baseline run ID is hidden; Saving a project confirms it; the Azure "Verify and save" button has its own row.
+
 ### Added
 
 - **Share a report with a client** (hosted workspaces). **Share with client** in the report header makes a read-only link to the client report; the **Release timeline** makes one to a release comparison for one environment (latest six releases, each test's 95% time, change, errors and throughput). The client needs no account. Links end after 1, 7, 30 or 90 days, are shown once, and can be revoked; **Project settings → Client links** lists them with how often each was opened. The page is made when the link is made and never shows request details, data, logs, the script or ids. In a local workspace the dialog explains why and points to the report files. See [the guide](docs/guides/share-with-client.md).

@@ -4,6 +4,15 @@
 
 **Picking up after 4 December 2026?** Start with the [short Claude Code handoff](development/claude-handoff.md) for the current status, pending work, and a copy-ready prompt. The notes below retain the earlier project history.
 
+## QA run of 22 December 2026: 74 of 75 bugs fixed (23 December 2026)
+
+A seven-area browser and API test of develop at `1d1e7db` found 75 bugs ([report](status/qa-2026-12-22/README.md)). Six fix batches merged into develop: batch 1 Describe and Review (`ad2992b`), 2 secrets and safety (`54cf738`), 3 exports and CI (`64b36bc`), 4 verdicts (`872ecb0`), 5 speed (`9b018ad`), 6 shell (`69091d6`). The [bug tracker](status/qa-2026-12-22/bugs.md) has the batch and merge for each bug. **Open:** B-4 (client credentials secret stored as a value) waits for F8.
+
+- **Re-run:** [qa-runbook.md](development/qa-runbook.md), [test-cases.md](status/qa-2026-12-22/test-cases.md) (385 cases, empty "Next run" column) and `tests/qa/` scripts (`QA_BASE`, `QA_CHROME`, `QA_OUT`; they refuse ports 5173 and 8080).
+- **Behaviour changes to know:** `PERFAGENT_INVITATIONS_REQUIRE_EMAIL` now defaults to true; viewers cannot call AI routes in hosted mode; `/docs` is a custom route with its own CSP (open it once in a browser to confirm Swagger renders; `/redoc` is untouched); the workspace is a lazy chunk; `requestJson` shares `/api/projects` and `/api/workspace/session` answers for 1 s (`SHARED_FOR_MS`), so tests that stub `fetch` must wait past it; the chat file sits beside a custom SQLite `DATABASE_URL`; GitLab exports run the job as root (`image.docker.user`, GitLab 16.7+).
+- **Left open (not bugs in the report):** the Runs page still polls its own two URLs; a few duplicate reads remain (dashboard plans, Verify readiness, Activity usage); polling does not back off when idle; `schema.d.ts` lacks the new `view` query parameter; `ui-rules.md` says public pages stay light but they are dark.
+- **Checks at the final merge:** backend 2104 passed, 11 skipped; vitest 219 passed (50 files); tsc clean; eslint 10 warnings (baseline); UI smoke 619/619 with Chrome.
+
 ## F7 share link for the client (22 December 2026, built)
 
 F7 is built in batches 1–5 ([plan-f7-share-link.md](status/plan-f7-share-link.md); user guide [share-with-client.md](guides/share-with-client.md)). Hosted only.
