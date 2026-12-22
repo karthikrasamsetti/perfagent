@@ -227,3 +227,23 @@ def test_the_summary_route_names_the_client(setup, monkeypatch):  # noqa: F811
         lambda run_id: (PAYLOAD, EVIDENCE, load_branding(None), "Project X", None, WHEN),
     )
     assert "Prepared for<b>Project X</b>" in client.get("/api/runs/any/summary").text
+
+
+def test_release_budget_names_read_as_plain_sentences():
+    """QA C-5: "p95 latency" never becomes "95% of responses latency"."""
+    text = plain("The release is blocked. p95 latency breached its release budget.")
+    assert text == "The release is blocked. Response time for 95% of requests breached its release budget."
+    assert "responses latency" not in plain("p95 change from baseline breached its release budget.")
+
+
+def test_a_blocked_release_never_leads_with_a_green_met():
+    """QA C-5: "Both requirements met" with a tick sat above "Release decision: blocked"."""
+    page = render_client_summary(
+        PAYLOAD,
+        EVIDENCE,
+        prepared_for="Acme",
+        run_id="r1",
+        release_readiness={"status": "blocked", "explanation": "p95 latency breached its release budget."},
+    )
+    assert 'class="answer fail"' in page and "<h2>Release blocked</h2>" in page
+    assert "95% of responses latency" not in page

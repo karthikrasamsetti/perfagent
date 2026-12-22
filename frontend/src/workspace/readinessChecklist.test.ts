@@ -56,6 +56,27 @@ describe('checklistState', () => {
     expect(withRows({ ok: false, detail: 'Needs 1,200 rows; the file has 500.' })).toMatchObject({ state: 'fix', detail: 'Needs 1,200 rows; the file has 500.' })
   })
 
+  it('shows This machine when the server checked it; a machine that cannot hold the users is a fix (QA C-1)', () => {
+    expect(checklistState({ readiness: local }).items.some(item => item.key === 'machine')).toBe(false)
+    const machine = (ok: boolean, detail: string) => checklistState({
+      readiness: { ...local, checks: [...local.checks, { key: 'machine', name: 'This machine', ok, detail }] },
+      syntax: { state: 'ready' }, journeys: { state: 'ready' },
+    })
+    expect(machine(true, '3 users fit this machine.').items[1]).toMatchObject({ key: 'machine', state: 'ready', required: true, detail: '3 users fit this machine.' })
+    const short = machine(false, '5,000 users need about 9.8 GB of memory.')
+    expect(short.items[1]).toMatchObject({ state: 'fix', detail: '5,000 users need about 9.8 GB of memory.' })
+    expect(short.ready).toBe(false)
+    expect(short.fixes).toEqual(['this machine'])
+  })
+
+  it('a missing browser for journeys needs a fix on the engine row (QA C-1)', () => {
+    const browser = (ok: boolean) => checklistState({
+      readiness: { ...local, checks: [...local.checks, { key: 'browser', name: 'Browser for journeys', ok, detail: ok ? '/usr/bin/chrome' : 'Browser journeys need Chrome or Chromium.' }] },
+    }).items[0]
+    expect(browser(true)).toMatchObject({ key: 'engine', state: 'ready', detail: 'k6 installed' })
+    expect(browser(false)).toMatchObject({ key: 'engine', state: 'fix', detail: 'Browser journeys need Chrome or Chromium.' })
+  })
+
   it('adds Sign-in and access only for plans with hidden values, sign-in or bot protection (F6)', () => {
     expect(checklistState({ readiness: local }).items.some(item => item.key === 'access')).toBe(false)
     const withAccess = (...rows: { key: string, ok: boolean, warn?: boolean, detail: string }[]) =>

@@ -166,6 +166,8 @@ def freeze_script(session, script, model: LoadModel, *, generated=False):
         "step_names": [step.name for scenario in model.scenarios for step in scenario.steps],
         "duration_seconds": model.load_profile.total_seconds,
         "peak_users": model.load_profile.peak_users,
+        # Browser users run beside the API load and k6 counts them in its active users.
+        **({"browser_users": model.browser_vus} if model.browser_vus else {}),
         "arrival_rate": model.load_profile.arrival_rate,
         "planned_iteration_rate": model.planned_iteration_rate,
         "requests_per_iteration": model.iteration_time_unit_seconds
@@ -192,3 +194,9 @@ def freeze_script(session, script, model: LoadModel, *, generated=False):
     )
     session.add(saved)
     return saved
+
+
+def planned_peak_users(metadata: dict) -> int | None:
+    """The most users the run plans at once: API users plus browser users, as k6 counts them."""
+    peak = metadata.get("peak_users")
+    return peak + (metadata.get("browser_users") or 0) if isinstance(peak, int) else peak

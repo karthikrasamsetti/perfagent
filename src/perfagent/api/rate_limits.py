@@ -102,7 +102,6 @@ _ROUTES: dict[str, tuple[str, ...]] = {
     ),
     "run": (
         "/api/scripts/{id}/run",
-        "/api/scripts/{id}/validate",
         "/api/scripts/{id}/browser-try",
         "/api/plans/{id}/github-actions",
         "/api/projects/{id}/azure-pipelines/{id}/dispatch",

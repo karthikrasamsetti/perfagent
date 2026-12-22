@@ -54,6 +54,11 @@ def test_each_change_counts_against_its_kind_and_write():
     assert kinds_for("POST", "/api/plans/x/y") == ["write"]
 
 
+def test_the_syntax_check_is_not_a_run_start():
+    """QA C-2: opening Verify checks the syntax (no traffic) and used up the runs-started limit."""
+    assert kinds_for("POST", "/api/scripts/s1/validate") == ["write"]
+
+
 def test_every_limited_route_exists():
     import re
 

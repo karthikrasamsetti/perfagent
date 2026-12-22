@@ -2,10 +2,21 @@ import { useEffect, useState, type FormEvent } from 'react'
 
 const providers = ['Azure DevOps', 'GitHub Actions', 'GitLab CI', 'Jenkins', 'Custom CI'] as const
 type Stage = 'idle' | 'checked' | 'queued' | 'running' | 'finished'
+const FIELD_LABELS: Record<string, string> = {
+  project: 'Organization / repository', pipeline: 'Pipeline name or ID', pool: 'Agent pool or runner label',
+  environment: 'PerfAgent environment', parameter: 'Pipeline environment value',
+}
+
+/** The first field left empty (spaces count as empty), in words, or '' when every field is filled. */
+export function emptyFieldProblem(fields: Record<string, string>) {
+  const empty = Object.entries(fields).find(([, value]) => !value.trim())
+  return empty ? `Enter the ${(FIELD_LABELS[empty[0]] || empty[0]).toLowerCase()}.` : ''
+}
 
 export function PipelineDemo() {
   const [stage, setStage] = useState<Stage>('idle')
   const [configuration, setConfiguration] = useState<Record<string, string>>({})
+  const [problem, setProblem] = useState('')
   const busy = stage === 'queued' || stage === 'running'
 
   useEffect(() => {
@@ -17,7 +28,9 @@ export function PipelineDemo() {
   function check(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const fields = Object.fromEntries(Array.from(new FormData(event.currentTarget), ([key, value]) => [key, String(value).trim()]))
-    if (Object.values(fields).some(value => !value)) return
+    const missing = emptyFieldProblem(fields)
+    setProblem(missing)
+    if (missing) return
     setConfiguration(fields)
     setStage('checked')
   }
@@ -26,7 +39,7 @@ export function PipelineDemo() {
     <section className="card pipeline-demo" aria-labelledby="pipelineDemoTitle">
       <h2 id="pipelineDemoTitle">CI/CD connection demo</h2>
       <p className="hint">Practice connecting a client pipeline. Checks, runs, and results are simulated. Use sample names and keep credentials in your CI system.</p>
-      <form onSubmit={check} onChange={() => setStage('idle')}>
+      <form onSubmit={check} onChange={() => { setStage('idle'); setProblem('') }}>
         <fieldset disabled={busy}>
           <legend>Pipeline and environment</legend>
           <div className="grid2">
@@ -46,7 +59,7 @@ export function PipelineDemo() {
           <button type="submit" className="btn ghost sm">Test demo connection</button>
         </fieldset>
       </form>
-      <p role="status">{{
+      <p role="status" className={problem ? 'statusline err' : undefined}>{problem || {
         idle: '', checked: 'Demo configuration checked. No CI provider was contacted.', queued: 'Demo run queued.',
         running: 'Demo run in progress.', finished: 'Demo run finished.',
       }[stage]}</p>

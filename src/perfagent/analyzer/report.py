@@ -256,7 +256,9 @@ def render_report_html(
     )
     threshold_count = evidence["total_thresholds"]
     threshold_note = (
-        f"{evidence['passed_count']} of {threshold_count} thresholds passed"
+        "Thresholds not judged: the run did not finish."
+        if threshold_count and not evidence["pass_rules_judged"]
+        else f"{evidence['passed_count']} of {threshold_count} thresholds passed"
         if threshold_count
         else "No threshold outcomes were recorded."
     )

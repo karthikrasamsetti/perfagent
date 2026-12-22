@@ -9,6 +9,7 @@ load steps change, in the unit the run used.
   every stage held         push past the highest tested load (1.5x and 2x) to find the headroom
   throttling observed      hold just below, at and just above where throttling began
   run did not finish       repeat the same test to completion
+  one request always fails fix that request first: more or less load will not change it
 """
 
 from __future__ import annotations
@@ -45,10 +46,37 @@ def _between(low: float, high: float, count: int = 3) -> list[int]:
     return [load for load in loads if low < load < high] or [max(1, round((low + high) / 2))]
 
 
-def propose(evidence: dict | None, status: str | None) -> dict | None:
+# Statuses that can come from load (timeouts, throttling, conflicts) rather than a broken request.
+_LOAD_STATUSES = {"408", "409", "425", "429"}
+
+
+def _functional_failure(snapshot: dict | None) -> dict | None:
+    """A request that answered with the same client error every time, which load does not explain."""
+    for endpoint in (snapshot or {}).get("per_endpoint") or []:
+        total = endpoint.get("requests")
+        if type(total) is not int or total <= 0:
+            continue
+        for status, count in (endpoint.get("status_codes") or {}).items():
+            code = str(status)
+            if count == total and len(code) == 3 and code.startswith("4") and code not in _LOAD_STATUSES:
+                return {"endpoint": endpoint.get("name") or "One request", "status": code}
+    return None
+
+
+def propose(evidence: dict | None, status: str | None, snapshot: dict | None = None) -> dict | None:
     """The single follow-up experiment this report suggests, or None when there is none."""
     evidence = evidence or {}
     capacity = evidence.get("capacity") or {}
+    broken = _functional_failure(snapshot)
+    if broken:
+        return {
+            "kind": "fix_request",
+            "title": f"Fix {broken['endpoint']} before testing more load",
+            "why": f"Every {broken['endpoint']} request returned HTTP {broken['status']}, so the failure does not "
+            "depend on load. Check its sign-in, request and test data with Verify test, then run again.",
+            "unit": None,
+            "loads": [],
+        }
     if status and status != "finished":
         return {
             "kind": "repeat",
@@ -90,12 +118,16 @@ def propose(evidence: dict | None, status: str | None) -> dict | None:
                 "unit": unit,
                 "loads": _between(held, broke),
             }
+        # Only loads below the one that broke; at one user or less there is nothing lower to try.
+        lower = sorted(load for load in {max(1, round(broke * f)) for f in (0.25, 0.5, 0.75)} if load < broke)
+        if not lower:
+            return None
         return {
             "kind": "find_floor",
             "title": f"Find a load that holds below {_fmt(broke)} {unit}",
             "why": "Requirements broke at the first stage, so no tested load held. Lower steps show what the system can carry.",
             "unit": unit,
-            "loads": sorted({max(1, round(broke * f)) for f in (0.25, 0.5, 0.75)}),
+            "loads": lower,
         }
     if capacity.get("conclusive") and all(s.get("within_rules") is not False for s in stages):
         top = max(s["target_load"] for s in stages)

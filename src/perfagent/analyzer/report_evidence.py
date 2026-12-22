@@ -6,7 +6,12 @@ from math import isfinite
 from perfagent.analyzer.capacity import stage_findings, throttling
 from perfagent.analyzer.intent import test_question
 from perfagent.analyzer.requirements import criteria_results, criteria_summary, requirement_results
-from perfagent.analyzer.verdict import format_threshold_value, threshold_label
+from perfagent.analyzer.verdict import (
+    format_threshold_value,
+    no_http_responses,
+    threshold_label,
+    withhold_unmeasured_latency,
+)
 
 
 def _first_dropped_sample(samples: list[dict]) -> dict | None:
@@ -420,14 +425,15 @@ def attach_failure_logs(groups, logs):
 
 
 def report_evidence(payload: dict) -> dict:
-    verdict = payload.get("verdict") or {}
+    snapshot = payload.get("snapshot") or {}
+    verdict = withhold_unmeasured_latency(payload.get("verdict") or {}, snapshot)
     checks = list(verdict.get("checks") or [])
     ordered = sorted(
         checks, key=lambda check: 0 if check.get("passed") is False else 1 if check.get("passed") is None else 2
     )
     execution = payload.get("execution") or {}
-    snapshot = payload.get("snapshot") or {}
-    measured = snapshot.get("latency") or {}
+    no_response = no_http_responses(snapshot)
+    measured = {} if no_response else snapshot.get("latency") or {}
     status = payload.get("status")
     samples = payload.get("samples") or []
     delivery = traffic_delivery(execution, snapshot, samples, status)
@@ -447,10 +453,13 @@ def report_evidence(payload: dict) -> dict:
                 for s in (capacity or {}).get("stages", [])
             ],
         ),
-        "stakeholder_summary": stakeholder_summary(payload, criteria, delivery),
+        "stakeholder_summary": stakeholder_summary({**payload, "verdict": verdict}, criteria, delivery),
         "question": test_question(execution),
         "thresholds": ordered,
-        "passed_count": sum(check.get("passed") is True for check in checks),
+        # A run that did not finish judges no pass rule, so none counts as met.
+        "passed_count": sum(check.get("passed") is True for check in checks) if status in (None, "finished") else 0,
+        "pass_rules_judged": status in (None, "finished"),
+        "no_http_response": no_response,
         "failed_count": sum(check.get("passed") is False for check in checks),
         "total_thresholds": len(checks),
         "requirements": requirements,
@@ -473,5 +482,5 @@ def report_evidence(payload: dict) -> dict:
     }
     from perfagent.analyzer.next_experiment import propose
 
-    evidence["next_experiment"] = propose(evidence, status)
+    evidence["next_experiment"] = propose(evidence, status, snapshot)
     return evidence

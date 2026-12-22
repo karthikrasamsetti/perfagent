@@ -347,6 +347,7 @@ async def _import_ci_result(
     workload=None,
     interrupted=None,
     k6_only=False,
+    tier="",
 ):
     target = _report_url(target)
     pipeline_url = _report_url(pipeline_url) if pipeline_url.strip() else ""
@@ -384,6 +385,8 @@ async def _import_ci_result(
             "pipeline_url": pipeline_url,
             **_tool_details(tool),
         }
+        if tier and tier != "load":
+            execution["tier"] = tier  # a smoke tier is never a release's full-load evidence
         if tool != "k6":
             execution["script_name"] = f"Not recorded ({TOOL_NAMES[tool]} result)"
         if evidence:
@@ -441,6 +444,9 @@ async def _import_ci_result(
                 correct_interrupted_ci_row(existing, interrupted)
                 session.commit()
             return {"run_id": run_id, "reused": True}
+    from perfagent.api.schedules import notify_release_breach
+
+    await run_in_threadpool(notify_release_breach, run_id)
     return {"run_id": run_id, "reused": False}
 
 
@@ -737,6 +743,7 @@ async def publish_ci_result(
         release,
         pipeline_url,
         workload=_published_workload(workload),
+        tier=_published_tier(workload),
     )
     with get_session() as session:
         row = session.get(CiPublisherRow, publisher_id)
@@ -744,6 +751,16 @@ async def publish_ci_result(
             row.last_run_id = result["run_id"]
             session.commit()
     return {**result, "release": _release_gate(result["run_id"], configuration["environment"], release)}
+
+
+def _published_tier(text: str) -> str:
+    """The load tier (smoke or load) a pipeline's workload file names, or "" when it names none."""
+    try:
+        workload = json.loads(text) if text.strip() else None
+    except ValueError:
+        return ""
+    tier = workload.get("tier") if isinstance(workload, dict) else None
+    return tier.strip().lower()[:20] if isinstance(tier, str) else ""
 
 
 def _published_workload(text: str) -> dict | None:

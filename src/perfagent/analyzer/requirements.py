@@ -64,6 +64,10 @@ def approved_requirements(model) -> list[dict]:
             fields["tag"] = rule.tag  # only when set, so earlier rules keep their IDs
         if getattr(rule, "page", ""):
             fields["page"] = rule.page
+        if getattr(rule, "browser_journey", ""):
+            fields["browser_journey"] = rule.browser_journey
+            if getattr(rule, "browser_step", ""):
+                fields["browser_step"] = rule.browser_step
         # The ID scheme predates other kinds; keep it so saved runs still match.
         rows.append({**fields, "id": _digest(fields), "kind": "threshold", "ref": threshold_ref(fields)})
     for scenario in model.scenarios:
@@ -108,17 +112,24 @@ def requirement_catalog(model) -> list[dict]:
     return catalog
 
 
-def describe(row: dict) -> str:
-    if row["kind"] == "check":
-        return f"{row['step']} · {row['check']}"
-    if row["kind"] == "traffic":
-        return f"Whole test · at least {row['target']:g} HTTP requests/s"
-    scope = (
+def _scope_label(row: dict) -> str:
+    if row.get("browser_journey"):
+        journey = f"Browser journey {row['browser_journey']}"
+        return f"{journey} · step {row['browser_step']}" if row.get("browser_step") else journey
+    return (
         row.get("step")
         or row.get("journey")
         or (f"Tag {row['tag']}" if row.get("tag") else "")
         or (f"Page {row['page']}" if row.get("page") else "Whole test")
     )
+
+
+def describe(row: dict) -> str:
+    if row["kind"] == "check":
+        return f"{row['step']} · {row['check']}"
+    if row["kind"] == "traffic":
+        return f"Whole test · at least {row['target']:g} HTTP requests/s"
+    scope = _scope_label(row)
     return f"{scope} · {row['metric'].replace('_ms', '').replace('_', ' ')} {row['op']} {_display(row['metric'], row['target'])}"
 
 
@@ -130,7 +141,7 @@ def unresolved_links(model) -> list[tuple[str, str]]:
 def _display(metric, value):
     if not isinstance(value, (float, int)) or isinstance(value, bool):
         return "Unavailable"
-    if metric in {"checks_rate", "error_rate"}:
+    if metric == "checks_rate" or metric.endswith("error_rate"):
         return f"{value * 100:.4g}%"
     return f"{value:.4g} ms" if metric.endswith("_ms") else f"{value:.4g}"
 
@@ -142,16 +153,23 @@ def _threshold_result(rule, checks, status):
             for check in checks
             if all(check.get(key) == rule[key] for key in ("metric", "op", "target"))
             and all((check.get(key) or "") == (rule.get(key) or "") for key in ("step", "journey", "tag", "page"))
+            # Rules saved before browser journeys carried their scope match as before.
+            and all(
+                (check.get(key) or "") == (rule.get(key) or "")
+                for key in ("browser_journey", "browser_step")
+                if "browser_journey" in rule
+            )
         ),
         {},
     )
     actual = match.get("actual")
     outcome = match.get("passed") if status == "finished" and actual is not None else None
     return {
-        "scope": rule["step"]
-        or rule["journey"]
-        or (f"Tag {rule['tag']}" if rule.get("tag") else "")
-        or (f"Page {rule['page']}" if rule.get("page") else "Whole test"),
+        "scope": _scope_label(
+            rule
+            if "browser_journey" in rule
+            else {**rule, **{key: match[key] for key in ("browser_journey", "browser_step") if match.get(key)}}
+        ),
         "limit": f"{rule['op']} {_display(rule['metric'], rule['target'])}",
         "measured": _display(rule["metric"], actual),
         "result": MET if outcome is True else BREACHED if outcome is False else MISSING,

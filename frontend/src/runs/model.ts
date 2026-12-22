@@ -120,3 +120,8 @@ export function localLivePath(run: ActiveLocalRun) {
 export function savedRunPath(projectId: string, runId: string) {
   return `/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runId)}`
 }
+
+/** Needs attention: a run that errored or failed its pass rules, local or imported. */
+export function needsAttention(stage: string) {
+  return stage === 'attention' || stage === 'fail'
+}

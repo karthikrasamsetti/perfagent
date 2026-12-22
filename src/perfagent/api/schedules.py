@@ -169,6 +169,14 @@ def reconcile_schedules():
             return
 
 
+def notify_release_breach(report_id):
+    """Put a blocked release decision in the bell for any finished run; never fails the run."""
+    try:
+        notify_regression(report_id)
+    except Exception:  # noqa: BLE001 - a missing alert must not lose the saved report
+        logger.warning("release alert failed for %s", report_id, exc_info=True)
+
+
 def notify_regression(report_id):
     with get_session() as session:
         row = session.get(RunResultRow, report_id)

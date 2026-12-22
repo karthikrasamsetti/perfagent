@@ -224,3 +224,10 @@ def test_a_pipeline_run_keeps_its_finish_time_through_import_retries(setup):
         assert row.updated_at >= finished
     item = next(item for item in client.get("/api/notifications").json()["items"] if item["id"] == "pipeline:retried")
     assert item["created_at"].startswith(finished.isoformat()[:19])
+
+
+def test_error_share_never_uses_scientific_notation():
+    """QA C-6: a run with every request failed read "1e+02% errors"."""
+    from perfagent.api.notifications import _percent
+
+    assert [_percent(rate) for rate in (1.0, 0.002, 0.12, 0, None, 0.5)] == ["100%", "0.2%", "12%", "0%", "0%", "50%"]

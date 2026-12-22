@@ -27,6 +27,12 @@ describe('API client', () => {
     expect(error.message).toBe('Target URL: Use a full HTTP or HTTPS target URL.')
     expect(error.message).not.toContain('secret-host')
   })
+  it('reads a script that is too long as words, never [object Object] (QA D-7)', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: [
+      { loc: ['body', 'content'], msg: 'String should have at most 4000000 characters', input: 'x' }] }), { status: 422 })))
+    const error = await requestJson('/api/scripts/upload', { method: 'POST' }).then(() => new Error('resolved'), (cause: Error) => cause)
+    expect(error.message).toBe('Content: String should have at most 4000000 characters.')
+  })
   it('handles unreadable responses and blocks external API destinations', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>bad gateway</html>', { status: 502 })))
     await expect(requestJson('/api/projects')).rejects.toBeInstanceOf(ApiError)

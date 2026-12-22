@@ -1,7 +1,7 @@
 """Release timeline (SCR-4): each release's decision and key numbers, newest first.
 
 One entry per release label and environment: the latest full run of each test for that
-release, its release decision (ready, blocked or needs evidence) and its p95, error rate and
+release (local, CI or imported; never a smoke run), its release decision (ready, blocked or needs evidence) and its p95, error rate and
 throughput, with the change in p95 from the previous release of the same test.
 
 A test with an approved baseline in that environment that has no run for the release is listed
@@ -38,7 +38,8 @@ def build_timeline(session, project_id: str, readiness) -> dict:
         .filter(
             PlanRow.project_id == project_id,
             RunResultRow.run_status == "finished",
-            RunResultRow.run_mode == "full",
+            # Full local runs, and CI or imported results (mode "external"); smoke runs never decide.
+            RunResultRow.run_mode.in_(("full", "external")),
             RunResultRow.release_label != "",
         )
         .order_by(RunResultRow.created_at.desc(), RunResultRow.id.desc())
@@ -58,6 +59,8 @@ def build_timeline(session, project_id: str, readiness) -> dict:
             report = fastjson.loads(row.report_json or "{}")
         except ValueError:
             continue
+        if (report.get("execution") or {}).get("tier", "load") != "load":
+            continue  # a pipeline's smoke tier checks the journey works, not the release's load
         seen.add((label, environment, row.plan_id))
         entry = releases.setdefault(
             key,

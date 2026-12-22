@@ -99,8 +99,16 @@ def test_publisher_returns_the_release_decision_for_the_pipeline(client):
     assert ready["status"] == "ready" and ready["exit_code"] == 0
     assert [rule["passed"] for rule in ready["rules"]] == [True, True]
 
-    blocked = publish(450, "1.2", 3)["release"]
+    blocked_run = publish(450, "1.2", 3)
+    blocked = blocked_run["release"]
     assert blocked["status"] == "blocked" and blocked["exit_code"] == 1
+    # QA D-6: a blocked CI result reaches the bell, not only scheduled runs.
+    alerts = [
+        item
+        for item in client.get("/api/notifications").json()["items"]
+        if item["kind"] == "release" and item["link"].endswith(blocked_run["run_id"])
+    ]
+    assert [item["title"] for item in alerts] == ["Release budget breached"]
 
     # Without a workload identity the run cannot be compared with the baseline.
     unknown = publish(250, "1.3", 4, workload=None)["release"]

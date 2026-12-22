@@ -2069,7 +2069,7 @@ async function main(){
  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
  await capture('compare-runs');
  await evaluate("document.getElementById('runComparisonSwap').click()");
- await check('Swapping runs updates the displayed pair and share link', "document.getElementById('sdCompareA').value==='saved-a'&&document.getElementById('sdCompareB').value==='saved-b'&&document.getElementById('runComparisonLink').search==='?baseline=saved-a&candidate=saved-b'");
+ await check('Swapping runs updates the displayed pair and share link', "document.getElementById('sdCompareA').value==='saved-a'&&document.getElementById('sdCompareB').value==='saved-b'&&document.getElementById('runComparisonLink').search==='?baseline=saved-a&candidate=saved-b'&&location.search==='?baseline=saved-a&candidate=saved-b'");
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/settings'});await pause(600);
  await check('Settings route expands More and identifies the selected page', "document.querySelector('.sb-more').getAttribute('aria-expanded')==='true' && document.querySelector('#sidebarMore [data-view=settings]').getAttribute('aria-current')==='page'");
  await evaluate("document.querySelector('.sb-more').click()");

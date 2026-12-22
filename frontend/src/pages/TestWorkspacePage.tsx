@@ -916,6 +916,16 @@ return <>
         <div className="verify-check-actions">
         </div>
       </li>
+      <li className="verify-check" data-item="machine" data-state="unchecked" hidden>
+        <span className="verify-check-icon" aria-hidden="true" />
+        <div className="verify-check-body">
+          <div className="verify-check-title"><h3>This machine</h3><span className="verify-check-state" /></div>
+          <p className="hint verify-check-detail" />
+        </div>
+        <div className="verify-check-actions">
+          <button className="btn ghost sm verify-fix" type="button" onClick={handlers.h60}>Change in plan</button>
+        </div>
+      </li>
       <li className="verify-check" data-item="target" data-state="unchecked">
         <span className="verify-check-icon" aria-hidden="true" />
         <div className="verify-check-body">
