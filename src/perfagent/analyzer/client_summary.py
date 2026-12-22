@@ -21,6 +21,9 @@ from perfagent.analyzer.trace import trace_html
 # (by its hash) and nothing else, like the full report, which allows no script at all.
 PRINT_SCRIPT = "document.querySelector('.print').addEventListener('click', function () { window.print(); });"
 PRINT_HASH = "sha256-" + base64.b64encode(hashlib.sha256(PRINT_SCRIPT.encode()).digest()).decode()
+# Client links (F7): kept out of search engines; the title says nothing about the client.
+SHARE_HEAD = '<meta name="robots" content="noindex, nofollow, noarchive">\n'
+
 SUMMARY_POLICY = (
     f"default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src '{PRINT_HASH}'; "
     "base-uri 'none'; form-action 'none'"
@@ -111,8 +114,12 @@ def render_client_summary(
     generated_at: datetime | None = None,
     run_date: datetime | None = None,
     print_button: bool = True,
+    share: bool = False,
 ) -> str:
-    """Page 1: the executive summary. Page 2: the supporting details. Deterministic: no AI."""
+    """Page 1: the executive summary. Page 2: the supporting details. Deterministic: no AI.
+
+    ``share`` renders the page for a client link (F7): a neutral title, no ids and noindex.
+    """
     from perfagent.analyzer.branding import accent, logo_data_url
 
     esc = html.escape
@@ -244,10 +251,12 @@ def render_client_summary(
     who = f"<p>Prepared for<b>{esc(prepared_for)}</b></p>" + (
         f"<p class='by'>Prepared by {esc(prepared_by)}</p>" if prepared_by else ""
     )
+    page_title = "Performance report" if share else f"Performance report · {esc(site)}"
+    run_title = "" if share else f" title='Run {esc(run_id)}'"
     foot = (
         (f"<p class='confidential'>{esc(footer_note)}</p>" if footer_note else "")
         + "<div><span>Measured with k6 by PerfAgent. Pass or fail comes from fixed rules on measured numbers, not from AI.</span>"
-        + f"<span title='Run {esc(run_id)}'>{esc(execution.get('test_name') or 'Performance test')} · <span class='when'>{esc(made)}</span></span></div>"
+        + f"<span{run_title}>{esc(execution.get('test_name') or 'Performance test')} · <span class='when'>{esc(made)}</span></span></div>"
     )
     script = (
         f'<button class="print" type="button">Print or save as PDF</button>\n<script>{PRINT_SCRIPT}</script>\n'
@@ -257,7 +266,7 @@ def render_client_summary(
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{SUMMARY_POLICY}">
-<title>Performance report · {esc(site)}</title>
+{SHARE_HEAD if share else ""}<title>{page_title}</title>
 <style>
 :root {{ --ink:#172330; --muted:#54606e; --rule:#d8dfe6; --navy:{colour}; --violet:#5b45e0;
   --pass:#0f5f37; --pass-tint:#e5f3eb; --fail:#9c2522; --fail-tint:#fbe9e8; --warn:#734208; --warn-tint:#fbf1e3; }}

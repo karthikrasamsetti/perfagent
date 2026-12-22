@@ -103,6 +103,7 @@ from perfagent.api.run_checkpoints import (
 from perfagent.api.run_inputs import freeze_script, planned_phases, planned_stages, script_workload_version
 from perfagent.api.sample_routes import router as sample_router
 from perfagent.api.schedules import router as schedule_router
+from perfagent.api.share_links import router as share_links_router
 from perfagent.api.targets import router as targets_router
 from perfagent.api.targets import verified_origins
 from perfagent.api.test_data import router as test_data_router
@@ -254,6 +255,7 @@ app.include_router(test_data_router)
 app.include_router(data_generate_router)
 app.include_router(ai_costs_router)
 app.include_router(ai_settings_router)
+app.include_router(share_links_router)
 _configure_logging()
 _log = get_logger("perfagent.api")
 
@@ -3474,7 +3476,9 @@ def _client_report_inputs(run_id: str) -> tuple[dict, dict, object, str, dict | 
     return payload, report_evidence(payload), branding, project_name, readiness, run_date
 
 
-def _client_report_html(run_id: str, client: str, *, print_button: bool = True) -> tuple[str, dict]:
+def _client_report_html(
+    run_id: str, client: str, *, print_button: bool = True, share: bool = False
+) -> tuple[str, dict]:
     from perfagent.analyzer.client_summary import render_client_summary
 
     payload, evidence, branding, project_name, readiness, run_date = _client_report_inputs(run_id)
@@ -3490,6 +3494,7 @@ def _client_report_html(run_id: str, client: str, *, print_button: bool = True) 
         release_readiness=readiness,
         run_date=run_date,
         print_button=print_button,
+        share=share,
     )
     return page, payload
 

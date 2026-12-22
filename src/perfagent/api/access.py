@@ -16,6 +16,8 @@ from perfagent.config import get_settings
 
 PUBLIC_PAGES = frozenset({"/", "/demo", "/sign-in", "/sign-up"})
 PUBLIC_ASSET = re.compile(r"/assets/[a-zA-Z0-9_.-]+\.(?:js|css|png|jpg|svg|woff2?)")
+# A client's read-only link (F7): exactly one token, nothing after it. See api/share_links.py.
+PUBLIC_SHARE = re.compile(r"/share/[A-Za-z0-9_-]{43}")
 # Signed-in people who belong to no organization yet may only see who they are, accept an
 # invitation or create an organization.
 ONBOARDING = frozenset(
@@ -74,7 +76,9 @@ class WorkspaceAccess:
             return
 
         path = scope["path"]
-        if scope["method"] in {"GET", "HEAD"} and (path in PUBLIC_PAGES or PUBLIC_ASSET.fullmatch(path)):
+        if scope["method"] in {"GET", "HEAD"} and (
+            path in PUBLIC_PAGES or PUBLIC_ASSET.fullmatch(path) or PUBLIC_SHARE.fullmatch(path)
+        ):
             await self.app(scope, receive, send)
             return
 

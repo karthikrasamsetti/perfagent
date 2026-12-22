@@ -90,7 +90,9 @@ class BrowserWriteProtection:
                 response_headers = MutableHeaders(scope=message)
                 response_headers["X-Content-Type-Options"] = "nosniff"
                 response_headers["X-Frame-Options"] = "DENY"
-                response_headers["Referrer-Policy"] = "same-origin"
+                # A route may ask for less (client links send no referrer at all).
+                if "referrer-policy" not in response_headers:
+                    response_headers["Referrer-Policy"] = "same-origin"
                 response_headers["Permissions-Policy"] = PERMISSIONS_POLICY
                 # Other sites cannot hold a handle to our window or embed our files.
                 response_headers["Cross-Origin-Opener-Policy"] = "same-origin"

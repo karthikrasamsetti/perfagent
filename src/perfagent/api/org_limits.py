@@ -175,7 +175,9 @@ def set_limits(body: LimitsIn, request: Request) -> dict:
     current = require_role(request, "owner")
     with unscoped(), get_session() as session:
         org = session.get(OrganizationRow, current["org_id"])
-        org.limits_json = json.dumps({k: v for k, v in body.model_dump().items() if v is not None})
+        saved = json.loads(org.limits_json or "{}")
+        kept = {"share_links": saved["share_links"]} if "share_links" in saved else {}  # set on its own route
+        org.limits_json = json.dumps({**kept, **{k: v for k, v in body.model_dump().items() if v is not None}})
         session.commit()
         return {"limits": limits_of(org)}
 
