@@ -53,7 +53,7 @@ def hub(monkeypatch):
     monkeypatch.setattr(app_module, "_client_report_inputs", inputs)
     with TestClient(app_module.app) as client:
 
-        def call(method, path, who, org=None, **kwargs):
+        def call(method, path, who, org=None, email=None, **kwargs):
             headers = {
                 "X-PerfAgent-Gateway-Secret": GATEWAY,
                 "X-PerfAgent-Subject": who,
@@ -61,6 +61,8 @@ def hub(monkeypatch):
             }
             if org:
                 headers["X-PerfAgent-Org"] = org
+            if email:
+                headers["X-PerfAgent-Email"] = email
             return client.request(method, path, headers=headers, **kwargs)
 
         yield call, client, settings
@@ -330,7 +332,11 @@ def test_only_the_exact_share_path_is_public(hub):
         if probe.startswith("/api/"):
             assert response.status_code == 401, probe
     assert client.post(path).status_code in (401, 405)
-    assert client.get(f"/share/{token[:-1]}").status_code == 401  # not public at all
+    # Not a link at all: the uniform not-found page, answered before the app (QA E-8).
+    from perfagent.api.share_links import not_found
+
+    wrong = client.get(f"/share/{token[:-1]}")
+    assert wrong.status_code == 404 and wrong.text == not_found().body.decode()
 
 
 def test_opens_are_rate_limited_per_address(hub, monkeypatch):

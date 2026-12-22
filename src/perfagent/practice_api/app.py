@@ -196,7 +196,9 @@ def _bot_answer(request: Request) -> Response | None:
     if bot["mode"] == "off" or path.startswith(BOT_EXEMPT):
         return None
     header = bot.get("bypass_header")
-    if header and secrets.compare_digest(request.headers.get(header, ""), bot.get("bypass_value", "")):
+    if header and secrets.compare_digest(
+        request.headers.get(header, "").encode(), str(bot.get("bypass_value", "")).encode()
+    ):
         return None
     if bot["mode"] == "rate":
         client = request.client.host if request.client else "?"

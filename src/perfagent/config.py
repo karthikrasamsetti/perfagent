@@ -119,7 +119,9 @@ class Settings(BaseSettings):
     perfagent_allowed_hosts: list[str] = Field(default_factory=list)
     # Hosted mode: refuse invitations unless the gateway sends the person's verified
     # email (X-PerfAgent-Email). With the header, an invitation only works for its address.
-    perfagent_invitations_require_email: bool = False
+    # On by default: without it, anyone holding a forwarded or leaked link could accept it.
+    # Turn off only behind a gateway that cannot send a verified email.
+    perfagent_invitations_require_email: bool = True
 
     # ---- k6 load engine -------------------------------------------------------
     # k6 is found or downloaded automatically (see runner/k6_binary.py). Set this to

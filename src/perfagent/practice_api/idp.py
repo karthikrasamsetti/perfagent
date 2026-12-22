@@ -52,7 +52,7 @@ def totp_step(seed_b32: str, code: str, at: float | None = None, *, window: int 
     key = base64.b32decode(seed_b32.upper() + "=" * (-len(seed_b32) % 8))
     current = int(now // TOTP_PERIOD)
     for step in range(current - window, current + window + 1):
-        if hmac.compare_digest(hotp(key, step), code.strip()):
+        if hmac.compare_digest(hotp(key, step).encode(), code.strip().encode()):
             return step
     return None
 
@@ -60,7 +60,7 @@ def totp_step(seed_b32: str, code: str, at: float | None = None, *, window: int 
 def pkce_matches(verifier: str, challenge: str) -> bool:
     """S256: the challenge is base64url(sha256(verifier)) without padding."""
     digest = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-    return hmac.compare_digest(digest, challenge)
+    return hmac.compare_digest(digest.encode(), challenge.encode())
 
 
 def local_redirect(uri: str) -> bool:

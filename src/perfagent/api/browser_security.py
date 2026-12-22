@@ -1,5 +1,8 @@
 """Protect browser writes and set baseline response headers."""
 
+import base64
+import hashlib
+import re
 from urllib.parse import urlsplit
 
 from starlette.datastructures import URL, Headers, MutableHeaders
@@ -27,6 +30,24 @@ _POLICY_TAIL = (
 )
 CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self'; " + _POLICY_TAIL
 LEGACY_CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline'; " + _POLICY_TAIL
+_INLINE_SCRIPT = re.compile(r"<script>(.*?)</script>", re.DOTALL)
+
+
+def page_policy(html: str, *, scripts: tuple[str, ...] = (), styles: tuple[str, ...] = ()) -> str:
+    """A policy for one generated page: its inline scripts by hash, plus exactly the files named.
+
+    Used by /docs, whose Swagger UI comes from a CDN: only those two files are allowed,
+    never the whole CDN host, and still no inline script other than the page's own.
+    """
+    hashes = " ".join(
+        "'sha256-" + base64.b64encode(hashlib.sha256(body.encode()).digest()).decode() + "'"
+        for body in _INLINE_SCRIPT.findall(html)
+    )
+    script_src = " ".join(part for part in ("'self'", *scripts, hashes) if part)
+    style_src = " ".join(("'self'", "'unsafe-inline'", *styles))
+    return f"default-src 'self'; script-src {script_src}; style-src {style_src}; " + _POLICY_TAIL.split("; ", 1)[1]
+
+
 # Browser features the workspace never uses. The clipboard stays allowed (Copy link).
 PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 STRICT_TRANSPORT_SECURITY = "max-age=31536000; includeSubDomains"

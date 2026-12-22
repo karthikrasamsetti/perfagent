@@ -170,9 +170,24 @@ def _report_url(value: str) -> str:
     return value
 
 
+def actor(request: Request) -> str:
+    """Who to name in Activity: the signed-in person when hosted, else "local"."""
+    principal = getattr(request.state, "principal", None)
+    return principal.subject if principal is not None else "local"
+
+
+def audit_saved_result(result: dict, action: str, summary: str, *, target: str = "", who: str = "local") -> None:
+    """Log a newly saved imported or published result; a reused one was logged the first time."""
+    from perfagent import audit
+
+    if not result.get("reused"):
+        audit.record(action, entity="run", entity_id=result["run_id"], target=target, summary=summary, actor=who)
+
+
 @router.post("/api/projects/{project_id}/ci-results", **doc("POST", "/api/projects/{project_id}/ci-results"))
 async def import_ci_result(
     project_id: str,
+    request: Request,
     file: UploadFile = File(...),
     plan_id: str = Form(max_length=32),
     target: str = Form(max_length=500),
@@ -180,7 +195,10 @@ async def import_ci_result(
     release: str = Form(max_length=100),
     pipeline_url: str = Form(default="", max_length=2048),
 ):
-    return await _import_ci_result(project_id, file, plan_id, target, environment, release, pipeline_url)
+    result = await _import_ci_result(project_id, file, plan_id, target, environment, release, pipeline_url)
+    summary = f"Imported a result for {release.strip()} in {environment.strip()}"
+    audit_saved_result(result, "result.imported", summary, target=target.strip(), who=actor(request))
+    return result
 
 
 def mark_ci_interrupted(report, conclusion):
@@ -487,6 +505,7 @@ def _imported_test_name(session, project_id, requested, tool_name="k6"):
 )
 async def import_k6_result_artifact(
     project_id: str,
+    request: Request,
     file: UploadFile = File(...),
     test_name: str = Form(default="", max_length=120),
     target: str = Form(max_length=500),
@@ -600,7 +619,10 @@ async def import_k6_result_artifact(
             if existing := reused(session):
                 return existing
             raise
-    return {"run_id": run_id, "plan_id": plan_id, "reused": False}
+    result = {"run_id": run_id, "plan_id": plan_id, "reused": False}
+    summary = f"Imported a {tool_name} result for {release} in {environment}"
+    audit_saved_result(result, "result.imported", summary, target=target, who=actor(request))
+    return result
 
 
 @router.post("/api/runs/{run_id}/ci-analysis", **doc("POST", "/api/runs/{run_id}/ci-analysis"))
@@ -679,7 +701,7 @@ def project_load_addresses(project_id: str, lookup: bool = False):
 
 
 @router.post("/api/projects/{project_id}/ci-publishers", **doc("POST", "/api/projects/{project_id}/ci-publishers"))
-def create_ci_publisher(project_id: str, body: CiPublisherBody, response: Response):
+def create_ci_publisher(project_id: str, body: CiPublisherBody, response: Response, request: Request):
     configuration = body.model_dump()
     configuration.update(name=body.name.strip(), environment=body.environment.strip(), target=_report_url(body.target))
     if not configuration["name"] or not configuration["environment"]:
@@ -698,21 +720,42 @@ def create_ci_publisher(project_id: str, body: CiPublisherBody, response: Respon
         session.flush()
         result = _publisher(row)
         session.commit()
+    _audit_publisher("ci_publisher.created", project_id, result["id"], configuration, request)
     response.headers["Cache-Control"] = "no-store"
     return {**result, "token": token}
+
+
+def _audit_publisher(action: str, project_id: str, publisher_id: str, configuration: dict, request: Request) -> None:
+    """Who issued or revoked a CI write credential. Names only, never the token.
+
+    Filed under the project, so people limited to other projects never see it.
+    """
+    from perfagent import audit
+
+    verb = "Created" if action.endswith("created") else "Revoked"
+    audit.record(
+        action,
+        entity="project",
+        entity_id=project_id,
+        target=publisher_id,
+        summary=f"{verb} CI connection {configuration.get('name', '')} ({configuration.get('environment', '')})",
+        actor=actor(request),
+    )
 
 
 @router.delete(
     "/api/projects/{project_id}/ci-publishers/{publisher_id}",
     **doc("DELETE", "/api/projects/{project_id}/ci-publishers/{publisher_id}"),
 )
-def revoke_ci_publisher(project_id: str, publisher_id: str):
+def revoke_ci_publisher(project_id: str, publisher_id: str, request: Request):
     with get_session() as session:
         row = session.get(CiPublisherRow, publisher_id)
         if row is None or row.project_id != project_id:
             raise HTTPException(404, "Publisher not found.")
+        configuration = json.loads(row.configuration_json)
         session.delete(row)
         session.commit()
+    _audit_publisher("ci_publisher.revoked", project_id, publisher_id, configuration, request)
     return {"revoked": True}
 
 
@@ -756,6 +799,9 @@ async def publish_ci_result(
         if row is not None:
             row.last_run_id = result["run_id"]
             session.commit()
+    name = configuration.get("name", "")
+    summary = f"CI connection {name} published {release.strip()} in {configuration['environment']}"
+    audit_saved_result(result, "result.published", summary, target=configuration["target"], who=f"CI connection {name}")
     return {**result, "release": _release_gate(result["run_id"], configuration["environment"], release)}
 
 
@@ -989,7 +1035,7 @@ def summary(session, project_id=None):
 
 def require_admin(x_perfagent_admin: str | None = Header(default=None)):
     configured = get_settings().admin_api_token.get_secret_value()
-    if not configured or not secrets.compare_digest(configured, x_perfagent_admin or ""):
+    if not configured or not secrets.compare_digest(configured.encode(), (x_perfagent_admin or "").encode()):
         raise HTTPException(403, "Administrator access requires the configured admin token")
 
 

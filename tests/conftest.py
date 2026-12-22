@@ -129,7 +129,8 @@ def _never_touch_the_configured_database(request, tmp_path_factory, monkeypatch)
 
 
 # Hosted (managed) workspace behind a simulated sign-in gateway, shared by the
-# organization tests: hosted(method, path, who, org=None, **kwargs).
+# organization tests: hosted(method, path, who, org=None, email=None, **kwargs).
+# email is the verified address the gateway sends (X-PerfAgent-Email).
 GATEWAY_SECRET = "gateway-" * 5
 
 
@@ -154,7 +155,7 @@ def hosted(monkeypatch):
 
     with TestClient(app) as client:
 
-        def call(method, path, who, org=None, **kwargs):
+        def call(method, path, who, org=None, email=None, **kwargs):
             headers = {
                 "X-PerfAgent-Gateway-Secret": GATEWAY_SECRET,
                 "X-PerfAgent-Subject": who,
@@ -162,6 +163,8 @@ def hosted(monkeypatch):
             }
             if org:
                 headers["X-PerfAgent-Org"] = org
+            if email:
+                headers["X-PerfAgent-Email"] = email
             return client.request(method, path, headers=headers, **kwargs)
 
         yield call

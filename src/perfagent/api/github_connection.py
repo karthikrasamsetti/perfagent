@@ -320,12 +320,16 @@ def finish_connection(request: Request, state: str = "", code: str = ""):
     settings = _deployment()
     payload, _, signature = request.cookies.get(COOKIE, "").partition(".")
     try:
-        if not settings or not payload or not hmac.compare_digest(signature, _state_signature(payload)):
+        if (
+            not settings
+            or not payload
+            or not hmac.compare_digest(signature.encode(), _state_signature(payload).encode())
+        ):
             raise ValueError
         project_id, repository, nonce, verifier, expiry = json.loads(
             base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
         )
-        if expiry < time.time() or not state.isascii() or not hmac.compare_digest(state, nonce):
+        if expiry < time.time() or not state.isascii() or not hmac.compare_digest(state.encode(), str(nonce).encode()):
             raise ValueError
     except (ValueError, TypeError) as error:
         raise HTTPException(

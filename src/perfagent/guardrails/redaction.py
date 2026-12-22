@@ -399,6 +399,55 @@ def redact(obj) -> RedactionResult:
     return RedactionResult(text=red, mapping=mapping, counts=counts)
 
 
+_CREDENTIAL_FORMATS = (_PEM_BLOCK, _AWS_KEY_ID, _GITHUB_TOKEN, _SLACK_TOKEN, _GOOGLE_KEY, _STRIPE_KEY, _JWT)
+
+
+def remove_credentials(text: str, replacement: str = "[removed]") -> str:
+    """Remove credentials from free text, one-way, and leave everything else as it is.
+
+    Unlike redact_text this keeps emails, hosts and numbers, so saved data stays readable:
+    only Authorization, Cookie and Bearer values, secret query parameters, URL logins and
+    known key formats (AWS, GitHub, Slack, Google, Stripe, JWT, private keys) go.
+    """
+    text = _COOKIE_HEADER.sub(lambda m: m.group(1) + replacement, text)
+    text = _AUTH_HEADER.sub(lambda m: m.group(1) + replacement, text)
+    text = _BEARER.sub(lambda m: m.group(0) if m.group(2) == replacement else m.group(1) + replacement, text)
+    text = _QUERY_SECRET.sub(lambda m: m.group(1) + replacement, text)
+    text = _URL.sub(
+        lambda m: m.group(0).replace(m.group(1) + "@", replacement + "@", 1) if m.group(1) else m.group(0), text
+    )
+    for pattern in _CREDENTIAL_FORMATS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def remove_secrets(value, replacement: str = "[removed]"):
+    """A copy of a JSON-like value without secrets, for exports and other saved copies.
+
+    A value is removed when its key names a secret (is_secret_key), or when it is the
+    value of a {"name": "Cookie", "value": ...} pair; a nested object under a secret key
+    keeps its harmless fields ({"auth": {"type": "bearer", "token": ...}} keeps the type).
+    Strings lose credentials found inside them (remove_credentials).
+    """
+    if isinstance(value, dict):
+        named = next((value[k] for k in ("name", "key") if isinstance(value.get(k), str)), None)
+        out = {}
+        for key, item in value.items():
+            secret_key = isinstance(key, str) and is_secret_key(key)
+            if key == "value" and named is not None and is_secret_key(named):
+                out[key] = replacement
+            elif secret_key and not isinstance(item, dict):
+                out[key] = replacement
+            else:
+                out[key] = remove_secrets(item, replacement)
+        return out
+    if isinstance(value, list):
+        return [remove_secrets(item, replacement) for item in value]
+    if isinstance(value, str):
+        return remove_credentials(value, replacement)
+    return value
+
+
 def restore(text: str, mapping: dict[str, str]) -> str:
     """Map reversible identifier placeholders back to their originals."""
     for placeholder, original in mapping.items():

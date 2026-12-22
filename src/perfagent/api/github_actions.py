@@ -20,7 +20,7 @@ from perfagent.api.docs import doc
 from perfagent.api.external_runs import record_dispatch, update_run
 from perfagent.api.github_connection import CONNECTION, _deployment, connection_token, receipt_key
 from perfagent.api.github_prelaunch import inspect_workload
-from perfagent.api.projects import REGION_PARTS_REFUSED, _import_ci_result, plan_load_regions
+from perfagent.api.projects import REGION_PARTS_REFUSED, _import_ci_result, audit_saved_result, plan_load_regions
 from perfagent.api.provider_errors import UpstreamError, rate_limited, retry_after
 from perfagent.config import get_settings
 from perfagent.db import PlanRow, get_session
@@ -412,7 +412,7 @@ async def import_github_run(plan_id: str, run_id: int, body: ImportBody):
         raise HTTPException(404, "This GitHub run is not linked to the current PerfAgent configuration.")
     config, connection = configured
     release = body.release.strip()
-    if not hmac.compare_digest(body.receipt, _receipt(plan_id, run_id, config, release, connection)):
+    if not hmac.compare_digest(body.receipt.encode(), _receipt(plan_id, run_id, config, release, connection).encode()):
         raise HTTPException(404, "This GitHub run is not linked to the current PerfAgent configuration.")
     status = await run_in_threadpool(github_run_status, plan_id, run_id)
     if status["status"] != "completed":
@@ -490,4 +490,6 @@ async def _import_run(plan_id, run_id, config, connection, release, status):
         k6_only=True,
         tier=tier.strip().lower()[:20],
     )
+    summary = f"Imported GitHub Actions run {run_id} for {release or f'GitHub run {run_id}'} in {config['environment']}"
+    audit_saved_result(result, "result.imported", summary, target=config["target"])
     return {**result, "project_id": project_id, "commit": workload["commit"] if workload else None}
