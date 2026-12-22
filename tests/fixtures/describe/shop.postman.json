@@ -1,0 +1,7 @@
+{"info":{"name":"QA-B <img src=x onerror=alert(1)> Shop","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+"variable":[{"key":"base","value":"http://127.0.0.1:8010"}],
+"item":[
+ {"name":"List products <script>alert(2)</script>","request":{"method":"GET","url":{"raw":"{{base}}/products?page=2","host":["{{base}}"],"path":["products"],"query":[{"key":"page","value":"2"}]},"header":[{"key":"Accept","value":"application/json"}]}},
+ {"name":"Folder","item":[{"name":"Create cart","request":{"method":"POST","url":"{{base}}/carts","header":[{"key":"Authorization","value":"Bearer pm-secret-token-999"}],"body":{"mode":"raw","raw":"{}","options":{"raw":{"language":"json"}}}}}]},
+ {"name":"Login","request":{"method":"POST","url":"{{base}}/auth/login","body":{"mode":"raw","raw":"{\"email\":\"user001@practice.test\",\"password\":\"Practice-123\"}"}}}
+]}

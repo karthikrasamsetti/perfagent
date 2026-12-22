@@ -869,6 +869,14 @@ _SELECTOR_BAD = re.compile(r"[\x00-\x1f\x7f]")
 _SELECTOR_ENGINES = re.compile(r"^\s*(xpath=|//|\.\.|text=|internal:|_react=|_vue=)", re.IGNORECASE)
 
 
+def _tag_name(v: str, what: str) -> str:
+    """A page or journey name used in reports and pass rules."""
+    v = v.strip()
+    if not _STEP_TAG.fullmatch(v):
+        raise ValueError(f"A {what} name starts with a letter and uses letters, digits, spaces, - or _ (40 at most).")
+    return v
+
+
 def _css_selector(v: str, what: str = "The element") -> str:
     v = v.strip()
     if _SELECTOR_BAD.search(v):
@@ -893,10 +901,7 @@ class BrowserPage(BaseModel):
     @field_validator("name")
     @classmethod
     def page_name(cls, v: str) -> str:
-        v = v.strip()
-        if not _STEP_TAG.fullmatch(v):
-            raise ValueError("A page name starts with a letter and uses letters, digits, spaces, - or _ (40 at most).")
-        return v
+        return _tag_name(v, "page")
 
     @field_validator("path")
     @classmethod
@@ -1026,7 +1031,7 @@ class BrowserJourney(BaseModel):
     @field_validator("name")
     @classmethod
     def journey_name(cls, v: str) -> str:
-        return BrowserPage.page_name(v)
+        return _tag_name(v, "journey")
 
     def step_names(self) -> list[str]:
         return [step.name or f"Step {index}" for index, step in enumerate(self.steps, 1)]

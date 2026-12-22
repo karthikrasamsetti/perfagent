@@ -5,6 +5,7 @@ import { PlannedRateChart } from '../review/PlannedRateChart'
 import { SampleExchange, type Sample } from './SampleExchange'
 import { requestJson } from '../../api/client'
 import { draftGuidedPost, sampleDescribeRequest } from '../../workspace/controller'
+import { countOf } from '../../workspace/loadInput'
 
 type Binding = { source: 'file_a' | 'file_b' | 'generated', value: string }
 type ImportedRequest = { method: 'GET' | 'POST', path: string, body?: Record<string, unknown>, body_redacted?: boolean }
@@ -388,7 +389,7 @@ export function GuidedPostForm() {
           {imports.requests.map((request, index) => <option value={index} key={index}>{request.method} {request.path}</option>)}
         </select>
       </label>}
-      {imports && imports.skipped > 0 && <p className="hint">Other operations in this import can be opened in the advanced editor.</p>}
+      {imports && imports.skipped > 0 && <p className="hint">To add the other requests in this file, use Import requests or a test, below.</p>}
       <div className="describe-request-fields">
         <label>Method<select value={method} onChange={event => { setMethod(event.target.value as 'GET' | 'POST'); setSample(null) }}>
           <option>GET</option><option>POST</option>
@@ -408,7 +409,7 @@ export function GuidedPostForm() {
         <div className="grid2">{(['file_a', 'file_b'] as const).map((key, index) =>
           <label key={key}>Data file {index + 1}
             <input type="file" accept=".csv,.tsv,.txt,.json,.jsonl,.ndjson" onChange={event => void inspect(event.target.files?.[0], key)} />
-            {datasets[key] && <small>{datasets[key].filename} · {datasets[key].row_count} rows · {datasets[key].fields.length} columns</small>}
+            {datasets[key] && <small>{datasets[key].filename} · {countOf(datasets[key].row_count, 'row')} · {countOf(datasets[key].fields.length, 'column')}</small>}
           </label>)}</div>
       </details>
       {fields.map(({ path }) => {

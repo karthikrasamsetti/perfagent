@@ -2,6 +2,7 @@ import { useCallback, useState, type ChangeEvent } from 'react'
 import { Link, useLocation } from 'react-router'
 import { requestJson } from '../api/client'
 import { resolveRoute } from '../routing/routes'
+import { countOf } from '../workspace/loadInput'
 import { ROW_MODES, rowsLeftText, staleScripts, type DataFile } from './testDataModel'
 
 const canReplace = () => document.documentElement.dataset.demo !== 'true' &&
@@ -65,7 +66,7 @@ export function ProjectTestData() {
         <header>
           <div>
             <h4>{file.filename}</h4>
-            <p>{file.row_count.toLocaleString('en-US')} rows, columns {file.fields.join(', ')}</p>
+            <p>{countOf(file.row_count, 'row')}, columns {file.fields.join(', ')}</p>
           </div>
           {canReplace() && <label className={'btn ghost sm' + (busy ? ' disabled' : '')}>
             Replace rows…

@@ -90,6 +90,8 @@ export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions
   siteKind?: SiteKind, allowWrites?: boolean,
   onResult?: (result: Exploration) => void,
 } = {}) {
+  // Each mounted panel (Quick start and the Manual form) needs its own radio group.
+  const siteGroup = useId() + '-site'
   const [site, setSite] = useState<SiteKind>(siteKind ?? 'test')
   const [writes, setWrites] = useState(allowWrites ?? false)
   const [user, setUser] = useState(given?.user ?? '')
@@ -149,7 +151,7 @@ export function ExplorePanel({ input: readInput, onUseJourney, onUseTransactions
           <div className="explore-site-options">
             {SITE_KINDS.map(([value, label, help]) => (
               <label key={value} className={site === value ? 'is-selected' : ''}>
-                <input type="radio" name="exploreSite" value={value} checked={site === value} onChange={() => setSite(value)} />
+                <input type="radio" name={siteGroup} value={value} checked={site === value} onChange={() => setSite(value)} />
                 <span><strong>{label}</strong><small>{help}</small></span>
               </label>))}
           </div>

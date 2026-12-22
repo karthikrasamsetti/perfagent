@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, SHARED_FOR_MS, api, forgetSharedRequests, requestJson } from './client'
+import { ApiError, SHARED_FOR_MS, api, forgetSharedRequests, planRejectedMessage, requestJson, validationMessage } from './client'
 import { publishWorkspaceUpdate } from '../workspace/updates'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -113,5 +113,20 @@ describe('shared reads of the project list and the session', () => {
       requestJson('/api/projects', { cache: 'no-store' }),
     ])
     expect(fetch).toHaveBeenCalledTimes(4)
+  })
+})
+
+describe('validation messages say where, in plain words (QA B-12)', () => {
+  it('names the journey and step, and a plain field name', () => {
+    expect(validationMessage([{ loc: ['body', 'load_model', 'browser', 'journeys', 0, 'steps', 1, 'selector'], msg: 'Value error, The element must be a CSS selector on one line.' }]))
+      .toBe('Browser journey 1, step 2: The element must be a CSS selector on one line.')
+    expect(validationMessage([{ loc: ['body', 'load_model', 'access', 'sign_in', 'idp_origins'], msg: 'Use https addresses' }]))
+      .toBe('Sign-in sites: Use https addresses.')
+    expect(validationMessage([{ loc: ['body', 'target_url'], msg: 'Bad URL.' }])).toBe('Target URL: Bad URL.')
+  })
+  it('never ends a rejected plan with two full stops', () => {
+    expect(planRejectedMessage('Journey 1, step 2: Use a path that starts with /.'))
+      .toBe('The server cannot accept this plan yet. Journey 1, step 2: Use a path that starts with /.')
+    expect(planRejectedMessage('')).toBe('The server cannot accept this plan yet. A value is not valid.')
   })
 })

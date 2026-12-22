@@ -64,6 +64,10 @@ class ImportedEndpoint:
     request_types: list[str] = field(default_factory=list)  # request body media types
     response_json: bool | None = None  # False when the success reply is a file, not JSON
     needs_auth: bool = False
+    # Query parameters the API description marks as required (OpenAPI only).
+    required_query: list[str] = field(default_factory=list)
+    # Sign-in headers the import left out (a recorded Cookie), named so Describe can say so.
+    dropped_headers: list[str] = field(default_factory=list)
 
     def request_details(self) -> dict:
         """The optional request fields, only when an importer set them."""
@@ -212,6 +216,26 @@ def _number_sample(schema: dict) -> int | float:
     return 0
 
 
+_VALUE_HINTS = ("example", "examples", "default", "const", "enum")
+
+
+def _has_value_hint(schema, spec: dict | None, depth: int = 0) -> bool:
+    """The schema says what to send: an example, default, constant or list of choices, or an
+    object or list whose parts do."""
+    if spec is not None:
+        schema = resolve_ref(spec, schema)
+    if not isinstance(schema, dict) or depth > 6:
+        return False
+    if any(schema.get(key) not in (None, []) for key in _VALUE_HINTS):
+        return True
+    choices = [c for key in ("anyOf", "oneOf", "allOf") for c in schema.get(key) or []]
+    if any(_has_value_hint(c, spec, depth + 1) for c in choices):
+        return True
+    if any(_has_value_hint(v, spec, depth + 1) for v in (schema.get("properties") or {}).values()):
+        return True
+    return _has_value_hint(schema.get("items"), spec, depth + 1) if schema.get("items") else False
+
+
 def _sample_from_schema(schema: dict, depth: int = 0, spec: dict | None = None) -> object:
     """Produce an example value the schema accepts (best effort, local $refs followed).
 
@@ -256,7 +280,12 @@ def _sample_from_schema(schema: dict, depth: int = 0, spec: dict | None = None) 
         t = next((x for x in t if x != "null"), None)
     if t == "object" or "properties" in schema:
         out = {}
+        required = schema.get("required")
         for k, v in (schema.get("properties") or {}).items():
+            # An optional field the description gives no value for would only send placeholder
+            # text such as "string"; it is left out, as a real client would.
+            if isinstance(required, list) and required and k not in required and not _has_value_hint(v, spec):
+                continue
             out[k] = _sample_from_schema(v, depth + 1, spec)
         return out
     if t == "array":
@@ -401,6 +430,9 @@ def parse_openapi(content: str) -> ImportResult:
                     response_json=_success_is_json(spec, op),
                     needs_auth=bool(op.get("security", spec.get("security")))
                     or any(h["name"].lower() == "authorization" for h in header_params),
+                    required_query=[
+                        str(p["name"]) for p in params if p.get("in") == "query" and p.get("required") and p.get("name")
+                    ],
                 )
             )
     if not res.endpoints:
@@ -411,25 +443,61 @@ def parse_openapi(content: str) -> ImportResult:
 # ---------- Postman collection ----------
 
 
-def _postman_url_path(url) -> str:
+_POSTMAN_LEADING_VAR = re.compile(r"^\{\{\s*([^{}]+?)\s*\}\}")
+
+
+def _postman_raw(url, variables: dict[str, str]) -> str:
+    """The request's address as text, with a leading {{base}} filled from the collection's
+    variables (or dropped when the collection does not say what it is)."""
+    raw = url if isinstance(url, str) else (url.get("raw", "") if isinstance(url, dict) else "")
+    raw = str(raw or "").strip()
+    match = _POSTMAN_LEADING_VAR.match(raw)
+    if match:
+        raw = variables.get(match.group(1), "").rstrip("/") + raw[match.end() :]
+    return raw
+
+
+def _postman_url_path(url, variables: dict[str, str] | None = None) -> str:
     """Postman url may be a string or an object with 'path' list / 'raw'."""
-    if isinstance(url, str):
-        sp = urlsplit(url)
-        return sp.path or "/"
-    if isinstance(url, dict):
-        if isinstance(url.get("path"), list):
-            return "/" + "/".join(str(p).strip("/") for p in url["path"] if p is not None)
-        raw = url.get("raw", "")
-        return urlsplit(raw).path or "/"
+    raw = _postman_raw(url, variables or {})
+    if raw:
+        path = urlsplit(raw if "://" in raw or raw.startswith("/") else "/" + raw).path
+        return path or "/"
+    if isinstance(url, dict) and isinstance(url.get("path"), list):
+        return "/" + "/".join(str(p).strip("/") for p in url["path"] if p is not None)
     return "/"
 
 
-def _postman_base(url) -> str:
-    raw = url if isinstance(url, str) else (url.get("raw", "") if isinstance(url, dict) else "")
-    sp = urlsplit(raw)
+def _postman_base(url, variables: dict[str, str] | None = None) -> str:
+    sp = urlsplit(_postman_raw(url, variables or {}))
     if sp.scheme and sp.netloc:
         return f"{sp.scheme}://{sp.netloc}"
     return ""
+
+
+def _postman_query(url, variables: dict[str, str]) -> dict[str, str]:
+    from urllib.parse import parse_qsl
+
+    if isinstance(url, dict) and isinstance(url.get("query"), list):
+        return {
+            str(q["key"]): str(q.get("value") if q.get("value") is not None else "")
+            for q in url["query"]
+            if isinstance(q, dict) and q.get("key") and not q.get("disabled")
+        }
+    return dict(parse_qsl(urlsplit(_postman_raw(url, variables)).query, keep_blank_values=True))
+
+
+def _postman_headers(endpoint: ImportedEndpoint, header_list: list[dict]) -> None:
+    """Plain headers are kept; a {{var}} becomes ${var}; sign-in headers are kept hidden."""
+    from perfagent.importers.request_parts import split_headers
+
+    pairs = [
+        (str(h.get("key", "")), re.sub(r"\{\{\s*([A-Za-z_][\w]*)\s*\}\}", r"${\1}", str(h.get("value", ""))))
+        for h in header_list
+    ]
+    plain, secret, _content_type = split_headers(pairs)
+    endpoint.headers = plain
+    endpoint.secret_headers = secret
 
 
 def parse_postman(content: str) -> ImportResult:
@@ -438,6 +506,11 @@ def parse_postman(content: str) -> ImportResult:
     except json.JSONDecodeError as e:
         raise ImportError_(f"Postman collection must be JSON: {e}") from e
     res = ImportResult(source="postman")
+    variables = {
+        str(v["key"]): str(v.get("value") or "")
+        for v in col.get("variable") or []
+        if isinstance(v, dict) and v.get("key") and not v.get("disabled")
+    }
 
     def walk(items):
         for it in items or []:
@@ -451,9 +524,9 @@ def parse_postman(content: str) -> ImportResult:
                 continue
             method = str(req.get("method", "GET")).upper()
             url = req.get("url", "")
-            path = _postman_url_path(url)
+            path = _postman_url_path(url, variables)
             if not res.base_url:
-                res.base_url = _postman_base(url)
+                res.base_url = _postman_base(url, variables)
             body = None
             b = req.get("body", {})
             if isinstance(b, dict) and b.get("mode") == "raw" and b.get("raw"):
@@ -475,7 +548,10 @@ def parse_postman(content: str) -> ImportResult:
                 )
             )
             captures.append(postman_captures(it))
-            headers.append([h for h in req.get("header") or [] if isinstance(h, dict) and not h.get("disabled")])
+            header_list = [h for h in req.get("header") or [] if isinstance(h, dict) and not h.get("disabled")]
+            headers.append(header_list)
+            res.endpoints[-1].query_params = _postman_query(url, variables)
+            _postman_headers(res.endpoints[-1], header_list)
 
     captures: list[list[dict]] = []
     headers: list[list[dict]] = []
@@ -633,6 +709,8 @@ def _har_details(endpoint: ImportedEndpoint, req: dict, sp, links: list[dict], b
             continue
         name = str(header.get("name", ""))
         if name.lower() in _HAR_BROWSER_HEADERS:
+            if name.lower() == "cookie" and "Cookie" not in endpoint.dropped_headers:
+                endpoint.dropped_headers.append("Cookie")
             continue
         pairs.append((name, templated.get(name.lower(), header["value"])))
     endpoint.headers, endpoint.secret_headers, content_type = split_headers(pairs)

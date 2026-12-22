@@ -140,7 +140,9 @@ def _token_capture(var: str, fields: list[str]) -> Extract:
         for field in fields:
             if field == name or field.endswith("." + name):
                 return Extract(var=var, path=_clean(field))
-    return Extract(var=var, path=var if var.lower() in {"token", "access_token", "jwt"} else "token", inferred=True)
+    # No reply shows the field: guess the OAuth 2 name most sign-ins return (and the practice
+    # shop does). Review still flags the guess until Try or Verify confirms it.
+    return Extract(var=var, path=var if var.lower() in {"access_token", "jwt"} else "access_token", inferred=True)
 
 
 def _id_capture(var: str, base: str, step: Step, fields: list[str]) -> Extract:

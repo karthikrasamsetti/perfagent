@@ -17,6 +17,11 @@ from urllib.parse import parse_qsl, quote_plus, urlsplit
 from perfagent.importers.endpoints import ImportedEndpoint, ImportError_, ImportResult
 from perfagent.importers.request_parts import classify_body, sample_file, split_headers
 
+_BROWSER_HEADERS = {
+    "accept-language", "referer", "origin", "dnt", "pragma", "cache-control",
+    "if-none-match", "if-modified-since", "purpose", "x-client-data",
+}  # fmt: skip
+
 MAX_COMMANDS = 200
 _SEP = object()  # an unquoted newline, ';', '&&', '||' or '|': the command ends
 
@@ -381,6 +386,8 @@ def _command_endpoint(args: list[str], index: int, result: ImportResult) -> Impo
         elif name == "upload-file":
             notes.append(f"the upload of {value} (-T) is not imported; add the body in Review")
 
+    # A browser's "Copy as cURL" adds headers that describe the browser, not the API call.
+    raw_headers = [(name, value) for name, value in raw_headers if name.strip().lower() not in _BROWSER_HEADERS]
     endpoint.headers, endpoint.secret_headers, content_type = split_headers(raw_headers)
     endpoint.query_params = dict(parse_qsl(parts.query, keep_blank_values=True))
     body_text = "&".join(data)

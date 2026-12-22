@@ -461,7 +461,7 @@ def test_describe_import_reads_curl_and_openapi_without_retaining_credentials(cl
     request = imported.json()["requests"][0]
     assert request["method"] == "POST" and request["path"] == "/auth/signup"
     assert request["body_redacted"] and "test-only-password" not in imported.text
-    denied = client.post(
+    signed_in = client.post(
         "/api/describe/import",
         files={
             "file": (
@@ -470,7 +470,10 @@ def test_describe_import_reads_curl_and_openapi_without_retaining_credentials(cl
             )
         },
     )
-    assert denied.status_code == 422 and "secret-value" not in denied.text
+    # The request is kept; the recorded credential is left out and named (QA B-1).
+    assert signed_in.status_code == 200 and "secret-value" not in signed_in.text
+    assert signed_in.json()["requests"][0]["path"] == "/me"
+    assert "Authorization" in signed_in.json()["notices"][0]
     spec = {
         "openapi": "3.1.0",
         "servers": [{"url": "http://127.0.0.1:8010/v1"}],

@@ -9,12 +9,16 @@ export type ReadStep = { method: string, path: string, body: unknown, headers: R
 export type LeftOut = { method: string, path: string, summary?: string, reason: string }
 export type Need = { kind: 'account' | 'secret', columns: string[] }
 export type ReadResult = { target: string, source: { kind: string, url?: string, filename?: string, operations?: number },
-  steps: ReadStep[], left_out: LeftOut[], needs: Need[], question: string, chosen_by: string }
+  steps: ReadStep[], left_out: LeftOut[], needs: Need[], question: string, chosen_by: string,
+  /** What the read left out, in plain sentences (a recorded sign-in header, a cURL option). */
+  notices?: string[] }
 
 /** A request from the server's read, as the page edits it. */
 export function stepFromRead(r: ReadStep): Step {
   const method = (METHODS.includes(r.method as Step['method']) ? r.method : 'GET') as Step['method']
-  return { method, path: r.path, body: r.body == null ? '' : JSON.stringify(r.body, null, 2), sources: {}, checks: [], why: {},
+  // A recorded query (HAR, Postman, cURL) stays on the path; the page splits it again when drafting.
+  const query = r.path.includes('?') ? '' : new URLSearchParams(r.query_params || {}).toString()
+  return { method, path: r.path + (query ? '?' + query : ''), body: r.body == null ? '' : JSON.stringify(r.body, null, 2), sources: {}, checks: [], why: {},
     headers: Object.entries(r.headers || {}), reason: r.why,
     evidence: { description: r.description, response_fields: r.response_fields, expected_statuses: r.expected_statuses,
       assertions: r.assertions, query_params: r.query_params } }
@@ -30,6 +34,35 @@ export function missingColumns(needs: Need[], data: DataFile | null): string[] {
 }
 
 /** This browser's copy of an unfinished new test, per project. */
+const CURL = /^(?:\$\s*)?curl(?:\.exe)?\s/
+const plural = (n: number, word: string) => n + ' ' + word + (n === 1 ? '' : 's')
+
+/** Notes, files and pasted cURL are read on the server, which leaves recorded sign-in values out
+ * and turns a sign-in body into test-account values. A lone address is read on the page. */
+export function readsOnServer(projectId: string, value: string, hasFile: boolean): boolean {
+  if (!projectId) return false
+  return hasFile || CURL.test(value) || !/^https?:\/\/\S+$/.test(value)
+}
+
+export type Found = { ok: boolean, text: string }
+
+/** The "What PerfAgent found" lines for a server read. */
+export function foundFromRead(result: ReadResult, fileName: string, curl: boolean, target = result.target): Found[] {
+  const notes: Found[] = [], src = result.source, count = result.steps.length
+  if (src.kind === 'openapi') notes.push({ ok: true, text: (src.url ? 'Found the API description on your site' : 'Read ' + src.filename) + `: ${plural(src.operations || 0, 'operation')}` })
+  else if (fileName || curl) notes.push({ ok: true, text: `Read ${fileName || 'the cURL commands'}: ${plural(count, 'request')}` })
+  else if (target) { try { notes.push({ ok: false, text: `No API description found on ${new URL(target).host}. Add the requests in Requests, or drop an API description.` }) } catch { /* not an address */ } }
+  if (count && src.kind === 'openapi') {
+    if (result.chosen_by === 'start') notes.push({ ok: true, text: `Started with ${plural(count, 'list')} anyone can read. Say what users do in the box above to choose other requests, or add them from Left out.` })
+    else notes.push({ ok: true, text: `Picked ${plural(count, 'request')} for what you described` + (result.chosen_by === 'ai' ? '' : ' (matched by words)') })
+  } else if (!count && src.kind === 'openapi') notes.push({ ok: false, text: 'None of the requests matched your notes. Say what users do in other words, or add requests from Left out.' })
+  for (const notice of result.notices || []) notes.push({ ok: false, text: notice })
+  if (result.left_out.length) notes.push({ ok: true, text: `${result.left_out.length} left out; see Left out under Requests` })
+  if (result.needs.some(n => n.kind === 'account')) notes.push({ ok: false, text: 'Signing in needs a test account. Add one under Test data.' })
+  if (result.question) notes.push({ ok: false, text: result.question })
+  return notes
+}
+
 export const newTestDraftKey = (projectId: string) => projectId ? 'perfagent:quick:new:' + projectId : ''
 
 /** "Planned peak products to orders": the purpose and what the journey covers, not its sign-in. */

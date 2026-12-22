@@ -43,6 +43,18 @@ export function hiddenName(text: string): string {
   return core ? 'PERF_FILL_' + core : ''
 }
 
+/** A typed hidden-value name, or why it looks like the secret value itself (QA B-10): a value
+ * pasted here would otherwise be saved in the plan as part of a name. Names are a few plain
+ * words; values have punctuation, many words, or long runs of mixed letters and digits. */
+export function hiddenNameFrom(text: string): { name: string } | { error: string } {
+  const core = text.trim().replace(/^PERF_FILL_/i, '')
+  const words = core.split(/[\s_-]+/).filter(Boolean)
+  const tokenLike = words.some(word => word.length >= 12 && /\d/.test(word) && /[a-z]/i.test(word))
+  if (/[^A-Za-z0-9_\s-]/.test(core) || words.length > 3 || core.length > 40 || tokenLike)
+    return { error: 'That looks like the value itself. Type only a name, such as BOT_BYPASS, and put the value in .env where the test runs.' }
+  return { name: hiddenName(core) }
+}
+
 /** A one-line description of the plan's sign-in, for the panel's summary. */
 export function authSummary(auth: AuthHelper | null | undefined): string {
   if (!auth) return 'no sign-in'

@@ -14,7 +14,7 @@ import { testSentence } from '../../workspace/testSentence'
 import { bodyWithSources, parseBody, RequestPanel, withSuggested, type DataFile, type Step as PanelStep } from './RequestPanel'
 import './describeStart.css'
 import { machineHint, purposeFromWords, readNotes, thresholdsFrom } from './describeRules'
-import { confirmedSteps, missingColumns, newTestDraftKey, siteKindFor, stepFromRead, suggestTestName, withValueTokens, type LeftOut, type Need, type ReadResult } from './describeRead'
+import { confirmedSteps, foundFromRead, missingColumns, readsOnServer, newTestDraftKey, siteKindFor, stepFromRead, suggestTestName, withValueTokens, type LeftOut, type Need, type ReadResult } from './describeRead'
 export { machineHint, purposeFromWords } from './describeRules'
 import {
   intentTemplateText, TEST_INTENT_ORDER, TEST_INTENTS, type TestIntent,
@@ -24,7 +24,7 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 type Step = PanelStep
 const newStep = (method: Method, path: string, body = ''): Step => ({ method, path, body, sources: {}, checks: [], headers: [], why: {} })
 type Found = { ok: boolean, text: string }
-type Imported = { target: string, requests: { method: string, path: string, body?: unknown, body_redacted?: boolean }[], skipped: number, skipped_reasons?: string[] }
+type Imported = { target: string, requests: { method: string, path: string, body?: unknown, body_redacted?: boolean }[], skipped: number, skipped_reasons?: string[], notices?: string[] }
 type Notes = { rate?: number | string | null, question?: string }
 type Card = 'question' | 'requests' | 'data' | 'traffic' | 'must'
 
@@ -190,27 +190,22 @@ export function DescribeStart() {
     const notes: Found[] = []
     let nextTarget = target, nextSteps: Step[] = [], nextRate = rate, nextSeconds = 0, nextUsers = 0, nextMust = ''
     const curl = /^(?:\$\s*)?curl(?:\.exe)?\s/.test(value)
-    const loneUrl = !file && /^https?:\/\/\S+$/.test(value)
     let handled = false
     try {
-      if (projectId && !curl && !loneUrl) {
-        // Notes, a file and the project's own site, read together on the server.
+      if (readsOnServer(projectId, value, Boolean(file))) {
+        // Notes, a file, pasted cURL and the project's own site, read together on the server. A cURL
+        // goes as a file, so a recorded sign-in header is left out (and named) and a sign-in body
+        // becomes test-account values instead of hidden text.
         const form = new FormData()
-        form.set('notes', value.slice(0, 4000))
+        form.set('notes', curl && !file ? '' : value.slice(0, 4000))
         if (file) form.set('file', file)
+        else if (curl) form.set('file', new File([value], 'request.curl', { type: 'text/plain' }))
         const result = await requestJson<ReadResult>('/api/projects/' + encodeURIComponent(projectId) + '/describe/read', { method: 'POST', body: form })
         handled = true
         nextTarget = result.target || nextTarget
         nextSteps = result.steps.map(stepFromRead)
         setLeftOut(result.left_out); setNeeds(result.needs)
-        const src = result.source
-        if (src.kind === 'openapi') notes.push({ ok: true, text: (src.url ? 'Found the API description on your site' : 'Read ' + src.filename) + `: ${plural(src.operations || 0, 'operation')}` })
-        else if (file) notes.push({ ok: true, text: `Read ${file.name}: ${plural(nextSteps.length, 'request')}` })
-        else if (nextTarget) notes.push({ ok: false, text: `No API description found on ${new URL(nextTarget).host}. Add the requests in Requests, or drop an API description.` })
-        if (nextSteps.length && src.kind === 'openapi') notes.push({ ok: true, text: `Picked ${plural(nextSteps.length, 'request')} for what you described` + (result.chosen_by === 'ai' ? '' : ' (matched by words)') })
-        if (result.left_out.length) notes.push({ ok: true, text: `${result.left_out.length} left out; see Left out under Requests` })
-        if (result.needs.some(n => n.kind === 'account')) notes.push({ ok: false, text: 'Signing in needs a test account. Add one under Test data.' })
-        if (result.question) notes.push({ ok: false, text: result.question })
+        notes.push(...foundFromRead(result, file?.name || '', curl && !file, nextTarget))
       }
       if (!handled && (file || curl)) {
         const result = await importFile(file || new File([value], 'request.curl', { type: 'text/plain' }))
@@ -220,6 +215,7 @@ export function DescribeStart() {
         notes.push({ ok: true, text: `Read ${file ? file.name : 'the cURL commands'}: ${plural(nextSteps.length, 'request')}` + (result.skipped ? `, ${result.skipped} skipped` : '') })
         // Say which request was left out and why, instead of only a count.
         for (const reason of result.skipped_reasons || []) notes.push({ ok: false, text: 'Skipped ' + reason + '.' })
+        for (const notice of result.notices || []) notes.push({ ok: false, text: notice })
         if (result.requests.some(r => r.body_redacted)) notes.push({ ok: false, text: 'Some body values were hidden because they looked secret. Put safe test values in before trying.' })
       }
       const urls = (value.match(/https?:\/\/[^\s,'"]+/g) || []).map(u => u.replace(/[.:;,)\]]+$/, ''))
@@ -247,7 +243,7 @@ export function DescribeStart() {
           const suggestedRate = Number(suggestion.rate)
           if (Number.isFinite(suggestedRate) && suggestedRate > 0) { nextRate = suggestedRate; notes.push({ ok: true, text: `Read your notes: target ${suggestedRate} requests per second` }) }
           else notes.push({ ok: true, text: 'Read your notes' })
-        } catch (reason) { notes.push({ ok: false, text: 'Your notes could not be read with AI (' + (reason as Error).message + '). The rest was read without it.' }) }
+        } catch { notes.push({ ok: false, text: 'Read your notes without AI: AI is not set up or did not answer.' }) }
       }
       const fromWords = purposeFromWords(value)
       const picked = purpose || fromWords || (nextSteps.length === 1 && !prose ? 'smoke' : 'release')

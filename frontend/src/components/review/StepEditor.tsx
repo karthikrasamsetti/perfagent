@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { copy } from '../../copy'
 import { openSuggestChecks, delScenario, delStep } from '../../workspace/controller'
 import { editPlan, selectStep, type ReviewState } from '../../workspace/planStore'
@@ -6,6 +7,7 @@ import {
   type Assertion, type Capture, type Journey, type PlanStep, type StepInsight,
 } from '../../workspace/reviewModel'
 import { DraftInput } from './DraftInput'
+import { thinkTimeEdit } from './thinkTime'
 import { BodyType, setBodyFormat } from './BodyType'
 import { RequestData } from './RequestData'
 import { StepRepeat } from './StepRepeat'
@@ -33,6 +35,7 @@ export function StepEditor({ state, si, sti, insight }: Props) {
   const plan = state.plan!
   const journey = plan.scenarios[si]
   const step = journey?.steps[sti]
+  const [thinkError, setThinkError] = useState<{ field: 'min' | 'max', text: string } | null>(null)
   if (!journey || !step) return null
   const status = stepStatus(state.findings, si, sti)
   const own = state.findings.filter(item => item.scenario === si && item.step === sti)
@@ -52,6 +55,13 @@ export function StepEditor({ state, si, sti, insight }: Props) {
   const requestOptions = { headers: requestHeaders, query_params: step.query_params || {} }
   const sendsBody = !['GET', 'DELETE', 'HEAD', 'OPTIONS'].includes(step.method || 'GET')
   const think = journey.think_time || { min_seconds: 1, max_seconds: 3 }
+  // A typed pause that cannot be kept is said beside the fields, never kept as something else (QA B-13).
+  const editThink = (field: 'min' | 'max', text: string) => {
+    const result = thinkTimeEdit(think, field, text)
+    if ('error' in result) { setThinkError({ field, text: result.error }); return }
+    setThinkError(null)
+    editJourney(current => { current.think_time = result.value })
+  }
   const totalWeight = plan.scenarios.reduce((sum, item) => sum + (item.weight || 0), 0) || 1
   const socket = step.kind === 'websocket'
   const call = step.kind === 'grpc'
@@ -297,15 +307,15 @@ export function StepEditor({ state, si, sti, insight }: Props) {
         <span className="review-label" id="reviewThinkLabel">Pause after each step (think time)</span>
         <div className="review-inline" role="group" aria-labelledby="reviewThinkLabel">
           <DraftInput type="number" min="0" step="0.5" aria-label="Shortest pause (seconds)" value={String(think.min_seconds)}
-            onCommit={text => { const value = Number(text); if (text.trim() && value >= 0) editJourney(current => {
-              const next = { ...think, min_seconds: value }
-              current.think_time = { ...next, max_seconds: Math.max(next.max_seconds, value) }
-            }) }} />
+            aria-invalid={thinkError?.field === 'min' || undefined} aria-errormessage={thinkError?.field === 'min' ? 'reviewThinkError' : undefined}
+            onCommit={text => editThink('min', text)} />
           <span className="muted">to</span>
           <DraftInput type="number" min="0" step="0.5" aria-label="Longest pause (seconds)" value={String(think.max_seconds)}
-            onCommit={text => { const value = Number(text); if (text.trim() && value >= think.min_seconds) editJourney(current => { current.think_time = { ...think, max_seconds: value } }) }} />
+            aria-invalid={thinkError?.field === 'max' || undefined} aria-errormessage={thinkError?.field === 'max' ? 'reviewThinkError' : undefined}
+            onCommit={text => editThink('max', text)} />
           <span className="muted">seconds, chosen at random, like a real user reading the page.</span>
         </div>
+        {thinkError && <p className="note err" role="alert" id="reviewThinkError">{thinkError.text} The plan keeps {think.min_seconds} to {think.max_seconds} seconds.</p>}
       </div>
       <button type="button" className="btn ghost sm" disabled={plan.scenarios.length <= 1}
         title={plan.scenarios.length <= 1 ? 'A plan needs at least one journey' : undefined}
