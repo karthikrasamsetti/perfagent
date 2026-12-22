@@ -123,12 +123,15 @@ def check_spec(spec) -> list[str]:
 
 
 def run_tag(value: str | None = None) -> str:
-    """A short, file-safe tag of this run: the given value, else the CI run's number."""
+    """A short, file-safe tag of this run: the given value, else the CI run's number
+    (GitHub Actions, Azure Pipelines, GitLab CI or Jenkins)."""
     raw = (
         value
         or os.environ.get("PERFAGENT_RUN_TAG")
         or os.environ.get("GITHUB_RUN_ID")
         or os.environ.get("BUILD_BUILDID")
+        or os.environ.get("CI_PIPELINE_ID")
+        or os.environ.get("BUILD_NUMBER")
     )
     return re.sub(r"[^A-Za-z0-9-]", "", raw or "")[:8] or "local"
 

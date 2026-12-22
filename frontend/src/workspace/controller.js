@@ -2841,7 +2841,10 @@ async function exportZip(){
     const name=(r.headers.get('Content-Disposition')||'').match(/filename="([^"]+)"/);
     a.href=URL.createObjectURL(blob); a.download=name?name[1]:'framework.zip'; a.click(); URL.revokeObjectURL(a.href);
     const sec=(r.headers.get('X-Required-Secrets')||'').split(',').filter(Boolean);
-    st.className='statusline ok'; st.textContent='Framework downloaded.'+secretsNote(sec);
+    let warnings=[];
+    try{ warnings=JSON.parse(decodeURIComponent(r.headers.get('X-Export-Warnings')||'%5B%5D')); }catch{ warnings=[]; }
+    if(!Array.isArray(warnings)) warnings=[];
+    st.className='statusline ok'; st.textContent='Framework downloaded.'+secretsNote(sec)+(warnings.length?' Note: '+warnings.join(' '):'');
   }catch(e){ st.className='statusline err'; st.textContent='Error: '+e.message; }
 }
 

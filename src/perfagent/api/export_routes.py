@@ -14,6 +14,7 @@ import tempfile
 import unicodedata
 import zipfile
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
@@ -314,5 +315,7 @@ def export_zip(script_id: str, body: ExportBody) -> Response:
         headers={
             "Content-Disposition": f'attachment; filename="{res.framework}.zip"',
             "X-Required-Secrets": ",".join(res.required_secrets),
+            # The same notes the Git push returns, as percent-encoded JSON (headers are ASCII).
+            "X-Export-Warnings": quote(json.dumps(res.warnings), safe=""),
         },
     )

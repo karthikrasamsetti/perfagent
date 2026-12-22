@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from urllib.parse import urlsplit
 
@@ -39,6 +40,7 @@ from perfagent.contracts.load_model import (
     ThinkTime,
     Threshold,
 )
+from perfagent.generator.generators import generator_token
 
 MAX_SCRIPT_CHARS = 400_000
 
@@ -182,6 +184,21 @@ class JsSyntax(ValueError):
     pass
 
 
+# Arithmetic or a call inside a template's ${...}: a value computed at run time, which the plan
+# cannot keep (a plain reference or an `a || 'default'` fallback is not computed).
+_COMPUTED_EXPR = re.compile(r"[-+*/%(]")
+_STRINGS = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"")
+# Placeholder name -> the JavaScript it stands for, for computed values met while a script is read
+# for a fidelity report (set by extract_plan_report; None otherwise).
+_COMPUTED: ContextVar[dict[str, str] | None] = ContextVar("k6_import_computed", default=None)
+
+
+def _note_computed(name: str, expression: str) -> None:
+    seen = _COMPUTED.get()
+    if seen is not None:
+        seen.setdefault(name, " ".join(expression.split()))
+
+
 RETURNS = "\0returns:"  # consts key prefix: the object literal a helper function returns
 
 
@@ -323,11 +340,20 @@ class JsReader:
             if raw.startswith("${", i):
                 end = matching(raw, i + 1)
                 inner = raw[i + 2 : end]
+                token = generator_token(inner)
+                if token is not None:  # a generator PerfAgent wrote, e.g. ${randomInt(1,16)}
+                    out.append("${" + token + "}")
+                    i = end + 1
+                    continue
                 try:
                     value = JsReader(inner, self.consts).expr()
                 except JsSyntax:
                     value = Unknown(_var_name(re.findall(r"[A-Za-z_]\w*", inner) or ["value"]))
-                out.append(_text(value))
+                text = _text(value)
+                if _COMPUTED_EXPR.search(_STRINGS.sub("''", inner)):
+                    for name in re.findall(r"\$\{([A-Za-z_]\w*)\}", text):
+                        _note_computed(name, inner)
+                out.append(text)
                 i = end + 1
             else:
                 out.append(raw[i])
@@ -362,6 +388,10 @@ class JsReader:
                 continue
             if re.match(r"\s*(?:async\s+)?(?:function\b|\(?[\w\s,]*\)?\s*=>)", rest):
                 result[key] = Unknown(key)
+                continue
+            token = generator_token(rest)
+            if token is not None:  # {"id": crypto.randomUUID()} -> "${uuid}"
+                result[key] = "${" + token + "}"
                 continue
             reader = JsReader(rest, self.consts)
             result[key] = reader.expr()
@@ -1814,6 +1844,18 @@ def extract_plan_report(
     script: str, *, target_base_url: str = "", test_name: str = "", fallback_target: str = ""
 ) -> tuple[LoadModel, list[str], list[dict]]:
     """Like extract_plan, plus a migration fidelity report (see FidelityReport)."""
+    reset = _COMPUTED.set({})
+    try:
+        return _extract_plan_report(
+            script, target_base_url=target_base_url, test_name=test_name, fallback_target=fallback_target
+        )
+    finally:
+        _COMPUTED.reset(reset)
+
+
+def _extract_plan_report(
+    script: str, *, target_base_url: str, test_name: str, fallback_target: str
+) -> tuple[LoadModel, list[str], list[dict]]:
     parsed = parse_script(script)
     src = strip_comments(script)
     report = FidelityReport()
@@ -1883,6 +1925,14 @@ def extract_plan_report(
             changes.append(f"It sends {item.body_note}.")
         if "__unread__" in item.headers:
             changes.append("Its headers are built at run time and were not carried over.")
+        computed = _COMPUTED.get() or {}
+        sent = step.path + json.dumps(step.body) + (step.raw_body or "") + json.dumps(step.query_params)
+        for name in dict.fromkeys(re.findall(r"\$\{([A-Za-z_]\w*)\}", sent)):
+            if name in computed:
+                changes.append(
+                    f"It sends ${{{name}}} in place of the JavaScript `{_excerpt(computed[name], 60)}`; "
+                    "replace it with a generated value or a capture in Review."
+                )
         result = f"Step {step.method.value} {step.path}"
         report.add("requests", step.name, "changed" if changes else "preserved", source, result, " ".join(changes))
         for label, code, assertion in item.check_log:

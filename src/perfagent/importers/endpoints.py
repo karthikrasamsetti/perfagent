@@ -300,7 +300,8 @@ def _success_is_json(spec: dict, op: dict) -> bool | None:
     if isinstance(produces, list) and produces:
         return any("json" in str(kind) for kind in produces)
     kinds: list[str] = []
-    for code, reply in (op.get("responses") or {}).items():
+    responses = op.get("responses")
+    for code, reply in (responses if isinstance(responses, dict) else {}).items():
         if str(code).startswith("2") and isinstance(reply, dict):
             kinds += list((reply.get("content") or {}).keys())
     if not kinds:
@@ -645,6 +646,36 @@ def _har_details(endpoint: ImportedEndpoint, req: dict, sp, links: list[dict], b
             endpoint.body_format = None  # JSON is the plan's default
 
 
+def _har_entries(har) -> list[dict]:
+    """The recording's entries with the fields the import reads checked for type.
+
+    An entry whose request or URL is not usable is skipped; a response, content or method of
+    the wrong type is treated as missing. A file with nothing usable is a clear import error."""
+    log = har.get("log") if isinstance(har, dict) else None
+    if not isinstance(log, dict):
+        raise ImportError_("This is not a HAR file: it needs a log object with entries.")
+    entries = log.get("entries")
+    if not isinstance(entries, list) or not entries:
+        raise ImportError_("HAR has no entries")
+    clean = []
+    for entry in entries:
+        request = entry.get("request") if isinstance(entry, dict) else None
+        if not isinstance(request, dict) or not isinstance(request.get("url"), str):
+            continue
+        method = request.get("method", "GET")
+        if not isinstance(method, str) or not re.fullmatch(r"[A-Za-z]{3,7}", method):
+            continue
+        response = entry.get("response") if isinstance(entry.get("response"), dict) else {}
+        if not isinstance(response.get("content", {}), dict):
+            response = {**response, "content": {}}
+        if not isinstance(request.get("headers", []), list):
+            request = {**request, "headers": []}
+        clean.append({**entry, "request": request, "response": response})
+    if not clean:
+        raise ImportError_("HAR has no usable requests: each entry needs a request with a method and a URL.")
+    return clean
+
+
 def parse_har(content: str) -> ImportResult:
     """Recorded requests, deduplicated, with what the recording shows about each one.
 
@@ -657,9 +688,7 @@ def parse_har(content: str) -> ImportResult:
     except json.JSONDecodeError as e:
         raise ImportError_(f"HAR must be JSON: {e}") from e
     res = ImportResult(source="har")
-    entries = (har.get("log", {}) or {}).get("entries", [])
-    if not entries:
-        raise ImportError_("HAR has no entries")
+    entries = _har_entries(har)
 
     correlator = HarCorrelator()
     by_key: dict[tuple[str, str], ImportedEndpoint] = {}
@@ -775,7 +804,20 @@ def parse_har(content: str) -> ImportResult:
 
 
 def import_endpoints(filename: str, content: str, fmt: str | None = None) -> ImportResult:
-    """Parse endpoints from content. Format auto-detected unless given."""
+    """Parse endpoints from content. Format auto-detected unless given.
+
+    A field of an unexpected type that a parser did not check (a list where an object belongs)
+    is a clear import error, never a server error."""
+    try:
+        return _import_endpoints(filename, content, fmt)
+    except (AttributeError, TypeError, KeyError, IndexError) as error:
+        raise ImportError_(
+            "The file has an unexpected shape: a field holds the wrong kind of value "
+            f"({type(error).__name__}). Check that it is a valid export from its tool."
+        ) from error
+
+
+def _import_endpoints(filename: str, content: str, fmt: str | None = None) -> ImportResult:
     if not content.strip():
         raise ImportError_("file is empty")
     fmt = fmt or detect_format(filename, content)

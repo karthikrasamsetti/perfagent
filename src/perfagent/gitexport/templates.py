@@ -654,12 +654,17 @@ perf-@@FW@@:
   image:
     name: grafana/k6:@@K6_NUM@@
     entrypoint: [""]
+    # Root, so apk can add python3 (made test data rows and browser sign-in need it).
+    docker:
+      user: root
   variables:
     TEST: "all"
     PERF_ENV: "dev"
     PERF_TIER: "load"
   rules:
     - when: manual
+  before_script:
+    - command -v python3 >/dev/null || apk add --no-cache python3
   script:
     - cd @@FW@@
     - mkdir -p results && k6 version > results/k6-version.txt

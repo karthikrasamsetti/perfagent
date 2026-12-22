@@ -111,14 +111,84 @@ def is_secret_header(header: str, value: str) -> bool:
 
 def hidden_value_names(model: LoadModel) -> list[str]:
     """PERF_FILL_* names the exported script reads (F6): ${env:} header values, the bot protection
-    bypass header, sign-in fields and TOTP seeds, browser sign-in steps. Browser journeys are not
-    exported, and generated data's env columns are listed with the data warning."""
+    bypass header, sign-in fields and TOTP seeds, browser sign-in steps, and the env columns of
+    rows made on the runner (F5), which the script adds to every row. Browser journeys are not
+    exported."""
     from perfagent.contracts.load_model import BrowserCaptureAuth, header_env_names
 
     names = set(header_env_names(model))
     if isinstance(model.auth, BrowserCaptureAuth):
         names |= model.auth.env_names()
+    spec = model.data_file.generator if model.data_file else None
+    if isinstance(spec, dict):
+        names |= {
+            str(column["env"])
+            for column in spec.get("columns") or []
+            if isinstance(column, dict) and column.get("kind") == "env" and column.get("env")
+        }
     return sorted(names)
+
+
+# Field names in bodies and query strings whose literal values are secrets. Narrower than the
+# header hint: "key" or "auth" alone would flag sort_key or author.
+_SECRET_FIELD = re.compile(
+    r"pass(word|wd|code)?$|^pwd$|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|"
+    r"^otp$|totp|signature|session[_-]?id",
+    re.I,
+)
+_RAW_FIELD = re.compile(r"(?:^|[&\s{,\"'])([A-Za-z_][\w.-]{0,40})\"?\s*[=:]\s*\"?([^&\s\",}]+)")
+
+
+def _literal(value) -> bool:
+    return (
+        isinstance(value, (str, int, float))
+        and not isinstance(value, bool)
+        and str(value).strip() != ""
+        and not (isinstance(value, str) and _PLACEHOLDER.search(value))
+    )
+
+
+def _secret_fields(value, prefix: str = "") -> list[str]:
+    """Names of secret-looking fields holding a literal value, anywhere in a JSON body."""
+    found = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            name = f"{prefix}{key}"
+            if isinstance(item, (dict, list)):
+                found += _secret_fields(item, name + ".")
+            elif _SECRET_FIELD.search(str(key)) and _literal(item):
+                found.append(name)
+    elif isinstance(value, list):
+        for item in value:
+            found += _secret_fields(item, prefix)
+    return found
+
+
+def literal_secret_warnings(model: LoadModel) -> list[str]:
+    """Steps that send a literal password, token or key in their body or query (G-8).
+
+    Headers are moved to CI secrets; bodies and queries are written as they are, so the export
+    names the fields (never their values) and how to keep them out of Git."""
+    warnings = []
+    for scenario in model.scenarios:
+        for step in scenario.steps:
+            fields = [f"query parameter '{key}'" for key, value in (step.query_params or {}).items()
+                      if _SECRET_FIELD.search(str(key)) and _literal(value)]  # fmt: skip
+            if step.body_format == "raw" and step.raw_body:
+                fields += [
+                    f"body field '{m.group(1)}'"
+                    for m in _RAW_FIELD.finditer(step.raw_body)
+                    if _SECRET_FIELD.search(m.group(1)) and _literal(m.group(2))
+                ]
+            else:
+                fields += [f"body field '{name}'" for name in _secret_fields(step.body)]
+            if fields:
+                warnings.append(
+                    f"Step '{step.name}' sends a literal value in {', '.join(dict.fromkeys(fields))}, "
+                    "and it is written to Git as it is. Read it from a data file column instead "
+                    "(made test data can fill a column from a CI secret)."
+                )
+    return warnings
 
 
 def render_export_script(model: LoadModel) -> tuple[str, dict[str, str], LoadModel]:
@@ -305,6 +375,7 @@ def build_framework(
 
     result = ExportResult(framework=fw, test=test)
     result.warnings.extend(region_warnings(regions, ci_set, model.load_profile.peak_users))
+    result.warnings.extend(literal_secret_warnings(model))
     bypass = model.access.bypass_header if model.access else None
     if bypass:
         result.warnings.append(f"Bot protection: every request sends {bypass.name}. Set {bypass.env} as a CI secret.")
@@ -530,7 +601,9 @@ def _write_browser_sign_in(
         f"{'account' if count == 1 else 'accounts'} in through Chrome on the runner."
     )
     if "gitlab" in ci_set:
-        note += " On GitLab use the grafana/k6:latest-with-browser image."
+        note += (
+            " On GitLab use the grafana/k6:latest-with-browser image in ci/gitlab-ci.yml (the job adds python3 itself)."
+        )
     result.warnings.append(note)
     return changed
 

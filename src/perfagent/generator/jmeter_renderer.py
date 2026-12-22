@@ -88,7 +88,7 @@ def _label(text) -> str:
     return _x(_literal(str(text)))
 
 
-def _http_sampler(step, base_host: str, base_path: str, scheme: str) -> str:
+def _http_sampler(step, base_host: str, base_path: str, scheme: str, port: str = "") -> str:
     import json as _j
 
     method = step.method.value
@@ -109,6 +109,7 @@ def _http_sampler(step, base_host: str, base_path: str, scheme: str) -> str:
             </collectionProp>
           </elementProp>
           <stringProp name="HTTPSampler.domain">{_label(base_host)}</stringProp>
+          <stringProp name="HTTPSampler.port">{port}</stringProp>
           <stringProp name="HTTPSampler.protocol">{scheme}</stringProp>
           <stringProp name="HTTPSampler.path">{_x(_literal(base_path) + path)}</stringProp>
           <stringProp name="HTTPSampler.method">{method}</stringProp>
@@ -118,26 +119,115 @@ def _http_sampler(step, base_host: str, base_path: str, scheme: str) -> str:
 {assertions}        </hashTree>'''
 
 
-def _response_assertions(step) -> str:
+def _code_regex(low: int, high: int) -> str:
+    """A regular expression matching every HTTP status code from low to high (100..599)."""
+    low, high = max(low, 100), min(high, 599)
     parts = []
-    # status assertion from any status assertion, else default 2xx-ish
+    for hundred in range(low // 100, high // 100 + 1):
+        lo, hi = max(low, hundred * 100), min(high, hundred * 100 + 99)
+        if lo == hundred * 100 and hi == hundred * 100 + 99:
+            parts.append(f"{hundred}\\d\\d")
+            continue
+        for ten in range(lo // 10, hi // 10 + 1):
+            t_lo, t_hi = max(lo, ten * 10), min(hi, ten * 10 + 9)
+            if t_lo == ten * 10 and t_hi == ten * 10 + 9:
+                parts.append(f"{ten}\\d")
+            elif t_lo == t_hi:
+                parts.append(str(t_lo))
+            else:
+                parts.append(f"{ten}[{t_lo % 10}-{t_hi % 10}]")
+    return parts[0] if len(parts) == 1 else "(" + "|".join(parts) + ")"
+
+
+# JMeter ResponseAssertion test types (bit flags): matches 1, contains 2, not 4, equals 8, substring 16.
+_MATCHES, _NOT, _EQUALS, _SUBSTRING = 1, 4, 8, 16
+
+
+def _status_test(op: str, value: str) -> tuple[str, int] | None:
+    """(pattern, test type) for a status check, or None when JMeter cannot express it."""
+    value = value.strip()
+    if not value.isdigit():
+        return None
+    code = int(value)
+    if op == "eq":
+        return value, _EQUALS
+    if op == "ne":
+        return value, _EQUALS | _NOT
+    if op == "lt":
+        return (_code_regex(100, code - 1), _MATCHES) if code > 100 else None
+    if op == "gt":
+        return (_code_regex(code + 1, 599), _MATCHES) if code < 599 else None
+    return None
+
+
+def _assertion_xml(name: str, field: str, pattern: str, test_type: int, assume_success: bool = False) -> str:
+    success = '\n            <boolProp name="Assertion.assume_success">true</boolProp>' if assume_success else ""
+    return f"""          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="{_label(name)}" enabled="true">
+            <collectionProp name="Asserion.test_strings"><stringProp name="0">{_label(pattern)}</stringProp></collectionProp>
+            <stringProp name="Assertion.test_field">{field}</stringProp>
+            <intProp name="Assertion.test_type">{test_type}</intProp>{success}
+          </ResponseAssertion>
+          <hashTree/>"""
+
+
+def _response_assertions(step) -> str:
+    """One ResponseAssertion per check JMeter can express with the same meaning.
+
+    A check JMeter cannot express (a JSON comparison, a response time) is not turned into a
+    different check: it is listed in a disabled, named element so the gap is visible in JMeter.
+    """
+    parts, skipped = [], []
     for a in getattr(step, "assertions", []) or []:
         if a.kind == "status":
-            parts.append(f"""          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="status {_label(a.value)}" enabled="true">
-            <collectionProp name="Asserion.test_strings"><stringProp name="0">{_label(a.value)}</stringProp></collectionProp>
-            <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
-            <intProp name="Assertion.test_type">8</intProp>
-          </ResponseAssertion>
-          <hashTree/>""")
-        elif a.kind in ("json_path", "body_contains"):
-            needle = a.value if a.kind == "body_contains" else a.value
-            parts.append(f"""          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="contains {_label(needle)}" enabled="true">
-            <collectionProp name="Asserion.test_strings"><stringProp name="0">{_label(needle)}</stringProp></collectionProp>
+            test = _status_test(a.op, str(a.value))
+            if test is None:
+                skipped.append(a.label)
+                continue
+            pattern, test_type = test
+            # JMeter fails 4xx and 5xx responses by itself; an expected error status must pass.
+            expects_error = a.op == "eq" and int(str(a.value).strip()) >= 400
+            parts.append(
+                _assertion_xml(f"status {a.op} {a.value}", "Assertion.response_code", pattern, test_type, expects_error)
+            )
+        elif a.kind == "body_contains":
+            parts.append(_assertion_xml(f"contains {a.value}", "Assertion.response_data", a.value, _SUBSTRING))
+        elif a.kind == "not_contains":
+            parts.append(
+                _assertion_xml(f"does not contain {a.value}", "Assertion.response_data", a.value, _SUBSTRING | _NOT)
+            )
+        elif a.kind == "json_path" and a.op == "exists" and a.path:
+            key = a.path.split(".")[-1].split("[")[0]
+            parts.append(_assertion_xml(a.label, "Assertion.response_data", f'"{key}"', _SUBSTRING))
+        elif a.kind == "json_path" and a.op in ("eq", "contains") and a.value:
+            parts.append(_assertion_xml(a.label, "Assertion.response_data", a.value, _SUBSTRING))
+        else:
+            skipped.append(a.label)
+    if skipped:
+        names = "; ".join(skipped)
+        parts.append(f"""          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="{_label("not translated: " + names)}" enabled="false">
+            <collectionProp name="Asserion.test_strings"/>
             <stringProp name="Assertion.test_field">Assertion.response_data</stringProp>
             <intProp name="Assertion.test_type">16</intProp>
           </ResponseAssertion>
           <hashTree/>""")
     return ("\n".join(parts) + "\n") if parts else ""
+
+
+def _bypass_header_manager(model: LoadModel) -> str:
+    """The bot protection bypass header (F6), read from a JMeter property: run with -J<NAME>=value."""
+    bypass = model.access.bypass_header if model.access else None
+    if bypass is None:
+        return ""
+    return f"""      <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Bot protection bypass header (run with -J{bypass.env}=...)" enabled="true">
+        <collectionProp name="HeaderManager.headers">
+          <elementProp name="" elementType="Header">
+            <stringProp name="Header.name">{_x(bypass.name)}</stringProp>
+            <stringProp name="Header.value">${{__P({bypass.env},)}}</stringProp>
+          </elementProp>
+        </collectionProp>
+      </HeaderManager>
+      <hashTree/>
+"""
 
 
 def render_jmeter(model: LoadModel, filename: str = "loadtest.jmx") -> str:
@@ -147,7 +237,7 @@ def render_jmeter(model: LoadModel, filename: str = "loadtest.jmx") -> str:
     scheme = sp.scheme or "http"
     host = sp.hostname or "localhost"
     base_path = sp.path.rstrip("/")
-    port = f'<stringProp name="HTTPSampler.port">{sp.port}</stringProp>' if sp.port else ""
+    port = str(sp.port or "")
 
     peak = model.load_profile.peak_users
     total = model.load_profile.total_seconds
@@ -157,7 +247,7 @@ def render_jmeter(model: LoadModel, filename: str = "loadtest.jmx") -> str:
 
     thread_groups = []
     for sc, vus in zip(model.scenarios, per_scenario, strict=False):
-        samplers = "\n".join(_http_sampler(st, host, base_path, scheme) for st in sc.steps)
+        samplers = "\n".join(_http_sampler(st, host, base_path, scheme, port) for st in sc.steps)
         thread_groups.append(f'''      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="{_label(sc.name)}" enabled="true">
         <stringProp name="ThreadGroup.num_threads">{vus}</stringProp>
         <stringProp name="ThreadGroup.ramp_time">{ramp}</stringProp>
@@ -186,8 +276,7 @@ def render_jmeter(model: LoadModel, filename: str = "loadtest.jmx") -> str:
       <elementProp name="TestPlan.user_defined_variables" elementType="Arguments"/>
     </TestPlan>
     <hashTree>
-      {port}
-{groups_xml}
+{_bypass_header_manager(model)}{groups_xml}
     </hashTree>
   </hashTree>
 </jmeterTestPlan>

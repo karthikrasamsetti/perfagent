@@ -69,6 +69,7 @@ def test_validate_makes_the_rows_before_k6_reads_them(tmp_path):
     env = {
         "PATH": os.path.dirname(k6) + os.pathsep + os.environ.get("PATH", ""),
         "PERF_HEADER_AUTHORIZATION": "fixture",
+        "PERF_FILL_PASSWORD": "fixture",  # the spec's env column is a required CI secret (G-2)
         "GITHUB_RUN_ID": "987654321",
     }
     done = subprocess.run(

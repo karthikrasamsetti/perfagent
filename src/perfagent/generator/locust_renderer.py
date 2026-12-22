@@ -155,12 +155,23 @@ def _shape_stages(model: LoadModel) -> list[dict]:
     return stages
 
 
+def _rule_text(rule) -> str:
+    scope = f" for journey {rule.journey!r}" if rule.journey else f" for tag {rule.tag!r}"
+    return f"{rule.metric} {rule.op} {rule.value:g}{scope}"
+
+
 def render_locust(model: LoadModel, filename: str = "locustfile.py") -> str:
     """Render a LoadModel to Locust script source (returns the file content)."""
     template = _env.get_template("locust.py.j2")
     peak = model.load_profile.peak_users
     total = model.load_profile.total_seconds
     data = model.data_file if uses_data(model) else None
+    bypass = model.access.bypass_header if model.access else None
+    # Whole-test and step rules are checked from Locust's statistics. Journey and tag rules have
+    # no Locust equivalent: they are listed, never applied to the whole test instead.
+    http_rules = [t for t in model.thresholds if not t.page and not t.browser_journey]
+    checked = [t for t in http_rules if not t.tag and not t.journey]
+    not_checked = [t for t in http_rules if t.tag or t.journey]
     return template.render(
         target_base_url=_doc_text(model.target_base_url),
         filename=_doc_text(filename),
@@ -173,7 +184,10 @@ def render_locust(model: LoadModel, filename: str = "locustfile.py") -> str:
         data_file_literal=repr(data.filename if data else None),
         data_format_literal=repr(data.source_format if data else "csv"),
         row_mode_literal=repr(data.row_mode if data else "random"),
-        thresholds_literal=_literal([(t.metric, t.op, t.value) for t in model.thresholds if not t.tag and not t.page]),
+        bypass_header=repr(bypass.name) if bypass else "",
+        bypass_env=repr(bypass.env) if bypass else "",
+        thresholds_literal=_literal([[t.metric, t.op, t.value, t.step] for t in checked]),
+        not_checked_literal=_literal([_rule_text(t) for t in not_checked]),
         insecure_tls=bool(model.insecure_tls),
         scenarios=_prepare_scenarios(model),
         shape_stages=_shape_stages(model),
