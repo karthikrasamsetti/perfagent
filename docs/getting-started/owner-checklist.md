@@ -16,6 +16,10 @@
 | J | One browser journey on a real app (F2 live) | 15 min | B part 1, Chrome |
 | K | One CI run from two regions (F3 live) | 30 min | Two self-hosted runners |
 | L | Look at a branded client report (F4) | 10 min | Chrome, your logo |
+| M | A full run with made rows (F5) | 20 min | A test that signs up or signs in |
+| N | A site behind bot protection (F6) | 30 min | A site you may load, the client's permission |
+| O | Sign in to a real identity provider with a one-time code (F6) | 45 min | A developer tenant or the Keycloak in B |
+| P | Open a client link as a client would (F7) | 15 min | Nothing |
 
 ## A. Push develop
 
@@ -146,6 +150,23 @@ Only use a site you may load, with the client's written permission.
 3. In Review → **Sign-in and access**, choose **Sign in through a browser**. Enter the steps of the tenant's sign-in page and its address as a sign-in site. Choose where the app keeps the session.
 4. If the tenant allows a password grant (Keycloak "Direct access grants"), also try **Test accounts sign in** with **A form**.
 5. Verify, then run for two minutes. Check that each account signed in once, the load reused the sessions, and nothing failed with 401. Say what was unclear.
+
+## P. Open a client link as a client would (F7)
+
+Links work only in hosted mode, which cannot run tests yet. So make one run in a throw-away database first, then open the same database in hosted mode. Keep your normal PerfAgent running; this uses ports 8090 and 8091.
+
+1. Start a scratch PerfAgent in local mode on the throw-away database:
+   `DATABASE_URL=sqlite:///hosted-trial.db uv run uvicorn perfagent.api.app:app --port 8090`
+   Open http://127.0.0.1:8090, run the sample project's test or a short smoke test on the practice shop, and wait for the report. Stop it with Ctrl+C.
+2. Start the same database in hosted mode, with the development gateway (testing guide §11):
+   `PERFAGENT_ACCESS_MODE=managed PERFAGENT_GATEWAY_SECRET=dev-gateway-secret-at-least-32-characters PERFAGENT_WORKSPACE_MEMBERS='["founder"]' DATABASE_URL=sqlite:///hosted-trial.db uv run uvicorn perfagent.api.app:app --port 8090`
+   and in another terminal `uv run python scripts/dev_gateway.py`.
+3. Open http://127.0.0.1:8091/workspace, open that report and choose **Share with client**. Enter a client name, keep 30 days, **Make link**, **Copy link**.
+4. In a private window, open the link but change the port to **8090** (no gateway, as a client would reach it). Check:
+   - it shows the client report with your branding and nothing else: no requests, data or logs;
+   - the tab title says only "Performance report".
+5. Back in the workspace, check that **Project settings → Client links** lists the link as opened once. Revoke it, then reload the private window. It must say "This link has expired or was turned off."
+6. Stop both terminals and delete `hosted-trial.db`. Say what was unclear.
 
 ## Later (no rush)
 

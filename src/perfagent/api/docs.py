@@ -410,6 +410,32 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Remove the logo from client reports. The text branding is kept.",
         "write",
     ),
+    ("POST", "/api/projects/{project_id}/share-links"): _e(
+        "Reports & history",
+        "Share with a client",
+        "Make a read-only link to a finished run's client report (`kind` run, with `run_id`) or to the release comparison of one environment (`kind` releases, with `environment`). The page is made now and kept with the link, so later changes do not show. The link expires after 1, 7, 30 or 90 days (default 30). It is returned once and cannot be shown again. Hosted workspaces only; at most 50 active links per project.",
+        "write",
+        returns="`id`, `kind`, `path` (the link, shown once), `expires_at`, `state`.",
+    ),
+    ("GET", "/api/projects/{project_id}/share-links"): _e(
+        "Reports & history",
+        "List client links",
+        "This project's client links, newest first, optionally for one `run_id`: kind, prepared for, who made it, when it ends, whether it was revoked, how often it was opened and when last. Links themselves are never returned.",
+        "read",
+        returns="`links`, `hosted`, `enabled`, `expiry_days`, `default_expiry_days`.",
+    ),
+    ("DELETE", "/api/projects/{project_id}/share-links/{link_id}"): _e(
+        "Reports & history",
+        "Revoke a client link",
+        "Turn a client link off at once and delete its page. The client then sees that the link was turned off.",
+        "write",
+    ),
+    ("PUT", "/api/organization/sharing"): _e(
+        "Organizations",
+        "Turn client links on or off",
+        "Turn read-only client links on or off for the whole organization. Off stops every existing link at once without deleting it. Admins only.",
+        "write",
+    ),
     ("GET", "/api/projects/{project_id}/apm"): _e(
         "Integrations",
         "Inspect server metrics settings",

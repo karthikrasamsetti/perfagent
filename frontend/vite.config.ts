@@ -23,6 +23,7 @@ export default defineConfig(({ mode }) => {
     proxy: demo ? undefined : {
       '/api': { target, changeOrigin: false },
       '/legacy': { target, changeOrigin: false },
+      '/share': { target, changeOrigin: false },
     },
   },
   ...(demo ? { preview: { proxy: {} } } : {}),

@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router'
 import { requestJson } from '../api/client'
 import { resolveRoute } from '../routing/routes'
 import { followWorkspaceUpdates } from '../workspace/updates'
+import { ShareLinkDialog } from './ShareLinkDialog'
 
 type Status = 'ready' | 'blocked' | 'needs_evidence' | null
 type TimelineTest = {
@@ -47,13 +48,17 @@ export function ReleaseTimeline() {
   }, [projectId])
   if (!projectId || !releases?.length) return null
   const shown = all ? releases : releases.slice(0, SHOWN)
+  const environments = [...new Set(releases.map(release => release.environment))].sort()
   const date = (iso: string) => new Date(iso.endsWith('Z') || iso.includes('+') ? iso : iso + 'Z')
     .toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
   return <section className="dashboard-panel release-timeline" aria-labelledby="releaseTimelineTitle">
     <header className="section-header"><div>
       <h3 id="releaseTimelineTitle">Release timeline</h3>
       <p>Each release label and environment, newest first: its decision and the latest full run of each test. A test with a baseline that did not run holds the release at Needs evidence.</p>
-    </div></header>
+    </div>
+    {document.documentElement.dataset.demo !== 'true' &&
+      <ShareLinkDialog kind="releases" projectId={() => projectId} environments={environments} />}
+    </header>
     <ol className="release-timeline-list">
       {shown.map(release => {
         const decision = release.decision ? DECISION[release.decision] : null

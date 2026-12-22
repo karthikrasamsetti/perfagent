@@ -1072,6 +1072,7 @@ def delete_project(project_id: str):
         ScriptRow,
         ScriptSnapshotRow,
         ScriptVerificationRow,
+        ShareLinkRow,
     )
 
     with get_session() as s:
@@ -1099,7 +1100,7 @@ def delete_project(project_id: str):
             s.execute(delete(IntegrationSettingsRow).where(IntegrationSettingsRow.plan_id.in_(plan_ids)))
             s.execute(delete(ScriptRow).where(ScriptRow.plan_id.in_(plan_ids)))
             s.execute(delete(PlanRow).where(PlanRow.id.in_(plan_ids)))
-        for model in (ExternalRunRow, CiPublisherRow, WorkspaceDraftRow, ChatSessionRow):
+        for model in (ExternalRunRow, CiPublisherRow, WorkspaceDraftRow, ChatSessionRow, ShareLinkRow):
             s.execute(delete(model).where(model.project_id == project_id))
         # Data files are shared uploads, kept on delete; the sample project's own copy goes with it.
         sample_data = (json.loads(project.settings_json).get("sample") or {}).get("data_file_id")

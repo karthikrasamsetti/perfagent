@@ -109,7 +109,17 @@ def _seed() -> dict[str, str]:
             project_id=project.id, plan_id=plan.id, configuration={"note": MARKER}, release=MARKER, detail=MARKER
         )
         target = m.ApprovedTargetRow(origin=f"https://{MARKER}.example", token=MARKER, created_by=MARKER)
-        session.add_all([job, target])
+        link = m.ShareLinkRow(
+            project_id=project.id,
+            kind="run",
+            run_id=result.id,
+            client_name=MARKER,
+            token_hash=hashlib.sha256(b"acme-link").hexdigest(),
+            html=f"<p>{MARKER}</p>",
+            created_by=MARKER,
+            expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=30),
+        )
+        session.add_all([job, target, link])
         session.commit()
         ids.update(
             project_id=project.id,
@@ -123,6 +133,7 @@ def _seed() -> dict[str, str]:
             publisher_id=publisher.id,
             job_id=job.id,
             target_id=target.id,
+            link_id=link.id,
             stage="describe",
         )
     return ids

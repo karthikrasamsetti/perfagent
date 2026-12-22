@@ -8,7 +8,7 @@ const spaMode=process.env.PERFAGENT_UI_MODE!=='legacy';
 const webRoot=path.resolve('src/perfagent/web/spa');
 const html=fs.readFileSync(spaMode?path.join(webRoot,'index.html'):'src/perfagent/web/index.html');
 const gitExports=[];
-let brandingSaved={company_name:'',prepared_by:'',client_name:'',footer:'',accent:'',logo:null},pdfOutcome='ok';const brandingPuts=[];const rowSpecsChecked=[];
+let brandingSaved={company_name:'',prepared_by:'',client_name:'',footer:'',accent:'',logo:null},pdfOutcome='ok';const brandingPuts=[];const rowSpecsChecked=[];const shareLinks=[],shareCreates=[];
 let gitExportOutcome='committed', azureConnected=false, azureRecheckMatches=true, apmSaved=null;const apmBodies=[];
 const azureRechecks=[];
 const projectPuts=[];
@@ -180,6 +180,14 @@ async function main(){
   }else if(p==='/api/data/generate'&&req.method==='POST'){
    rowSpecsChecked.push(body.spec);
    data={filename:body.filename,fields:body.spec.columns.map(c=>c.name),row_count:body.spec.rows,env_columns:{},sample_rows:[{email:'user00001+preview@example.test'}]};
+  }else if(p==='/api/projects/project-a/share-links'){
+   if(req.method==='POST'){
+     shareCreates.push(body);
+     const link={id:'link-'+(shareLinks.length+1),kind:body.kind,run_id:body.run_id||null,environment:body.environment||null,client_name:body.client_name||'',created_by:'founder',created_at:'2026-12-22T10:00:00Z',expires_at:'2027-01-21T10:00:00Z',revoked_at:null,state:'active',view_count:0,last_opened_at:null};
+     shareLinks.unshift(link);data={...link,path:'/share/'+'a'.repeat(43)};
+   }else data={links:shareLinks.filter(link=>!url.searchParams.get('run_id')||link.run_id===url.searchParams.get('run_id')),hosted:true,enabled:true,expiry_days:[1,7,30,90],default_expiry_days:30};
+  }else if(/^\/api\/projects\/project-a\/share-links\/[^/]+$/.test(p)&&req.method==='DELETE'){
+   const link=shareLinks.find(item=>p.endsWith('/'+item.id));if(link){link.state='revoked';link.revoked_at='2026-12-22T11:00:00Z';}data=link||{};
   }else if(p==='/api/projects/project-a/report-branding'){
    if(req.method==='PUT'){brandingPuts.push(body);brandingSaved={...body,logo:null};}
    data=brandingSaved;
@@ -2129,6 +2137,7 @@ async function main(){
  await evaluate("document.getElementById('brandingSave').click()");await pause(300);
  checks.push({name:'Saving branding sends the text fields only',result:JSON.stringify(brandingPuts.at(-1))===JSON.stringify({company_name:'Acme QA',prepared_by:'',client_name:'Shop Ltd',footer:'',accent:'#1f4e9c'})});
  await check('Saved branding leaves nothing to save', "document.querySelector('.project-report-branding .statusline').textContent==='Report branding saved.'&&document.getElementById('brandingSave').disabled");
+ await check('Project settings lists client links with nothing open yet (F7)', "document.getElementById('projectShareTitle')?.getBoundingClientRect().width>0&&document.querySelector('.project-share-links .hint:last-child, .project-share-links p.hint')!==null&&document.querySelector('.project-share-links').textContent.includes('No open links.')");
  await evaluate("document.querySelector('#projectForm a[href$=integrations]').click()");await pause(450);
  await check('Project settings opens its scoped Integrations page',"location.pathname==='/projects/project-a/integrations'&&document.querySelector('#view-integrations.show')!==null&&document.getElementById('integrationsProject').value==='project-a'");
  await check('Integrations keeps test workflow configuration in Verify', "!document.getElementById('githubConnectTest') && !document.getElementById('githubConnectFolder')");
@@ -2274,6 +2283,18 @@ async function main(){
  await check('Report copy action provides a canonical workspace link', "window.fixtureCopiedLink===location.origin+'/projects/project-a/runs/saved-a' && document.querySelector('.report-header .run-link-status').textContent==='Link copied'");
  await evaluate(`(()=>{const meta=document.querySelector('meta[name="perfagent-access-mode"]');meta.dataset.smokeAccess=meta.content;meta.content='managed';document.querySelector('.report-header .run-link button').click()})()`);
  await check('Hosted report sharing explains the existing project access requirement', "document.getElementById('reportShareAccess')?.textContent.includes('access to this project') && window.fixtureCopiedLink===location.origin+'/projects/project-a/runs/saved-a'");
+ await evaluate("[...document.querySelectorAll('.report-header-actions button')].find(button=>button.textContent==='Share with client').click()");await pause(400);
+ await check('Share with client explains who can open the link and pre-fills the client from branding (F7)', "document.querySelector('.share-dialog[open]')&&document.querySelector('.share-dialog .hint').textContent.includes('without signing in')&&document.getElementById('shareExpiry-run').value==='30'&&document.querySelector('.share-dialog .share-link-rows')===null");
+ await evaluate(`(()=>{const input=document.getElementById('shareClient-run');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Shop Ltd');input.dispatchEvent(new Event('input',{bubbles:true}));const select=document.getElementById('shareExpiry-run');select.value='7';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);await pause(100);
+ await evaluate("[...document.querySelectorAll('.share-dialog button')].find(button=>button.textContent.trim()==='Make link').click()");await pause(500);
+ await check('A new client link is shown once with a copy button and listed for the report (F7)', "document.querySelector('.share-made input').value===location.origin+'/share/'+'a'.repeat(43)&&document.querySelector('.share-made').textContent.includes('cannot show it again')&&document.querySelector('.share-existing .share-link-rows li strong').textContent==='Client report for Shop Ltd'");
+ checks.push({name:'Making a client link sends the run, client and expiry (F7)',result:JSON.stringify(shareCreates.at(-1))===JSON.stringify({kind:'run',run_id:'saved-a',client_name:'Shop Ltd',expires_days:7})});
+ if(process.env.PERFAGENT_SCREENSHOT_DIR)await capture('report-share-with-client');
+ await evaluate("document.querySelector('.share-existing .share-link-rows button').click()");await pause(100);
+ await check('Revoke asks for a second click before it turns the link off (F7)', "document.querySelector('.share-existing .share-link-rows button').textContent==='Revoke now'");
+ await evaluate("document.querySelector('.share-existing .share-link-rows button').click()");await pause(500);
+ await check('A revoked link shows as revoked with no Revoke button (F7)', "document.querySelector('.share-existing .share-link-rows li').className==='share-link-revoked'&&!document.querySelector('.share-existing .share-link-rows button')");
+ await evaluate("document.querySelector('.share-dialog[open] .dialog-close').click()");await pause(150);
  await evaluate(`(()=>{const meta=document.querySelector('meta[name="perfagent-access-mode"]');meta.content=meta.dataset.smokeAccess;delete meta.dataset.smokeAccess;document.querySelector('.report-header .run-link button').click()})()`);
  await evaluate(`currentPlanId='plan-b';document.querySelector('.step[data-step="2"]').click()`);await pause(250);
  await check('Report workflow Review opens the report’s test', "currentPlanId==='plan-a'&&document.querySelector('#panel2.show')!==null");

@@ -140,6 +140,34 @@ class ProjectRow(TenantMixin, Base):
     settings_json: Mapped[str] = mapped_column(Text, default="{}")
 
 
+class ShareLinkRow(TenantMixin, Base):
+    """A read-only link to a client page (F7). Only the token's sha256 is stored, never the token.
+
+    The page is rendered once when the link is made and kept in ``html``; revoking or expiry
+    clears it, and the row itself is kept a while for the list and the activity log.
+    """
+
+    __tablename__ = "share_links"
+    __table_args__ = (Index("ix_share_links_org_project", "org_id", "project_id"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
+    project_id: Mapped[str] = mapped_column(String(32))
+    kind: Mapped[str] = mapped_column(String(20))  # run | releases
+    run_id: Mapped[str] = mapped_column(String(64), default="")
+    environment: Mapped[str] = mapped_column(String(100), default="")
+    client_name: Mapped[str] = mapped_column(String(80), default="")
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    html: Mapped[str] = mapped_column(Text, default="")
+    render_version: Mapped[int] = mapped_column(default=1)
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+    expires_at: Mapped[datetime] = mapped_column()
+    revoked_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    view_count: Mapped[int] = mapped_column(default=0)
+    last_opened_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    last_audited_at: Mapped[datetime | None] = mapped_column(nullable=True)
+
+
 class ExternalRunRow(TenantMixin, Base):
     __tablename__ = "external_runs"
     __table_args__ = (Index("ix_external_runs_org_finished", "org_id", "finished_at"),)

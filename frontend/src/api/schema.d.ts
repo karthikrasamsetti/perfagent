@@ -2420,6 +2420,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/share-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List client links
+         * @description This project's client links, newest first, optionally for one `run_id`: kind, prepared for, who made it, when it ends, whether it was revoked, how often it was opened and when last. Links themselves are never returned.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["list_share_links_api_projects__project_id__share_links_get"];
+        put?: never;
+        /**
+         * Share with a client
+         * @description Make a read-only link to a finished run's client report (`kind` run, with `run_id`) or to the release comparison of one environment (`kind` releases, with `environment`). The page is made now and kept with the link, so later changes do not show. The link expires after 1, 7, 30 or 90 days (default 30). It is returned once and cannot be shown again. Hosted workspaces only; at most 50 active links per project.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["create_share_link_api_projects__project_id__share_links_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/share-links/{link_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke a client link
+         * @description Turn a client link off at once and delete its page. The client then sees that the link was turned off.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        delete: operations["revoke_share_link_api_projects__project_id__share_links__link_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/sharing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Turn client links on or off
+         * @description Turn read-only client links on or off for the whole organization. Off stops every existing link at once without deleting it. Admins only.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        put: operations["set_sharing_api_organization_sharing_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -5460,6 +5532,30 @@ export interface components {
              * @default
              */
             git_credentials_id?: string;
+        };
+        /** ShareLinkIn */
+        ShareLinkIn: {
+            /** Kind */
+            kind: string;
+            /** Run Id */
+            run_id?: string | null;
+            /** Environment */
+            environment?: string | null;
+            /**
+             * Client Name
+             * @default
+             */
+            client_name?: string;
+            /**
+             * Expires Days
+             * @default 30
+             */
+            expires_days?: number;
+        };
+        /** SharingIn */
+        SharingIn: {
+            /** Enabled */
+            enabled: boolean;
         };
         /**
          * SignInAuth
@@ -10297,6 +10393,147 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_share_links_api_projects__project_id__share_links_get: {
+        parameters: {
+            query?: {
+                run_id?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `links`, `hosted`, `enabled`, `expiry_days`, `default_expiry_days`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_share_link_api_projects__project_id__share_links_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareLinkIn"];
+            };
+        };
+        responses: {
+            /** @description `id`, `kind`, `path` (the link, shown once), `expires_at`, `state`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_share_link_api_projects__project_id__share_links__link_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_sharing_api_organization_sharing_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharingIn"];
             };
         };
         responses: {

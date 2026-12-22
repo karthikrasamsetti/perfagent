@@ -113,6 +113,16 @@ Verify's readiness checklist reads `GET /api/scripts/{id}/readiness` (load engin
 - **Every route is tested against another organization**: `tests/test_cross_organization_routes.py` seeds one organization with marked records and calls all documented routes as another with those IDs. No response may contain the marker and no record may change. A companion test switches the filter off to prove the check catches leaks. New routes are covered automatically.
 - CI runs the whole suite on PostgreSQL with row-level security as an ordinary role.
 
+### Client share links
+
+Hosted workspaces can make read-only client links (`/share/<token>`, [guide](../guides/share-with-client.md), [`api/share_links.py`](../../src/perfagent/api/share_links.py)). It is the one page that serves customer data without sign-in, so:
+
+- **Gateway:** pass `GET` and `HEAD` on `/share/*` through to PerfAgent without asking for a sign-in. PerfAgent itself lets through only exactly `/share/` plus a 43-character token; every other path still needs the gateway's headers.
+- **Client addresses:** opens are limited per client address (30 a minute) and per link (120 a minute), in each process. Behind a proxy, run uvicorn with `--proxy-headers --forwarded-allow-ips=<proxy address>`, or every client shares one limit.
+- **Storage:** only the token's SHA-256 is stored. The page is stored with the link (up to 1.5 MB) and deleted on revoke or expiry; ended links are forgotten after 90 days. Raising `RENDER_VERSION` in `share_links.py` retires every stored page at once.
+- **Logs:** the server's access log shows `/share/…` instead of the token.
+- **Off switch:** an admin can turn links off for the organization (`PUT /api/organization/sharing`); scheduling the organization's deletion also stops them.
+
 ## API reference
 
 Interactive docs are at **`/docs`** (and the raw OpenAPI file at `/openapi.json`). Every
