@@ -18,6 +18,7 @@ import hashlib
 import json
 
 from fastapi import APIRouter, HTTPException, UploadFile
+from starlette.concurrency import run_in_threadpool
 
 from perfagent import audit, fastjson
 from perfagent.api.docs import doc
@@ -167,6 +168,12 @@ async def refresh_data_file(project_id: str, data_file_id: str, file: UploadFile
     from perfagent.api.app import _read_text_upload
 
     _, content = await _read_text_upload(file, "data.csv", DATA_EXTENSIONS, limit=MAX_DATA_BYTES)
+    # Parsing a large file takes a few hundred ms: a worker thread does it, so other
+    # requests are not held up meanwhile.
+    return await run_in_threadpool(_replace_data_file, project_id, data_file_id, content)
+
+
+def _replace_data_file(project_id: str, data_file_id: str, content: str) -> dict:
     with get_session() as s:
         if s.get(ProjectRow, project_id) is None:
             raise HTTPException(404, "Project not found")

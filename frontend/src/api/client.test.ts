@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, api, requestJson } from './client'
+import { ApiError, SHARED_FOR_MS, api, forgetSharedRequests, requestJson } from './client'
+import { publishWorkspaceUpdate } from '../workspace/updates'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -30,5 +31,81 @@ describe('API client', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>bad gateway</html>', { status: 502 })))
     await expect(requestJson('/api/projects')).rejects.toBeInstanceOf(ApiError)
     await expect(requestJson('https://other.example/api/projects')).rejects.toThrow('application API')
+  })
+})
+
+describe('shared reads of the project list and the session', () => {
+  const answer = (body: unknown) => () => Promise.resolve(new Response(JSON.stringify(body)))
+  afterEach(() => { forgetSharedRequests(); vi.useRealTimers() })
+
+  it('sends one request for callers that ask at the same moment, and gives each its own copy', async () => {
+    const fetch = vi.fn().mockImplementation(answer({ projects: [{ project_id: 'a' }] }))
+    vi.stubGlobal('fetch', fetch)
+    const [first, second] = await Promise.all([
+      requestJson<{ projects: { project_id: string }[] }>('/api/projects'),
+      requestJson<{ projects: { project_id: string }[] }>('/api/projects', { signal: new AbortController().signal }),
+    ])
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch.mock.calls[0][1]).toMatchObject({ credentials: 'same-origin' })
+    first.projects.push({ project_id: 'changed' })
+    expect(second.projects).toEqual([{ project_id: 'a' }])
+  })
+
+  it('reads again once the shared answer is older than a moment', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const fetch = vi.fn().mockImplementation(answer({ managed: false }))
+    vi.stubGlobal('fetch', fetch)
+    await requestJson('/api/workspace/session')
+    await requestJson('/api/workspace/session')
+    expect(fetch).toHaveBeenCalledTimes(1)
+    vi.setSystemTime(Date.now() + SHARED_FOR_MS + 1)
+    await requestJson('/api/workspace/session')
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('forgets shared answers after a change and after a workspace update', async () => {
+    const fetch = vi.fn().mockImplementation(answer({ projects: [] }))
+    vi.stubGlobal('fetch', fetch)
+    const reads = () => fetch.mock.calls.filter(call => call[0] === '/api/projects').length
+    await requestJson('/api/projects')
+    await requestJson('/api/projects/a', { method: 'PUT', body: '{}' })
+    await requestJson('/api/projects')
+    expect(reads()).toBe(2)
+    publishWorkspaceUpdate({ kind: 'runs' })
+    await requestJson('/api/projects')
+    expect(reads()).toBe(3)
+  })
+
+  it('does not share a failed read', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ detail: 'Try again' }), { status: 503 }))
+      .mockImplementation(answer({ projects: [] }))
+    vi.stubGlobal('fetch', fetch)
+    await expect(requestJson('/api/projects')).rejects.toMatchObject({ status: 503 })
+    await expect(requestJson('/api/projects')).resolves.toEqual({ projects: [] })
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops only the caller whose signal is aborted', async () => {
+    let finish: (response: Response) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise<Response>(resolve => { finish = resolve })))
+    const leaving = new AbortController()
+    const left = requestJson('/api/projects', { signal: leaving.signal })
+    const staying = requestJson('/api/projects')
+    leaving.abort()
+    await expect(left).rejects.toMatchObject({ name: 'AbortError' })
+    finish(new Response(JSON.stringify({ projects: [] })))
+    await expect(staying).resolves.toEqual({ projects: [] })
+  })
+
+  it('leaves other reads, reads with their own headers and no-store reads alone', async () => {
+    const fetch = vi.fn().mockImplementation(answer({}))
+    vi.stubGlobal('fetch', fetch)
+    await Promise.all([requestJson('/api/runs'), requestJson('/api/runs')])
+    await Promise.all([
+      requestJson('/api/projects', { headers: { 'X-Perfagent-Admin': 't' } }),
+      requestJson('/api/projects', { cache: 'no-store' }),
+    ])
+    expect(fetch).toHaveBeenCalledTimes(4)
   })
 })

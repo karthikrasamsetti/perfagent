@@ -16,6 +16,7 @@ starting at the same moment don't migrate at the same time.
 
 from __future__ import annotations
 
+from functools import cache
 from pathlib import Path
 
 from alembic import command
@@ -38,8 +39,12 @@ def alembic_config(connection: Connection | None = None) -> Config:
     return cfg
 
 
+@cache
 def head_revision() -> str:
-    """The newest migration the code knows about."""
+    """The newest migration the code knows about.
+
+    Read once per process: the migration files cannot change while the app runs, and
+    parsing them on every health check made /api/health the slowest route under load."""
     return ScriptDirectory.from_config(alembic_config()).get_current_head() or ""
 
 

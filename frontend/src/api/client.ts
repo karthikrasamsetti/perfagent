@@ -10,8 +10,63 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); this.name = 'ApiError' }
 }
 
+/* Several parts of one page read the project list and the workspace session at the same
+   moment. Those reads share one request: a caller gets the answer of a request that is
+   still running or finished less than SHARED_FOR_MS ago. Each caller gets its own copy,
+   and its own signal only stops its own wait. Any change sent through requestJson, and any
+   workspace update, forgets the shared answers, so a change is always followed by a fresh
+   read. Failed reads are never shared afterwards. */
+const SHARED_URLS = new Set(['/api/projects', '/api/workspace/session'])
+export const SHARED_FOR_MS = 1000
+type Shared = { promise: Promise<unknown>; settledAt?: number }
+const shared = new Map<string, Shared>()
+
+export function forgetSharedRequests() { shared.clear() }
+
+function isSharedRead(url: string, options: RequestInit) {
+  const method = (options.method || 'GET').toUpperCase()
+  return SHARED_URLS.has(url) && method === 'GET' && !options.body && !options.headers && options.cache !== 'no-store'
+}
+
+function aborted(signal: AbortSignal) {
+  return signal.reason ?? new DOMException('The request was stopped.', 'AbortError')
+}
+
+function sharedRead<T>(url: string, signal?: AbortSignal | null): Promise<T> {
+  if (signal?.aborted) return Promise.reject(aborted(signal))
+  let entry = shared.get(url)
+  if (!entry || (entry.settledAt !== undefined && Date.now() - entry.settledAt > SHARED_FOR_MS)) {
+    const fresh: Shared = { promise: Promise.resolve() }
+    fresh.promise = fetchJson(url, {}).then(
+      value => { fresh.settledAt = Date.now(); return value },
+      error => { if (shared.get(url) === fresh) shared.delete(url); throw error },
+    )
+    shared.set(url, fresh)
+    entry = fresh
+  }
+  const copy = entry.promise.then(value => structuredClone(value) as T)
+  if (!signal) return copy
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(aborted(signal))
+    signal.addEventListener('abort', stop, { once: true })
+    copy.then(
+      value => { signal.removeEventListener('abort', stop); resolve(value) },
+      error => { signal.removeEventListener('abort', stop); reject(error) },
+    )
+  })
+}
+
 export async function requestJson<T>(url: string, options: RequestInit = {}): Promise<T> {
   if (!url.startsWith('/api/')) throw new Error('API requests must use the application API.')
+  if (isSharedRead(url, options)) return sharedRead<T>(url, options.signal)
+  const method = (options.method || 'GET').toUpperCase()
+  if (method === 'GET' || method === 'HEAD') return fetchJson<T>(url, options)
+  forgetSharedRequests()
+  try { return await fetchJson<T>(url, options) }
+  finally { forgetSharedRequests() }
+}
+
+async function fetchJson<T>(url: string, options: RequestInit): Promise<T> {
   const response = await fetch(url, { ...options, credentials: 'same-origin' })
   let data: unknown
   try { data = await response.json() }

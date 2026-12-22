@@ -1,4 +1,6 @@
 // These messages invalidate cached queries. API responses remain the source of truth.
+import { forgetSharedRequests } from '../api/client'
+
 type Update = { kind: 'runs' | 'plan' | 'notifications'; projectId?: string; planId?: string }
 type Listener = (update?: Update) => void
 
@@ -10,6 +12,7 @@ export function subscribeWorkspaceUpdates(listener: Listener) {
     channel = new BroadcastChannel('perfagent-workspace')
     channel.onmessage = ({ data }) => {
       if (data?.kind === 'runs' || data?.kind === 'plan' || data?.kind === 'notifications') {
+        forgetSharedRequests()
         for (const receive of listeners) receive(data)
       }
     }
@@ -25,6 +28,7 @@ export function subscribeWorkspaceUpdates(listener: Listener) {
 }
 
 export function publishWorkspaceUpdate(update: Update) {
+  forgetSharedRequests()
   for (const listener of listeners) listener(update)
   channel?.postMessage(update)
 }

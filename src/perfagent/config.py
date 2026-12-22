@@ -185,7 +185,8 @@ class Settings(BaseSettings):
     chat_conversation_enabled: bool = Field(default=True)
     # Where conversation state is checkpointed so a chat survives a refresh or a
     # restart. Empty (default) = follow the main database: the same Postgres database
-    # when DATABASE_URL is Postgres, otherwise the file perfagent_chat.db. Or set it
+    # when DATABASE_URL is Postgres; with SQLite a file beside it named after it
+    # (perfagent.db -> perfagent_chat.db, /data/qa.db -> /data/qa_chat.db). Or set it
     # explicitly: a SQLite file path, a postgresql:// URL, or ":memory:".
     chat_checkpoint_db: str = Field(default="")
     # Upper bound on user turns in one conversation (cost + context control).

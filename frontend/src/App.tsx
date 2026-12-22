@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { GuidedTourOverlay } from './components/GuidedTour'
 import { WorkspaceLayout } from './components/WorkspaceLayout'
+import { WorkspaceLoading } from './components/WorkspaceLoading'
 import { applyRoute, dispose, initialize } from './workspace/controller'
 import { workspaceTabTitle } from './workspace/wording'
 
@@ -80,14 +81,7 @@ export function App() {
   }, [loading, touring])
 
   return <>
-    {loading && <div className="spa-loading" role="status">
-      <span>Opening workspace…</span>
-      <div className="workspace-loading-preview" aria-hidden="true">
-        <span className="ui-skeleton skeleton-heading" />
-        <div><span className="ui-skeleton" /><span className="ui-skeleton" /><span className="ui-skeleton" /></div>
-        <span className="ui-skeleton skeleton-panel" />
-      </div>
-    </div>}
+    {loading && <WorkspaceLoading />}
     {error && <main className="spa-error card" role="alert"><h1>Page unavailable</h1><p>{error}</p>
       <div className="btnrow"><button className="btn" onClick={() => { setError(''); navigate('/projects') }}>Go to projects</button>
         <a className="btn ghost" href="/legacy">Open the previous workspace</a></div></main>}

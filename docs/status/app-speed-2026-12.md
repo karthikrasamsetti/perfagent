@@ -69,3 +69,31 @@ The load run was taken before the stored run summaries were added. Those summari
 
 - Most of what remains in the main file is `controller.js`. Splitting it waits for the move of the remaining legacy screens to React.
 - The rate-limit counters and the `/api/timings` totals are kept in each process separately.
+
+## Follow-up after the 22 Dec 2026 QA (area F)
+
+The QA found that two list routes had gone back to one query per row, and that nothing was compressed. Fixed on `fix/qa-b5-speed`:
+
+- **Compression.** Gzip (level 6) for JS, CSS, HTML and JSON of 1 KB or more when the browser asks. Partial (Range) replies, event streams, images, fonts, zip, PDF and Office files are sent as they are. The security headers and `Server-Timing` still apply.
+  - First visit: about 1.55 MB of JS and CSS becomes about 0.40 MB.
+- **No N+1 again.** Query counts are now pinned by `tests/test_app_speed_qa_b5.py` at 1 and at 20 projects:
+
+  | Route | Before | After |
+  | --- | --- | --- |
+  | `GET /api/projects`, 21 projects | 43 queries (1 + 2 per project) | 3 |
+  | `GET /api/plans`, 42 tests with release budgets | 107 queries | 7 |
+
+  The project list counts tests with one grouped query and finds each project's last run with one window query. The test list counts scripts with one grouped query and loads the latest runs and their baselines in one query.
+- **Health check.** The schema head is read once per process, and the database checks share one connection. Before, each call re-read all migration files.
+- **Uploads.** `POST /api/data`, the data-file refresh, the Describe column read and the endpoint imports parse files in a worker thread, so a large upload no longer stalls other requests.
+- **Fewer duplicate calls in the browser.** `/api/projects` and `/api/workspace/session` are shared between parts of the page that ask within 1 s. Any change and any workspace update forgets the shared answer. Home reads pipeline runs from the shared active-runs poller instead of polling `/api/external-runs` a second time, so an idle Home makes 6 fewer requests a minute.
+- **Bundle.** The workspace is now its own chunk. Landing and sign-in no longer download it.
+
+  | Built file | Before | After |
+  | --- | --- | --- |
+  | Entry (`index-*.js`) | 964 KB (267 KB gz) | 21 KB (8 KB gz) |
+  | Workspace (`App-*.js`, loaded on workspace routes) | in the entry | 933 KB (256 KB gz) |
+  | Vendor | 255 KB (81 KB gz) | unchanged |
+  | CSS | 334 KB (60 KB gz) | unchanged, same order |
+
+Still open: the Runs page polls `/api/runs` and `/api/external-runs?project_id=` beside the shared poller, and polling does not slow down when nothing is pending. `controller.js` is still most of the workspace chunk.

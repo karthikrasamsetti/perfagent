@@ -989,28 +989,38 @@ def list_projects(request: Request):
         projects = s.query(ProjectRow)
         if grants is not None and not getattr(grants, "whole_organization", False):
             projects = projects.filter(ProjectRow.id.in_(grants))
+        rows = projects.order_by(ProjectRow.created_at.desc()).all()
+        # Two grouped queries for every project at once, not two per project.
+        tests = dict(s.query(PlanRow.project_id, func.count(PlanRow.id)).group_by(PlanRow.project_id).all())
+        last_runs = _last_runs(s)
         return {
             "projects": [
-                {
-                    **project_dict(p),
-                    "tests": s.query(PlanRow).filter(PlanRow.project_id == p.id).count(),
-                    "last_run": _last_run(s, p.id),
-                }
-                for p in projects.order_by(ProjectRow.created_at.desc()).all()
+                {**project_dict(p), "tests": tests.get(p.id, 0), "last_run": last_runs.get(p.id)} for p in rows
             ]
         }
 
 
-def _last_run(session, project_id: str) -> dict | None:
-    """The project's most recent saved run, for the project list: its verdict and when."""
-    row = (
-        session.query(RunResultRow.verdict, RunResultRow.created_at)
+def _last_runs(session) -> dict[str, dict]:
+    """Each project's most recent saved run, for the project list: its verdict and when."""
+    ranked = (
+        select(
+            PlanRow.project_id.label("project_id"),
+            RunResultRow.verdict.label("verdict"),
+            RunResultRow.created_at.label("created_at"),
+            func.row_number()
+            .over(
+                partition_by=PlanRow.project_id,
+                order_by=(RunResultRow.created_at.desc(), RunResultRow.id.desc()),
+            )
+            .label("rank"),
+        )
+        .select_from(RunResultRow)
         .join(PlanRow, PlanRow.id == RunResultRow.plan_id)
-        .filter(PlanRow.project_id == project_id)
-        .order_by(RunResultRow.created_at.desc())
-        .first()
+        .where(PlanRow.project_id.is_not(None))
+        .subquery()
     )
-    return {"verdict": row.verdict or "none", "at": row.created_at.isoformat()} if row else None
+    rows = session.execute(select(ranked.c.project_id, ranked.c.verdict, ranked.c.created_at).where(ranked.c.rank == 1))
+    return {row.project_id: {"verdict": row.verdict or "none", "at": row.created_at.isoformat()} for row in rows}
 
 
 @router.post("/api/projects", **doc("POST", "/api/projects"))
