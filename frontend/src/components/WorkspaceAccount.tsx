@@ -24,6 +24,13 @@ export function WorkspaceAccount() {
   const [membersOpen, setMembersOpen] = useState(false)
   const [joinMessage, setJoinMessage] = useState('')
   const orgName = mode === 'managed' ? me?.organization?.name : undefined
+  // The button that opened the dialog sits in the menu, which closed; focus returns to the
+  // account chip. This runs after the dialog's own effect has closed it.
+  const membersWasOpen = useRef(false)
+  useEffect(() => {
+    if (membersOpen) membersWasOpen.current = true
+    else if (membersWasOpen.current) { membersWasOpen.current = false; summary.current?.focus() }
+  }, [membersOpen])
 
   useEffect(() => {
     if (mode !== 'managed') return

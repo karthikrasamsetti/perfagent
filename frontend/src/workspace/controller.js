@@ -4296,13 +4296,13 @@ async function loadStakeholder(offset=0,background=false){
   dashboardRuns=runs;
   const present = runs.length ? new Set(Object.keys(runs[0])) : new Set();
   const cols = SD_COLS.filter(([k])=>present.has(k));
-  head.innerHTML = cols.map(([,l])=>'<th>'+l+'</th>').join('')+'<th>Report</th>';
+  head.innerHTML = cols.map(([k,l])=>'<th scope="col" data-col="'+k+'">'+l+'</th>').join('')+'<th scope="col">Report</th>';
 
   if(!runs.length){ body.innerHTML=''; empty.style.display='block'; }
   else{
     empty.style.display='none';
     body.innerHTML = runs.map(r=>'<tr>'+cols.map(([k])=>
-      '<td>'+(k==='verdict'?sdVerdict(r[k]):esc(sdFmt(k,r[k])))+'</td>').join('')+
+      '<td data-col="'+k+'">'+(k==='verdict'?sdVerdict(r[k]):esc(sdFmt(k,r[k])))+'</td>').join('')+
       '<td><button class="btn ghost sm" data-report-id="'+esc(r.run_id)+'" title="Run ID '+esc(r.run_id)+'" '+(r.has_report===false?'disabled':'')+'>Open report</button></td></tr>').join('');
     body.querySelectorAll('[data-report-id]').forEach(button=>{
       button.addEventListener('click',async()=>{
@@ -4319,7 +4319,8 @@ async function loadStakeholder(offset=0,background=false){
   const tile=(value,label,note='')=>'<div class="tile"><div class="v">'+value+'</div><div class="l">'+label+'</div>'+(note?'<small>'+note+'</small>':'')+'</div>';
   tiles.innerHTML=
     tile(overview?total.toLocaleString():'—','Matching runs')+
-    tile(total?Math.round(100*passes/total)+'%':'—','k6 pass rate',total?esc(passes+' of '+total+' passed'):'')+
+    // Every matching run counts, imported JMeter, Gatling and Locust results too, so the label names no tool.
+    tile(total?Math.round(100*passes/total)+'%':'—','Pass rate',total?esc(passes+' of '+countLabel(total,'run')+' passed'):'')+
     tile(overview?overview.requests.toLocaleString():'—','Total requests')+
     tile(worst!=null?esc(msLabel(worst)):'—','Worst p95');
 
@@ -5909,7 +5910,8 @@ export async function addSampleProject(button){
     selectProject(sample.project_id);
     publishWorkspaceUpdate({kind:'runs',projectId:sample.project_id});
     showInfo(sample.created?'Sample shop added. This is its latest run.':'The sample project is already here. This is its latest run.');
-    if(sample.latest_run_id)publishRoute('/projects/'+encodeURIComponent(sample.project_id)+'/runs/'+encodeURIComponent(sample.latest_run_id));
+    // Open the report itself: publishing its address alone leaves the Tests page on screen.
+    if(sample.latest_run_id)await openSavedReport(sample.latest_run_id);
   }catch(e){
     if(status){status.className='statusline err';status.textContent=e.message;}else showError(e.message);
   }finally{
@@ -6195,7 +6197,9 @@ async function saveProject(){
     projectRunnerChoices.delete(currentProject.project_id);
     document.getElementById('projectForm').style.display='none';await loadProjects();
     renderProjectContext();
-    if(!editingProjectId)notify({kind:'success',text:'Created '+currentProject.name+'. Start its first test with '+copy.createTest+'.'});
+    status.textContent='';
+    notify(editingProjectId?{kind:'success',text:'Saved changes to '+currentProject.name+'.'}:
+      {kind:'success',text:'Created '+currentProject.name+'. Start its first test with '+copy.createTest+'.'});
     if(configureRunner&&!importAfterProject){
       showView('integrations');
       publishRoute(projectPath()+'/integrations?setup='+encodeURIComponent(runnerChoice));
@@ -6287,7 +6291,7 @@ async function loadProjectSummary(background=false){
   if(summary.dataset.projectId!==project.project_id)summary.textContent='';
   summary.dataset.projectId=project.project_id;
   try{const j=await projectApi('/api/projects/'+project.project_id+'/dashboard'),s=j.summary;
-    if(currentProject?.project_id===project.project_id)summary.textContent=project.name+' · '+countLabel(s.tests,'test')+' · '+countLabel(s.runs,'run')+' · '+Number(s.requests).toLocaleString()+' requests · k6 pass rate '+(s.pass_rate==null?'unavailable':s.pass_rate+'%');}
+    if(currentProject?.project_id===project.project_id)summary.textContent=project.name+' · '+countLabel(s.tests,'test')+' · '+countLabel(s.runs,'run')+' · '+Number(s.requests).toLocaleString()+' requests · pass rate '+(s.pass_rate==null?'unavailable':s.pass_rate+'%');}
   catch(e){if(!background&&currentProject?.project_id===project.project_id)summary.textContent=e.message;}
 }
 async function loadAdminOverview(){
@@ -6413,7 +6417,8 @@ function releaseDecisionMarkup(decision,titleId,{reason=true}={}){
   const metadata=decision.baseline_id?[
     ['Environment',decision.environment||'Unlabeled'],
     ['Baseline',decision.baseline_release||decision.baseline_id.slice(0,8)],
-    ['Baseline run', decision.baseline_id],
+    // The release label reads better than a 32-character id; the short id still tells runs apart.
+    ['Baseline run',decision.baseline_release?decision.baseline_id.slice(0,8):null],
     ['Candidate',decision.candidate_id===decision.baseline_id?null:decision.candidate_release||decision.candidate_id.slice(0,8)],
     ['Average load',decision.candidate_rps==null?null:releaseNumber(decision.candidate_rps,'req/s')],
     ['Planned load',decision.target_rps==null?null:releaseNumber(decision.target_rps,'req/s')],

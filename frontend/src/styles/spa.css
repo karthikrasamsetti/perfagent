@@ -49,6 +49,8 @@ body { font-family: var(--pa-font-sans); font-size: 15px; }
 @keyframes skeleton-sweep { to { background-position: -210% 0; } }
 @media (prefers-reduced-motion: reduce) { .ui-skeleton { animation: none; } }
 .spa-error { max-width: 720px; margin: 80px auto; padding: 32px; }
+/* The error page sits outside the workspace frame: its link-buttons read as buttons, not underlined text. */
+.spa-error a.btn { text-decoration: none; }
 .skip-link { position: fixed; z-index: 5100; top: 10px; left: 10px; transform: translateY(-150%); background: var(--pa-surface); color: var(--teal-d); padding: 8px 16px; border-radius: 8px; }
 .skip-link:focus { transform: none; }
 #workspace-content { min-width: 0; outline: none; }
