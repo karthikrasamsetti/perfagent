@@ -511,6 +511,18 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "write",
         returns="`deleted`.",
     ),
+    ("POST", "/api/projects/{project_id}/secrets/adopt"): _e(
+        "Planning",
+        "Move a plan value to the secret store",
+        "Move to secret store: the server reads the plain value a saved plan holds in `field` "
+        "(`auth.client_secret`, `headers.<header name>` or `scenarios.<i>.steps.<j>.headers.<header name>`), "
+        'stores it encrypted as `name` for `environment_id` (`""` for every environment), and saves the plan '
+        "with `${secret:NAME}` in that field. The value never passes through the browser and is never "
+        "returned. 404 for a plan of another project, 409 when the name is taken there, 422 when the field "
+        "holds no plain value, 503 when the store has no key. Admins and owners only in hosted workspaces.",
+        "write",
+        returns="`plan_id`, `field`, `reference` (`${secret:NAME}`), `secret` (the secret without its value).",
+    ),
     ("PUT", "/api/organization/sharing"): _e(
         "Organizations",
         "Turn client links on or off",
@@ -754,12 +766,15 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
     ("GET", "/api/projects/{project_id}/drafts/{stage}"): _e(
         "Planning",
         "Read workspace draft",
-        "Restore a saved Describe, Review or Quick start draft without changing its approved plan.",
+        "Restore a saved Describe, Review or Quick start draft without changing its approved plan. "
+        "A plain OAuth client secret comes back as `${kept:client_secret}`.",
     ),
     ("PUT", "/api/projects/{project_id}/drafts/{stage}"): _e(
         "Planning",
         "Save workspace draft",
-        "Save local editor inputs without generating a script or starting a run.",
+        "Save local editor inputs without generating a script or starting a run. The saved plan's plain "
+        "OAuth client secret is kept as `${kept:client_secret}`; a newly typed one is refused (422): put it "
+        "in the secret store and use `${secret:NAME}`.",
         "write",
     ),
     ("POST", "/api/projects/{project_id}/ci-results"): _e(
@@ -995,7 +1010,8 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
     ("GET", "/api/plans/{plan_id}"): _e(
         "Planning",
         "Open a saved plan",
-        "One saved plan with its full contents and the scripts generated from it.",
+        "One saved plan with its full contents and the scripts generated from it. A plain OAuth client "
+        "secret is shown as `${kept:client_secret}`; approving the plan with that marker keeps the saved value.",
         returns="`plan_id`, `target`, `goal`, `load_model`, `scripts`.",
     ),
     ("POST", "/api/plan-review"): _e(

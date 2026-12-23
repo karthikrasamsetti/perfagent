@@ -12,25 +12,37 @@
 - Hosted workspaces without ``PERFAGENT_SECRET_KEYS`` refuse secret writes with 503; they
   never fall back to the local key file.
 
-The ``adopt`` route ("Move to secret store") is batch B4 and is not here yet.
+``adopt`` ("Move to secret store", B4) moves a plain value a saved plan holds into the store and
+saves the plan with ``${secret:NAME}`` in its place, so the value never passes through the browser.
 """
 
 from __future__ import annotations
 
 import json
+import re
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field, StrictBool, StrictInt
+from pydantic import BaseModel, Field, StrictBool, StrictInt, ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from perfagent import audit
 from perfagent.api.docs import doc
 from perfagent.api.organizations import require_role
-from perfagent.db import get_session
-from perfagent.db.models import DataFileRow, ProjectEnvironmentRow, ProjectRow, ProjectSecretRow
+from perfagent.contracts.load_model import LoadModel
+from perfagent.contracts.secret_refs import KEPT_CLIENT_SECRET
+from perfagent.db import PlanRow, get_session
+from perfagent.db.models import (
+    DataFileRow,
+    ProjectEnvironmentRow,
+    ProjectRow,
+    ProjectSecretRow,
+    WorkspaceDraftRow,
+)
+from perfagent.planner.review_sources import update_review_sources
 from perfagent.secret_store import keys, store
 from perfagent.tenancy import current_org_id
 
@@ -508,3 +520,175 @@ def delete_secret(project_id: str, secret_id: str, request: Request, response: R
         "secret.deleted", entity="project", entity_id=project_id, summary=f"{name} ({where})", actor=_actor(request)
     )
     return {"deleted": secret_id}
+
+
+# ---- move to secret store (adopt) -----------------------------------------------------
+
+
+class AdoptIn(BaseModel):
+    """Documentation only: the handler reads the body by hand."""
+
+    plan_id: str = Field(description="A saved test (plan) of this project.")
+    field: str = Field(
+        description="auth.client_secret, headers.<header name> or scenarios.<i>.steps.<j>.headers.<header name>."
+    )
+    name: str = Field(description="The new secret's name: capital letters, digits and _, starting with a letter.")
+    environment_id: str = Field(default="", description='An environment of this project, or "" for every one.')
+
+
+ADOPT_FIELD = re.compile(
+    r"auth\.client_secret"
+    r"|headers\.(?P<header>[^\r\n]{1,200})"
+    r"|scenarios\.(?P<scenario>\d{1,4})\.steps\.(?P<step>\d{1,4})\.headers\.(?P<step_header>[^\r\n]{1,200})"
+)
+FIELD_DETAIL = "field is auth.client_secret, headers.<header name> or scenarios.<i>.steps.<j>.headers.<header name>."
+NOTHING_TO_MOVE = (
+    "That field holds no plain value to move: it is empty, missing or already uses a secret. "
+    "Set the secret in the store and use ${secret:NAME} there instead."
+)
+
+
+def _field_path(field) -> tuple:
+    """("auth", "client_secret"), ("headers", name) or ("scenarios", i, "steps", j, "headers", name)."""
+    match = ADOPT_FIELD.fullmatch(field) if isinstance(field, str) else None
+    if match is None:
+        raise _fail(422, FIELD_DETAIL)
+    if match["header"] is not None:
+        return ("headers", match["header"])
+    if match["step_header"] is not None:
+        return ("scenarios", int(match["scenario"]), "steps", int(match["step"]), "headers", match["step_header"])
+    return ("auth", "client_secret")
+
+
+def _at(data, path: tuple):
+    """The value at ``path`` in plan JSON, or None when any part is missing."""
+    for part in path:
+        if isinstance(part, int):
+            data = data[part] if isinstance(data, list) and 0 <= part < len(data) else None
+        else:
+            data = data.get(part) if isinstance(data, dict) else None
+        if data is None:
+            return None
+    return data
+
+
+def _put(data, path: tuple, value) -> None:
+    for part in path[:-1]:
+        data = data[part]
+    data[path[-1]] = value
+
+
+def _movable(data: dict, path: tuple) -> str:
+    """The plain value at ``path``: text without any ``${...}`` (a reference, a saved value or the
+    kept marker). Refused with a fixed message otherwise."""
+    if path[0] == "auth" and (_at(data, ("auth", "kind")) or "client_credentials") != "client_credentials":
+        raise _fail(422, NOTHING_TO_MOVE)
+    value = _at(data, path)
+    if not isinstance(value, str) or not value or "${" in value or value == KEPT_CLIENT_SECRET:
+        raise _fail(422, NOTHING_TO_MOVE)
+    if len(value) > store.MAX_VALUE_CHARS:
+        raise _fail(422, VALUE_DETAIL)
+    return value
+
+
+def _rewrite_drafts(session, project_id: str, plan_id: str, path: tuple, value: str, reference: str, revision):
+    """Review and Quick start drafts of the plan get the reference where they still hold the value
+    (or, for the client secret, the kept marker), and follow the plan's new revision."""
+    old_revision, new_revision = revision
+    for stage in ("review", "quick"):
+        row = session.get(WorkspaceDraftRow, (project_id, f"{stage}:{plan_id}"))
+        if row is None:
+            continue
+        try:
+            payload = json.loads(row.payload_json)
+        except ValueError:
+            continue
+        model = payload.get("model") if isinstance(payload, dict) else None
+        if not isinstance(model, dict):
+            continue
+        if _at(model, path) in (value, KEPT_CLIENT_SECRET):
+            _put(model, path, reference)
+        if old_revision and model.get("guided_post_revision") == old_revision:
+            model["guided_post_revision"] = new_revision
+        row.payload_json = json.dumps(payload, separators=(",", ":"))
+
+
+@router.post(
+    "/api/projects/{project_id}/secrets/adopt",
+    **_with_body(doc("POST", "/api/projects/{project_id}/secrets/adopt"), AdoptIn),
+)
+def adopt_secret(project_id: str, request: Request, response: Response, data: dict = Depends(_raw_json)) -> dict:
+    """Move to secret store: store a plain value the saved plan holds and put ``${secret:NAME}`` in its place."""
+    _admin(request)
+    response.headers.update(NO_STORE)
+    plan_id = data.get("plan_id")
+    if not isinstance(plan_id, str) or not 1 <= len(plan_id) <= 32:
+        raise _fail(404, "Test not found")
+    path = _field_path(data.get("field"))
+    field = data["field"]
+    name = data.get("name")
+    if not isinstance(name, str) or not store.NAME.fullmatch(name):
+        raise _fail(422, NAME_DETAIL)
+    environment_id = data.get("environment_id") or ""
+    if not isinstance(environment_id, str) or len(environment_id) > 32:
+        raise _fail(404, "Environment not found")
+    reference = f"${{secret:{name}}}"
+    actor = _actor(request)
+    with get_session() as session:
+        _project(session, project_id)
+        plan = session.query(PlanRow).filter_by(id=plan_id).with_for_update().one_or_none()
+        if plan is None or plan.project_id != project_id:
+            raise _fail(404, "Test not found")
+        if environment_id and store.environment_in_project(session, project_id, environment_id) is None:
+            raise _fail(404, "Environment not found")
+        try:
+            before = LoadModel.model_validate_json(plan.load_model_json)
+        except ValidationError:
+            raise _fail(422, "This test no longer passes PerfAgent's checks. Open it in Review first.") from None
+        plan_json = json.loads(plan.load_model_json)
+        value = _movable(plan_json, path)
+        if store.find_secret(session, project_id, environment_id, name) is not None:
+            raise _fail(409, "A secret with this name already exists here. Pick another name.")
+        if store.count_secrets(session, project_id) >= store.MAX_SECRETS:
+            raise _fail(409, f"A project can have at most {store.MAX_SECRETS} secrets.")
+        key_list = _keys()
+
+        _put(plan_json, path, reference)
+        old_revision = before.guided_post_revision
+        new_revision = uuid.uuid4().hex if old_revision else None
+        if old_revision:
+            # A new revision, as any saved change: open Review pages reload, and the plan needs approving again.
+            plan_json["guided_post_revision"] = new_revision
+        try:
+            after = LoadModel.model_validate(plan_json)
+        except ValidationError:
+            raise _fail(422, "The test does not pass PerfAgent's checks with this secret.") from None
+
+        row = ProjectSecretRow(
+            org_id=current_org_id(),
+            project_id=project_id,
+            environment_id=environment_id,
+            name=name,
+            purpose=store.REQUEST,
+            version=1,
+            created_by=actor,
+            updated_by=actor,
+        )
+        store.seal(row, value, key_list)
+        session.add(row)
+        if plan.review_sources_json:
+            plan.review_sources_json = json.dumps(
+                update_review_sources(json.loads(plan.review_sources_json), before, after)
+            )
+        plan.load_model_json = after.model_dump_json()
+        _rewrite_drafts(session, project_id, plan.id, path, value, reference, (old_revision, new_revision))
+        try:
+            session.commit()
+        except IntegrityError:
+            raise _fail(409, "A secret with this name already exists here. Pick another name.") from None
+        result = {"plan_id": plan.id, "field": field, "reference": reference, "secret": store.public_secret(row)}
+        where = _scope_label(session, project_id, environment_id)
+    audit.record(
+        "secret.adopted", entity="project", entity_id=project_id, summary=f"{name} ({where}) from {field}", actor=actor
+    )
+    return result

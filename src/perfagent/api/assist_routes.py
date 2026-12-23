@@ -22,7 +22,7 @@ from perfagent import audit, tracing
 from perfagent.api import access
 from perfagent.api.docs import doc
 from perfagent.contracts.load_model import LoadModel
-from perfagent.contracts.secret_refs import InventedSecret
+from perfagent.contracts.secret_refs import InventedSecret, hide_model_client_secret
 from perfagent.db import PlanRow, ScriptRow, get_session
 from perfagent.guardrails import safe_error
 from perfagent.importers.k6_script import (
@@ -103,7 +103,8 @@ def refine(plan_id: str, body: RefineBody) -> dict:
         row = s.get(PlanRow, plan_id)
         if row is None:
             raise HTTPException(404, "Plan not found.")
-        base = body.load_model or LoadModel.model_validate_json(row.load_model_json)
+        # The saved plan goes out with the kept marker, never a plain client secret (B-4).
+        base = body.load_model or hide_model_client_secret(LoadModel.model_validate_json(row.load_model_json))
         if _is_upload_placeholder(row, base):
             raise HTTPException(
                 400,
@@ -210,7 +211,8 @@ def _plan_for_review(plan_id: str, body: ImprovementsBody) -> LoadModel:
         row = s.get(PlanRow, plan_id)
         if row is None:
             raise HTTPException(404, "Plan not found.")
-        base = body.load_model or LoadModel.model_validate_json(row.load_model_json)
+        # The saved plan goes out with the kept marker, never a plain client secret (B-4).
+        base = body.load_model or hide_model_client_secret(LoadModel.model_validate_json(row.load_model_json))
         if _is_upload_placeholder(row, base):
             raise HTTPException(
                 400, "This test is an uploaded script without a plan. Turn the script into a plan first."

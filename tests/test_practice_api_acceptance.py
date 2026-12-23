@@ -20,7 +20,8 @@ import pytest
 import uvicorn
 from sqlalchemy.orm import Session
 
-from perfagent.db.models import RunResultRow
+from perfagent.contracts.secret_refs import KEPT_CLIENT_SECRET
+from perfagent.db.models import PlanRow, RunResultRow
 from perfagent.practice_api import app as practice
 from perfagent.runner.k6_binary import find_k6
 from tests.test_run_reliability import setup  # noqa: F401  (isolated SQLite app fixture)
@@ -309,12 +310,23 @@ def _run(
         }
         | (extra or {})
     )
+    secret = (model.get("auth") or {}).get("client_secret")
+    if secret:
+        # A plan saved before F8 holds a plain client secret (B-4). Review never sees it: the page
+        # sends the kept marker back and approving swaps the saved value in.
+        with Session(engine) as session:
+            row = session.get(PlanRow, drafted.json()["plan_id"])
+            saved = json.loads(row.load_model_json)
+            saved["auth"] = {"kind": "client_credentials", **model["auth"]}
+            row.load_model_json = json.dumps(saved)
+            session.commit()
+        model = {**model, "auth": {**model["auth"], "client_secret": KEPT_CLIENT_SECRET}}
     generated = client.post(f"/api/plan/{drafted.json()['plan_id']}/generate", json={"tool": "k6", "load_model": model})
     assert generated.status_code == 200, generated.text
     artifact = generated.json()
-    if (model.get("auth") or {}).get("client_secret"):
-        assert model["auth"]["client_secret"] not in artifact["content"]
-    if verify or (model.get("auth") or {}).get("client_secret"):
+    if secret:
+        assert secret not in artifact["content"]
+    if verify or secret:
         verified = client.post("/api/preflight", json={"script_id": artifact["script_id"]})
         assert verified.is_success and verified.json()["all_ok"], verified.json()
         assert verified.json()["journeys"]
