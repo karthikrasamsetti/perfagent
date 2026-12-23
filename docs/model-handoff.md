@@ -4,6 +4,14 @@
 
 **Picking up after 4 December 2026?** Start with the [short Claude Code handoff](development/claude-handoff.md) for the current status, pending work, and a copy-ready prompt. The notes below retain the earlier project history.
 
+## Describe: Quick start reads a written test plan (23 December 2026)
+
+The owner pasted a written plan (Catalogue Browse on the practice shop) into Quick start and got `GET /` at 50 req/s: written request lines were ignored once the site address became a one-request start, the project's `127.0.0.1` site did not match the typed `localhost`, the load profile was not read, and "planned peak" picked the rate-based purpose.
+
+- `describeRules.readNotes` now returns requests (method plus path or full URL, `{a-b}` and ranged `{name}` as `${randomInt(a,b)}`), users/VUs, ramp-up/hold/ramp-down stages, think time and a "No errors" rule. The plan text is the fixture in `describeStart.test.ts` and in `tests/ui_smoke.cjs`.
+- `DescribeStart.read()` uses note requests ahead of the URL fallback and the OpenAPI pick; users with stages pick Release check; note rules replace template rules on the same metric only. The Traffic card shows the stages and pause; `planFields` sends `stages` (while users and duration still match) and `think_time`.
+- `PlanRequest.think_time` (optional) sets every journey's pause. `discover.same_site` treats localhost, 127.0.0.1 and ::1 as one site. The read's `source` carries `looked_on` (discovery ran) or `project_site` (it did not), and the page words the message from that.
+
 ## F8 secret store and environments (23 December 2026, built)
 
 Built in five batches from [plan-f8-secret-store.md](status/plan-f8-secret-store.md) on `feat/f8-secret-store`; user guide [secrets-and-environments.md](guides/secrets-and-environments.md). Owner chose all recommended answers (item H).

@@ -35,6 +35,25 @@ def origin_of(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}"
 
 
+_LOOPBACK = {"localhost", "127.0.0.1", "::1"}
+
+
+def same_site(a: str, b: str) -> bool:
+    """Two addresses name the same site. localhost, 127.0.0.1 and ::1 are one machine, so
+    http://localhost:8010 and http://127.0.0.1:8010 are the same site; scheme and port still count."""
+
+    def key(url: str) -> tuple[str, str, int | None]:
+        parts = urlsplit(url.strip())
+        host = (parts.hostname or "").lower()
+        port = parts.port or {"http": 80, "https": 443}.get(parts.scheme)
+        return parts.scheme, "loopback" if host in _LOOPBACK else host, port
+
+    try:
+        return key(a) == key(b)
+    except ValueError:
+        return False
+
+
 def _looks_like_description(text: str) -> bool:
     head = text.lstrip()[:2000]
     return ('"openapi"' in head or '"swagger"' in head or head.startswith(("openapi:", "swagger:"))) and (

@@ -13,7 +13,7 @@ import { measurability } from '../../workspace/criteriaHint'
 import { testSentence } from '../../workspace/testSentence'
 import { bodyWithSources, parseBody, RequestPanel, withSuggested, type DataFile, type Step as PanelStep } from './RequestPanel'
 import './describeStart.css'
-import { machineHint, purposeFromWords, readNotes, thresholdsFrom } from './describeRules'
+import { machineHint, purposeFromWords, readNotes, stagesText, thinkText, thresholdsFrom } from './describeRules'
 import { confirmedSteps, foundFromRead, missingColumns, readsOnServer, newTestDraftKey, siteKindFor, stepFromRead, suggestTestName, withValueTokens, type LeftOut, type Need, type ReadResult } from './describeRead'
 export { machineHint, purposeFromWords } from './describeRules'
 import {
@@ -95,6 +95,9 @@ export function DescribeStart() {
   const [users, setUsers] = useState(10)
   const [seconds, setSeconds] = useState(60)
   const [must, setMust] = useState('')
+  // Ramp stages ([seconds, users]) and pause between steps read from the notes; the stages apply
+  // while the Traffic card still matches them.
+  const [shape, setShape] = useState<{ stages: [number, number][] | null, think: [number, number] | null } | null>(null)
   const [name, setName] = useState(currentTestName())
   const [editing, setEditing] = useState<Card | null>(null)
   const [confirmed, setConfirmed] = useState<Set<Card>>(new Set())
@@ -141,6 +144,7 @@ export function DescribeStart() {
       setName(String(q.name || currentTestName())); nameAuto.current = q.nameAuto === true; setRateAssumed(q.rateAssumed === true); setTarget(String(q.target || '')); setText(''); setFile(null)
       setPurpose((q.purpose as TestIntent) || null); setSteps((q.steps as Step[]) || []); setMust(String(q.must || ''))
       setRate(Number(q.rate) || 50); setUsers(Number(q.users) || 1); setSeconds(Number(q.seconds) || 10)
+      setShape((q.shape as typeof shape) || null)
       setData((q.data as DataFile) || null); setSetupNotes(String(q.setupNotes || '')); setWhy(String(q.why || ''))
       setText(String(q.text || '')); setLeftOut((q.leftOut as LeftOut[]) || []); setNeeds((q.needs as Need[]) || [])
       setFound(q.found === false ? null : [{ ok: true, text: q.fromPlan ? 'Opened from the saved test.' : 'Opened as you left it.' }])
@@ -152,7 +156,7 @@ export function DescribeStart() {
       const detail = (event as CustomEvent<{ name?: string, projectId?: string, target?: string, notes?: string }>).detail || {}
       setProjectId(detail.projectId || currentProjectId()); setLeftOut([]); setNeeds([])
       setName(detail.name || currentTestName()); setTarget(detail.target || ''); setText(detail.notes || ''); setSetupNotes(detail.notes || '')
-      setFile(null); setPurpose(purposeFromWords(detail.notes || '')); setFound(null); setSteps([]); setMust(''); setData(null)
+      setFile(null); setPurpose(purposeFromWords(detail.notes || '')); setFound(null); setSteps([]); setMust(''); setData(null); setShape(null)
       setEditing(null); setOpenStep(null); setConfirmed(new Set()); setError(''); setWhy('')
       drafted.current = false
       try {
@@ -190,7 +194,10 @@ export function DescribeStart() {
     const notes: Found[] = []
     let nextTarget = target, nextSteps: Step[] = [], nextRate = rate, nextSeconds = 0, nextUsers = 0, nextMust = ''
     const curl = /^(?:\$\s*)?curl(?:\.exe)?\s/.test(value)
-    let handled = false
+    let handled = false, fromDescription = false
+    const prose = !curl && !/^https?:\/\/\S+$/.test(value) && value.length > 0
+    // Requests written in the notes ("GET /products?page={1-10}"), read on the page without AI.
+    const local = prose && !file ? readNotes(value) : null
     try {
       if (readsOnServer(projectId, value, Boolean(file))) {
         // Notes, a file, pasted cURL and the project's own site, read together on the server. A cURL
@@ -205,7 +212,8 @@ export function DescribeStart() {
         nextTarget = result.target || nextTarget
         nextSteps = result.steps.map(stepFromRead)
         setLeftOut(result.left_out); setNeeds(result.needs)
-        notes.push(...foundFromRead(result, file?.name || '', curl && !file, nextTarget))
+        fromDescription = result.source.kind === 'openapi'
+        notes.push(...foundFromRead(result, file?.name || '', curl && !file, nextTarget, Boolean(local?.steps.length)))
       }
       if (!handled && (file || curl)) {
         const result = await importFile(file || new File([value], 'request.curl', { type: 'text/plain' }))
@@ -218,8 +226,21 @@ export function DescribeStart() {
         for (const notice of result.notices || []) notes.push({ ok: false, text: notice })
         if (result.requests.some(r => r.body_redacted)) notes.push({ ok: false, text: 'Some body values were hidden because they looked secret. Put safe test values in before trying.' })
       }
+      // The notes' requests are the journey, in order. They come before a pick from the API
+      // description, whose details (response fields, statuses) are kept where a request matches.
+      if (local?.steps.length) {
+        const shapeOf = (path: string) => path.split('?')[0].replace(/\$\{[^}]*\}|\{[^}]*\}/g, '{}')
+        const described = fromDescription ? nextSteps : []
+        nextSteps = local.steps.map(([m, p]) => {
+          const match = described.find(d => d.method === m && shapeOf(d.path) === shapeOf(p))
+          return match ? { ...match, path: p } : newStep(m, p)
+        })
+        notes.push({ ok: true, text: `Found ${plural(local.steps.length, 'request')} in your notes` + (fromDescription ? ', used instead of picking from the API description' : '') })
+        for (const line of local.values) notes.push({ ok: true, text: line })
+      }
+      if (local?.site && !nextTarget) nextTarget = local.site
       const urls = (value.match(/https?:\/\/[^\s,'"]+/g) || []).map(u => u.replace(/[.:;,)\]]+$/, ''))
-      // A site address in the notes is a one-request start when the site has no API description.
+      // A site address in the notes is a one-request start when nothing names a request.
       if (!nextSteps.length && !file && urls.length && !curl) {
         try {
           const url = new URL(urls[0] ?? "")
@@ -227,29 +248,31 @@ export function DescribeStart() {
           if (!nextSteps.length) nextSteps = [newStep('GET', (url.pathname || '/') + url.search)]
           notes.push({ ok: true, text: urls.length === 1 && value === urls[0] ? 'One address, so this starts as a one-request test' : `Found the site address ${url.host}` })
         } catch { notes.push({ ok: false, text: 'The address could not be read. Check the site address in Requests.' }) }
-      }
-      const prose = !curl && !/^https?:\/\/\S+$/.test(value) && value.length > 0 && (handled || !file)
-      if (prose) {
-        const local = readNotes(value)
-        if (local.steps.length && !nextSteps.length) { nextSteps = local.steps.map(([m, p]) => newStep(m, p)); notes.push({ ok: true, text: `Found ${plural(local.steps.length, 'request')} in your notes` }) }
-        if (local.users) { nextUsers = local.users; notes.push({ ok: true, text: `Read your notes: ${plural(local.users, 'virtual user')}` }) }
-        if (local.seconds) nextSeconds = local.seconds
-        if (local.must.length) nextMust = local.must.join('\n')
+      } else if (local?.steps.length && nextTarget) { try { notes.push({ ok: true, text: `Found the site address ${new URL(nextTarget).host}` }) } catch { /* not an address */ } }
+      if (prose && (handled || !file)) {
+        const notesRead = local ?? readNotes(value)
+        if (notesRead.users) { nextUsers = notesRead.users; notes.push({ ok: true, text: `Read your notes: ${plural(notesRead.users, 'virtual user')}` }) }
+        if (notesRead.seconds) nextSeconds = notesRead.seconds
+        if (notesRead.stages) notes.push({ ok: true, text: 'Read your notes: ' + stagesText(notesRead.stages) })
+        if (notesRead.think) notes.push({ ok: true, text: `Read your notes: ${thinkText(notesRead.think)} between steps` })
+        if (notesRead.must.length) nextMust = notesRead.must.join('\n')
         try {
           const suggestion = await requestJson<Notes>('/api/guided-post/notes', {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes: value.slice(0, 4000) }) })
           const parts = ['ramp_up', 'hold', 'ramp_down'].map(k => Number((suggestion as Record<string, unknown>)[k]) || 0)
-          if (parts.some(Boolean)) { nextSeconds = parts.reduce((a, b) => a + b, 0); notes.push({ ok: true, text: `Read your notes: about ${nextSeconds} seconds of traffic` }) }
+          if (parts.some(Boolean) && !local?.stages) { nextSeconds = parts.reduce((a, b) => a + b, 0); notes.push({ ok: true, text: `Read your notes: about ${nextSeconds} seconds of traffic` }) }
           const suggestedRate = Number(suggestion.rate)
           if (Number.isFinite(suggestedRate) && suggestedRate > 0) { nextRate = suggestedRate; notes.push({ ok: true, text: `Read your notes: target ${suggestedRate} requests per second` }) }
           else notes.push({ ok: true, text: 'Read your notes' })
         } catch { notes.push({ ok: false, text: 'Read your notes without AI: AI is not set up or did not answer.' }) }
       }
       const fromWords = purposeFromWords(value)
-      const picked = purpose || fromWords || (nextSteps.length === 1 && !prose ? 'smoke' : 'release')
-      setWhy(purpose ? 'Chosen by you.' : fromWords ? 'Your words point to it: ' + (value.match(/\b(429|throttl\w*|rate.?limit|spike|burst|flash sale|hours|overnight|soak|endurance|leak|break\w*|capacity|headroom|sale|peak|launch|campaign|event|season|smoke|sanity)\b/i)?.[0] ?? 'the wording') + '.'
+      // Users with ramp stages is a users test (Release check), even when the notes say "peak".
+      const usersShape = Boolean(local?.stages) && !RATE_WORDS.test(value)
+      const picked = purpose || (usersShape ? 'release' : fromWords) || (nextSteps.length === 1 && !prose ? 'smoke' : 'release')
+      setWhy(purpose ? 'Chosen by you.' : usersShape ? `Your notes give ${plural(nextUsers, 'virtual user')} with ramp stages, so the test counts users at once rather than requests per second.` : fromWords ? 'Your words point to it: ' + (value.match(/\b(429|throttl\w*|rate.?limit|spike|burst|flash sale|hours|overnight|soak|endurance|leak|break\w*|capacity|headroom|sale|peak|launch|campaign|event|season|smoke|sanity)\b/i)?.[0] ?? 'the wording') + '.'
         : nextSteps.length === 1 && !prose ? 'A single address is best checked first with one user.' : 'A release check at normal traffic is the usual starting point; pick another if it fits better.')
-      if (!purpose) notes.push({ ok: true, text: `Picked “${TEST_INTENTS[picked].label}”` + (purposeFromWords(value) ? ' from your words' : ' as a starting point') })
+      if (!purpose) notes.push({ ok: true, text: `Picked “${TEST_INTENTS[picked].label}”` + (usersShape ? ' from your load profile' : purposeFromWords(value) ? ' from your words' : ' as a starting point') })
       if (!nextSteps.length) nextSteps = steps
       if (!nextSteps.length) notes.push({ ok: false, text: 'No requests yet. Add them in Requests, or drop an API description.' })
       if (!nextTarget) notes.push({ ok: false, text: 'No site address yet. Add it in Requests.' })
@@ -261,7 +284,14 @@ export function DescribeStart() {
       applyPurpose(picked, nextRate)
       if (nextSeconds > 0) setSeconds(nextSeconds)
       if (nextUsers > 0) setUsers(nextUsers)
-      if (nextMust) setMust(nextMust)
+      // Rules from the notes replace the template's rules on the same measure; the others stay suggested.
+      if (nextMust) {
+        const given = new Set(thresholdsFrom(nextMust).map(rule => rule.metric))
+        const template = intentTemplateText(picked, TEST_INTENTS[picked].workload.kind === 'rate' ? nextRate : null).split('\n')
+          .filter(line => line.trim() && !thresholdsFrom(line).some(rule => given.has(rule.metric)))
+        setMust([...template, ...nextMust.split('\n')].join('\n'))
+      }
+      setShape(local && (local.stages || local.think) ? { stages: local.stages, think: local.think } : null)
       setReadSeq(n => n + 1)
       if (!name) { setName(suggestTestName(TEST_INTENTS[picked].label, nextSteps)); nameAuto.current = true }
       setConfirmed(new Set())
@@ -289,10 +319,10 @@ export function DescribeStart() {
     if (!draftKey || drafted.current || (!found && !text.trim() && !name.trim())) return
     const timer = window.setTimeout(() => {
       if (drafted.current) return
-      try { localStorage.setItem(draftKey, JSON.stringify({ name, nameAuto: nameAuto.current, rateAssumed, text, target, purpose, steps, must, rate, users, seconds, data, setupNotes, why, leftOut, needs, found: Boolean(found) })) } catch { /* private window */ }
+      try { localStorage.setItem(draftKey, JSON.stringify({ name, nameAuto: nameAuto.current, rateAssumed, text, target, purpose, steps, must, rate, users, seconds, shape, data, setupNotes, why, leftOut, needs, found: Boolean(found) })) } catch { /* private window */ }
     }, 400)
     return () => window.clearTimeout(timer)
-  }, [draftKey, found, text, target, purpose, steps, must, rate, rateAssumed, users, seconds, data, setupNotes, why, name, leftOut, needs])
+  }, [draftKey, found, text, target, purpose, steps, must, rate, rateAssumed, users, seconds, shape, data, setupNotes, why, name, leftOut, needs])
 
   const readiness = useMemo(() => {
     const items: { card: Card, text: string }[] = []
@@ -316,6 +346,11 @@ export function DescribeStart() {
     return JSON.stringify(list.map(st => [st.method, st.path, st.body, st.headers, st.checks]))
   }
 
+  // The notes' ramp stages apply while the Traffic card still says the same users and length of time.
+  const stagesFit = Boolean(shape?.stages && intent?.workload.kind === 'preset' && PRESETS[intent.workload.preset][0] === 'ramp' && !PRESETS[intent.workload.preset][3]
+    && shape.stages.reduce((sum, [s]) => sum + s, 0) === seconds && Math.max(...shape.stages.map(([, u]) => u)) === users)
+  const fromNotesLine = [stagesFit && shape?.stages ? stagesText(shape.stages) : '', shape?.think ? thinkText(shape.think) + ' between steps' : ''].filter(Boolean).join(' · ')
+
   function planFields(): Record<string, unknown> {
     if (!purpose) throw new Error('Pick what the test should prove.')
     const workload = TEST_INTENTS[purpose].workload
@@ -324,9 +359,11 @@ export function DescribeStart() {
       const [profile, , , executor] = PRESETS[workload.preset]
       traffic.profile_type = profile
       if (executor) traffic.executor_options = { executor }
+      else if (stagesFit && shape?.stages) traffic.stages = shape.stages.map(([duration_seconds, target_users]) => ({ duration_seconds, target_users }))
     } else if (workload.kind === 'rate') Object.assign(traffic, { target_request_rate: rate, ramp_request_rate: true })
     else traffic.executor_options = { executor: 'ramping-arrival-rate', start_rate: workload.startRate,
       rate_stages: workload.stages.map(([duration_seconds, target_rate]) => ({ duration_seconds, target_rate })) }
+    if (shape?.think) traffic.think_time = { min_seconds: shape.think[0], max_seconds: shape.think[1] }
     return {
         test_name: name.trim(), target_base_url: new URL(target).origin, test_intent: purpose,
         goal: (setupNotes.trim() || (/^(?:(?:\$\s*)?curl|https?:\/\/\S+$)/.test(text.trim()) ? '' : text.trim()) || TEST_INTENTS[purpose].question).slice(0, 2000),
@@ -560,7 +597,7 @@ export function DescribeStart() {
       </div>
 
       <div className="ds-card" data-card="traffic"><h4>Traffic{suggested('traffic')}</h4>
-        <div className="ds-traffic"><LoadShape intent={purpose!} /><span><strong>{intent.label}:</strong> {trafficLine}{rateAssumed && intent.workload.kind === 'rate' && <small className="ds-assumed"> Your notes give {users} {users === 1 ? 'person' : 'people'} at once, not a rate, so this assumes about one request per second per person. Change it if you know the real rate.</small>}</span></div>{editButton('traffic')}
+        <div className="ds-traffic"><LoadShape intent={purpose!} /><span><strong>{intent.label}:</strong> {trafficLine}{fromNotesLine && <small className="ds-assumed"> From your notes: {fromNotesLine}.</small>}{rateAssumed && intent.workload.kind === 'rate' && <small className="ds-assumed"> Your notes give {users} {users === 1 ? 'person' : 'people'} at once, not a rate, so this assumes about one request per second per person. Change it if you know the real rate.</small>}</span></div>{editButton('traffic')}
         {editing === 'traffic' && <div className="ds-editor ds-numbers">
           {intent.workload.kind === 'rate' && <label className="ds-field">Requests per second <input type="number" min={1} value={rate} onChange={event => { setRate(event.target.valueAsNumber); setRateAssumed(false); setMust(intentTemplateText('peak', event.target.valueAsNumber)) }} /></label>}
           <label className="ds-field">{intent.workload.kind === 'preset' ? 'Virtual users' : 'Most virtual users'} <input type="number" min={1} value={users} onChange={event => setUsers(event.target.valueAsNumber)} /></label>

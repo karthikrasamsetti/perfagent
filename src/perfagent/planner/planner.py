@@ -244,6 +244,9 @@ def _apply_deterministic_controls(model: LoadModel, request: PlanRequest) -> Loa
         )
     elif request.stages is not None:
         model.load_profile.stages = request.stages
+    if request.think_time is not None:
+        for scenario in model.scenarios:
+            scenario.think_time = request.think_time.model_copy()
 
     # 2b. Import evidence: captures for detected correlations, status/field checks.
     apply_evidence(model, request)

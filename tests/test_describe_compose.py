@@ -224,7 +224,9 @@ def test_an_address_on_another_site_is_the_target_but_is_never_searched(client, 
     project = _project(client)
     reply = client.post(f"/api/projects/{project}/describe/read", data={"notes": "Load https://elsewhere.test/shop"})
     assert reply.status_code == 200, reply.text
-    assert reply.json()["target"] == "https://elsewhere.test" and reply.json()["source"] == {"kind": "none"}
+    assert reply.json()["target"] == "https://elsewhere.test"
+    # The page says it looked only on the project's site, not that there is no description.
+    assert reply.json()["source"] == {"kind": "none", "project_site": "http://127.0.0.1:8010"}
 
 
 def test_read_with_a_file_uses_the_file_and_fetches_nothing(client, monkeypatch):
@@ -315,3 +317,90 @@ def test_a_path_parameter_typed_as_in_an_api_description_becomes_a_saved_value(t
     from perfagent.planner.spec import EndpointSpec
 
     assert EndpointSpec(method="POST", path=typed).path == planned
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "same"),
+    [
+        ("http://localhost:8010", "http://127.0.0.1:8010", True),
+        ("http://[::1]:8010", "http://localhost:8010", True),
+        ("http://LOCALHOST:8010/shop", "http://127.0.0.1:8010", True),
+        ("https://shop.test", "https://shop.test:443", True),
+        ("http://localhost:8010", "http://127.0.0.1:8011", False),
+        ("http://localhost:8010", "https://127.0.0.1:8010", False),
+        ("http://shop.test", "http://localhost", False),
+    ],
+)
+def test_localhost_and_127_0_0_1_are_the_same_site(a, b, same):
+    assert discover.same_site(a, b) is same
+
+
+def test_a_localhost_address_reads_a_127_0_0_1_projects_description(client, monkeypatch):
+    asked = []
+
+    def fake_fetch(origin):
+        asked.append(origin)
+        return discover.Discovery(origin=origin, tried=[("/openapi.json", 404)])
+
+    monkeypatch.setattr(discover, "fetch_description", fake_fetch)
+    project = _project(client)
+    reply = client.post(
+        f"/api/projects/{project}/describe/read", data={"notes": "Target: http://localhost:8010 shoppers"}
+    )
+    assert reply.status_code == 200, reply.text
+    assert asked == ["http://localhost:8010"]
+    assert reply.json()["source"] == {"kind": "none", "looked_on": "http://localhost:8010"}
+
+
+def test_a_plan_keeps_the_ramp_stages_and_pause_from_the_notes(client):
+    reply = client.post(
+        "/api/plan",
+        json={
+            "goal": "Catalogue Browse",
+            "test_name": "Catalogue Browse",
+            "target_base_url": "http://127.0.0.1:8010",
+            "endpoints": [
+                {"method": "GET", "path": "/products", "query_params": {"page": "${randomInt(1,10)}", "size": "20"}},
+                {"method": "GET", "path": "/products/${randomInt(1,50)}"},
+            ],
+            "test_intent": "release",
+            "profile_type": "ramp",
+            "max_users": 10,
+            "duration_seconds": 60,
+            "stages": [
+                {"duration_seconds": 20, "target_users": 10},
+                {"duration_seconds": 20, "target_users": 10},
+                {"duration_seconds": 20, "target_users": 0},
+            ],
+            "think_time": {"min_seconds": 1, "max_seconds": 3},
+        },
+    )
+    assert reply.status_code == 200, reply.text
+    model = reply.json()["load_model"]
+    assert [(s["duration_seconds"], s["target_users"]) for s in model["load_profile"]["stages"]] == [
+        (20, 10),
+        (20, 10),
+        (20, 0),
+    ]
+    assert all(sc["think_time"] == {"min_seconds": 1.0, "max_seconds": 3.0} for sc in model["scenarios"])
+    steps = model["scenarios"][0]["steps"]
+    assert steps[0]["query_params"]["page"] == "${randomInt(1,10)}"
+    assert steps[1]["path"] == "/products/${randomInt(1,50)}"
+
+
+def test_a_plan_pause_from_the_notes_replaces_the_default(client):
+    base = {
+        "goal": "g",
+        "test_name": "Pause",
+        "target_base_url": "http://127.0.0.1:8010",
+        "endpoints": [{"method": "GET", "path": "/products"}],
+        "max_users": 2,
+        "duration_seconds": 10,
+    }
+    reply = client.post("/api/plan", json={**base, "think_time": {"min_seconds": 0.5, "max_seconds": 0.5}})
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["load_model"]["scenarios"][0]["think_time"] == {"min_seconds": 0.5, "max_seconds": 0.5}
+    bad = client.post(
+        "/api/plan", json={**base, "test_name": "Bad", "think_time": {"min_seconds": 3, "max_seconds": 1}}
+    )
+    assert bad.status_code == 422

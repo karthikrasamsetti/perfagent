@@ -8,7 +8,7 @@ export type ReadStep = { method: string, path: string, body: unknown, headers: R
   response_fields?: string[], expected_statuses?: number[], assertions?: Record<string, unknown>[], query_params?: Record<string, string> }
 export type LeftOut = { method: string, path: string, summary?: string, reason: string }
 export type Need = { kind: 'account' | 'secret', columns: string[] }
-export type ReadResult = { target: string, source: { kind: string, url?: string, filename?: string, operations?: number },
+export type ReadResult = { target: string, source: { kind: string, url?: string, filename?: string, operations?: number, looked_on?: string, project_site?: string },
   steps: ReadStep[], left_out: LeftOut[], needs: Need[], question: string, chosen_by: string,
   /** What the read left out, in plain sentences (a recorded sign-in header, a cURL option). */
   notices?: string[] }
@@ -47,11 +47,17 @@ export function readsOnServer(projectId: string, value: string, hasFile: boolean
 export type Found = { ok: boolean, text: string }
 
 /** The "What PerfAgent found" lines for a server read. */
-export function foundFromRead(result: ReadResult, fileName: string, curl: boolean, target = result.target): Found[] {
+export function foundFromRead(result: ReadResult, fileName: string, curl: boolean, target = result.target, notesHaveRequests = false): Found[] {
   const notes: Found[] = [], src = result.source, count = result.steps.length
   if (src.kind === 'openapi') notes.push({ ok: true, text: (src.url ? 'Found the API description on your site' : 'Read ' + src.filename) + `: ${plural(src.operations || 0, 'operation')}` })
   else if (fileName || curl) notes.push({ ok: true, text: `Read ${fileName || 'the cURL commands'}: ${plural(count, 'request')}` })
-  else if (target) { try { notes.push({ ok: false, text: `No API description found on ${new URL(target).host}. Add the requests in Requests, or drop an API description.` }) } catch { /* not an address */ } }
+  // Say "not found" only where PerfAgent looked; it looks only on the project's own site.
+  else if (target && !notesHaveRequests) {
+    try {
+      if (src.looked_on) notes.push({ ok: false, text: `No API description found on ${new URL(src.looked_on).host}. Add the requests in Requests, paste cURL commands, or drop an API description.` })
+      else notes.push({ ok: false, text: `PerfAgent looks for an API description only on this project's site${src.project_site ? ` (${new URL(src.project_site).host})` : ''}, so ${new URL(target).host} was not checked. Add the requests in Requests, paste cURL commands, or drop an API description.` })
+    } catch { /* not an address */ }
+  }
   if (count && src.kind === 'openapi') {
     if (result.chosen_by === 'start') notes.push({ ok: true, text: `Started with ${plural(count, 'list')} anyone can read. Say what users do in the box above to choose other requests, or add them from Left out.` })
     else notes.push({ ok: true, text: `Picked ${plural(count, 'request')} for what you described` + (result.chosen_by === 'ai' ? '' : ' (matched by words)') })
