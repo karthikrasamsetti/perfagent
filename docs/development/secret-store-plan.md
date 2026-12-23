@@ -1,6 +1,6 @@
 # Plan: secret store, project environments and signed requests (R2, SCR-1)
 
-Status: **designed; owner answered the questions on 23 December 2026 (all recommended, see Decisions). Being built as F8.**
+Status: **superseded by [plan-f8-secret-store.md](../status/plan-f8-secret-store.md)** (23 December 2026). The owner answered the questions (all recommended, see Decisions).
 Written 2026-12-09 from a read of the code; no code has changed yet.
 
 ## What exists today
