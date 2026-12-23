@@ -24,8 +24,8 @@ from urllib.parse import urlsplit
 from perfagent.contracts.script_files import write_side_files
 from perfagent.data.filenames import safe_runner_data_filename
 from perfagent.runner.k6_binary import K6Unavailable, ensure_k6, k6_ready_or_provisionable
-from perfagent.runner.process_environment import k6_process_environment
-from perfagent.verify_reply import attach_replies, hidden_values
+from perfagent.runner.process_environment import MIN_ENCODED_CHARS, k6_process_environment, mask, secret_forms
+from perfagent.verify_reply import HIDDEN, attach_replies, hidden_values
 
 
 def k6_available() -> bool:
@@ -324,8 +324,9 @@ def _data_rows(data_filename: str, data_content: str) -> list[dict]:
     return []
 
 
-def _hidden(data_filename: str, data_content: str, secret: str) -> list[str]:
-    return hidden_values(_data_rows(data_filename, data_content), [secret])
+def _hidden(data_filename: str, data_content: str, secrets: list[str]) -> list[str]:
+    """Data cells, the OAuth secret and every PERF_FILL_ value (F8), with the values' encoded forms."""
+    return hidden_values(_data_rows(data_filename, data_content), list(secret_forms(secrets)))
 
 
 def preflight_script(
@@ -364,7 +365,9 @@ def preflight_script(
                         verify=True,
                     )
                 except CaptureFailed as exc:
-                    return {**result, "message": str(exc)}
+                    typed = [oauth_client_secret, *(fill_env or {}).values()]
+                    hidden = secret_forms(v for v in typed if len(v) >= MIN_ENCODED_CHARS)
+                    return {**result, "message": mask(str(exc), hidden, HIDDEN)}
             entry = directory / "perfagent-preflight.js"
             entry.write_text(_VERIFICATION_WRAPPER, encoding="utf-8")
             metrics = directory / "perfagent-verification.jsonl"
@@ -398,7 +401,10 @@ def preflight_script(
             )
             journeys = _verification_results(metrics)
             _attach_session_errors(journeys, proc.stderr or "")
-            attach_replies(journeys, proc.stderr or "", _hidden(data_filename, data_content, oauth_client_secret))
+            secrets = [oauth_client_secret, *(fill_env or {}).values()]
+            attach_replies(journeys, proc.stderr or "", _hidden(data_filename, data_content, secrets))
+            # Check names, k6 errors and session errors never show a value either.
+            journeys = mask(journeys, secret_forms(v for v in secrets if len(v) >= MIN_ENCODED_CHARS), HIDDEN)
     except subprocess.TimeoutExpired:
         return {**result, "message": f"Verification timed out after {int(timeout)} seconds."}
     except (K6Unavailable, OSError, ValueError):

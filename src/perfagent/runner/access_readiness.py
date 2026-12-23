@@ -52,20 +52,33 @@ def is_base32(seed: str) -> bool:
     return True
 
 
-def access_values_check(model: LoadModel, environ: dict[str, str] | None = None) -> dict | None:
-    """None when the plan reads no hidden values."""
+def access_values_check(
+    model: LoadModel, environ: dict[str, str] | None = None, stored: dict[str, str] | None = None
+) -> dict | None:
+    """None when the plan reads no hidden values. ``stored`` maps the names the secret store sends
+    (F8) to their environment's name; the store comes before ``.env``. Store values are not read
+    here, so their TOTP seeds are not checked."""
     env = os.environ if environ is None else environ
+    stored = stored or {}
     wanted = wanted_names(model)
     if not wanted:
         return None
-    missing = [name for name in wanted if not env.get(name)]
-    bad_seeds = sorted(name for name in _seed_names(model) if env.get(name) and not is_base32(env[name]))
+    missing = [name for name in wanted if name not in stored and not env.get(name)]
+    bad_seeds = sorted(
+        name for name in _seed_names(model) if name not in stored and env.get(name) and not is_base32(env[name])
+    )
     if missing:
-        detail = f"Set {', '.join(missing)} in .env (or the environment) and restart PerfAgent."
+        detail = (
+            f"Set {', '.join(missing)} in .env (or the environment) and restart PerfAgent, "
+            "or add them to the secret store for this test's environment."
+        )
     elif bad_seeds:
         detail = f"{', '.join(bad_seeds)} is not a base32 TOTP seed. Copy the seed the authenticator setup shows."
     else:
-        detail = f"{', '.join(wanted)} set"
+        detail = "; ".join(
+            f"{name} set in secret store ({stored[name]})" if name in stored else f"{name} set in .env"
+            for name in wanted
+        )
     return {
         "key": "access_values",
         "name": "Sign-in and access values",
