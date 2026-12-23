@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 
+from perfagent.contracts.secret_refs import REFERENCE, has_reference, whole_reference
 from perfagent.generator.generators import generator_js, is_generator
 
 _POSTMAN = re.compile(r"\{\{\s*([A-Za-z_$][A-Za-z0-9_$]*(?:\([^}]*\))?)\s*\}\}")
@@ -19,8 +20,14 @@ def _normalize_postman(text):
     return _POSTMAN.sub(lambda m: "${" + m.group(1).lstrip("$") + "}", text)
 
 
-_HEADER_ENV = re.compile(r"^\$\{env:(PERF_FILL_[A-Z0-9_]{1,40})\}$")
 _PLACEHOLDER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*(?:\([^}]*\))?)\}")
+# A ${name} placeholder (group 1) or a secret reference (F8): ${secret:NAME} or ${env:PERF_FILL_NAME}.
+_PLACEHOLDER_OR_REF = re.compile(_PLACEHOLDER.pattern + "|" + REFERENCE.pattern)
+
+
+def _env_js(name: str) -> str:
+    """A hidden value (F6, F8): only its name is in the script, read where k6 runs."""
+    return f"(__ENV.{name} || '')"
 
 
 def captured_vars(model) -> set[str]:
@@ -60,13 +67,17 @@ def _ref(name: str, cap: set[str], has_data: bool = True) -> str:
     return "''"
 
 
-def _template_text(text: str, cap: set[str], has_data: bool) -> str:
-    """Escape literal segments and render only supported placeholder syntax."""
+def _template_text(text: str, cap: set[str], has_data: bool, refs: bool = False) -> str:
+    """Escape literal segments and render only supported placeholder syntax. With ``refs``, a
+    secret reference renders as ${(__ENV.PERF_FILL_X || '')}; without it, it stays literal text."""
     parts = []
     end = 0
-    for match in _PLACEHOLDER.finditer(text):
+    for match in (_PLACEHOLDER_OR_REF if refs else _PLACEHOLDER).finditer(text):
         parts.append(_escape_template_segment(text[end : match.start()]))
-        parts.append("${" + _ref(match.group(1), cap, has_data) + "}")
+        if match.group(1) is None:
+            parts.append("${" + _env_js(whole_reference(match.group(0))) + "}")
+        else:
+            parts.append("${" + _ref(match.group(1), cap, has_data) + "}")
         end = match.end()
     parts.append(_escape_template_segment(text[end:]))
     return "".join(parts)
@@ -80,8 +91,14 @@ def path_expr(path: str, cap: set[str], has_data: bool = True) -> str:
     return _template_text(_normalize_postman(path), cap, has_data)
 
 
-def body_expr(body: dict | None, cap: set[str], has_data: bool = True) -> str:
-    """Render request values, interpolating strings without treating them as code."""
+def raw_body_expr(text: str, cap: set[str], has_data: bool = True) -> str:
+    """A raw body's template text: placeholders and secret references (F8)."""
+    return _template_text(_normalize_postman(text), cap, has_data, refs=True)
+
+
+def body_expr(body: dict | None, cap: set[str], has_data: bool = True, refs: bool = False) -> str:
+    """Render request values, interpolating strings without treating them as code. With ``refs``
+    (request bodies, F8) a secret reference reads its value from __ENV where k6 runs."""
 
     def render(value) -> str:
         if isinstance(value, dict):
@@ -93,8 +110,10 @@ def body_expr(body: dict | None, cap: set[str], has_data: bool = True) -> str:
             match = _PLACEHOLDER.fullmatch(value)
             if match:
                 return _ref(match.group(1), cap, has_data)
-            if _PLACEHOLDER.search(value):
-                return "`" + _template_text(value, cap, has_data) + "`"
+            if refs and (env := whole_reference(value)):
+                return _env_js(env)
+            if _PLACEHOLDER.search(value) or (refs and has_reference(value)):
+                return "`" + _template_text(value, cap, has_data, refs) + "`"
         return json.dumps(value)
 
     return render(body or {})
@@ -103,11 +122,11 @@ def body_expr(body: dict | None, cap: set[str], has_data: bool = True) -> str:
 def headers_expr(headers: dict, cap: set[str], has_data: bool = True) -> str:
     parts = []
     for key, value in headers.items():
-        if isinstance(value, str) and (env := _HEADER_ENV.match(value)):
-            # A hidden value (F6): only its name is in the script, read where k6 runs.
-            rendered = f"(__ENV.{env.group(1)} || '')"
-        elif isinstance(value, str) and _PLACEHOLDER.search(value):
-            rendered = "`" + _template_text(value, cap, has_data) + "`"
+        if env := whole_reference(value):
+            # A hidden value (F6, F8): only its name is in the script, read where k6 runs.
+            rendered = _env_js(env)
+        elif isinstance(value, str) and (_PLACEHOLDER.search(value) or has_reference(value)):
+            rendered = "`" + _template_text(value, cap, has_data, refs=True) + "`"
         else:
             rendered = json.dumps(value)
         parts.append(f"{json.dumps(key)}: {rendered}")
@@ -172,8 +191,9 @@ def extract_code(step, indent: str = "      ") -> str:
 
 
 def headers_from_env(headers: dict) -> bool:
-    """True if any header value is a hidden ${env:PERF_FILL_NAME} value."""
-    return any(isinstance(v, str) and _HEADER_ENV.match(v) for v in headers.values())
+    """True if any header value reads a hidden value: ${env:PERF_FILL_NAME} or ${secret:NAME},
+    whole or inside text such as 'Bearer ${secret:API_TOKEN}'."""
+    return any(has_reference(v) for v in headers.values())
 
 
 def headers_dynamic(headers: dict) -> bool:

@@ -19,6 +19,7 @@ from pydantic import BaseModel, Discriminator, Field, Tag, field_validator, mode
 
 from perfagent.contracts.response_shape import response_shape
 from perfagent.contracts.script_files import MAX_PROTO_FILES, check_proto
+from perfagent.contracts.secret_refs import place_problem, refs_in, whole_reference
 
 
 def _omit_defaults(data, model, defaults: dict) -> dict:
@@ -927,13 +928,16 @@ _SECRET_WORDS = re.compile(r"password|passwd|passcode|secret|token|\bpwd\b|\bpin
 
 
 def fill_source(value: str) -> tuple[str, str]:
-    """('column', name), ('env', name), ('totp', seed name) or ('text', value) for a fill step's value."""
+    """('column', name), ('env', name), ('totp', seed name) or ('text', value) for a fill step's value.
+    ${secret:NAME} is the same value as ${env:PERF_FILL_NAME} (F8), so it is ('env', 'PERF_FILL_NAME')."""
     if found := _FILL_TOTP.match(value):
         return "totp", found.group(1)
     if found := _FILL_COLUMN.match(value):
         return "column", found.group(1)
     if found := _FILL_ENV.match(value):
         return "env", found.group(1)
+    if name := whole_reference(value):
+        return "env", name
     return "text", value
 
 
@@ -1564,8 +1568,10 @@ class AccessSettings(BaseModel):
 
 def header_env_names(model) -> set[str]:
     """PERF_FILL_* names that headers and sign-in send: ${env:NAME} header values, the bypass
-    header, and the sign-in fields and TOTP seed."""
+    header, and the sign-in fields and TOTP seed, plus every secret reference (F8) in headers,
+    bodies and the OAuth client secret, either spelling."""
     names = {n for value in (model.headers or {}).values() for n in value_env_names(value)}
+    names |= refs_in(model)
     access = getattr(model, "access", None)
     if access and access.bypass_header:
         names.add(access.bypass_header.env)
@@ -1740,6 +1746,14 @@ class LoadModel(BaseModel):
             return sum(sc.target_request_rate / sc.iteration_requests for sc in self.scenarios)
         rate = self.load_profile.arrival_rate
         return rate / self.iteration_time_unit_seconds if rate is not None else None
+
+    @model_validator(mode="after")
+    def validate_secret_places(self):
+        """${secret:NAME} only in header values, bodies, the OAuth client secret and sign-in and
+        fill values (F8); the error names the field."""
+        if problem := place_problem(self):
+            raise ValueError(problem)
+        return self
 
     @field_validator("script_filename")
     @classmethod

@@ -44,12 +44,14 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
 from perfagent.contracts.load_model import LoadModel
 from perfagent.contracts.script_files import side_files
+from perfagent.contracts.secret_refs import whole_reference
 from perfagent.generator import render
 from perfagent.runner.k6_binary import _ARCHIVES, K6_VERSION
 
@@ -112,8 +114,9 @@ def is_secret_header(header: str, value: str) -> bool:
 def hidden_value_names(model: LoadModel) -> list[str]:
     """PERF_FILL_* names the exported script reads (F6): ${env:} header values, the bot protection
     bypass header, sign-in fields and TOTP seeds, browser sign-in steps, and the env columns of
-    rows made on the runner (F5), which the script adds to every row. Browser journeys are not
-    exported."""
+    rows made on the runner (F5), which the script adds to every row. Secret references (F8) in
+    headers, bodies and the OAuth client secret come in through header_env_names, so CI maps a
+    store secret NAME as PERF_FILL_NAME. Browser journeys are not exported."""
     from perfagent.contracts.load_model import BrowserCaptureAuth, header_env_names
 
     names = set(header_env_names(model))
@@ -227,8 +230,13 @@ def render_export_script(model: LoadModel) -> tuple[str, dict[str, str], LoadMod
                     secrets[env] = name
                     render_model.scenarios[si].steps[index].headers[name] = _SENTINEL.format(env)
                     portable_model.scenarios[si].steps[index].headers[name] = f"<from environment variable {env}>"
-    if model.auth is not None and model.auth.kind == "client_credentials":
-        # The sign-in helper's client secret never goes into Git either.
+    if (
+        model.auth is not None
+        and model.auth.kind == "client_credentials"
+        and not whole_reference(model.auth.client_secret)
+    ):
+        # The sign-in helper's client secret never goes into Git either. A ${secret:NAME} client
+        # secret (F8) is only a name: the script reads PERF_FILL_NAME, listed with the hidden values.
         env = OAUTH_SECRET_ENV
         secrets[env] = "OAuth client secret"
         portable_model.auth = model.auth.model_copy(update={"client_secret": f"<from environment variable {env}>"})
@@ -358,8 +366,13 @@ def build_framework(
     include_data: bool = False,
     ci: list[str] | tuple[str, ...] = ALL_CI,
     load_regions: list[dict] | None = None,
+    store_values: Iterable[str] = (),
 ) -> ExportResult:
-    """Write (or update) the framework under repo_root and return what was written."""
+    """Write (or update) the framework under repo_root and return what was written.
+
+    ``store_values`` are the decrypted secret store values of the plan's environment (F8), held in
+    memory only: the export is aborted if any of them would be written to a file. The caller reads
+    them from the store; this module never does."""
     fw = slugify(framework_name, "framework name")
     test = slugify(test_name, "test name")
     ci_set = {c.lower() for c in ci}
@@ -566,6 +579,8 @@ def build_framework(
         forbidden += [ln.strip() for ln in data_file[1].splitlines()[1:] if len(ln.strip()) >= 8][:500]
     # Hidden values (bypass header, passwords, TOTP seeds) set where PerfAgent runs never ship either.
     forbidden += [v for name in hidden_value_names(model) if len(v := os.environ.get(name, "")) >= 6]
+    # Secret store values (F8) never ship either; references to them are only names.
+    forbidden += [v for v in store_values if isinstance(v, str) and len(v) >= 6]
     scan_for_leaks(repo_root, result.files, forbidden)
     return result
 

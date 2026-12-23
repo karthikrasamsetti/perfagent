@@ -136,6 +136,7 @@ from perfagent.contracts.load_model import (
     journey_names,
     page_names,
 )
+from perfagent.contracts.secret_refs import InventedSecret, SecretsNeedK6, check_not_invented
 from perfagent.data import load_data
 from perfagent.data.filenames import safe_filename, safe_runner_data_filename
 from perfagent.data.run_data import rows_for_run
@@ -1552,7 +1553,7 @@ def create_plan(request: PlanRequest) -> dict:
     else:
         try:
             plan = draft_plan(request, provider)
-        except DraftEndpointMismatch as exc:
+        except (DraftEndpointMismatch, InventedSecret) as exc:
             raise HTTPException(422, str(exc)) from exc
         except InstructorRetryException:
             plan = draft_plan_without_ai(request)
@@ -1680,6 +1681,10 @@ def dynamize(req: DynamizeBody) -> dict:
         system=DYNAMIZE_SYSTEM_PROMPT,
         user=build_dynamize_user_prompt(_json.dumps(req.body, indent=2), columns),
     )
+    try:
+        check_not_invented([req.body, columns], result.body)
+    except InventedSecret as exc:
+        raise HTTPException(422, str(exc)) from exc
     return {
         "body": result.body,
         "changed_fields": result.changed_fields,
@@ -1939,6 +1944,8 @@ def generate(plan_id: str, body: GenerateBody) -> dict:
         plan = PlanArtifact(id=plan_id, load_model=model)
         try:
             script = generate_script(plan, tool=body.tool)
+        except SecretsNeedK6 as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
 

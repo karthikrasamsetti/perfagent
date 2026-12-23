@@ -22,6 +22,7 @@ from perfagent import audit, tracing
 from perfagent.api import access
 from perfagent.api.docs import doc
 from perfagent.contracts.load_model import LoadModel
+from perfagent.contracts.secret_refs import InventedSecret
 from perfagent.db import PlanRow, ScriptRow, get_session
 from perfagent.guardrails import safe_error
 from perfagent.importers.k6_script import (
@@ -160,6 +161,8 @@ def propose_change(plan_id: str, base: LoadModel, instruction: str, provider=Non
         proposed = LoadModel.model_validate(proposed.model_dump())
     except RefineRejected as exc:
         raise HTTPException(400, str(exc)) from exc
+    except InventedSecret as exc:
+        raise HTTPException(422, str(exc)) from exc
     except ValidationError as exc:
         raise HTTPException(502, "The AI's proposal was not a valid plan. Try rephrasing the instruction.") from exc
     except Exception as exc:  # noqa: BLE001 - provider/network failures become a plain message
@@ -236,6 +239,8 @@ def plan_improvements_ai(plan_id: str, body: ImprovementsBody) -> dict:
     rules = rule_suggestions(base)
     try:
         suggestions = ai_suggestions(base, provider, rules)
+    except InventedSecret as exc:
+        raise HTTPException(422, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001 - provider/network failures become a plain message
         _log.warning("improvements.failed", plan_id=plan_id, error=safe_error(exc))
         raise HTTPException(502, "The AI could not review the plan right now. Try again in a moment.") from exc
