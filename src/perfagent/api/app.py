@@ -136,7 +136,15 @@ from perfagent.contracts.load_model import (
     journey_names,
     page_names,
 )
-from perfagent.contracts.secret_refs import InventedSecret, SecretsNeedK6, check_not_invented
+from perfagent.contracts.secret_refs import (
+    InventedSecret,
+    PlainClientSecret,
+    SecretsNeedK6,
+    check_not_invented,
+    hide_client_secrets,
+    hide_model_client_secret,
+    kept_client_secret,
+)
 from perfagent.data import load_data
 from perfagent.data.filenames import safe_filename, safe_runner_data_filename
 from perfagent.data.run_data import rows_for_run
@@ -1628,9 +1636,9 @@ def create_plan(request: PlanRequest) -> dict:
         "plan_id": plan.id,
         "provider": "exploration" if kept else provider.name if provider else "rules",
         "drafted_by": "exploration" if kept else "ai" if provider else "rules",
-        "load_model": plan.load_model.model_dump(),
+        "load_model": hide_model_client_secret(plan.load_model).model_dump(),
         "revision": plan.load_model.guided_post_revision,
-        "ai_draft": plan.load_model.model_dump(mode="json") if provider else None,
+        "ai_draft": hide_model_client_secret(plan.load_model).model_dump(mode="json") if provider else None,
         "review_sources": review_sources,
         "guardrail": _guardrail_summary(provider) if provider else _summarize_redactions(redaction_counts),
         "evaluation": plan_eval,
@@ -1893,6 +1901,7 @@ def generate(plan_id: str, body: GenerateBody) -> dict:
         model = body.load_model or saved_model
         if saved_model.guided_post_revision and model.guided_post_revision != saved_model.guided_post_revision:
             raise HTTPException(409, "This draft changed. Reopen Review before approving.")
+        _keep_saved_client_secret(model, saved_model)
         if saved_model.guided_post_bindings is not None and body.tool != "k6":
             raise HTTPException(422, "Guided POST plans use k6.")
         model.guided_post_bindings = saved_model.guided_post_bindings
@@ -2228,6 +2237,8 @@ def get_plan(plan_id: str) -> dict:
             raise HTTPException(status_code=404, detail="This test was not found. It may have been deleted.")
         model = LoadModel.model_validate_json(row.load_model_json)
         ai_draft = LoadModel.model_validate_json(row.ai_draft_json) if row.ai_draft_json else None
+        # A plain OAuth client secret never leaves the server (B-4): the marker stands in for it.
+        shown, shown_ai = hide_model_client_secret(model), hide_model_client_secret(ai_draft) if ai_draft else None
         scripts = _plan_script_versions(s, row)
         latest = next((item for item in reversed(scripts) if item["mode"] != "smoke"), None)
         snapshot = s.get(ScriptSnapshotRow, latest["script_id"]) if latest and model.guided_post_revision else None
@@ -2259,14 +2270,14 @@ def get_plan(plan_id: str) -> dict:
             "project_id": row.project_id,
             "target": row.target_base_url,
             "goal": row.goal,
-            "load_model": model.model_dump(),
-            "ai_draft": ai_draft.model_dump(mode="json") if ai_draft else None,
-            "changes_from_ai_draft": diff_dicts(ai_draft, model) if ai_draft else [],
+            "load_model": shown.model_dump(),
+            "ai_draft": shown_ai.model_dump(mode="json") if shown_ai else None,
+            "changes_from_ai_draft": diff_dicts(shown_ai, shown) if shown_ai else [],
             "review_sources": json.loads(row.review_sources_json) if row.review_sources_json else None,
             "scripts": scripts,
             "approval_pending": approval_pending,
             "describe": describe,
-            "review_draft": review_draft,
+            "review_draft": hide_client_secrets(review_draft),
         }
 
 
@@ -2321,6 +2332,19 @@ def _resolve_secrets(session, script, model: LoadModel, metadata: dict, content:
         generated_unedited=bool(metadata.get("generated")) and not metadata.get("script_edited"),
         **kwargs,
     )
+
+
+def _keep_saved_client_secret(model: LoadModel, saved: LoadModel) -> None:
+    """Swap the kept marker back to the saved plan's client secret, and refuse a newly typed
+    plain one (B-4). The refusal never repeats the value."""
+    auth = model.auth
+    if auth is None or getattr(auth, "kind", "") != "client_credentials":
+        return
+    saved_secret = getattr(saved.auth, "client_secret", None) if saved.auth else None
+    try:
+        auth.client_secret = kept_client_secret(auth.client_secret, saved_secret)
+    except PlainClientSecret as error:
+        raise HTTPException(422, str(error)) from None
 
 
 def _plain_client_secret(model: LoadModel) -> str:
@@ -2893,8 +2917,37 @@ def _access_checks(session, model: LoadModel, plan_id: str | None, workload_vers
         access_values_check(model, stored=stored),
         sign_in_check(model, rows=rows),
         bot_check(model, _latest_version_report(session, plan_id, workload_version)),
+        _plain_secrets_check(session, plan),
     ]
     return [check for check in found if check]
+
+
+def _plain_secrets_check(session, plan: PlanRow | None) -> dict | None:
+    """Readiness row "plain_secrets" (B-4): the saved plan keeps a plain client secret. Counts the
+    plan's saved versions (script snapshots) that hold one too; those are never changed."""
+    from perfagent.contracts.secret_refs import plain_secret_fields
+    from perfagent.runner.access_readiness import plain_secrets_check
+
+    if plan is None:
+        return None
+    try:
+        plan_model = LoadModel.model_validate_json(plan.load_model_json)
+    except ValidationError:
+        return None
+    if not plain_secret_fields(plan_model):
+        return None
+    saved = session.scalars(
+        select(ScriptSnapshotRow.load_model_json)
+        .join(ScriptRow, ScriptRow.id == ScriptSnapshotRow.script_id)
+        .where(ScriptRow.plan_id == plan.id)
+    )
+    count = 0
+    for load_model_json in saved:
+        try:
+            count += bool(plain_secret_fields(LoadModel.model_validate_json(load_model_json)))
+        except ValidationError:
+            continue
+    return plain_secrets_check(plan_model, count)
 
 
 def _latest_version_report(session, plan_id: str | None, workload_version: str | None) -> dict | None:

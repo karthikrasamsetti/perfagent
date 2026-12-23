@@ -36,6 +36,13 @@ NAME_RULE = (
     "40 characters, like ${secret:API_KEY}."
 )
 NON_K6_MESSAGE = "Secrets can be used in k6 tests only for now"
+# What drafts and plan responses show instead of a plain OAuth client secret (B-4). Saving or
+# approving the plan swaps it back from the saved plan; the value is never sent to the browser.
+KEPT_CLIENT_SECRET = "${kept:client_secret}"
+PLAIN_CLIENT_SECRET_MESSAGE = "Put the client secret in the secret store and use ${secret:NAME}, or keep the saved one."
+NOTHING_KEPT_MESSAGE = (
+    "There is no saved client secret to keep. Put the client secret in the secret store and use ${secret:NAME}."
+)
 INVENTED_MESSAGE = "The AI added a secret it was not given."
 
 
@@ -44,6 +51,13 @@ class SecretsNeedK6(ValueError):
 
     def __init__(self):
         super().__init__(NON_K6_MESSAGE + ". Choose k6, or take the secrets out of the headers and bodies first.")
+
+
+class PlainClientSecret(ValueError):
+    """A plain OAuth client secret was typed in, or the kept marker has no saved value behind it."""
+
+    def __init__(self, message: str = PLAIN_CLIENT_SECRET_MESSAGE):
+        super().__init__(message)
 
 
 class InventedSecret(ValueError):
@@ -140,6 +154,60 @@ def refs_in(model) -> set[str]:
 def _whole_names(value: str) -> set[str]:
     name = whole_reference(value)
     return {name} if name else set()
+
+
+# ---------------------------------------------------------------- plain client secret (B-4)
+
+
+def is_plain_client_secret(value) -> bool:
+    """True for a typed OAuth client secret: not empty, not a reference and not the kept marker."""
+    return isinstance(value, str) and bool(value) and value != KEPT_CLIENT_SECRET and not is_reference(value)
+
+
+def plain_secret_fields(model) -> list[str]:
+    """Fields of a plan that hold a secret as plain text: ``auth.client_secret`` for now.
+
+    The contract still accepts a plain client secret so old plans and their snapshots validate
+    and run; readiness and Review use this to warn, and "Move to secret store" to fix it."""
+    auth = getattr(model, "auth", None) if model is not None else None
+    if auth is not None and getattr(auth, "kind", "") == "client_credentials":
+        if is_plain_client_secret(auth.client_secret):
+            return ["auth.client_secret"]
+    return []
+
+
+def hide_client_secrets(value):
+    """A copy of plan JSON (a dict, list, or anything inside one) where every ``auth`` object's
+    plain ``client_secret`` is the kept marker. For drafts and plan responses."""
+    if isinstance(value, dict):
+        out = {key: hide_client_secrets(item) for key, item in value.items()}
+        auth = out.get("auth")
+        if isinstance(auth, dict) and is_plain_client_secret(auth.get("client_secret")):
+            out["auth"] = {**auth, "client_secret": KEPT_CLIENT_SECRET}
+        return out
+    if isinstance(value, list):
+        return [hide_client_secrets(item) for item in value]
+    return value
+
+
+def hide_model_client_secret(model):
+    """A copy of a LoadModel with a plain client secret replaced by the kept marker."""
+    if not plain_secret_fields(model):
+        return model
+    return model.model_copy(update={"auth": model.auth.model_copy(update={"client_secret": KEPT_CLIENT_SECRET})})
+
+
+def kept_client_secret(value, saved) -> str:
+    """The client secret to store when ``value`` comes from the browser and ``saved`` is what the
+    plan holds now. The marker becomes the saved value; a plain value is refused unless it is the
+    saved one (an older page may still send it back). Raises ``PlainClientSecret``."""
+    if value == KEPT_CLIENT_SECRET:
+        if not isinstance(saved, str) or not saved or saved == KEPT_CLIENT_SECRET:
+            raise PlainClientSecret(NOTHING_KEPT_MESSAGE)
+        return saved
+    if is_plain_client_secret(value) and value != saved:
+        raise PlainClientSecret()
+    return value
 
 
 # ------------------------------------------------------------------------------ places
@@ -289,18 +357,26 @@ __all__ = [
     "ALLOWED_PLACES",
     "FILL_PREFIX",
     "INVENTED_MESSAGE",
+    "KEPT_CLIENT_SECRET",
     "NAME_RULE",
     "NON_K6_MESSAGE",
+    "PLAIN_CLIENT_SECRET_MESSAGE",
     "REFERENCE",
     "SECRET_NAME",
     "InventedSecret",
+    "PlainClientSecret",
     "SecretsNeedK6",
     "check_not_invented",
     "env_name",
     "has_reference",
+    "hide_client_secrets",
+    "hide_model_client_secret",
+    "is_plain_client_secret",
     "is_reference",
+    "kept_client_secret",
     "mentioned_names",
     "place_problem",
+    "plain_secret_fields",
     "refs_in",
     "request_refs",
     "text_names",

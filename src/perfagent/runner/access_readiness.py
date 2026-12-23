@@ -5,6 +5,8 @@
 - sign_in "Sign-in plan": the pool can sign in before setup gives up, a shared session lasts
   the test, one-time codes are not replayed, and the identity provider is not the load target.
 - bot "Bot protection": the last run of this version was blocked, or the bypass header is sent.
+- plain_secrets "Plain-text secrets" (F8, B-4): the plan keeps its OAuth client secret as plain
+  text, and so do N saved versions (snapshots are never changed, so old versions still run).
 
 Details name values, never show them.
 """
@@ -18,6 +20,7 @@ import os
 from urllib.parse import urlsplit
 
 from perfagent.contracts.load_model import BrowserCaptureAuth, LoadModel, SignInAuth, fill_source
+from perfagent.contracts.secret_refs import plain_secret_fields
 from perfagent.generator.k6_bot import VENDOR_LABELS
 from perfagent.generator.k6_signin import setup_timeout_seconds
 from perfagent.runner.process_environment import wanted_names
@@ -205,3 +208,18 @@ def bot_check(model: LoadModel, last_report: dict | None) -> dict | None:
     if bypass:
         return {"key": "bot", "name": "Bot protection", "ok": True, "detail": f"Sends the bypass header {bypass.name}"}
     return None
+
+
+def plain_secrets_check(plan_model: LoadModel | None, saved_versions: int) -> dict | None:
+    """A warning while the saved plan keeps its client secret as plain text; None otherwise.
+    ``saved_versions`` counts the plan's script snapshots that hold a plain client secret."""
+    if plan_model is None or not plain_secret_fields(plan_model):
+        return None
+    versions = f"{saved_versions} saved version{'' if saved_versions == 1 else 's'}"
+    return {
+        "key": "plain_secrets",
+        "name": "Plain-text secrets",
+        "ok": True,
+        "warn": True,
+        "detail": f"The client secret is plain text in this plan and in {versions}. Use Move to secret store.",
+    }

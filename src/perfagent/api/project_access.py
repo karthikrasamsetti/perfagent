@@ -116,6 +116,7 @@ _PROJECT_ROUTES = {
     ("POST", "/api/projects/{project_id}/secrets"): ("project_id", "editor"),
     ("PUT", "/api/projects/{project_id}/secrets/{secret_id}"): ("project_id", "editor"),
     ("DELETE", "/api/projects/{project_id}/secrets/{secret_id}"): ("project_id", "editor"),
+    ("POST", "/api/projects/{project_id}/secrets/adopt"): ("project_id", "editor"),
     ("GET", "/api/plans/{plan_id}"): ("plan_id", "editor"),
     ("GET", "/api/plans/{plan_id}/workloads"): ("plan_id", "viewer"),
     ("GET", "/api/plans/{plan_id}/rule-suggestions"): ("plan_id", "viewer"),

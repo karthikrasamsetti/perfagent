@@ -34,6 +34,7 @@ from perfagent.chat import (
 )
 from perfagent.config import get_settings
 from perfagent.contracts.load_model import TestIntent
+from perfagent.contracts.secret_refs import hide_client_secrets
 from perfagent.db import ChatSessionRow, PlanRow, get_session
 from perfagent.providers import build_provider
 
@@ -106,7 +107,7 @@ def _project_view(view):
                     model["test_name"] = row.test_name or model.get("test_name", "")
                     plan.load_model_json = json.dumps(model)
                     s.commit()
-                view["plan"]["load_model"] = model
+                view["plan"]["load_model"] = hide_client_secrets(model)
                 view["plan"]["review_sources"] = (
                     json.loads(plan.review_sources_json) if plan.review_sources_json else None
                 )
