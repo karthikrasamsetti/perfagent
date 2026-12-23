@@ -2307,6 +2307,39 @@ class PreflightBody(BaseModel):
     expected_plan_revision: str | None = Field(default=None, max_length=32)
 
 
+def _resolve_secrets(session, script, model: LoadModel, metadata: dict, content: str, **kwargs):
+    """The PERF_FILL_* values this script version may use (F8): the project's secret store for the
+    plan's environment, then .env. Raises 400, or 409 for an unconfirmed production run."""
+    from perfagent.secret_store.resolve import resolve
+
+    plan = session.get(PlanRow, script.plan_id) if script is not None and script.plan_id else None
+    return resolve(
+        session,
+        plan.project_id if plan is not None else None,
+        model,
+        script_content=content,
+        generated_unedited=bool(metadata.get("generated")) and not metadata.get("script_edited"),
+        **kwargs,
+    )
+
+
+def _plain_client_secret(model: LoadModel) -> str:
+    """A legacy plain OAuth client secret, sent as PERF_OAUTH_CLIENT_SECRET; "" for a reference,
+    which the script reads from its PERF_FILL_ name (F8)."""
+    from perfagent.contracts.secret_refs import is_reference
+
+    secret = getattr(model.auth, "client_secret", "") if model.auth else ""
+    return "" if is_reference(secret) else secret
+
+
+def _hide_values(result, values):
+    """A Verify or Try in browser answer with every value of 4+ characters, and its encoded forms, hidden."""
+    from perfagent.runner.process_environment import MIN_ENCODED_CHARS, mask, secret_forms
+    from perfagent.verify_reply import HIDDEN
+
+    return mask(result, secret_forms(v for v in values if len(v) >= MIN_ENCODED_CHARS), HIDDEN)
+
+
 def _check_execution_revision(session, script, saved, expected: str | None):
     if expected is None:
         return
@@ -2383,16 +2416,16 @@ def api_preflight(body: PreflightBody) -> dict:
                 )
             data_filename, data_content = rows_for_run(saved.load_model_json, saved.data_filename, saved.data_content)
             script_content = script.content if script is not None and script.tool == "k6" else None
+            if script_content is not None:
+                secrets = _resolve_secrets(s, script, model, metadata, script_content)
         if script_content is not None:
             started_at = time.time()
-            from perfagent.runner.process_environment import browser_fill_environment
-
             result = preflight_script(
                 script_content,
                 data_filename,
                 data_content,
-                oauth_client_secret=getattr(model.auth, "client_secret", "") if model.auth else "",
-                fill_env=browser_fill_environment(model),
+                oauth_client_secret=_plain_client_secret(model),
+                fill_env=secrets.env,
                 model=model,
             )
             completed_at = time.time()
@@ -2410,6 +2443,7 @@ def api_preflight(body: PreflightBody) -> dict:
                     )
                 )
                 s.commit()
+            result = _hide_values(result, [_plain_client_secret(model), *secrets.env.values()])
             return {**result, "script_id": body.script_id, "verified_at": completed_at}
         rows = load_data(data_filename, data_content).rows if data_filename else []
         return preflight(model, sample_row=rows[0] if rows else None)
@@ -2488,14 +2522,19 @@ def api_browser_try(script_id: str) -> dict:
             else _data_for_plan(s, plan)
         )
         content = script.content
-    if script.tool != "k6":
-        raise HTTPException(400, "Try in browser needs a k6 script.")
-    if not (model.browser and model.browser.journeys):
-        raise HTTPException(400, "This plan has no browser journeys. Add one in Review.")
+        if script.tool != "k6":
+            raise HTTPException(400, "Try in browser needs a k6 script.")
+        if not (model.browser and model.browser.journeys):
+            raise HTTPException(400, "This plan has no browser journeys. Add one in Review.")
+        metadata = json.loads(saved.metadata_json) if saved else {}
+        secrets = _resolve_secrets(s, script, model, metadata, content)
     browser_path = find_browser()
     if not browser_path:
         raise HTTPException(400, JOURNEY_BROWSER_MISSING)
-    result = try_journeys(model, content, browser_path=browser_path, data_filename=filename, data_content=data)
+    result = try_journeys(
+        model, content, browser_path=browser_path, data_filename=filename, data_content=data, fill_env=secrets.env
+    )
+    result = _hide_values(result, secrets.env.values())
     audit.record(
         "script.browser_tried",
         entity="script",
@@ -2845,10 +2884,13 @@ def _rows_check(session, model: LoadModel, plan_id: str | None) -> dict | None:
 def _access_checks(session, model: LoadModel, plan_id: str | None, workload_version: str | None) -> list[dict]:
     """F6 rows: sign-in and access values, the sign-in plan and bot protection."""
     from perfagent.runner.access_readiness import access_values_check, bot_check, sign_in_check
+    from perfagent.secret_store.resolve import store_sources
 
     rows = (model.data_file.row_count or None) if model.data_file else None
+    plan = session.get(PlanRow, plan_id) if plan_id else None
+    stored = store_sources(session, plan.project_id if plan is not None else None, model)
     found = [
-        access_values_check(model),
+        access_values_check(model, stored=stored),
         sign_in_check(model, rows=rows),
         bot_check(model, _latest_version_report(session, plan_id, workload_version)),
     ]
@@ -2920,6 +2962,8 @@ class RunOptions(BaseModel):
     baseline_id: str | None = None
     release_label: str = Field(default="", max_length=100)
     expected_plan_revision: str | None = Field(default=None, max_length=32)
+    # The production environment's name, typed by the tester, when the run uses its secrets (F8).
+    confirm_environment: str | None = Field(default=None, max_length=40)
 
 
 @app.post("/api/scripts/{script_id}/run", **doc("POST", "/api/scripts/{script_id}/run"))
@@ -3024,8 +3068,18 @@ def run_script(script_id: str, body: RunOptions | None = None) -> dict:
                 or previous_meta.get("mode", "full") != metadata.get("mode", "full")
             ):
                 raise HTTPException(400, "Baseline must use the same plan, workload version and run mode.")
-        s.commit()
         model = LoadModel.model_validate_json(saved.load_model_json)
+        # Resolved before anything is saved, so a refused run leaves no smoke version behind.
+        secrets = _resolve_secrets(
+            s,
+            row,
+            model,
+            metadata,
+            row.content,
+            run_mode="smoke" if body.smoke else "full",
+            confirm_environment=body.confirm_environment,
+        )
+        s.commit()
         execution = {
             **metadata,
             "baseline_id": body.baseline_id,
@@ -3051,6 +3105,8 @@ def run_script(script_id: str, body: RunOptions | None = None) -> dict:
                 metadata=execution,
                 on_complete=_save_completed_run,
                 on_checkpoint=checkpoint_run,
+                secret_env=secrets.env,
+                max_rps=secrets.max_rps,
             )
         except RunCapacityExceeded as exc:
             discard_launch(run_id)
@@ -3090,6 +3146,10 @@ def run_status(run_id: str) -> dict:
         if checkpoint is None:
             raise HTTPException(status_code=404, detail="This run was not found. It may have been deleted.")
         run = checkpoint.run
+    return run.scrub(_run_status(run))  # no secret value in the live view (F8)
+
+
+def _run_status(run) -> dict:
     return {
         "run_id": run.run_id,
         "script_id": run.script_id,
@@ -3266,8 +3326,12 @@ def _save_completed_run(run_id: str) -> None:
         with _report_lock:
             _finish_report(run_id)
     except Exception as error:
-        # The report endpoint still retries finalization when opened.
+        # The report endpoint still retries finalization when opened, so the run keeps its secrets to mask with.
         get_logger(__name__).warning("run.report_save_failed", run_id=run_id, error_type=type(error).__name__)
+        return
+    run = get_run(run_id)
+    if run is not None:
+        run.clear_secrets()  # the report is saved; the values are no longer needed (F8)
 
 
 def _add_server_findings(diagnostics: dict, telemetry: dict, snapshot: dict) -> None:
@@ -3356,7 +3420,8 @@ def _finish_report(run_id: str) -> dict:
     tracing.set_subject(run_id=run.run_id)
     tracing.set_step("narrate")
     delivery = traffic_delivery(run.metadata, run.snapshot, run.samples, run.status) or {}
-    narrated = {**run.snapshot, "traffic_objective": delivery.get("objective")}
+    # The AI never sees a secret value (F8): step names come from k6 tags.
+    narrated = run.scrub({**run.snapshot, "traffic_objective": delivery.get("objective")})
     if no_http_responses(run.snapshot or {}):
         narrated["latency"] = {}  # k6 times refused requests as 0 ms; that is not a latency
     narrative = narrate(run.target, narrated, verdict, provider)
@@ -3485,7 +3550,7 @@ def _finish_report(run_id: str) -> dict:
                     p99_ms=cur_metrics["p99_ms"],
                     avg_ms=cur_metrics["avg_ms"],
                     goal=goal,
-                    report_json=json.dumps(report_payload),
+                    report_json=json.dumps(run.scrub(report_payload)),
                 )
             )
             s.execute(delete(RunCheckpointRow).where(RunCheckpointRow.run_id == run_id))
@@ -3501,20 +3566,22 @@ def _finish_report(run_id: str) -> dict:
             from perfagent.api.schedules import notify_release_breach
 
             notify_release_breach(run.run_id)
-            return report_payload
+            return run.scrub(report_payload)
 
-    return {
-        "run_id": run.run_id,
-        "plan_id": plan_id,
-        "script_id": run.script_id,
-        "target": run.target,
-        "verdict": verdict,
-        "narrative": narrative.model_dump(),
-        "evaluation": report_eval,
-        "diagnostics": diagnostics,
-        "baseline": baseline_summary,
-        "logs": list(getattr(run, "logs", []) or [])[-500:],
-    }
+    return run.scrub(
+        {
+            "run_id": run.run_id,
+            "plan_id": plan_id,
+            "script_id": run.script_id,
+            "target": run.target,
+            "verdict": verdict,
+            "narrative": narrative.model_dump(),
+            "evaluation": report_eval,
+            "diagnostics": diagnostics,
+            "baseline": baseline_summary,
+            "logs": list(getattr(run, "logs", []) or [])[-500:],
+        }
+    )
 
 
 @app.get("/api/runs/{run_id}/logs/download", **doc("GET", "/api/runs/{run_id}/logs/download"))

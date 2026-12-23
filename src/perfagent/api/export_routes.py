@@ -126,9 +126,40 @@ def _load(script_id: str, body: ExportBody) -> tuple[LoadModel, str, tuple[str, 
 
 def export_store_values(project, model) -> list[str]:
     """The decrypted secret store values of the plan's environment (F8), kept in memory only, so the
-    export refuses to write any of them. The secret store (batch B3) supplies them; until then
-    there are none and only references (names) are exported."""
-    return []
+    export refuses to write any of them: the environment's own request secrets and the project-wide
+    ones. Never returned to a caller or logged. A value the server cannot decrypt is skipped (it
+    cannot be in what the server writes)."""
+    from perfagent.db.models import ProjectSecretRow
+    from perfagent.secret_store import crypto, keys, store
+
+    if not project:
+        return []
+    project_id = project[0]
+    with get_session() as s:
+        environment = store.environment_by_name(s, project_id, getattr(model, "environment", "") or "")
+        scopes = [store.ALL_ENVIRONMENTS] + ([environment.id] if environment is not None else [])
+        rows = list(
+            s.scalars(
+                select(ProjectSecretRow).where(
+                    ProjectSecretRow.project_id == project_id,
+                    ProjectSecretRow.purpose == store.REQUEST,
+                    ProjectSecretRow.environment_id.in_(scopes),
+                )
+            )
+        )
+        if not rows:
+            return []
+        try:
+            key_list = keys.load_keys()
+        except keys.KeysUnavailable:
+            return []
+        values = []
+        for row in rows:
+            try:
+                values.append(store.reveal(row, key_list))
+            except crypto.SecretUnreadable:
+                continue
+        return values
 
 
 def _build(repo: Path, script_id: str, body: ExportBody, model, plan_id, data, project=None):

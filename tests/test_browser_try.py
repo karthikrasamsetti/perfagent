@@ -196,7 +196,9 @@ def test_readiness_names_the_browser_and_the_missing_values(saved_script, monkey
     assert not values["ok"] and "PERF_FILL_SHOP_PASSWORD" in values["detail"]
     monkeypatch.setenv("PERF_FILL_SHOP_PASSWORD", PASSWORD)
     values = checks()["access_values"]
-    assert values["ok"] and values["detail"] == "PERF_FILL_SHOP_PASSWORD set" and PASSWORD not in values["detail"]
+    assert (
+        values["ok"] and values["detail"] == "PERF_FILL_SHOP_PASSWORD set in .env" and PASSWORD not in values["detail"]
+    )
 
 
 @pytest.mark.k6

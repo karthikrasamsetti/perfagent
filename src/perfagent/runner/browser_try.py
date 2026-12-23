@@ -20,7 +20,13 @@ from perfagent.contracts.load_model import LoadModel
 from perfagent.contracts.script_files import write_side_files
 from perfagent.data.filenames import safe_runner_data_filename
 from perfagent.runner.k6_binary import K6Unavailable, ensure_k6
-from perfagent.runner.process_environment import browser_fill_environment, k6_process_environment
+from perfagent.runner.process_environment import (
+    MIN_ENCODED_CHARS,
+    browser_fill_environment,
+    k6_process_environment,
+    mask,
+    secret_forms,
+)
 from perfagent.verify_reply import HIDDEN, hidden_values
 
 TRY_SECONDS = 120
@@ -128,13 +134,17 @@ def try_journeys(
     data_filename: str = "",
     data_content: str = "",
     timeout: float = TRY_SECONDS,
+    fill_env: dict[str, str] | None = None,
 ) -> dict:
-    """Walk every journey once. Returns all_ok, a message and one result per journey."""
+    """Walk every journey once. Returns all_ok, a message and one result per journey.
+
+    ``fill_env`` holds the resolved PERF_FILL_* values (F8); None reads PerfAgent's own environment."""
     result: dict = {"all_ok": False, "journeys": []}
     journeys = model.browser.journeys if model.browser else []
     if not journeys:
         return {**result, "message": "This plan has no browser journeys. Add one in Review."}
-    fills = browser_fill_environment(model)
+    fills = browser_fill_environment(model) if fill_env is None else dict(fill_env)
+    forms = secret_forms(value for value in fills.values() if len(value) >= MIN_ENCODED_CHARS)
     rows: list[dict] = []
     if data_filename and data_content:
         try:
@@ -143,7 +153,7 @@ def try_journeys(
             rows = load_data(data_filename, data_content).rows
         except Exception:  # noqa: BLE001 - k6 may still read it; hide what we can
             rows = []
-    hidden = hidden_values(rows, list(fills.values()))
+    hidden = hidden_values(rows, [*fills.values(), *forms])
     try:
         k6 = ensure_k6()
         with tempfile.TemporaryDirectory(prefix="perfagent_browser_try_") as tmpdir:
@@ -164,7 +174,7 @@ def try_journeys(
                 errors="replace",
                 timeout=timeout,
             )
-            results = journey_results(model, step_lines(proc.stderr or ""), directory, hidden)
+            results = mask(journey_results(model, step_lines(proc.stderr or ""), directory, hidden), forms, HIDDEN)
     except subprocess.TimeoutExpired:
         return {**result, "message": f"Try in browser stopped after {int(timeout)} seconds."}
     except (K6Unavailable, OSError, ValueError):
