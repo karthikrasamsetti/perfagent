@@ -1,6 +1,6 @@
 # PerfAgent feature tracker
 
-[Back to PerfAgent](../../README.md) · [Core workflow implementation tracker](../guides/peak-season-example.md#implementation-tracker) · [Roadmap](roadmap.md) · [Repository map](../reference/repository-map.md)
+[Back to PerfAgent](../../README.md) · [Feature overview](feature-overview.md) (one-page summary) · [Core workflow implementation tracker](../guides/peak-season-example.md#implementation-tracker) · [Roadmap](roadmap.md) · [Repository map](../reference/repository-map.md)
 
 **Local** means available in the standalone local workspace. **Verified locally** adds a passing automated or real-k6 check. Hosted and planned features have their own acceptance criteria.
 
