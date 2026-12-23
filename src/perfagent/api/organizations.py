@@ -374,7 +374,8 @@ def remove_member(user_id: str, request: Request) -> dict:
 # ---- Export and deletion (phase O5) ---------------------------------------------------
 
 _SECRET_KEY = re.compile(r"token|secret|password|credential|private_key", re.IGNORECASE)
-_DROPPED_COLUMNS = {"token_hash"}
+# F8: secret values stay out of exports, even sealed.
+_DROPPED_COLUMNS = {"token_hash", "ciphertext", "key_id"}
 
 
 def _redact(value):

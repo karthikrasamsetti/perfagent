@@ -119,7 +119,13 @@ def _seed() -> dict[str, str]:
             created_by=MARKER,
             expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=30),
         )
-        session.add_all([job, target, link])
+        environment = m.ProjectEnvironmentRow(
+            project_id=project.id, name=MARKER[:40], name_lower=MARKER[:40], target_base_url=f"https://{MARKER}.example"
+        )
+        secret = m.ProjectSecretRow(
+            project_id=project.id, name="ACME_KEY", ciphertext=MARKER, key_id="00000000", created_by=MARKER
+        )
+        session.add_all([job, target, link, environment, secret])
         session.commit()
         ids.update(
             project_id=project.id,
@@ -134,6 +140,8 @@ def _seed() -> dict[str, str]:
             job_id=job.id,
             target_id=target.id,
             link_id=link.id,
+            environment_id=environment.id,
+            secret_id=secret.id,
             stage="describe",
         )
     return ids
