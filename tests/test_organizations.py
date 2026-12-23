@@ -54,7 +54,7 @@ def test_every_customer_table_carries_an_organization():
         for mapper in TenantMixin.__subclasses__()[0].registry.mappers
         if issubclass(mapper.class_, TenantMixin)
     }
-    assert len(tenant) == 22  # 0028 added share_links, with row-level security
+    assert len(tenant) == 24  # 0029 added project_environments and project_secrets, with row-level security
     assert "organizations" not in tenant
 
 

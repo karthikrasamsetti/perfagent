@@ -1194,6 +1194,7 @@ def delete_project(project_id: str):
         ScriptVerificationRow,
         ShareLinkRow,
     )
+    from perfagent.secret_store import store as secret_store
 
     with get_session() as s:
         project = s.get(ProjectRow, project_id) if project_id else None
@@ -1222,6 +1223,8 @@ def delete_project(project_id: str):
             s.execute(delete(PlanRow).where(PlanRow.id.in_(plan_ids)))
         for model in (ExternalRunRow, CiPublisherRow, WorkspaceDraftRow, ChatSessionRow, ShareLinkRow):
             s.execute(delete(model).where(model.project_id == project_id))
+        # Environments and secrets have no foreign key to projects (F8).
+        secret_store.delete_project_rows(s, project_id)
         # Data files are shared uploads, kept on delete; the sample project's own copy goes with it.
         sample_data = (json.loads(project.settings_json).get("sample") or {}).get("data_file_id")
         if sample_data:

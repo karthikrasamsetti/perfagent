@@ -111,6 +111,7 @@ from perfagent.api.run_inputs import (
 )
 from perfagent.api.sample_routes import router as sample_router
 from perfagent.api.schedules import router as schedule_router
+from perfagent.api.secret_store import router as secret_store_router
 from perfagent.api.share_links import router as share_links_router
 from perfagent.api.targets import router as targets_router
 from perfagent.api.targets import verified_origins
@@ -287,6 +288,7 @@ app.include_router(data_generate_router)
 app.include_router(ai_costs_router)
 app.include_router(ai_settings_router)
 app.include_router(share_links_router)
+app.include_router(secret_store_router)
 _configure_logging()
 _log = get_logger("perfagent.api")
 
