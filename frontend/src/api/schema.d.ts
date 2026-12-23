@@ -565,14 +565,14 @@ export interface paths {
         };
         /**
          * Read workspace draft
-         * @description Restore a saved Describe, Review or Quick start draft without changing its approved plan.
+         * @description Restore a saved Describe, Review or Quick start draft without changing its approved plan. A plain OAuth client secret comes back as `${kept:client_secret}`.
          *
          *     **Access level:** `read` — only reads stored data.
          */
         get: operations["get_workspace_draft_api_projects__project_id__drafts__stage__get"];
         /**
          * Save workspace draft
-         * @description Save local editor inputs without generating a script or starting a run.
+         * @description Save local editor inputs without generating a script or starting a run. The saved plan's plain OAuth client secret is kept as `${kept:client_secret}`; a newly typed one is refused (422): put it in the secret store and use `${secret:NAME}`.
          *
          *     **Access level:** `write` — creates or changes stored data.
          */
@@ -2626,6 +2626,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/secrets/adopt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a plan value to the secret store
+         * @description Move to secret store: the server reads the plain value a saved plan holds in `field` (`auth.client_secret`, `headers.<header name>` or `scenarios.<i>.steps.<j>.headers.<header name>`), stores it encrypted as `name` for `environment_id` (`""` for every environment), and saves the plan with `${secret:NAME}` in that field. The value never passes through the browser and is never returned. 404 for a plan of another project, 409 when the name is taken there, 422 when the field holds no plain value, 503 when the store has no key. Admins and owners only in hosted workspaces.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["adopt_secret_api_projects__project_id__secrets_adopt_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -3485,7 +3507,7 @@ export interface paths {
         };
         /**
          * Open a saved plan
-         * @description One saved plan with its full contents and the scripts generated from it.
+         * @description One saved plan with its full contents and the scripts generated from it. A plain OAuth client secret is shown as `${kept:client_secret}`; approving the plan with that marker keeps the saved value.
          *
          *     **Access level:** `read` — only reads stored data.
          */
@@ -11056,6 +11078,65 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description `deleted`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adopt_secret_api_projects__project_id__secrets_adopt_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Plan Id
+                     * @description A saved test (plan) of this project.
+                     */
+                    plan_id: string;
+                    /**
+                     * Field
+                     * @description auth.client_secret, headers.<header name> or scenarios.<i>.steps.<j>.headers.<header name>.
+                     */
+                    field: string;
+                    /**
+                     * Name
+                     * @description The new secret's name: capital letters, digits and _, starting with a letter.
+                     */
+                    name: string;
+                    /**
+                     * Environment Id
+                     * @description An environment of this project, or "" for every one.
+                     * @default
+                     */
+                    environment_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description `plan_id`, `field`, `reference` (`${secret:NAME}`), `secret` (the secret without its value). */
             200: {
                 headers: {
                     [name: string]: unknown;

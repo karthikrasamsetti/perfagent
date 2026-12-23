@@ -1,5 +1,7 @@
 # Bot protection and sign-in
 
+> **Secret store (F8):** every `PERF_FILL_*` value here can also come from the project's secret store as `${secret:NAME}` (the same value as `PERF_FILL_NAME`); `.env` stays the local fallback. See [Secrets and environments](secrets-and-environments.md).
+
 Many client sites put two things between a load test and the app: **bot protection** (Cloudflare, Akamai, AWS WAF, Azure Front Door, Imperva) and **sign-in**, often single sign-on with a one-time code. This guide shows how PerfAgent gets past both without putting a secret in a plan, a script, a report or Git.
 
 Everything is in Review → **Sign-in and access**.

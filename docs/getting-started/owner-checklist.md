@@ -20,6 +20,7 @@
 | N | A site behind bot protection (F6) | 30 min | A site you may load, the client's permission |
 | O | Sign in to a real identity provider with a one-time code (F6) | 45 min | A developer tenant or the Keycloak in B |
 | P | Open a client link as a client would (F7) | 15 min | Nothing |
+| Q | Use the secret store on the practice shop (F8) | 15 min | Nothing |
 
 ## A. Push develop
 
@@ -175,3 +176,12 @@ Links work only in hosted mode, which cannot run tests yet. So make one run in a
 - **C1:** a pilot on one client's test environment, cross-checked with their current tool. Do this after B–D.
 - **R7:** your company's staging app.
 - **R5d:** an outside penetration test before hosting for clients.
+
+## Q. Use the secret store on the practice shop (F8)
+
+1. Open the practice-shop project → Project settings → **Environments and secrets** → **Add environment**: name `Staging`, target `http://127.0.0.1:8010`. Save.
+2. In Staging, **Add a secret**: name `SHOP_TOKEN`, any value. Check that the table shows only **set**.
+3. Open a test of that project. In Review, set its environment to Staging, add a header `X-Shop-Token` and use **Insert secret** → `SHOP_TOKEN`. Approve, then Verify and run a short test.
+4. Check that the run worked, and that the value appears nowhere: Verify, the live log, the report, the downloaded HTML and the exported framework (which should list `PERF_FILL_SHOP_TOKEN` as a CI secret).
+5. Edit Staging, tick **Production**, and start the run again: it must ask you to type `Staging` exactly.
+6. If a test has an OAuth client secret from before, open Review → Sign-in and access → **Move to secret store**. Say what was unclear.
