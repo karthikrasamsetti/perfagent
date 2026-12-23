@@ -18,6 +18,7 @@ from perfagent.contracts.load_model import (
     LoadProfileType,
     Scenario,
     Stage,
+    ThinkTime,
     Threshold,
 )
 
@@ -143,6 +144,9 @@ class PlanRequest(BaseModel):
     )
     target_iteration_rate: int | None = Field(default=None, ge=1, le=1_000_000)
     stages: list[Stage] | None = Field(default=None, min_length=1, max_length=20)
+    think_time: ThinkTime | None = Field(
+        default=None, description="Pause between steps for every journey, e.g. from the tester's notes (1 to 3 s)."
+    )
     executor_options: ExecutorOptions | None = None
     explored_journey: Scenario | None = Field(
         default=None,

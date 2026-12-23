@@ -4,6 +4,15 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ## Unreleased (develop)
 
+### Fixed: Quick start reads a written test plan
+
+Pasting a plan such as "1. GET /products?page={1-10}&size=20 … 10 VUs, ramp up 20 s, hold 20 s, ramp down 20 s … 1-3 s think time … 0% errors" now gives that test instead of `GET /` at 50 requests per second.
+
+- **Requests:** `GET /path` and `POST https://host/path` lines become the requests, in order, ahead of a pick from the API description (whose response details are kept where a request matches). `{1-10}` and a `{name}` whose range the notes give become a random number in the range; other `{name}` values stay `${name}`.
+- **Traffic:** users or VUs, ramp-up, hold and ramp-down become the plan's stages, and a think time range becomes the pause between steps (new optional `think_time` on `POST /api/plan`). Users with ramp stages pick Release check even when the notes say "peak".
+- **Must pass:** "0% errors" becomes "No errors"; the template's latency rule stays as a suggestion.
+- **Same site:** `localhost`, `127.0.0.1` and `::1` on the same scheme and port count as the project's site, so its API description is read. The page no longer says "No API description found" where it did not look.
+
 ### Added: secret store and project environments (F8)
 
 - **Environments:** Project settings → **Environments and secrets** holds each place a project's tests run against: target, sign-in addresses, data file, max users and req/s, and a Production flag. A production run asks you to type the environment's name. Browser environment presets can be added to the project. See [the guide](docs/guides/secrets-and-environments.md).

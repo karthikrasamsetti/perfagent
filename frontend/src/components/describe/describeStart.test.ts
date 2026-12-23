@@ -53,3 +53,49 @@ it('reads requests, users, duration and limits from notes without AI', async () 
   expect(sale.users).toBe(50)
   expect(readNotes('responses within 2 s; hold the load for 10 minutes').seconds).toBe(600)
 })
+
+// The tester's own plan, pasted into Quick start as it was written (2026-12-23).
+const CATALOGUE_BROWSE = `Target: http://localhost:8010
+
+Scenario: Catalogue Browse — anonymous shoppers browsing the product catalogue.
+
+Flow per virtual user:
+1. GET /products?page={1-10}&size=20   (list products, paginated)
+2. GET /products/{product_id}           (open one product, product_id 1-50)
+
+Load profile (total 60s, 10 VUs):
+- Ramp-up:     0 -> 10 VUs over 20s
+- Steady state: hold 10 VUs for 20s
+- Ramp-down:   10 -> 0 VUs over 20s
+
+Notes:
+- No authentication needed.
+- Randomise page (1-10) and product_id (1-50) across users.
+- Add 1-3s think time between the two steps.
+
+Goal: planned peak — sustain 10 concurrent browsers with low latency and 0% errors.`
+
+it('reads a written test plan: requests in order, random ranges, users, ramp stages, think time and zero errors', async () => {
+  const { readNotes, stagesText, thinkText } = await import('./describeRules')
+  const notes = readNotes(CATALOGUE_BROWSE)
+  expect(notes.steps).toEqual([['GET', '/products?page=${randomInt(1,10)}&size=20'], ['GET', '/products/${randomInt(1,50)}']])
+  expect(notes.values).toEqual(['page: a random number from 1 to 10, as your notes say', 'product_id: a random number from 1 to 50, as your notes say'])
+  expect(notes.users).toBe(10)
+  expect(notes.stages).toEqual([[20, 10], [20, 10], [20, 0]])
+  expect(notes.seconds).toBe(60)
+  expect(notes.think).toEqual([1, 3])
+  expect(notes.must).toEqual(['No errors'])
+  expect(stagesText(notes.stages!)).toBe('ramp up to 10 users over 20 s, hold 10 users for 20 s, ramp down over 20 s')
+  expect(thinkText(notes.think!)).toBe('a 1–3 s pause')
+})
+
+it('keeps a named value for an earlier reply when the notes give no range, and reads full addresses', async () => {
+  const { readNotes } = await import('./describeRules')
+  const notes = readNotes('1. POST https://shop.test/carts\n2. GET https://shop.test/carts/{cart_id}. 5 users for 2 minutes, think time of 2 s.')
+  expect(notes.steps).toEqual([['POST', '/carts'], ['GET', '/carts/${cart_id}']])
+  expect(notes.site).toBe('https://shop.test')
+  expect(notes.values).toEqual([])
+  expect(notes.stages).toBeNull()
+  expect(notes.seconds).toBe(120)
+  expect(notes.think).toEqual([2, 2])
+})

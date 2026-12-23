@@ -1096,7 +1096,7 @@ async def describe_read(
 ) -> dict:
     """Notes, an API description and the project's site, read together into a suggested journey."""
     from perfagent.describe.compose import compose, from_recorded
-    from perfagent.describe.discover import fetch_description, origin_of
+    from perfagent.describe.discover import fetch_description, origin_of, same_site
 
     require_local_execution()
     with get_session() as session:
@@ -1133,7 +1133,8 @@ async def describe_read(
             except ValueError:
                 pass
             base_path = urlsplit(result.base_url).path.rstrip("/")
-    elif target and target == (project_site or target):
+    elif target and (not project_site or same_site(target, project_site)):
+        source["looked_on"] = target
         found = await run_in_threadpool(fetch_description, target)
         tried = ", ".join(f"{path} {status or 'no reply'}" for path, status in found.tried)
         audit.record(
@@ -1154,6 +1155,9 @@ async def describe_read(
                 base_path = urlsplit(result.base_url).path.rstrip("/") if result.base_url else ""
                 source = {"kind": "openapi", "url": found.url, "operations": len(endpoints)}
 
+    elif target:
+        # Discovery reads only the project's own site; say so instead of "not found".
+        source["project_site"] = project_site
     if source["kind"] == "openapi":
         try:
             provider = build_provider() if notes.strip() else None

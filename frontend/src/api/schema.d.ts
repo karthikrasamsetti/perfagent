@@ -5396,6 +5396,8 @@ export interface components {
             target_iteration_rate?: number | null;
             /** Stages */
             stages?: components["schemas"]["Stage"][] | null;
+            /** @description Pause between steps for every journey, e.g. from the tester's notes (1 to 3 s). */
+            think_time?: components["schemas"]["ThinkTime"] | null;
             executor_options?: components["schemas"]["ExecutorOptions"] | null;
             /** @description A journey built by exploring the API (POST /api/explore). The plan keeps it exactly; the workload settings above still apply. */
             explored_journey?: components["schemas"]["Scenario"] | null;
