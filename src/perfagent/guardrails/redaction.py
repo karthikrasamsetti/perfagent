@@ -43,6 +43,17 @@ _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 
 # ${field} template placeholders — references filled from a data file, not secrets.
 _PLACEHOLDER = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
+# A secret reference (F8): ${secret:NAME} or ${env:PERF_FILL_NAME}. Only the name is in it, so it
+# is kept, never rewritten: "API_KEY_FOR_PAYMENTS_PROD" would otherwise look like an API key.
+_REFERENCE = re.compile(r"\$\{(?:secret|env):[A-Z0-9_]+\}")
+_EXACT_REFERENCE = re.compile(r"^\$\{(secret|env):[A-Z0-9_]+\}$")
+_SHIELDED = re.compile(_PLACEHOLDER.pattern + "|" + _REFERENCE.pattern)
+
+
+def is_reference(value) -> bool:
+    """True when a value is exactly one ${secret:NAME} or ${env:NAME} reference."""
+    return isinstance(value, str) and _EXACT_REFERENCE.match(value.strip()) is not None
+
 
 # Any URL — we mask the HOST (reversible) and strip query-string secrets.
 # Optional "user:password@" before the host is caught separately and removed one-way.
@@ -245,11 +256,13 @@ def redact_text(
     _shield: dict[str, str] = {}
 
     def _shield_repl(m: re.Match) -> str:
-        token = f"\x00PH{len(_shield)}\x00"
+        # References get their own marker so the Authorization rule below can keep them.
+        kind = "PHR" if _REFERENCE.fullmatch(m.group(0)) else "PH"
+        token = f"\x00{kind}{len(_shield)}\x00"
         _shield[token] = m.group(0)
         return token
 
-    text = _PLACEHOLDER.sub(_shield_repl, text)
+    text = _SHIELDED.sub(_shield_repl, text)
 
     def _host_placeholder(host: str) -> str:
         # strip any :port for the mapping key, keep it on the placeholder output
@@ -271,7 +284,7 @@ def redact_text(
         return f"{m.group(1)}<COOKIE_REDACTED>"
 
     text = _COOKIE_HEADER.sub(_cookie_repl, text)
-    text = _AUTH_HEADER.sub(r"\1<AUTH_REDACTED>", text)
+    text = _AUTH_HEADER.sub(lambda m: m.group(0) if "\x00PHR" in m.group(2) else m.group(1) + "<AUTH_REDACTED>", text)
 
     def _bearer_repl(m: re.Match) -> str:
         if m.group(2) == "<AUTH_REDACTED" or m.group(2).startswith("<"):
@@ -374,7 +387,7 @@ def redact_value(value, counts: dict[str, int], mapping: dict[str, str], key: st
         for k, v in value.items():
             # A ${field} placeholder value is a template reference, not a secret —
             # leave it untouched even if the key name looks sensitive.
-            is_placeholder = isinstance(v, str) and _PLACEHOLDER.fullmatch(v.strip()) is not None
+            is_placeholder = isinstance(v, str) and (_PLACEHOLDER.fullmatch(v.strip()) is not None or is_reference(v))
             if isinstance(k, str) and is_secret_key(k) and isinstance(v, (str, int, float)) and not is_placeholder:
                 counts["FIELD"] = counts.get("FIELD", 0) + 1
                 out[k] = "<FIELD_REDACTED>"
@@ -407,10 +420,26 @@ def remove_credentials(text: str, replacement: str = "[removed]") -> str:
 
     Unlike redact_text this keeps emails, hosts and numbers, so saved data stays readable:
     only Authorization, Cookie and Bearer values, secret query parameters, URL logins and
-    known key formats (AWS, GitHub, Slack, Google, Stripe, JWT, private keys) go.
+    known key formats (AWS, GitHub, Slack, Google, Stripe, JWT, private keys) go. Secret references
+    (${secret:NAME}) hold only a name and are kept.
     """
+    shield: dict[str, str] = {}
+
+    def _keep(m: re.Match) -> str:
+        token = f"\x00REF{len(shield)}\x00"
+        shield[token] = m.group(0)
+        return token
+
+    text = _REFERENCE.sub(_keep, text)
+    text = _remove_credentials(text, replacement)
+    for token, original in shield.items():
+        text = text.replace(token, original)
+    return text
+
+
+def _remove_credentials(text: str, replacement: str) -> str:
     text = _COOKIE_HEADER.sub(lambda m: m.group(1) + replacement, text)
-    text = _AUTH_HEADER.sub(lambda m: m.group(1) + replacement, text)
+    text = _AUTH_HEADER.sub(lambda m: m.group(0) if "\x00REF" in m.group(2) else m.group(1) + replacement, text)
     text = _BEARER.sub(lambda m: m.group(0) if m.group(2) == replacement else m.group(1) + replacement, text)
     text = _QUERY_SECRET.sub(lambda m: m.group(1) + replacement, text)
     text = _URL.sub(
@@ -434,7 +463,9 @@ def remove_secrets(value, replacement: str = "[removed]"):
         out = {}
         for key, item in value.items():
             secret_key = isinstance(key, str) and is_secret_key(key)
-            if key == "value" and named is not None and is_secret_key(named):
+            if is_reference(item):
+                out[key] = item  # a ${secret:NAME} reference: a name, not a value
+            elif key == "value" and named is not None and is_secret_key(named):
                 out[key] = replacement
             elif secret_key and not isinstance(item, dict):
                 out[key] = replacement

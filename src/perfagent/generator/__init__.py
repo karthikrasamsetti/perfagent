@@ -13,6 +13,7 @@ from collections.abc import Callable
 
 from perfagent.contracts.artifacts import PlanArtifact, ScriptArtifact
 from perfagent.contracts.load_model import LoadModel
+from perfagent.contracts.secret_refs import SecretsNeedK6, request_refs
 from perfagent.generator.gatling_renderer import render_gatling
 from perfagent.generator.jmeter_renderer import render_jmeter
 from perfagent.generator.k6_renderer import render_k6
@@ -37,6 +38,9 @@ def supported_tools() -> list[str]:
 def render(model: LoadModel, tool: str = DEFAULT_TOOL) -> tuple[str, str]:
     """Render a LoadModel for `tool`. Returns (filename, content)."""
     key = tool.lower()
+    if key != "k6" and request_refs(model):
+        # JMeter, Gatling and Locust drop or send literally what they cannot read from the environment.
+        raise SecretsNeedK6()
     if key != "k6" and model.auth is not None and model.auth.kind in ("sign_in", "browser_capture"):
         raise ValueError("Signing test accounts in (with sessions and MFA) currently supports k6 only.")
     if (model.load_profile.arrival_rate or model.load_profile.executor_options) and key != "k6":

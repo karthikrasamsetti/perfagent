@@ -29,6 +29,7 @@ from perfagent.contracts.load_model import (
     value_column,
 )
 from perfagent.contracts.script_files import embed_lines, proto_filename
+from perfagent.contracts.secret_refs import whole_reference
 from perfagent.generator.generators import FAKER_HELPERS, UUID_IMPORT, needs_faker, needs_uuid_import
 from perfagent.generator.k6_bot import BOT_HELPER
 from perfagent.generator.k6_corr import (
@@ -41,6 +42,7 @@ from perfagent.generator.k6_corr import (
     headers_expr,
     headers_from_env,
     path_expr,
+    raw_body_expr,
     uses_correlation,
     wait_condition_js,
 )
@@ -408,7 +410,7 @@ def _step_js(
         if body_format == "multipart" and not gql:
             # multipart/form-data: text fields plus files; k6 writes the boundary itself,
             # so no Content-Type is set here.
-            be = body_expr(step.body, cap, has_data)
+            be = body_expr(step.body, cap, has_data, refs=True)
             files = (
                 "["
                 + ", ".join(
@@ -421,20 +423,20 @@ def _step_js(
             lines.append(f"      const payload = perfagentMultipart({be}, {files});")
             content_type = None
         elif body_format == "raw" and not gql:
-            raw = path_expr(step.raw_body or "", cap, has_data)
+            raw = raw_body_expr(step.raw_body or "", cap, has_data)
             lines.append(f"      const payload = `{raw}`;")
             content_type = step.content_type or "text/plain"
         elif gql:
             # GraphQL: body is {query, variables} — variables come from step.body
-            vars_expr = body_expr(step.body, cap, has_data) if step.body else "{}"
+            vars_expr = body_expr(step.body, cap, has_data, refs=True) if step.body else "{}"
             lines.append(
                 f"      const payload = JSON.stringify({{ query: {json.dumps(gql)}, variables: {vars_expr} }});"
             )
         elif form:
-            be = body_expr(step.body, cap, has_data)
+            be = body_expr(step.body, cap, has_data, refs=True)
             lines.append(f"      const payload = perfagentForm({be});")
         else:
-            be = body_expr(step.body, cap, has_data)
+            be = body_expr(step.body, cap, has_data, refs=True)
             lines.append(f"      const payload = JSON.stringify({be});")
         base_hdr = f"{{ 'Content-Type': {json.dumps(content_type)} }}" if content_type else "{}"
         if content_type in ("application/json", "application/x-www-form-urlencoded"):
@@ -1053,16 +1055,19 @@ def auth_helper_js(auth) -> str:
     expires_path = json.dumps(auth.expires_field.replace("[", ".").replace("]", ""))
     name = json.dumps(AUTH_TOKEN_STEP)
     expires = f"Number(res.json({expires_path})) || 0" if auth.expires_field else "0"
+    # A secret reference (F8) reads its own PERF_FILL_ name; a plain value saved in older plans
+    # is passed by the runner as PERF_OAUTH_CLIENT_SECRET.
+    secret_env = whole_reference(auth.client_secret) or "PERF_OAUTH_CLIENT_SECRET"
     return f"""// Sign-in helper: OAuth2 client credentials, refreshed before the token expires.
 const PERFAGENT_CLIENT_ID = {json.dumps(auth.client_id)};
-const PERFAGENT_CLIENT_SECRET = (__ENV.PERF_OAUTH_CLIENT_SECRET || '');
+const PERFAGENT_CLIENT_SECRET = (__ENV.{secret_env} || '');
 const PERFAGENT_AUTH = {{ token: '', refreshAt: 0 }};
 function perfagentAuthForm(fields) {{
   return Object.keys(fields).map((key) => encodeURIComponent(key) + '=' + encodeURIComponent(fields[key])).join('&');
 }}
 function perfagentAuthToken() {{
   if (PERFAGENT_AUTH.token && Date.now() < PERFAGENT_AUTH.refreshAt) return PERFAGENT_AUTH.token;
-  if (!PERFAGENT_CLIENT_SECRET) throw new Error('Set PERF_OAUTH_CLIENT_SECRET before running this script.');
+  if (!PERFAGENT_CLIENT_SECRET) throw new Error('Set {secret_env} before running this script.');
   const started = Date.now();
   const res = http.post({url}, {body}, {{ headers: {headers}, tags: {{ name: {name} }}, timeout: REQUEST_TIMEOUT, redirects: 0 }});
   let token = '';

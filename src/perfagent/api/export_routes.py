@@ -124,6 +124,13 @@ def _load(script_id: str, body: ExportBody) -> tuple[LoadModel, str, tuple[str, 
         return model, script.plan_id, data
 
 
+def export_store_values(project, model) -> list[str]:
+    """The decrypted secret store values of the plan's environment (F8), kept in memory only, so the
+    export refuses to write any of them. The secret store (batch B3) supplies them; until then
+    there are none and only references (names) are exported."""
+    return []
+
+
 def _build(repo: Path, script_id: str, body: ExportBody, model, plan_id, data, project=None):
     return build_framework(
         repo,
@@ -136,6 +143,7 @@ def _build(repo: Path, script_id: str, body: ExportBody, model, plan_id, data, p
         include_data=body.include_data,
         ci=body.ci,
         load_regions=project[1].get("load_regions") if project else None,
+        store_values=export_store_values(project, model),
     )
 
 

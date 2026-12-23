@@ -111,6 +111,10 @@ def propose_script_fix(script: str, diagnosis: dict, failed_rows: list[dict], pr
     if not fix.edits:
         raise ScriptFixError(fix.summary or "The AI could not make this change as a script edit.")
     content = apply_edits(script, fix.edits)
+    from perfagent.contracts.secret_refs import INVENTED_MESSAGE, mentioned_names
+
+    if mentioned_names(content) - mentioned_names(script):
+        raise ScriptFixError(INVENTED_MESSAGE)
     if content == script:
         raise ScriptFixError("The AI's edits left the script as it is. Make the change in the script.")
     return {"content": content, "summary": fix.summary, "edits": len(fix.edits)}
