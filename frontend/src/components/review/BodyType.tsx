@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { editPlan } from '../../workspace/planStore'
 import type { BodyFormat, FilePart, PlanStep } from '../../workspace/reviewModel'
 import { DraftInput } from './DraftInput'
+import { InsertSecret, withSecretAt } from './InsertSecret'
 
 const BODY_FORMATS: [BodyFormat, string][] = [
   ['json', 'JSON'],
@@ -57,6 +58,7 @@ type Props = { si: number, sti: number, step: PlanStep }
 export function BodyType({ si, sti, step: planStep }: Props) {
   const step = planStep
   const picker = useRef<HTMLInputElement>(null)
+  const rawBody = useRef<HTMLTextAreaElement>(null)
   const [fileError, setFileError] = useState('')
   const format: BodyFormat = step.body_format || 'json'
   const edit = (mutate: (step: PlanStep) => void) => editPlan(current => mutate(current.scenarios[si].steps[sti]))
@@ -82,10 +84,15 @@ export function BodyType({ si, sti, step: planStep }: Props) {
         <datalist id="reviewRawTypes">{RAW_TYPES.map(type => <option key={type} value={type} />)}</datalist>
       </label>
       <label>Body text
-        <textarea id="reviewRawBody" className="review-json" maxLength={200_000} spellCheck={false} value={step.raw_body || ''}
+        <textarea ref={rawBody} id="reviewRawBody" className="review-json" maxLength={200_000} spellCheck={false} value={step.raw_body || ''}
           placeholder={'<order>\n  <id>${order_id}</id>\n</order>'}
           onChange={event => edit(current => { current.raw_body = event.target.value })} />
       </label>
+      <InsertSecret id="reviewRawBodySecret" onPick={name => {
+        const next = withSecretAt(rawBody.current, step.raw_body || '', name)
+        edit(current => { current.raw_body = next.text })
+        requestAnimationFrame(() => { rawBody.current?.focus(); rawBody.current?.setSelectionRange(next.caret, next.caret) })
+      }} />
     </div>}
 
     {format === 'multipart' && <fieldset className="review-files">

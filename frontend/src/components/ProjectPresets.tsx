@@ -1,21 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { requestJson } from '../api/client'
-import { environmentPresets, loadSlaProfiles, storeEnvironmentPresets } from '../workspace/controller'
-import { environmentProblem, passRulesProblem } from '../workspace/wording'
+import { loadSlaProfiles } from '../workspace/controller'
+import { passRulesProblem } from '../workspace/wording'
 import { outcomeText, ruleLabel, usageSummary, type Rule, type Usage } from './ruleLibraryModel'
 
-type Environment = Record<string, { target: string }>
 type Test = { plan_id: string; test_name?: string; goal?: string }
 type Threshold = Rule
 type PassRules = { id: string; name: string; thresholds: Threshold[] }
 type Workload = { workload_id: string; name: string; thresholds: Threshold[] }
 
 export function ProjectPresets({ projectId }: { projectId: string }) {
-  const [environments, setEnvironments] = useState<Environment>(environmentPresets)
-  const [environmentName, setEnvironmentName] = useState('')
-  const [target, setTarget] = useState('')
-  const [environmentStatus, setEnvironmentStatus] = useState('')
   const [rules, setRules] = useState<PassRules[]>([])
   const [rulesStatus, setRulesStatus] = useState('Loading pass-rule sets…')
   const [saving, setSaving] = useState(false)
@@ -67,42 +62,6 @@ export function ProjectPresets({ projectId }: { projectId: string }) {
     return () => controller.abort()
   }, [testId])
 
-  function saveEnvironment(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const name = environmentName.trim()
-    const problem = environmentProblem(name, target)
-    if (problem) {
-      setEnvironmentStatus(problem)
-      document.getElementById(name ? 'settingsPresetTarget' : 'settingsPresetEnvironment')?.focus()
-      return
-    }
-    try {
-      const existed = name in environmentPresets()
-      const updated = { ...environmentPresets(), [name]: { target: target.trim() } }
-      storeEnvironmentPresets(updated)
-      setEnvironments(updated)
-      setEnvironmentName('')
-      setTarget('')
-      setEnvironmentStatus(existed ? 'Environment ' + name + ' updated.' : 'Environment ' + name + ' saved.')
-    } catch {
-      setEnvironmentStatus('The environment could not be saved in this browser.')
-    }
-  }
-
-  function deleteEnvironment(name: string) {
-    if (!window.confirm('Delete the environment preset ' + name + '?')) return
-    try {
-      const updated = { ...environmentPresets() }
-      delete updated[name]
-      storeEnvironmentPresets(updated)
-      setEnvironments(updated)
-      if (environmentName.trim() === name) { setEnvironmentName(''); setTarget('') }
-      setEnvironmentStatus('Environment ' + name + ' deleted.')
-    } catch {
-      setEnvironmentStatus('The environment could not be deleted in this browser.')
-    }
-  }
-
   async function deleteRules(rule: PassRules) {
     if (!window.confirm('Delete the pass-rule set ' + rule.name + '?')) return
     try {
@@ -153,36 +112,8 @@ export function ProjectPresets({ projectId }: { projectId: string }) {
   return (
     <section className="card project-presets" aria-labelledby="projectPresetsTitle">
       <h2 id="projectPresetsTitle">Reusable settings</h2>
-      <p className="hint">Saved once, applied from a test's Review.</p>
+      <p className="hint">Saved once, applied from a test's Review. Environments are in Environments and secrets above.</p>
       <div className="project-preset-grid">
-        <section className="preset-row" aria-labelledby="presetEnvironmentsTitle">
-          <div className="preset-info">
-            <h3 id="presetEnvironmentsTitle">Environment presets</h3>
-            <p className="hint">Saved in this browser. Available in Review across local tests.</p>
-            {Object.entries(environments).length ? <ul className="preset-list" aria-label="Saved environments">
-              {Object.entries(environments).map(([name, entry]) => <li key={name}>
-                <span><strong>{name}</strong><small>{entry.target}</small></span>
-                <span className="preset-actions">
-                  <button className="btn ghost sm" type="button" aria-label={'Edit ' + name} onClick={() => {
-                    setEnvironmentName(name)
-                    setTarget(entry.target)
-                    setEnvironmentStatus('')
-                    document.getElementById('settingsPresetEnvironment')?.focus()
-                  }}>Edit</button>
-                  <button className="btn ghost sm" type="button" aria-label={'Delete ' + name} onClick={() => deleteEnvironment(name)}>Delete</button>
-                </span>
-              </li>)}
-            </ul> : <p className="preset-empty">No environment presets saved.</p>}
-          </div>
-          <form className="preset-form" onSubmit={saveEnvironment} noValidate>
-            <label htmlFor="settingsPresetEnvironment">Environment name</label>
-            <input id="settingsPresetEnvironment" maxLength={100} value={environmentName} onChange={event => setEnvironmentName(event.target.value)} />
-            <label htmlFor="settingsPresetTarget">Target base URL</label>
-            <input id="settingsPresetTarget" type="url" maxLength={2048} placeholder="https://staging.example.com" value={target} onChange={event => setTarget(event.target.value)} />
-            <button className="btn ghost sm" type="submit">Save environment</button>
-            <p role="status" className="preset-status">{environmentStatus}</p>
-          </form>
-        </section>
         <section className="preset-row" aria-labelledby="presetRulesTitle">
           <div className="preset-info">
             <h3 id="presetRulesTitle">Pass-rule sets</h3>

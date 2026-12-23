@@ -1,6 +1,8 @@
 import { editPlan, useReviewState } from '../../workspace/planStore'
 import { authSummary, type AuthHelper, type SignInHelper as Helper } from '../../workspace/reviewModel'
 import { BotProtection } from './BotProtection'
+import { ClientSecretSource } from './ClientSecretSource'
+import { clientSecretChoice } from '../../workspace/secretStore'
 import { DraftInput } from './DraftInput'
 import { AccountSignInEditor, BrowserSignInEditor } from './SignInMethods'
 
@@ -64,12 +66,9 @@ function ClientCredentials({ auth }: { auth: Helper }) {
       <div className="review-step-grid">
         {text('token_url', 'Token URL', '/oauth/token or https://login.example.com/token', 'A path on the target, or an HTTPS address for a separate sign-in server.')}
         {text('client_id', 'Client ID', 'e.g. load-test-client')}
-        <div className="field">
-          <label htmlFor="signIn-client_secret">Client secret</label>
-          <input id="signIn-client_secret" type="password" autoComplete="new-password" value={auth.client_secret}
-            aria-describedby="signIn-client_secret-hint" onChange={event => edit(current => { current.client_secret = event.target.value })} />
-          <small className="hint" id="signIn-client_secret-hint">Saved with this plan. Scripts use the secret at runtime through PERF_OAUTH_CLIENT_SECRET.</small>
-        </div>
+        {/* A secret saved in the plan starts on "Move to secret store"; picking a source starts again from it. */}
+        <ClientSecretSource key={['kept', 'plain'].includes(clientSecretChoice(auth.client_secret).kind) ? 'saved' : 'reference'}
+          value={auth.client_secret} onChange={next => edit(current => { current.client_secret = next })} />
         {text('scope', 'Scope (optional)', 'e.g. orders:read')}
         <div className="field">
           <label htmlFor="signIn-send">How the client ID and secret are sent</label>

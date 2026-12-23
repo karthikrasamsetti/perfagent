@@ -253,12 +253,15 @@ export function earlierCaptures(plan: Plan, si: number, sti: number) {
   return [...new Set(plan.scenarios[si].steps.slice(0, sti).flatMap(step => (step.extract || []).map(capture => capture.var)).filter(Boolean))]
 }
 
-export type ValueSource = { source: 'fixed' | 'mixed' | 'generated' | 'captured' | 'file', token: string, base?: string, args?: string }
+export type ValueSource = { source: 'fixed' | 'mixed' | 'generated' | 'captured' | 'file' | 'secret', token: string, base?: string, args?: string }
 export function classifyValue(value: Json | undefined, captured: Set<string>, columns: string[]): ValueSource {
   if (typeof value !== 'string') return { source: 'fixed', token: '' }
   const match = value.trim().match(/^\$\{([^}]+)\}$/)
   if (!match) return { source: /\$\{[^}]+\}/.test(value) ? 'mixed' : 'fixed', token: '' }
   const token = match[1].trim(), base = token.split('(')[0]
+  // F8: ${secret:NAME} comes from the project's secret store; token is the name.
+  const secret = token.match(/^secret:([A-Z][A-Z0-9_]{0,39})$/)
+  if (secret) return { source: 'secret', token: secret[1] }
   if (GEN_NAMES.has(base)) return { source: 'generated', token, base, args: (token.match(/\((.*)\)$/)?.[1] ?? '') }
   if (captured.has(token)) return { source: 'captured', token }
   if (columns.includes(token)) return { source: 'file', token }
@@ -271,7 +274,7 @@ export function checkChip(check: Assertion) {
 
 export type ValueUse = {
   token: string, destination: string,
-  kind: 'dataset' | 'generated' | 'captured' | 'later' | 'unresolved' | 'signin',
+  kind: 'dataset' | 'generated' | 'captured' | 'later' | 'unresolved' | 'signin' | 'secret',
   fromStep?: number,
 }
 export type CaptureUse = { name: string, from: string, usedIn: number[] }
@@ -318,7 +321,9 @@ export function analyzePlan(plan: Plan, options: { dataColumns?: string[], heade
       for (const [destination, text] of stepInputs(step, headers)) {
         for (const token of tokensIn(text)) {
           const generator = token.split('(')[0]
-          if (GEN_NAMES.has(generator)) uses.push({ token, destination, kind: 'generated' })
+          // Store secrets and .env values are filled at run time (F8, F6).
+          if (/^(secret:[A-Z][A-Z0-9_]{0,39}|env:PERF_FILL_[A-Z0-9_]{1,40})$/.test(token)) uses.push({ token, destination, kind: 'secret' })
+          else if (GEN_NAMES.has(generator)) uses.push({ token, destination, kind: 'generated' })
           else if (token === signIn && !savedAt.has(token)) uses.push({ token, destination, kind: 'signin' })
           else if (savedAt.has(token)) uses.push({ token, destination, kind: 'captured', fromStep: savedAt.get(token)! + 1 })
           else if (everywhere.has(token) && destination.startsWith('header ') && !(destination.slice(7) in (step.headers || {}))
@@ -385,6 +390,7 @@ export function valueUseChip(use: ValueUse) {
     return 'Generated ' + (GEN_KINDS.find(kind => kind[0] === base)?.[1].replace(/…$/, '').toLowerCase() || base)
   }
   if (use.kind === 'signin') return 'Uses ' + use.token + ' from the sign-in helper'
+  if (use.kind === 'secret') return use.token.startsWith('secret:') ? use.token.slice(7) + ' from the secret store' : use.token.slice(4) + ' from .env'
   if (use.kind === 'later') return use.token + ' is not saved before this step'
   return 'No source for ' + use.token
 }

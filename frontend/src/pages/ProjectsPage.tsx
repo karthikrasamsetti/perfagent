@@ -1,5 +1,6 @@
 import { copy } from '../copy'
 import { Link, useLocation } from 'react-router'
+import { ProjectEnvironments } from '../components/ProjectEnvironments'
 import { ProjectPresets } from '../components/ProjectPresets'
 import { ProjectDelete } from '../components/ProjectDelete'
 import { ProjectPushAccess } from '../components/ProjectPushAccess'
@@ -142,6 +143,7 @@ return <>
 </div>
 </div>
 {route.kind === 'settings' && route.projectId && document.documentElement.dataset.demo !== 'true' && <ProjectPushAccess key={'push-' + route.projectId} projectId={route.projectId} />}
+{route.kind === 'settings' && route.projectId && document.documentElement.dataset.demo !== 'true' && <ProjectEnvironments key={'environments-' + route.projectId} projectId={route.projectId} />}
 {route.kind === 'settings' && route.projectId && <ProjectPresets key={route.projectId} projectId={route.projectId} />}
 {route.kind === 'settings' && route.projectId && <ProjectReportBranding key={'branding-' + route.projectId} projectId={route.projectId} />}
 {route.kind === 'settings' && route.projectId && <ProjectShareLinks key={'share-' + route.projectId} projectId={route.projectId} />}
