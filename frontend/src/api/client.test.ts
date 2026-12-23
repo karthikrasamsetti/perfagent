@@ -130,3 +130,16 @@ describe('validation messages say where, in plain words (QA B-12)', () => {
     expect(planRejectedMessage('')).toBe('The server cannot accept this plan yet. A value is not valid.')
   })
 })
+
+describe('more shared reads (QA F-4 follow-up)', () => {
+  afterEach(() => forgetSharedRequests())
+  it("shares a project's test list, a script's readiness and the usage total", async () => {
+    const fetch = vi.fn().mockImplementation(() => Promise.resolve(new Response('{"plans":[]}')))
+    vi.stubGlobal('fetch', fetch)
+    for (const url of ['/api/plans?project_id=p1', '/api/scripts/s1/readiness', '/api/usage/total'])
+      await Promise.all([requestJson(url), requestJson(url), requestJson(url)])
+    expect(fetch).toHaveBeenCalledTimes(3)
+    await Promise.all([requestJson('/api/plans?project_id=p1&x=1'), requestJson('/api/plans?project_id=p1&x=1')])
+    expect(fetch).toHaveBeenCalledTimes(5)
+  })
+})

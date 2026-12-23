@@ -10,13 +10,15 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); this.name = 'ApiError' }
 }
 
-/* Several parts of one page read the project list and the workspace session at the same
-   moment. Those reads share one request: a caller gets the answer of a request that is
-   still running or finished less than SHARED_FOR_MS ago. Each caller gets its own copy,
+/* Several parts of one page read the project list, the workspace session, a project's
+   tests, a script's readiness and the usage total at the same moment. Those reads share
+   one request: a caller gets the answer of a request that is still running or finished
+   less than SHARED_FOR_MS ago. Each caller gets its own copy,
    and its own signal only stops its own wait. Any change sent through requestJson, and any
    workspace update, forgets the shared answers, so a change is always followed by a fresh
    read. Failed reads are never shared afterwards. */
-const SHARED_URLS = new Set(['/api/projects', '/api/workspace/session'])
+const SHARED_URLS = new Set(['/api/projects', '/api/workspace/session', '/api/usage/total'])
+const SHARED_PATTERNS = [/^\/api\/plans\?project_id=[^&]+$/, /^\/api\/scripts\/[^/?]+\/readiness$/]
 export const SHARED_FOR_MS = 1000
 type Shared = { promise: Promise<unknown>; settledAt?: number }
 const shared = new Map<string, Shared>()
@@ -25,7 +27,7 @@ export function forgetSharedRequests() { shared.clear() }
 
 function isSharedRead(url: string, options: RequestInit) {
   const method = (options.method || 'GET').toUpperCase()
-  return SHARED_URLS.has(url) && method === 'GET' && !options.body && !options.headers && options.cache !== 'no-store'
+  return (SHARED_URLS.has(url) || SHARED_PATTERNS.some(pattern => pattern.test(url))) && method === 'GET' && !options.body && !options.headers && options.cache !== 'no-store'
 }
 
 function aborted(signal: AbortSignal) {

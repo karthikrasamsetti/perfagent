@@ -3906,7 +3906,7 @@ export interface components {
              * Token
              * Format: password
              */
-            token: string;
+            token?: string;
         };
         /** AzureFileCheck */
         AzureFileCheck: {
@@ -6481,7 +6481,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A .zip file, as an attachment. */
+            /** @description A .zip file, as an attachment. Header `X-Required-Secrets` lists the CI secrets (comma-separated) and `X-Export-Warnings` holds the export notes as percent-encoded JSON. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11859,7 +11859,10 @@ export interface operations {
     };
     download_script_api_scripts__script_id__download_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description True when the app reads the script to show it. Only real downloads are logged in Activity. */
+                view?: boolean;
+            };
             header?: never;
             path: {
                 script_id: string;

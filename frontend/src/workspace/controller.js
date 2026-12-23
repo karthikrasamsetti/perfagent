@@ -1261,9 +1261,8 @@ function showPlanEval(e){
 /* ---------- session token usage (top bar) ---------- */
 export async function refreshUsage(){
   try{
-    const r=await fetch('/api/usage/total');
-    if(!r.ok) return; // people limited to some projects cannot see organization-wide usage
-    const j=await r.json();
+    const j=await requestJson('/api/usage/total').catch(()=>null);
+    if(!j) return; // people limited to some projects cannot see organization-wide usage
     const t=document.getElementById('sessionTokens'); const c=document.getElementById('sessionCost');
     if(t) t.textContent=(j.tokens||0).toLocaleString();
     if(c) c.textContent = j.cost_usd ? ('· ~$'+j.cost_usd.toFixed(4)) : '';
@@ -4737,8 +4736,7 @@ async function loadPlans(background=false){
     status.textContent='Loading project tests…';
     renderProjectFramework(project,[]);
   }
-  const response=await fetch('/api/plans?project_id='+encodeURIComponent(project.project_id));if(!response.ok)throw Error('Plans could not be loaded.');
-  const j=await response.json();
+  const j=await requestJson('/api/plans?project_id='+encodeURIComponent(project.project_id)).catch(()=>{throw Error('Plans could not be loaded.')});
   if(currentProject?.project_id!==project.project_id) return;
   const changed=loading.accept([j.plans||[],project.repo_url,project.branch,project.framework_name,project.ci]);
   const recovering=retry&&!retry.hidden;
@@ -6395,8 +6393,8 @@ function suggestScriptFilename(){
 }
 async function loadDashboardTests(){
   try{
-    const response=await fetch('/api/plans?project_id='+encodeURIComponent(currentProject.project_id));if(!response.ok)throw Error('Test list could not be loaded.');
-    const j=await response.json(),select=document.getElementById('sdTest'),selected=select.value;
+    const j=await requestJson('/api/plans?project_id='+encodeURIComponent(currentProject.project_id)).catch(()=>{throw Error('Test list could not be loaded.')});
+    const select=document.getElementById('sdTest'),selected=select.value;
     const labels=testOptionLabels(j.plans||[]);
     select.innerHTML='<option value="">All tests</option>'+(j.plans||[]).map((p,index)=>'<option value="'+esc(p.plan_id)+'" title="Test ID '+esc(p.plan_id)+'">'+esc(labels[index])+'</option>').join('');
     select.value=selected;
@@ -6456,7 +6454,8 @@ async function checkReadiness(){
   try{
     await ensureScriptId();if(!currentScriptId)throw Error('Generate or import a script first.');
     checks0=verifyChecksFor(currentScriptId);checks0.readinessChecking=true;checks0.readinessError=null;renderReadinessChecklist();
-    const r=await fetch('/api/scripts/'+encodeURIComponent(currentScriptId)+'/readiness'),j=await r.json();if(!r.ok)throw Error(j.detail||'Readiness check failed.');
+    // A check the person asked for always reads fresh; only background reads share an answer.
+    const j=await requestJson('/api/scripts/'+encodeURIComponent(currentScriptId)+'/readiness',{cache:'no-store'}).catch(e=>{throw Error(e?.message||'Readiness check failed.')});
     checks0.readiness=j;checks0.readinessChecking=false;renderReadinessChecklist();
     const x=j.execution;
     const checks=validationFailedFor&&validationFailedFor===currentScriptId?[{name:'Script syntax',ok:false,detail:'Validation failed. Fix the script, then validate it again.'},...j.checks]:j.checks;

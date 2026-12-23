@@ -8,6 +8,7 @@ import { localLivePath, needsAttention, relativeTime, runPath, runTimestamp, sav
 
 import { loadRunFilters, matchesRunPeriod, storeRunFilters, type RunFilter, type SavedRunFilter } from '../runs/savedFilters'
 import { followWorkspaceUpdates } from '../workspace/updates'
+import { isIdle } from '../workspace/activeRuns'
 
 type Row = RunMeasurements & {
   key: string; when: string; test: string; runner: string; target: string; release: string
@@ -67,6 +68,7 @@ function RunsList({ projectId }: { projectId: string }) {
   useEffect(() => {
     const controller = new AbortController()
     const project = encodeURIComponent(projectId)
+    let latest: Parameters<typeof isIdle>[0] = { local: [], external: [] }
     async function load() {
       const [ci, saved] = await Promise.allSettled([
         localMode ? requestJson<{ runs: ExternalRun[] }>('/api/external-runs?project_id=' + project, { signal: controller.signal })
@@ -74,15 +76,21 @@ function RunsList({ projectId }: { projectId: string }) {
         requestJson<{ runs: LocalRun[]; active_runs?: ActiveLocalRun[] }>('/api/runs?limit=100&include_active=true&project_id=' + project, { signal: controller.signal }),
       ])
       if (controller.signal.aborted) return
-      if (ci.status === 'fulfilled') setExternal((ci.value.runs || []).filter(run => run.project_id === projectId))
+      if (ci.status === 'fulfilled') {
+        const runs = (ci.value.runs || []).filter(run => run.project_id === projectId)
+        latest = { ...latest, external: runs }
+        setExternal(runs)
+      }
       if (saved.status === 'fulfilled') {
+        const active = (saved.value.active_runs || []).filter(run => run.project_id === projectId)
+        latest = { ...latest, local: active }
         setLocal(saved.value.runs || [])
-        setActiveLocal((saved.value.active_runs || []).filter(run => run.project_id === projectId))
+        setActiveLocal(active)
       }
       setError(ci.status === 'rejected' && saved.status === 'rejected' ? 'Run history is temporarily unavailable.' : '')
       setLoaded(true)
     }
-    const updates = followWorkspaceUpdates({ refresh: load, enabled: () => true,
+    const updates = followWorkspaceUpdates({ refresh: load, enabled: () => true, idle: () => isIdle(latest),
       accepts: event => event.kind === 'runs' && (!event.projectId || event.projectId === projectId) })
     updates.refresh()
     return () => { controller.abort(); updates.dispose() }

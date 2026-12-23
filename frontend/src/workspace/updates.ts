@@ -35,12 +35,17 @@ export function publishWorkspaceUpdate(update: Update) {
 
 export function followWorkspaceUpdates({
   refresh, enabled, accepts = () => true, allowHidden = () => false, interval = 10000,
+  idle = () => false, idleInterval = 30000,
 }: {
   refresh: () => void | Promise<void>
   enabled: () => boolean
   accepts?: (update: Update) => boolean
   interval?: number
   allowHidden?: () => boolean
+  /* When nothing is moving, poll every idleInterval instead of every interval. Updates,
+     focus and visibility changes still refresh at once. */
+  idle?: () => boolean
+  idleInterval?: number
 }) {
   let inFlight = false
   let pending = false
@@ -60,7 +65,12 @@ export function followWorkspaceUpdates({
     if (!event || accepts(event)) void refreshVisible()
   })
   const refreshOnVisibility = () => { void refreshVisible() }
-  const timer = window.setInterval(refreshOnVisibility, interval)
+  let timer = 0
+  const tick = () => {
+    void refreshVisible()
+    timer = window.setTimeout(tick, idle() ? idleInterval : interval)
+  }
+  timer = window.setTimeout(tick, interval)
   window.addEventListener('online', refreshOnVisibility)
   window.addEventListener('focus', refreshOnVisibility)
   document.addEventListener('visibilitychange', refreshOnVisibility)
@@ -69,7 +79,7 @@ export function followWorkspaceUpdates({
     dispose() {
       disposed = true
       update()
-      clearInterval(timer)
+      clearTimeout(timer)
       window.removeEventListener('online', refreshOnVisibility)
       window.removeEventListener('focus', refreshOnVisibility)
       document.removeEventListener('visibilitychange', refreshOnVisibility)

@@ -36,7 +36,7 @@ Numbers use tabular figures so columns and live values do not jump.
 
 ## Themes
 
-The workspace has **System** (the default), **Light** and **Dark**. People switch with the sun/moon button in the header or under **Appearance** in the account menu; the choice is kept in this browser (`perfagent:theme`). Public pages (landing, sign-in) stay light.
+The workspace has **System** (the default), **Light** and **Dark**. People switch with the sun/moon button in the header or under **Appearance** in the account menu; the choice is kept in this browser (`perfagent:theme`). Public pages (landing, sign-in) keep their own dark navy look (`frontend/src/pages/landing.css`) whatever the theme; their main button uses `--pa-action` for AA contrast.
 
 Dark is designed, not inverted:
 
