@@ -546,3 +546,17 @@ def test_plain_secret_fields():
     data = _model_data()
     del data["auth"]
     assert plain_secret_fields(LoadModel.model_validate(data)) == []
+
+
+def test_request_validation_errors_never_repeat_the_input():
+    """FastAPI's default 422 echoes the body; PerfAgent's keeps only loc, msg and type."""
+    from fastapi.testclient import TestClient
+
+    from perfagent.api.app import app
+
+    secret = "sk-live-echo-check-0123456789"
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        response = client.post("/api/plan", json={"description": {"text": secret}, "target_url": 12345})
+    assert response.status_code == 422
+    assert secret not in response.text
+    assert all(set(error) <= {"loc", "msg", "type"} for error in response.json()["detail"])

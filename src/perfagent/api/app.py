@@ -39,6 +39,7 @@ from urllib.parse import urlencode, urlsplit
 
 import httpx
 from fastapi import Depends, FastAPI, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from instructor.core.exceptions import InstructorRetryException
@@ -221,6 +222,14 @@ app = FastAPI(
     docs_url=None,  # served below with its own Content-Security-Policy
     redoc_url=None,  # /docs is the one API reference; ReDoc's CDN page is blocked by the CSP
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def _request_invalid(request: Request, exc: RequestValidationError):
+    """FastAPI's default 422 repeats what was sent, which can be a typed secret. Keep only
+    where the problem is and what it is (loc, msg, type); never the input or its context."""
+    errors = [{key: error[key] for key in ("loc", "msg", "type") if key in error} for error in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 
 @app.exception_handler(ValidationError)
