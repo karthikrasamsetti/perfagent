@@ -209,6 +209,7 @@ app = FastAPI(
     openapi_tags=TAGS,
     dependencies=[Depends(enforce_project_access)],
     docs_url=None,  # served below with its own Content-Security-Policy
+    redoc_url=None,  # /docs is the one API reference; ReDoc's CDN page is blocked by the CSP
 )
 
 

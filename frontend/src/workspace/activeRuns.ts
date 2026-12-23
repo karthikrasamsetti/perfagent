@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { requestJson } from '../api/client'
-import type { ActiveLocalRun, ExternalRun } from '../runs/model'
+import { stageOf, type ActiveLocalRun, type ExternalRun } from '../runs/model'
 import { followWorkspaceUpdates } from './updates'
 
 type ActiveRuns = { local: ActiveLocalRun[]; external: ExternalRun[] }
@@ -8,6 +8,11 @@ const empty: ActiveRuns = { local: [], external: [] }
 let snapshot = empty
 let dispose: (() => void) | undefined
 const listeners = new Set<() => void>()
+
+/* Nothing is moving: no local run and every pipeline run has a report or needs attention. */
+export function isIdle(runs: ActiveRuns) {
+  return !runs.local.length && runs.external.every(run => ['ready', 'attention'].includes(stageOf(run)))
+}
 
 function subscribe(listener: () => void) {
   listeners.add(listener)
@@ -19,6 +24,7 @@ function subscribe(listener: () => void) {
     const updates = followWorkspaceUpdates({
       enabled: () => true,
       accepts: update => update.kind === 'runs',
+      idle: () => isIdle(snapshot),
       async refresh() {
         const [runs, ci] = await Promise.allSettled([
           requestJson<{ active_runs?: ActiveLocalRun[] }>('/api/runs?limit=1&include_active=true', options),

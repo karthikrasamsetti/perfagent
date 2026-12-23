@@ -308,3 +308,11 @@ def test_script_upload_keeps_a_blank_or_valid_target():
             "/api/scripts/upload", json={"content": "export default function () {}", "target_base_url": target}
         )
         assert response.status_code == 200, (target, response.text)
+
+
+def test_redoc_is_not_served():
+    """/docs is the one API reference; ReDoc's CDN page could not load under the CSP."""
+    client = _local_client()
+    assert client.get("/docs").status_code == 200
+    page = client.get("/redoc")  # falls through to the app, which shows its not-found page
+    assert "redoc" not in page.text.lower() and "cdn.jsdelivr" not in page.text

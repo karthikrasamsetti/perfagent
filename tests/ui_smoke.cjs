@@ -1509,6 +1509,7 @@ async function main(){
    })()`);
    showScriptHistoryFixture=false;
    await evaluate("showView('history')");await pause(150);
+   await pause(1100); // let the shared test-list answer expire (SHARED_FOR_MS) so the reload really reads
    await evaluate(`(async()=>{
      const original=window.fetch;
      window.fetch=(url,options)=>String(url).startsWith('/api/plans?')?Promise.resolve(new Response('{}',{status:503})):original(url,options);

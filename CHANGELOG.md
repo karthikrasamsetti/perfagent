@@ -53,6 +53,10 @@ Notable changes, newest first. Dates are when the work reached `develop`.
   - Pages read the project list and session once instead of up to four times; Home no longer polls pipeline runs twice.
   - The health check no longer re-reads migration files; large test-data uploads no longer block other requests.
   - Conversations are saved beside the configured SQLite database (`qa.db` gives `qa_chat.db`); the default keeps `perfagent_chat.db`.
+- **Follow-ups**
+  - A project's test list, a script's readiness and the usage total are read once per page instead of two to four times; a check you start yourself always reads fresh.
+  - Run polling slows from every 10 s to every 30 s while no run is moving, on Home and on the Runs page; updates, focus and returning to the tab still refresh at once.
+  - `/redoc` is turned off (it could not load under the security policy); `/docs` is the API reference and is checked in Chrome.
 - **Shell and polish**
   - Add the sample project opens its latest report; the public pages' main button meets AA contrast.
   - Esc closes search on the first press, and project settings appear in search.
