@@ -102,7 +102,8 @@ export function checklistState(input: ChecklistInput): Checklist {
   })
 
   // F6: hidden values, the sign-in plan and bot protection, shown only when the plan has them.
-  const accessKeys = ['access_values', 'sign_in', 'bot']
+  // F8: plain_secrets warns that the OAuth client secret is still plain text in the plan.
+  const accessKeys = ['access_values', 'sign_in', 'bot', 'plain_secrets']
   const hasAccess = accessKeys.some(key => byKey(readiness, key).length)
   const access = serverRow(input, accessKeys, checks => {
     const warned = checks.filter(check => check.warn && check.detail).map(check => check.detail)

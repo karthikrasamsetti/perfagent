@@ -76,6 +76,15 @@ it('flattens bodies and classifies value sources', () => {
   expect(classifyValue('${randomInt(1,5)}', new Set(), [])).toMatchObject({ source: 'generated', base: 'randomInt', args: '1,5' })
   expect(classifyValue('${col}', new Set(), ['col']).source).toBe('file')
   expect(classifyValue('id-${uuid}', new Set(), []).source).toBe('mixed')
+  expect(classifyValue('${secret:API_KEY}', new Set(), [])).toEqual({ source: 'secret', token: 'API_KEY' })
+})
+
+it('treats store secrets and .env values as filled at run time, not missing (F8)', () => {
+  const plan = { scenarios: [{ name: 'Buy', steps: [{ method: 'POST', path: '/pay', headers: { 'X-Api-Key': '${secret:API_KEY}' },
+    body: { card: '${env:PERF_FILL_CARD}' } }] }] } as unknown as Plan
+  const { steps, findings } = analyzePlan(plan)
+  expect(findings.filter(finding => finding.code === 'unresolved_value')).toEqual([])
+  expect(steps[0][0].uses.map(valueUseChip)).toEqual(['API_KEY from the secret store', 'PERF_FILL_CARD from .env'])
 })
 
 it('reports coverage and keeps links attached when a request is renamed', async () => {

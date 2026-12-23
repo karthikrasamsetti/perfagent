@@ -94,6 +94,17 @@ describe('checklistState', () => {
     expect(blocked.fixes).toEqual(['sign-in and access'])
   })
 
+  it('shows the plain client secret warning in Sign-in and access (F8)', () => {
+    const plain = checklistState({ readiness: { ...local, checks: [...local.checks,
+      { key: 'sign_in', name: 'Sign-in plan', ok: true, detail: 'Client credentials: token before load.' },
+      { key: 'plain_secrets', name: 'Plain secrets', ok: true, warn: true, detail: 'The client secret is plain text in this plan and in 2 saved versions.' },
+    ] } })
+    expect(plain.items[3]).toMatchObject({ key: 'access', state: 'ready', detail: 'The client secret is plain text in this plan and in 2 saved versions.' })
+    const alone = checklistState({ readiness: { ...local, checks: [...local.checks,
+      { key: 'plain_secrets', name: 'Plain secrets', ok: true, warn: true, detail: 'The client secret is plain text in this plan.' }] } })
+    expect(alone.items.some(item => item.key === 'access')).toBe(true)
+  })
+
   it('drops syntax and journey results when the script has unsaved edits', () => {
     const list = checklistState({ readiness: local, syntax: { state: 'ready' }, journeys: { state: 'ready' }, edited: true })
     expect(state(list).syntax).toBe('unchecked')

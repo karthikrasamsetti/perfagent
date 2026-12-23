@@ -14,6 +14,7 @@ import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
 import { StatusBar } from './StatusBar'
 import { WorkspaceDialogs } from './WorkspaceDialogs'
+import { ProductionConfirm } from './ProductionConfirm'
 import { useWorkspaceTheme } from '../workspace/theme'
 
 export function WorkspaceLayout() {
@@ -54,5 +55,6 @@ return <>
 </div>
 </div>
 <WorkspaceDialogs />
+<ProductionConfirm />
 </>
 }

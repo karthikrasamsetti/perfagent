@@ -7,7 +7,8 @@ export type WorkloadInput = components['schemas']['WorkloadBody']
 export type RunInput = components['schemas']['RunOptions']
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); this.name = 'ApiError' }
+  /** The server's detail when it is an object, such as a production run's needs_confirmation answer. */
+  constructor(public status: number, message: string, public detail?: unknown) { super(message); this.name = 'ApiError' }
 }
 
 /* Several parts of one page read the project list, the workspace session, a project's
@@ -75,8 +76,10 @@ async function fetchJson<T>(url: string, options: RequestInit): Promise<T> {
   catch { throw new ApiError(response.status, 'The server returned an unreadable response. Please retry.') }
   if (!response.ok) {
     const detail = (data as { detail?: unknown })?.detail
+    const message = detail && typeof detail === 'object' && !Array.isArray(detail) ? (detail as { message?: unknown }).message : undefined
     throw new ApiError(response.status, typeof detail === 'string' ? detail
-      : validationMessage(detail) || 'The request failed. Check the form values and retry.')
+      : typeof message === 'string' && message ? message
+      : validationMessage(detail) || 'The request failed. Check the form values and retry.', detail)
   }
   return data as T
 }

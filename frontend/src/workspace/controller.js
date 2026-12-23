@@ -23,6 +23,7 @@ import { hasRunCharts, renderRunCharts } from './runCharts'
 import { journeyRouteOptions, normalizedJourneyWeights } from './journeyWeights'
 import { analyzePlan, hiddenNameFrom, sortFindings } from './reviewModel'
 import { checklistState, isHosted, launchNote, smokeDetail } from './readinessChecklist'
+import { SECRETS_CHANGED, askProductionConfirmation, environmentsPath, insertAt, loadProjectEnvironments, loadSecretNames, projectEnvironmentsFresh, projectEnvironmentsSnapshot, runRefusal, secretNamesSnapshot, secretReference, startWithConfirmation } from './secretStore'
 import { KIND_LABELS, MAX_COLUMNS, MAX_ROWS, columnSummary, freeName, generatedDataFile, newColumn, pickValues, specProblems, starterSpec } from './generatedRows'
 import { REGION_LIMITS, emptyRegion, parseLabels, regionProblem, regionShares } from './loadRegions'
 import { diagnosisHtml, diffCounts, diffHtml, replyHtml, scriptDiff } from './verifyFix'
@@ -3196,8 +3197,20 @@ async function runScript(smoke=false){
   try{ const av=await (await fetch('/api/run/available')).json();
     if(!av.k6){ document.getElementById('runPill').textContent='Engine unavailable'; rs.className='statusline err'; rs.textContent=av.reason||'The load engine is not available on this platform. Ask your administrator to set PERFAGENT_K6_PATH.'; return; } }catch(e){}
   try{
-    const r=await fetch(`/api/scripts/${currentScriptId}/run`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({smoke,expected_plan_revision:expectedRevision,release_label:document.getElementById('releaseLabel').value,baseline_id:smoke?null:getSelectedBaseline()})}); const j=await r.json();
-    if(!r.ok) throw new Error(j.detail||'run failed');
+    const runBody={smoke,expected_plan_revision:expectedRevision,release_label:document.getElementById('releaseLabel').value,baseline_id:smoke?null:getSelectedBaseline()};
+    const scriptId=currentScriptId;
+    // F8: a production environment answers 409 until its name is typed; other refusals say why in words.
+    const j=await startWithConfirmation(async confirm=>{
+      const r=await fetch(`/api/scripts/${scriptId}/run`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(confirm?{...runBody,confirm_environment:confirm}:runBody)});
+      let data=null; try{data=await r.json();}catch(e){}
+      if(!r.ok) throw new ApiError(r.status,runRefusal(r.status,data),data?.detail);
+      return data;
+    },needed=>{rs.textContent=needed.message;return askProductionConfirmation(needed);});
+    if(!j){
+      document.getElementById('runPill').textContent='Not started';
+      rs.className='statusline'; rs.textContent='The run was not started. A production run starts only after its environment name is typed exactly.';
+      return;
+    }
     currentRunId=j.run_id; document.getElementById('runBtn').disabled=true;
     document.getElementById('stopBtn').disabled=false; document.getElementById('stopBtn').hidden=false; pollTimer=setInterval(pollRun,500);
     publishStep(4);
@@ -5091,14 +5104,38 @@ async function runImport(file,filename){
 
 /* ---------- custom headers ---------- */
 function addHeader(k="",v=""){
-  const d=document.createElement('div'); d.className='endpoint'; d.style.gridTemplateColumns='1fr 1.3fr 34px';
+  const d=document.createElement('div'); d.className='endpoint'; d.style.gridTemplateColumns='1fr 1.3fr auto 34px';
   d.innerHTML=`<input aria-label="Header name" placeholder="Header name e.g. Authorization" value="${esc(k)}"/>
     <input aria-label="Header value" type="password" placeholder="Header value" value="${esc(v)}"/>
     <button class="iconbtn" data-act="remove-connection">×</button>`;
+  d.querySelectorAll('input')[1].after(insertSecretSelect(d.querySelectorAll('input')[1]));
   d.addEventListener('change',renderConnCount);
   d.addEventListener('input',renderSummary);
   document.getElementById('headersList').appendChild(d);
   if(planModel) renderConnCount();
+}
+/* "Insert secret" beside a header value: puts ${secret:NAME} at the caret (F8). */
+function insertSecretSelect(field){
+  const select=document.createElement('select');
+  select.className='sm insert-secret';select.setAttribute('aria-label','Insert secret');
+  select.title='Inserts ${secret:NAME}. The value is sent at run time and never shown.';
+  const fill=()=>{
+    const names=secretNamesSnapshot(currentProject?.project_id||'');
+    select.innerHTML='<option value="">Insert secret</option>'+(names.length?names.map(name=>'<option value="'+esc(name)+'">'+esc(name)+'</option>').join(''):'<option value="" disabled>No secrets in this project yet</option>');
+  };
+  fill();
+  select.addEventListener('focus',fill);
+  select.addEventListener('mousedown',fill);
+  select.addEventListener('change',event=>{
+    event.stopPropagation();
+    const name=select.value;select.value='';
+    if(!name)return;
+    let start=null,end=null;try{start=field.selectionStart;end=field.selectionEnd;}catch(e){}
+    const next=insertAt(field.value,start,end,secretReference(name));
+    field.value=next.text;field.focus();try{field.setSelectionRange(next.caret,next.caret);}catch(e){}
+    field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  return select;
 }
 function readHeaders(){
   const out={};
@@ -6421,27 +6458,46 @@ function setTrafficRate(){
   planModel.load_profile.arrival_rate=raw?rate:null;
   planModel.load_profile.pre_allocated_vus=vus;renderRawFromModel();renderSummary();
 }
-const environmentPresetKey='perfagent.environments';
+/* F8: Review's "Saved environments" are the project's environments (Project settings ->
+   Environments and secrets). Presets that older versions kept in this browser are offered
+   for import there and are no longer read here. */
 export function environmentPresets(){
-  try{
-    const saved=JSON.parse(localStorage.getItem(environmentPresetKey)||'{}');
-    return Object.fromEntries(Object.entries(saved||{}).filter(([,entry])=>typeof entry?.target==='string'));
-  }catch{return {};}
+  const projectId=currentProject?.project_id||'';
+  return Object.fromEntries(projectEnvironmentsSnapshot(projectId).map(env=>[env.name,{target:env.target_base_url,id:env.id,production:env.production}]));
 }
-export function storeEnvironmentPresets(presets){
-  localStorage.setItem(environmentPresetKey,JSON.stringify(presets));
-  renderEnvironmentPresets();
+let environmentPresetsSeq=0;
+async function renderEnvironmentPresets(force=false){
+  const select=document.getElementById('environmentPreset');
+  const projectId=currentProject?.project_id||'';
+  const paint=()=>{
+    if(!select)return;
+    const names=Object.keys(environmentPresets());
+    select.innerHTML='<option value="">Saved environments</option>'+names.map(name=>'<option value="'+esc(name)+'">'+esc(name)+'</option>').join('');
+  };
+  paint();
+  if(!projectId||(!force&&projectEnvironmentsFresh(projectId)))return;
+  const seq=++environmentPresetsSeq;
+  void loadSecretNames(projectId);
+  try{await loadProjectEnvironments(projectId);}catch(e){return;}
+  if(seq===environmentPresetsSeq&&currentProject?.project_id===projectId)paint();
 }
-function renderEnvironmentPresets(){
-  document.getElementById('environmentPreset').innerHTML='<option value="">Saved environments</option>'+Object.keys(environmentPresets()).map(name=>'<option value="'+esc(name)+'">'+esc(name)+'</option>').join('');
-}
-function saveEnvironmentPreset(){
+// Project settings changed an environment or a secret: Review's lists follow.
+window.addEventListener(SECRETS_CHANGED,()=>{void renderEnvironmentPresets(true);});
+async function saveEnvironmentPreset(){
   if(!planModel)return;
+  const projectId=currentProject?.project_id;
+  if(!projectId){showError('Choose a project first. Environments belong to a project.');return;}
   const name=document.getElementById('environment').value.trim(),target=document.getElementById('pfTarget').value.trim();
   if(!name||!/^https?:\/\//.test(target)){showError('Enter an environment name and full target URL first.');return;}
-  const presets={...environmentPresets(),[name]:{target}};
-  try{storeEnvironmentPresets(presets);}
-  catch(e){showError('Could not save the environment.');}
+  const existing=projectEnvironmentsSnapshot(projectId).find(env=>env.name.toLowerCase()===name.toLowerCase());
+  const body=existing
+    ?{name:existing.name,target_base_url:target,extra_origins:existing.extra_origins,data_file_id:existing.data_file_id||'',max_users:existing.max_users,max_rps:existing.max_rps,production:existing.production}
+    :{name,target_base_url:target,extra_origins:[],data_file_id:'',max_users:null,max_rps:null,production:false};
+  try{
+    await requestJson(environmentsPath(projectId,existing?.id),{method:existing?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    notify({kind:'success',text:'Environment '+body.name+(existing?' updated':' saved')+' in this project.'});
+    await renderEnvironmentPresets(true);
+  }catch(e){showError(e?.message||'Could not save the environment.');}
 }
 function useEnvironmentPreset(){
   const name=document.getElementById('environmentPreset').value,preset=environmentPresets()[name];

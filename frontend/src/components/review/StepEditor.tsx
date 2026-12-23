@@ -7,6 +7,8 @@ import {
   type Assertion, type Capture, type Journey, type PlanStep, type StepInsight,
 } from '../../workspace/reviewModel'
 import { DraftInput } from './DraftInput'
+import { InsertSecret } from './InsertSecret'
+import { secretReference, wholeReference } from '../../workspace/secretStore'
 import { thinkTimeEdit } from './thinkTime'
 import { BodyType, setBodyFormat } from './BodyType'
 import { RequestData } from './RequestData'
@@ -196,6 +198,8 @@ export function StepEditor({ state, si, sti, insight }: Props) {
             event.currentTarget.value = ''
             if (value) editStep(current => { current.headers = { ...current.headers, [name]: value } })
           }} />
+          <InsertSecret label={'Insert secret as ' + name} onPick={secret => editStep(current => { current.headers = { ...current.headers, [name]: secretReference(secret) } })} />
+          {wholeReference(step.headers?.[name]) && <small className="hint">Sends {step.headers?.[name]} at run time.</small>}
           <button type="button" className="btn ghost sm" onClick={() => editStep(current => { delete current.headers?.[name] })}>Remove {name}</button>
         </label>)}
         <label>How often this request runs<select value={step.run_once ? 'test' : step.once_per_user ? 'user' : 'every'}
