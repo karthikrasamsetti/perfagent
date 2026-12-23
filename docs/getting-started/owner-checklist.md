@@ -11,7 +11,7 @@
 | E | One live CI run with Machines = 2 (S3 live) | 20 min | GitHub or Azure repo |
 | F | Real user limit on Juice Shop (S4/R6) | 30 min | B part 1 |
 | G | AI scores with your real key (R4b) | 15 min, small cost | AI key in `.env` |
-| H | Secret store questions (R5c) | 5 min | Nothing |
+| H | Secret store questions (R5c): **done 23 Dec, all recommended** | 5 min | Nothing |
 | I | APM read-only account (F1 live) | 15 min per vendor | A vendor account |
 | J | One browser journey on a real app (F2 live) | 15 min | B part 1, Chrome |
 | K | One CI run from two regions (F3 live) | 30 min | Two self-hosted runners |
@@ -70,6 +70,8 @@ On your Juice Shop project, run load tests at 1,000, then 2,000, then 5,000 user
 Open the AI quality screen and paste the scores, plus any failed case.
 
 ## H. Secret store questions (R5c)
+
+**Done 23 December 2026:** the owner chose "use recommended" for all seven. F8 is being built.
 
 The secret store keeps client passwords and keys out of plans. Answer each question, or reply "use recommended" to accept all the recommendations below. The full design is in [secret-store-plan.md](../development/secret-store-plan.md).
 

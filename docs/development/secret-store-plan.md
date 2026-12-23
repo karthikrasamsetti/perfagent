@@ -1,6 +1,6 @@
 # Plan: secret store, project environments and signed requests (R2, SCR-1)
 
-Status: **designed, not built.** It is waiting for the owner to answer the questions at the end.
+Status: **designed; owner answered the questions on 23 December 2026 (all recommended, see Decisions). Being built as F8.**
 Written 2026-12-09 from a read of the code; no code has changed yet.
 
 ## What exists today
@@ -170,3 +170,15 @@ Multipart bodies are refused. The script builds the body string, signs it with `
 5. Should plain-text secrets be scrubbed from existing snapshots? Snapshots are meant to be immutable.
 6. Is it fine to refuse secrets in URL query strings for now? This blocks APIs that take a key in the URL.
 7. Should a production environment need an extra confirmation, or be blocked from load?
+
+## Decisions (owner, 23 December 2026)
+
+The owner accepted every recommendation:
+
+1. In hosted mode, only admins (and owners) may set secrets.
+2. The screen shows only "set", never any characters of a value.
+3. Hosted runs that use secrets are refused in the first version, until the Docker worker can pass them safely.
+4. Secrets are sent only to their environment's site; a plan must pick an environment before it can use secrets.
+5. Existing snapshots are not scrubbed; they stay as they are and the screen warns about plain-text values.
+6. Secrets in URL query strings are refused for now.
+7. A production environment needs an extra confirmation where the person types the environment's name before load starts.
