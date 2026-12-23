@@ -22,6 +22,7 @@ from perfagent.api.docs import doc
 from perfagent.api.git_push_access import machine_signin_allowed
 from perfagent.api.projects import begin_name_write, check_test_name, require_project
 from perfagent.config import get_settings
+from perfagent.contracts.secret_refs import hide_model_client_secret
 from perfagent.data import load_data
 from perfagent.db import DataFileRow, PlanRow, get_session
 from perfagent.gitexport import ExportError, GitTarget
@@ -178,7 +179,7 @@ def git_import(body: ImportBody) -> dict:
     )
     return {
         "plan_id": plan_id,
-        "load_model": model.model_dump(),
+        "load_model": hide_model_client_secret(model).model_dump(),
         "framework": imported.framework,
         "framework_path": body.framework_path,
         "test": imported.test,

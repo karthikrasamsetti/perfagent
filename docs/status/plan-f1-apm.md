@@ -2,6 +2,8 @@
 
 Goal: when a load test is slow, the report shows whether the cause was the client's server, using the client's own monitoring. Prometheus is supported already. F1 adds Datadog, New Relic, Dynatrace and Azure Monitor. It is part of [plan-real-world-acceptance.md](plan-real-world-acceptance.md) section 3b.
 
+> **F8 (23 Dec 2026):** the secret store exists ([plan](plan-f8-secret-store.md)); moving APM keys into it (`purpose=apm`) is planned for F8.1. Until then APM keys stay sealed as before and hosted APM stays off.
+
 ## Decisions
 
 - **Settings are per project.** A project is one client app, so the settings live in `ProjectRow.settings_json["apm"]`. The key is sealed with the same key as the GitHub and Azure tokens.

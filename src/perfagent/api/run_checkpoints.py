@@ -57,6 +57,7 @@ def checkpoint_run(run: RunState) -> None:
         "samples": run.samples[-1200:],
         "logs": run.logs[-200:],
     }
+    payload = run.scrub(payload)  # no secret value is ever saved (F8)
     try:
         with get_session() as session:
             session.execute(

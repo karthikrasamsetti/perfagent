@@ -5,6 +5,8 @@
 - sign_in "Sign-in plan": the pool can sign in before setup gives up, a shared session lasts
   the test, one-time codes are not replayed, and the identity provider is not the load target.
 - bot "Bot protection": the last run of this version was blocked, or the bypass header is sent.
+- plain_secrets "Plain-text secrets" (F8, B-4): the plan keeps its OAuth client secret as plain
+  text, and so do N saved versions (snapshots are never changed, so old versions still run).
 
 Details name values, never show them.
 """
@@ -18,6 +20,7 @@ import os
 from urllib.parse import urlsplit
 
 from perfagent.contracts.load_model import BrowserCaptureAuth, LoadModel, SignInAuth, fill_source
+from perfagent.contracts.secret_refs import plain_secret_fields
 from perfagent.generator.k6_bot import VENDOR_LABELS
 from perfagent.generator.k6_signin import setup_timeout_seconds
 from perfagent.runner.process_environment import wanted_names
@@ -52,20 +55,33 @@ def is_base32(seed: str) -> bool:
     return True
 
 
-def access_values_check(model: LoadModel, environ: dict[str, str] | None = None) -> dict | None:
-    """None when the plan reads no hidden values."""
+def access_values_check(
+    model: LoadModel, environ: dict[str, str] | None = None, stored: dict[str, str] | None = None
+) -> dict | None:
+    """None when the plan reads no hidden values. ``stored`` maps the names the secret store sends
+    (F8) to their environment's name; the store comes before ``.env``. Store values are not read
+    here, so their TOTP seeds are not checked."""
     env = os.environ if environ is None else environ
+    stored = stored or {}
     wanted = wanted_names(model)
     if not wanted:
         return None
-    missing = [name for name in wanted if not env.get(name)]
-    bad_seeds = sorted(name for name in _seed_names(model) if env.get(name) and not is_base32(env[name]))
+    missing = [name for name in wanted if name not in stored and not env.get(name)]
+    bad_seeds = sorted(
+        name for name in _seed_names(model) if name not in stored and env.get(name) and not is_base32(env[name])
+    )
     if missing:
-        detail = f"Set {', '.join(missing)} in .env (or the environment) and restart PerfAgent."
+        detail = (
+            f"Set {', '.join(missing)} in .env (or the environment) and restart PerfAgent, "
+            "or add them to the secret store for this test's environment."
+        )
     elif bad_seeds:
         detail = f"{', '.join(bad_seeds)} is not a base32 TOTP seed. Copy the seed the authenticator setup shows."
     else:
-        detail = f"{', '.join(wanted)} set"
+        detail = "; ".join(
+            f"{name} set in secret store ({stored[name]})" if name in stored else f"{name} set in .env"
+            for name in wanted
+        )
     return {
         "key": "access_values",
         "name": "Sign-in and access values",
@@ -192,3 +208,18 @@ def bot_check(model: LoadModel, last_report: dict | None) -> dict | None:
     if bypass:
         return {"key": "bot", "name": "Bot protection", "ok": True, "detail": f"Sends the bypass header {bypass.name}"}
     return None
+
+
+def plain_secrets_check(plan_model: LoadModel | None, saved_versions: int) -> dict | None:
+    """A warning while the saved plan keeps its client secret as plain text; None otherwise.
+    ``saved_versions`` counts the plan's script snapshots that hold a plain client secret."""
+    if plan_model is None or not plain_secret_fields(plan_model):
+        return None
+    versions = f"{saved_versions} saved version{'' if saved_versions == 1 else 's'}"
+    return {
+        "key": "plain_secrets",
+        "name": "Plain-text secrets",
+        "ok": True,
+        "warn": True,
+        "detail": f"The client secret is plain text in this plan and in {versions}. Use Move to secret store.",
+    }

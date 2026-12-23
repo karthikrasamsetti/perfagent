@@ -132,6 +132,11 @@ class Settings(BaseSettings):
     # Base folder for PerfAgent's own files, including the downloaded k6.
     # Empty = ~/.perfagent
     perfagent_home: str = Field(default="")
+    # F8 secret store: comma-separated base64 32-byte keys. The first encrypts; every key
+    # decrypts, so a new key goes first and the old one stays until values are re-saved.
+    # Empty in a local workspace = <PERFAGENT_HOME or ~/.perfagent>/secret.key, made on
+    # first use. Hosted (managed) workspaces need it set; without it the store is off.
+    perfagent_secret_keys: SecretStr = Field(default=SecretStr(""))
 
     # Per API process. The duration includes k6 script startup and teardown.
     perfagent_max_concurrent_runs: int = Field(default=2, ge=1)

@@ -2,7 +2,7 @@
 
 > **Internal.** The 75 bugs from the [22 December QA run](README.md), one row each. Steps, evidence and causes are in the area reports ([A](A-shell-home-projects.md) · [B](B-describe-review.md) · [C](C-verify-run-report.md) · [D](D-dashboard-tools.md) · [E](E-security-api-hosted.md) · [F](F-performance-reliability.md) · [G](G-exports-imports-ci.md)). Retest cases are in the [test case catalogue](test-cases.md).
 
-**75 bugs:** 9 High · 28 Medium · 35 Low · 3 Info. **74 Fixed** on develop (23 Dec 2026, merges listed in "Fixed in"); **1 Open:** B-4, which waits for the secret store (F8). Fixed means fixed in code with tests; each still needs its retest case passed in the next QA run.
+**75 bugs:** 9 High · 28 Medium · 35 Low · 3 Info. **All 75 fixed** (23 Dec 2026, merges listed in "Fixed in"; B-4 with the secret store, F8). Fixed means fixed in code with tests; each still needs its retest case passed in the next QA run.
 
 > **Release gate.** 0.6.0 needs no open **High** here and every P1 case in [test-cases.md](test-cases.md) Pass.
 
@@ -27,7 +27,7 @@ The batches follow the README's fix order. Eight bugs the README did not place w
 | B-1 | High | Describe | Browser "Copy as cURL" (any Authorization or Cookie header) is refused with a vague message | Fixed | 1 | DSC-14 | batch 1, ad2992b |
 | B-2 | High | Describe | Postman `{{base}}` variables not applied; query parameters and headers dropped | Fixed | 1 | DSC-12 | batch 1, ad2992b |
 | B-3 | High | Review sections | Review request preview shows real passwords from the test data file | Fixed | 2 | REV-21 | batch 1, ad2992b |
-| B-4 | High | Review sections | Client credentials secret stored as a value and returned by the drafts API | Open | F8 | REV-24, REV-40 |  |
+| B-4 | High | Review sections | Client credentials secret stored as a value and returned by the drafts API | Fixed | F8 | REV-24, REV-40 | F8, feat/f8-secret-store |
 | F-1 | High | Performance | Nothing is compressed: 1.55 MB first load, about 11 s on Slow 4G | Fixed | 5 | PRF-01, PRF-02 | batch 5, 9b018ad |
 | G-1 | High | Git/CI framework | Sign-in plans with the default sign-in rate cannot be exported (409, 5 vs 5.0) | Fixed | 3 | GIT-03 | batch 3, 64b36bc |
 | G-2 | High | Git/CI framework | Secret columns of made rows never reach CI and are not listed as required secrets | Fixed | 3 | GIT-04 | batch 3, 64b36bc |

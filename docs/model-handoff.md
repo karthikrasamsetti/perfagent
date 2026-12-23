@@ -4,6 +4,20 @@
 
 **Picking up after 4 December 2026?** Start with the [short Claude Code handoff](development/claude-handoff.md) for the current status, pending work, and a copy-ready prompt. The notes below retain the earlier project history.
 
+## F8 secret store and environments (23 December 2026, built)
+
+Built in five batches from [plan-f8-secret-store.md](status/plan-f8-secret-store.md) on `feat/f8-secret-store`; user guide [secrets-and-environments.md](guides/secrets-and-environments.md). Owner chose all recommended answers (item H).
+
+- **Store (B1):** `secret_store/` (`keys`, `keyfile`, `crypto`, `store`); AES-GCM with associated data `v1|org|project|environment|purpose|name`; `PERFAGENT_SECRET_KEYS` or local `secret.key` (hardened helper shared with `github_connection._credential_key`); managed without keys → 503. Tables `project_environments`, `project_secrets` (migration `0029_environments_secrets`, RLS; it also turns plain draft client secrets into `${kept:client_secret}`). Routes in `api/secret_store.py`: GET viewer, writes editor + `require_role(admin)`; values never returned; `Cache-Control: no-store`.
+- **References (B2):** `contracts/secret_refs.py`; `${secret:NAME}` ≡ `${env:PERF_FILL_NAME}`; allowed only in headers, bodies, raw bodies, `auth.client_secret` and F6 fill places; golden test keeps old plans byte-identical. Non-k6 renderers raise `SecretsNeedK6`. Redaction keeps references; AI outputs with invented references are refused.
+- **Run time (B3):** `secret_store/resolve.py`: environment row → project-wide row → `os.environ` (local only); hosted refused; origin, limits (`--rps` from `max_rps`), unedited-script and production (`RunOptions.confirm_environment`, 409 `{needs_confirmation, environment, message}`) checks. `RunState.scrub`/`secret_forms` mask values everywhere; cleared after the report saves. Main test greps every output of a stub-k6 run.
+- **B-4 and adopt (B4):** marker `${kept:client_secret}` in plan and draft responses, swapped back on save/approve; new plain values refused; `POST .../secrets/adopt`; readiness `plain_secrets` (warn).
+- **UI (B5):** `ProjectEnvironments.tsx` on Project settings (replaces the presets Environments card), import banner, `InsertSecret`, `ClientSecretSource` in SignInHelper, `ProductionConfirm` in the run flow; controller presets read the API.
+- **Also:** global `RequestValidationError` handler keeps only `loc`, `msg`, `type` (no input echo).
+- **Deviations to know:** hosted viewers get 404 (not 403) on write routes, like all editor routes; Verify and Try in browser are not held to user/rate limits or production confirmation; values under 4 characters get no encoded masking; only `auth.client_secret` has Move to secret store (headers later).
+- **F8.1:** HMAC signed requests, APM keys in the store, Move for header values, JMeter/Gatling plan headers (they write none today).
+- **Still open:** owner checklist item Q (use the store on the practice shop).
+
 ## QA run of 22 December 2026: 74 of 75 bugs fixed (23 December 2026)
 
 A seven-area browser and API test of develop at `1d1e7db` found 75 bugs ([report](status/qa-2026-12-22/README.md)). Six fix batches merged into develop: batch 1 Describe and Review (`ad2992b`), 2 secrets and safety (`54cf738`), 3 exports and CI (`64b36bc`), 4 verdicts (`872ecb0`), 5 speed (`9b018ad`), 6 shell (`69091d6`). The [bug tracker](status/qa-2026-12-22/bugs.md) has the batch and merge for each bug. **Open:** B-4 (client credentials secret stored as a value) waits for F8.

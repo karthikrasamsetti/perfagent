@@ -11,7 +11,7 @@
 | E | One live CI run with Machines = 2 (S3 live) | 20 min | GitHub or Azure repo |
 | F | Real user limit on Juice Shop (S4/R6) | 30 min | B part 1 |
 | G | AI scores with your real key (R4b) | 15 min, small cost | AI key in `.env` |
-| H | Secret store questions (R5c) | 5 min | Nothing |
+| H | Secret store questions (R5c): **done 23 Dec, all recommended** | 5 min | Nothing |
 | I | APM read-only account (F1 live) | 15 min per vendor | A vendor account |
 | J | One browser journey on a real app (F2 live) | 15 min | B part 1, Chrome |
 | K | One CI run from two regions (F3 live) | 30 min | Two self-hosted runners |
@@ -20,6 +20,7 @@
 | N | A site behind bot protection (F6) | 30 min | A site you may load, the client's permission |
 | O | Sign in to a real identity provider with a one-time code (F6) | 45 min | A developer tenant or the Keycloak in B |
 | P | Open a client link as a client would (F7) | 15 min | Nothing |
+| Q | Use the secret store on the practice shop (F8) | 15 min | Nothing |
 
 ## A. Push develop
 
@@ -70,6 +71,8 @@ On your Juice Shop project, run load tests at 1,000, then 2,000, then 5,000 user
 Open the AI quality screen and paste the scores, plus any failed case.
 
 ## H. Secret store questions (R5c)
+
+**Done 23 December 2026:** the owner chose "use recommended" for all seven. F8 is being built.
 
 The secret store keeps client passwords and keys out of plans. Answer each question, or reply "use recommended" to accept all the recommendations below. The full design is in [secret-store-plan.md](../development/secret-store-plan.md).
 
@@ -173,3 +176,12 @@ Links work only in hosted mode, which cannot run tests yet. So make one run in a
 - **C1:** a pilot on one client's test environment, cross-checked with their current tool. Do this after B–D.
 - **R7:** your company's staging app.
 - **R5d:** an outside penetration test before hosting for clients.
+
+## Q. Use the secret store on the practice shop (F8)
+
+1. Open the practice-shop project → Project settings → **Environments and secrets** → **Add environment**: name `Staging`, target `http://127.0.0.1:8010`. Save.
+2. In Staging, **Add a secret**: name `SHOP_TOKEN`, any value. Check that the table shows only **set**.
+3. Open a test of that project. In Review, set its environment to Staging, add a header `X-Shop-Token` and use **Insert secret** → `SHOP_TOKEN`. Approve, then Verify and run a short test.
+4. Check that the run worked, and that the value appears nowhere: Verify, the live log, the report, the downloaded HTML and the exported framework (which should list `PERF_FILL_SHOP_TOKEN` as a CI secret).
+5. Edit Staging, tick **Production**, and start the run again: it must ask you to type `Staging` exactly.
+6. If a test has an OAuth client secret from before, open Review → Sign-in and access → **Move to secret store**. Say what was unclear.

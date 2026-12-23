@@ -8,12 +8,16 @@ import {
   pathLabel, setAt, type BodyField, type Json, type Plan, type ValueSource,
 } from '../../workspace/reviewModel'
 import { DraftInput } from './DraftInput'
+import { InsertSecret } from './InsertSecret'
+import { currentProjectId } from '../../workspace/controller'
+import { secretReference, useSecretNames } from '../../workspace/secretStore'
 
 type Body = Record<string, Json>
 type Props = { plan: Plan, si: number, sti: number, dataColumns: string[], dataFileId: string | null }
 
 const SOURCE_LABEL: Record<ValueSource['source'], string> = {
   fixed: 'Fixed value', file: 'From data file', generated: 'Generated', captured: 'From an earlier response', mixed: 'Text with values in it',
+  secret: 'From the secret store',
 }
 type FixedKind = 'text' | 'number' | 'bool' | 'null' | 'json'
 const fixedKind = (value: Json): FixedKind => value === null ? 'null' : typeof value === 'boolean' ? 'bool' :
@@ -27,6 +31,7 @@ export function RequestData({ plan, si, sti, dataColumns, dataFileId }: Props) {
   const [newField, setNewField] = useState('')
   const [aiNote, setAiNote] = useState<{ kind: 'info' | 'err', text: string } | null>(null)
   const [undo, setUndo] = useState<Body | null>(null)
+  const secretNames = useSecretNames(currentProjectId()).names
   const captured = capturedNames(plan)
   const earlier = earlierCaptures(plan, si, sti)
   const editStep = (mutate: (body: Body) => void, form = false) =>
@@ -63,6 +68,7 @@ export function RequestData({ plan, si, sti, dataColumns, dataFileId }: Props) {
     const current = getAt(step.body as Json, field.path)
     if (source === 'fixed') return setField(field.path, typeof current === 'string' && /\$\{/.test(current) ? '' : current ?? '')
     if (source === 'generated') return setField(field.path, '${uuid}')
+    if (source === 'secret') return secretNames[0] ? setField(field.path, secretReference(secretNames[0])) : setAiNote({ kind: 'err', text: 'This project has no secrets yet. Add one in Project settings, Environments and secrets.' })
     if (source === 'captured' && earlier.length) return setField(field.path, '${' + earlier[0] + '}')
     if (source === 'file') {
       if (!dataColumns.length) {
@@ -116,6 +122,7 @@ export function RequestData({ plan, si, sti, dataColumns, dataFileId }: Props) {
         const options: [string, string][] = [['fixed', SOURCE_LABEL.fixed], ['file', SOURCE_LABEL.file], ['generated', SOURCE_LABEL.generated]]
         if (earlier.length || source.source === 'captured') options.push(['captured', SOURCE_LABEL.captured])
         if (source.source === 'mixed') options.push(['mixed', SOURCE_LABEL.mixed])
+        options.push(['secret', SOURCE_LABEL.secret])
         return <div className="review-field" role="row" data-source={source.source} key={label}>
           <code role="cell" title={label}>{label}</code>
           <span role="cell">
@@ -124,7 +131,7 @@ export function RequestData({ plan, si, sti, dataColumns, dataFileId }: Props) {
             </select>
           </span>
           <span role="cell" className="review-field-value">
-            <ValueEditor field={field} source={source} earlier={earlier} dataColumns={dataColumns} onSet={value => setField(field.path, value)} />
+            <ValueEditor field={field} source={source} earlier={earlier} dataColumns={dataColumns} secretNames={secretNames} onSet={value => setField(field.path, value)} />
           </span>
           <span role="cell">
             <button type="button" className="iconbtn" aria-label={'Remove field ' + label} title="Remove this field"
@@ -150,10 +157,16 @@ export function RequestData({ plan, si, sti, dataColumns, dataFileId }: Props) {
   </>
 }
 
-function ValueEditor({ field, source, earlier, dataColumns, onSet }: {
-  field: BodyField, source: ValueSource, earlier: string[], dataColumns: string[], onSet: (value: Json) => void,
+function ValueEditor({ field, source, earlier, dataColumns, secretNames, onSet }: {
+  field: BodyField, source: ValueSource, earlier: string[], dataColumns: string[], secretNames: string[], onSet: (value: Json) => void,
 }) {
   const label = pathLabel(field.path)
+  if (source.source === 'secret') {
+    return <select aria-label={'Secret for ' + label} value={source.token} onChange={event => onSet(secretReference(event.target.value))}>
+      {!secretNames.includes(source.token) && <option value={source.token}>{source.token} (not in the store)</option>}
+      {secretNames.map(name => <option key={name} value={name}>{name}</option>)}
+    </select>
+  }
   if (source.source === 'fixed') {
     const kind = fixedKind(field.value)
     const shown = kind === 'text' ? String(field.value) : kind === 'null' ? '' : JSON.stringify(field.value)
@@ -212,5 +225,8 @@ function ValueEditor({ field, source, earlier, dataColumns, onSet }: {
       {earlier.map(name => <option key={name} value={name}>{name}</option>)}
     </select>
   }
-  return <DraftInput aria-label={'Text of ' + label} value={String(field.value)} onCommit={onSet} />
+  return <>
+    <DraftInput aria-label={'Text of ' + label} value={String(field.value)} onCommit={onSet} />
+    <InsertSecret label={'Insert secret into ' + label} onPick={name => onSet(String(field.value) + secretReference(name))} />
+  </>
 }

@@ -37,6 +37,7 @@ from perfagent import fastjson
 from perfagent.config import get_settings
 from perfagent.contracts.load_model import LoadModel
 from perfagent.contracts.script_files import write_side_files
+from perfagent.contracts.secret_refs import is_reference, refs_in
 from perfagent.data.filenames import safe_runner_data_filename
 from perfagent.data.run_data import rows_for_run
 from perfagent.generator import render
@@ -52,9 +53,17 @@ from perfagent.runner.docker_worker import docker_worker
 from perfagent.runner.k6_binary import K6Unavailable, ensure_k6, find_k6, k6_ready_or_provisionable
 from perfagent.runner.load_machine import LoadMachineMonitor, raise_open_file_limit
 from perfagent.runner.managed_egress import ManagedEgress
-from perfagent.runner.process_environment import browser_fill_environment, k6_process_environment
+from perfagent.runner.process_environment import (
+    browser_fill_environment,
+    k6_process_environment,
+    mask,
+    secret_forms,
+    wanted_names,
+)
 from perfagent.runner.worker_protocol import WORKER_SUMMARY_TYPE
 from perfagent.stats import Aggregator
+
+HOSTED_SECRETS = "Hosted runs cannot use secrets yet."
 
 # k6's exit code when the script itself calls exec.test.abort().
 _K6_SCRIPT_ABORTED = 108
@@ -104,13 +113,28 @@ class RunState:
     _stop_egress: Callable[[], None] | None = None
     _stop_requested: bool = False
     _deadline_reached: bool = False
-    _log_secrets: tuple[str, ...] = ()
+    _log_secrets: tuple[str, ...] = field(default=(), repr=False)
     _oauth_client_secret: str = field(default="", repr=False)
     _browser_path: str = ""
     _capture_browser: str = ""
     _fill_env: dict[str, str] = field(default_factory=dict, repr=False)
+    # A store environment's request-rate limit (F8): k6 runs with --rps.
+    _max_rps: int | None = None
     _agg: Aggregator = field(default_factory=Aggregator)
     _tmpdir: str | None = None
+
+    def scrub(self, value):
+        """``value`` (text, or dictionaries and lists of them) with every secret this run holds hidden."""
+        return mask(value, self._log_secrets)
+
+    def clear_secrets(self) -> None:
+        """Forget the values once the report is saved (F8). What the live view still shows is
+        scrubbed first, since it can no longer be masked afterwards."""
+        self.snapshot, self.samples = self.scrub(self.snapshot), self.scrub(self.samples)
+        self.logs, self.message = self.scrub(self.logs), self.scrub(self.message)
+        self._fill_env = {}
+        self._oauth_client_secret = ""
+        self._log_secrets = ()
 
 
 # in-memory registry of runs
@@ -162,16 +186,25 @@ def start_run(
     managed: ManagedWorkerOptions | None = None,
     on_complete: Callable[[str], None] | None = None,
     on_checkpoint: Callable[[RunState], None] | None = None,
+    secret_env: dict[str, str] | None = None,
+    max_rps: int | None = None,
 ) -> RunState:
     """Launch k6 for the given script content. Returns the RunState immediately;
-    a background thread keeps parsing output and updating the snapshot."""
+    a background thread keeps parsing output and updating the snapshot.
+
+    ``secret_env`` holds the PERF_FILL_* values the caller resolved (F8: secret store, then .env);
+    None reads them from PerfAgent's own environment as before. The runner never reads the store."""
     run = RunState(run_id=run_id, script_id=script_id, tool=tool, target=target)
     run.load_model_json = load_model_json
     run._log_secrets = _request_log_secrets(load_model_json)
+    if managed and (secret_env or (load_model_json and _reads_secrets(load_model_json))):
+        raise ValueError(HOSTED_SECRETS)
     if "PERF_OAUTH_CLIENT_SECRET" in content:
         model = LoadModel.model_validate_json(load_model_json) if load_model_json else None
-        if model and model.auth:
-            run._oauth_client_secret = getattr(model.auth, "client_secret", "")
+        secret = getattr(model.auth, "client_secret", "") if model and model.auth else ""
+        if secret and not is_reference(secret):
+            # A reference is read from its PERF_FILL_ name instead (F8).
+            run._oauth_client_secret = secret
     # Generated rows (F5) are made now, tagged with this run, so each run uses new values.
     data_filename, data_content = rows_for_run(load_model_json, data_filename, data_content, run_id[:8])
     run.data_filename = data_filename
@@ -188,9 +221,13 @@ def start_run(
             run._capture_browser = find_browser() or ""
             if not run._capture_browser:
                 raise ValueError("Browser sign-in needs Chrome or Edge on this machine.")
-        run._fill_env = browser_fill_environment(browser_model)
-        # Typed secrets and env data columns never show in the run log.
-        run._log_secrets = (*run._log_secrets, *run._fill_env.values())
+        if secret_env is None:
+            run._fill_env = browser_fill_environment(browser_model)
+        else:
+            run._fill_env = {name: value for name, value in secret_env.items() if name.startswith("PERF_FILL_")}
+        run._max_rps = max_rps or None
+        # Typed secrets and env data columns never show in the run log, nor do their encoded forms.
+        run._log_secrets = secret_forms((*run._log_secrets, *run._fill_env.values()))
     if managed:
         model = LoadModel.model_validate_json(load_model_json)
         checks = admission_checks(
@@ -305,6 +342,11 @@ def _expire_run(run: RunState, proc: subprocess.Popen) -> None:
         _kill(proc)
 
 
+def _reads_secrets(load_model_json: str) -> bool:
+    model = LoadModel.model_validate_json(load_model_json)
+    return bool(wanted_names(model) or refs_in(model))
+
+
 def _request_log_secrets(load_model_json: str) -> tuple[str, ...]:
     if not load_model_json:
         return ()
@@ -317,7 +359,11 @@ def _request_log_secrets(load_model_json: str) -> tuple[str, ...]:
         return ()
     secrets = set()
     auth = model.get("auth")
-    if isinstance(auth, dict) and isinstance(auth.get("client_secret"), str):
+    if (
+        isinstance(auth, dict)
+        and isinstance(auth.get("client_secret"), str)
+        and not is_reference(auth["client_secret"])
+    ):
         secrets.add(auth["client_secret"])  # the sign-in helper's client secret
     for header, value in headers.items():
         if not isinstance(value, str) or "${" in value:
@@ -407,6 +453,7 @@ def _run_worker(run: RunState, content: str, max_seconds: int) -> None:
         "--quiet",
         "--summary-export",
         str(summary_path),
+        *(["--rps", str(run._max_rps)] if run._max_rps else []),
         str(script_path),
     ]
 

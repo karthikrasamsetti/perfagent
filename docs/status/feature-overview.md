@@ -9,9 +9,8 @@
 ## Where we are
 
 - **Released:** 0.5.2 (on `master`).
-- **On `develop`:** features F1–F7, and 74 of the 75 bugs from the [22 December QA run](qa-2026-12-22/README.md) fixed. The last open bug is B-4, which waits for F8.
+- **On `develop`:** features F1–F8, and all 75 bugs from the [22 December QA run](qa-2026-12-22/README.md) fixed (B-4 with F8).
 - **Next release, 0.6.0:** waits for the real-app checks in the [owner checklist](../getting-started/owner-checklist.md), items B–P.
-- **Not started:** F8, the secret store. It waits for the answers to owner checklist item H.
 
 ## 1. Getting started
 
@@ -120,6 +119,7 @@
 | --- | --- | --- |
 | Organizations, roles and invitations | Owner, admin, member and viewer; per-project access | ✅ server rules · 🟡 real gateway, MFA and session expiry |
 | Usage limits and Activity log | Per-organization limits and an audit trail | ✅ |
+| **F8 Secret store and environments** | Encrypted project secrets used as `${secret:NAME}`, per-environment targets and limits, production confirmation, Move to secret store | 🟡 (Q) |
 | Security safeguards | Secrets hidden before reaching the AI, safe uploads, export clean-up, security headers | ✅ (strengthened in QA batch 2) |
 | Hosted k6 runs | PerfAgent runs the load for hosted clients | ⏳ needs a Linux runner and a Postgres staging setup |
 
@@ -127,7 +127,7 @@
 
 | Item | What it is | Waiting on |
 | --- | --- | --- |
-| **F8 Secret store** | Safe storage for client secrets and per-project environments; also fixes the last open bug, B-4 | Answers to owner checklist item H |
+| **F8.1** | Signed requests (HMAC) and APM keys in the secret store | After F8 is checked |
 | More sign-in options | Built-in OIDC sign-in without a gateway, and SSO policy | Staging |
 | More scale and tools | Distributed runners, live JMeter and Gatling runs | After hosted k6 |
 | Outside alerts | Email, Slack, Jira and Azure Boards | Later |
@@ -136,7 +136,7 @@
 ## What next, in order
 
 1. Restart the local servers (8080, 5173, and the practice shop on 8010) on the current `develop`.
-2. Answer owner checklist item H (5 minutes). It unblocks F8 and the last open bug.
+2. Try the secret store (owner checklist item Q).
 3. Do one QA pass with the [QA runbook](../development/qa-runbook.md) to confirm the fixes in a real browser.
 4. Work through owner checklist items B–P, the real-app checks that 0.6.0 waits for.
 5. Release 0.6.0, then build F8.

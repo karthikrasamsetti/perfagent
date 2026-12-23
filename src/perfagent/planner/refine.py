@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, Field
 
 from perfagent.contracts.load_model import LoadModel
+from perfagent.contracts.secret_refs import check_not_invented
 from perfagent.planner.planner import _sanitize_thresholds
 from perfagent.providers.base import LLMProvider
 
@@ -391,6 +392,8 @@ def refine_plan(base: LoadModel, instruction: str, provider: LLMProvider) -> tup
         response_model=RefinedPlan, system=REFINE_SYSTEM_PROMPT, user=build_refine_prompt(base, instruction)
     )
     proposed, notes = apply_refine_controls(base, result.load_model, instruction)
+    # Raises InventedSecret: a reference the plan and the instruction did not have is refused.
+    check_not_invented([base, instruction], proposed)
     return proposed, result.explanation.strip(), notes
 
 

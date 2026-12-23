@@ -288,6 +288,10 @@ def ai_suggestions(model: LoadModel, provider, already: list[dict]) -> list[dict
     )
     tracing.set_step("framework_review")
     result = provider.structured(response_model=AISuggestions, system=AI_SYSTEM_PROMPT, user=user)
+    from perfagent.contracts.secret_refs import check_not_invented
+
+    # Raises InventedSecret: an instruction naming a secret the plan does not use is refused.
+    check_not_invented([model], [item.model_dump() for item in result.suggestions[:5]])
     return [
         {
             "id": f"ai-{index + 1}",

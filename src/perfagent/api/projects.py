@@ -23,6 +23,12 @@ from perfagent.api.docs import doc
 from perfagent.api.project_access import project_grants
 from perfagent.config import get_settings
 from perfagent.contracts.load_model import BypassHeader, LoadModel, LoadProfile, Threshold
+from perfagent.contracts.secret_refs import (
+    KEPT_CLIENT_SECRET,
+    PlainClientSecret,
+    hide_client_secrets,
+    is_plain_client_secret,
+)
 from perfagent.db import PlanRow, RunResultRow, get_session
 from perfagent.db.models import CiPublisherRow, ExternalRunRow, ProjectRow, WorkloadRow, WorkspaceDraftRow
 from perfagent.gitexport import ALL_CI, slugify
@@ -120,7 +126,39 @@ def get_workspace_draft(
     with get_session() as session:
         key = _draft_key(session, project_id, stage, plan_id)
         row = session.get(WorkspaceDraftRow, (project_id, key))
-        return {"draft": json.loads(row.payload_json) if row else None}
+        # A plain OAuth client secret never leaves the server (B-4): the marker stands in for it.
+        return {"draft": hide_client_secrets(json.loads(row.payload_json)) if row else None}
+
+
+def saved_client_secret(session, plan_id: str | None):
+    """The OAuth client secret the saved plan holds now, or None."""
+    plan = session.get(PlanRow, plan_id) if plan_id and len(plan_id) <= 32 else None
+    if plan is None:
+        return None
+    try:
+        auth = json.loads(plan.load_model_json).get("auth")
+    except (ValueError, AttributeError):
+        return None
+    secret = auth.get("client_secret") if isinstance(auth, dict) else None
+    return secret if isinstance(secret, str) else None
+
+
+def keep_client_secrets(value, saved):
+    """Draft JSON with the saved plan's plain client secret replaced by the marker (B-4).
+
+    Raises ``PlainClientSecret`` for any other plain value: a new secret goes in the secret store."""
+    if isinstance(value, dict):
+        out = {key: keep_client_secrets(item, saved) for key, item in value.items()}
+        auth = out.get("auth")
+        secret = auth.get("client_secret") if isinstance(auth, dict) else None
+        if is_plain_client_secret(secret):
+            if secret != saved:
+                raise PlainClientSecret()
+            out["auth"] = {**auth, "client_secret": KEPT_CLIENT_SECRET}
+        return out
+    if isinstance(value, list):
+        return [keep_client_secrets(item, saved) for item in value]
+    return value
 
 
 @router.put("/api/projects/{project_id}/drafts/{stage}", **doc("PUT", "/api/projects/{project_id}/drafts/{stage}"))
@@ -144,6 +182,11 @@ def save_workspace_draft(
     with get_session() as session:
         begin_name_write(session)
         key = _draft_key(session, project_id, stage, plan_id, lock=True)
+        try:
+            kept = keep_client_secrets(body.payload, saved_client_secret(session, plan_id))
+        except PlainClientSecret as error:
+            raise HTTPException(422, str(error)) from None
+        payload = json.dumps(kept, separators=(",", ":"))
         row = session.get(WorkspaceDraftRow, (project_id, key))
         if row is None:
             session.add(WorkspaceDraftRow(project_id=project_id, draft_key=key, payload_json=payload))
@@ -1194,6 +1237,7 @@ def delete_project(project_id: str):
         ScriptVerificationRow,
         ShareLinkRow,
     )
+    from perfagent.secret_store import store as secret_store
 
     with get_session() as s:
         project = s.get(ProjectRow, project_id) if project_id else None
@@ -1222,6 +1266,8 @@ def delete_project(project_id: str):
             s.execute(delete(PlanRow).where(PlanRow.id.in_(plan_ids)))
         for model in (ExternalRunRow, CiPublisherRow, WorkspaceDraftRow, ChatSessionRow, ShareLinkRow):
             s.execute(delete(model).where(model.project_id == project_id))
+        # Environments and secrets have no foreign key to projects (F8).
+        secret_store.delete_project_rows(s, project_id)
         # Data files are shared uploads, kept on delete; the sample project's own copy goes with it.
         sample_data = (json.loads(project.settings_json).get("sample") or {}).get("data_file_id")
         if sample_data:

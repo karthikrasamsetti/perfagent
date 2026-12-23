@@ -125,6 +125,17 @@ Hosted workspaces can make read-only client links (`/share/<token>`, [guide](../
 - **Logs:** the server's access log shows `/share/…` instead of the token.
 - **Off switch:** an admin can turn links off for the organization (`PUT /api/organization/sharing`); scheduling the organization's deletion also stops them.
 
+### Secret store
+
+Projects keep environments and encrypted secrets ([guide](../guides/secrets-and-environments.md), [`secret_store/`](../../src/perfagent/secret_store/)). Values are sealed with AES-GCM; the sealed value is tied to its organization, project, environment and name, so a copied row does not open elsewhere.
+
+- **Keys:** `PERFAGENT_SECRET_KEYS` holds comma-separated base64 keys of 32 bytes (`python -c "import os,base64;print(base64.b64encode(os.urandom(32)).decode())"`). The first key seals new values; every key opens. To rotate, put a new key first, keep the old one until every secret has been replaced, then remove it. Each value records which key sealed it (first 8 hex characters of its SHA-256).
+- **Local workspaces** without the setting use `<PERFAGENT_HOME or ~/.perfagent>/secret.key`, made on first use with owner-only permissions; PerfAgent refuses a key file or folder that other users can read or write.
+- **Hosted workspaces** never use the key file. Without `PERFAGENT_SECRET_KEYS` the store is off: adding or replacing a secret answers 503 and runs that need a secret are refused; the rest of the app works. Hosted runs that use secrets are refused in this version anyway.
+- **Backups:** the key is not in the database. Back it up separately; if it is lost, every secret must be set again.
+- **Roles:** in hosted workspaces only admins and owners can change environments and secrets; everyone with project access sees names, never values. Changes are in the audit log by name only. The organization export leaves out sealed values.
+- **Errors:** validation errors (422) on every route give only the field and the problem, never what was sent.
+
 ## API reference
 
 Interactive docs are at **`/docs`** (and the raw OpenAPI file at `/openapi.json`). The page

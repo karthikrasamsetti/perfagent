@@ -430,6 +430,99 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
         "Turn a client link off at once and delete its page. The client then sees that the link was turned off.",
         "write",
     ),
+    ("GET", "/api/projects/{project_id}/environments"): _e(
+        "Planning",
+        "Project environments",
+        "The project's environments by name: target address, extra sign-in origins, data file, the most users "
+        "and requests per second a test may use there, and whether it is production. Names match a test's "
+        "environment ignoring case.",
+        "read",
+        returns="`environments` (id, name, target_base_url, extra_origins, data_file_id, max_users, max_rps, "
+        "production, created_at, updated_at).",
+    ),
+    ("POST", "/api/projects/{project_id}/environments"): _e(
+        "Planning",
+        "Add an environment",
+        "Add an environment (`name`, 1 to 40 characters, unique ignoring case; `target_base_url`; up to 5 "
+        "`extra_origins` for sign-in and identity-provider sites; optional `data_file_id`, `max_users`, "
+        "`max_rps`; `production`). Secrets of this environment are only ever sent to these origins. "
+        "Admins and owners only in hosted workspaces.",
+        "write",
+        returns="The environment.",
+    ),
+    ("PUT", "/api/projects/{project_id}/environments/{environment_id}"): _e(
+        "Planning",
+        "Change an environment",
+        "Replace an environment's settings, with the same fields as adding one. Its secrets stay with it. "
+        "Admins and owners only in hosted workspaces.",
+        "write",
+        returns="The environment.",
+    ),
+    ("DELETE", "/api/projects/{project_id}/environments/{environment_id}"): _e(
+        "Planning",
+        "Delete an environment",
+        "Delete an environment. Refused (409) while it has secrets, unless `with_secrets=true`, which deletes "
+        "them too. Admins and owners only in hosted workspaces.",
+        "write",
+        returns="`deleted`, `secrets_deleted`.",
+    ),
+    ("POST", "/api/projects/{project_id}/environments/import"): _e(
+        "Planning",
+        "Import browser environments",
+        "Copy the environment presets this browser saved (`presets`: name to `{target}`) into the project. "
+        "Names the project already has, and presets with a bad address, are skipped with a reason. "
+        "Admins and owners only in hosted workspaces.",
+        "write",
+        returns="`created` (names), `skipped` (name, reason).",
+    ),
+    ("GET", "/api/projects/{project_id}/secrets"): _e(
+        "Planning",
+        "Project secrets",
+        'The project\'s stored secrets: name, environment (`""` for every environment), purpose, version and '
+        "dates. Values are never returned, not even in part. `store.ready` says whether values can be stored "
+        "here; a hosted workspace needs `PERFAGENT_SECRET_KEYS`.",
+        "read",
+        returns="`secrets` (id, name, environment_id, purpose, version, created_at, updated_at), `store` "
+        "(ready, detail).",
+    ),
+    ("POST", "/api/projects/{project_id}/secrets"): _e(
+        "Planning",
+        "Store a secret",
+        "Encrypt and store a value (`name`: capital letters, digits and _, at most 40; `value`: 1 to 8000 "
+        'characters; `environment_id`, `""` for every environment). Tests use it as `${secret:NAME}`, the '
+        "same value as `${env:PERF_FILL_NAME}`. The value is never returned and never repeated in an error. "
+        "Admins and owners only in hosted workspaces; 503 when the store has no key.",
+        "write",
+        returns="The secret without its value.",
+    ),
+    ("PUT", "/api/projects/{project_id}/secrets/{secret_id}"): _e(
+        "Planning",
+        "Replace a secret",
+        "Replace a secret's value (`value`); its version goes up by one. The value is never returned. "
+        "Admins and owners only in hosted workspaces.",
+        "write",
+        returns="The secret without its value.",
+    ),
+    ("DELETE", "/api/projects/{project_id}/secrets/{secret_id}"): _e(
+        "Planning",
+        "Delete a secret",
+        "Delete a stored secret. Tests that use it can no longer run until it is set again. Admins and owners "
+        "only in hosted workspaces.",
+        "write",
+        returns="`deleted`.",
+    ),
+    ("POST", "/api/projects/{project_id}/secrets/adopt"): _e(
+        "Planning",
+        "Move a plan value to the secret store",
+        "Move to secret store: the server reads the plain value a saved plan holds in `field` "
+        "(`auth.client_secret`, `headers.<header name>` or `scenarios.<i>.steps.<j>.headers.<header name>`), "
+        'stores it encrypted as `name` for `environment_id` (`""` for every environment), and saves the plan '
+        "with `${secret:NAME}` in that field. The value never passes through the browser and is never "
+        "returned. 404 for a plan of another project, 409 when the name is taken there, 422 when the field "
+        "holds no plain value, 503 when the store has no key. Admins and owners only in hosted workspaces.",
+        "write",
+        returns="`plan_id`, `field`, `reference` (`${secret:NAME}`), `secret` (the secret without its value).",
+    ),
     ("PUT", "/api/organization/sharing"): _e(
         "Organizations",
         "Turn client links on or off",
@@ -673,12 +766,15 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
     ("GET", "/api/projects/{project_id}/drafts/{stage}"): _e(
         "Planning",
         "Read workspace draft",
-        "Restore a saved Describe, Review or Quick start draft without changing its approved plan.",
+        "Restore a saved Describe, Review or Quick start draft without changing its approved plan. "
+        "A plain OAuth client secret comes back as `${kept:client_secret}`.",
     ),
     ("PUT", "/api/projects/{project_id}/drafts/{stage}"): _e(
         "Planning",
         "Save workspace draft",
-        "Save local editor inputs without generating a script or starting a run.",
+        "Save local editor inputs without generating a script or starting a run. The saved plan's plain "
+        "OAuth client secret is kept as `${kept:client_secret}`; a newly typed one is refused (422): put it "
+        "in the secret store and use `${secret:NAME}`.",
         "write",
     ),
     ("POST", "/api/projects/{project_id}/ci-results"): _e(
@@ -914,7 +1010,8 @@ ENDPOINTS: dict[tuple[str, str], EndpointDoc] = {
     ("GET", "/api/plans/{plan_id}"): _e(
         "Planning",
         "Open a saved plan",
-        "One saved plan with its full contents and the scripts generated from it.",
+        "One saved plan with its full contents and the scripts generated from it. A plain OAuth client "
+        "secret is shown as `${kept:client_secret}`; approving the plan with that marker keeps the saved value.",
         returns="`plan_id`, `target`, `goal`, `load_model`, `scripts`.",
     ),
     ("POST", "/api/plan-review"): _e(

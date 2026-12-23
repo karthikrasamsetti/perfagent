@@ -168,6 +168,63 @@ class ShareLinkRow(TenantMixin, Base):
     last_audited_at: Mapped[datetime | None] = mapped_column(nullable=True)
 
 
+class ProjectEnvironmentRow(TenantMixin, Base):
+    """A place a project's tests run against (F8): its site, sign-in origins and load limits.
+
+    Names are unique in a project ignoring case (``name_lower``). No foreign key to projects,
+    like share links: project delete removes the rows itself.
+    """
+
+    __tablename__ = "project_environments"
+    __table_args__ = (
+        UniqueConstraint("org_id", "project_id", "name_lower", name="uq_project_environments_org_project_name"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
+    project_id: Mapped[str] = mapped_column(String(32), index=True)
+    name: Mapped[str] = mapped_column(String(40))
+    name_lower: Mapped[str] = mapped_column(String(40))
+    target_base_url: Mapped[str] = mapped_column(String(500))
+    # Sign-in and identity-provider origins the environment's secrets may also be sent to (at most 5).
+    extra_origins_json: Mapped[str] = mapped_column(Text, default="[]")
+    data_file_id: Mapped[str] = mapped_column(String(32), default="")
+    max_users: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_rps: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    production: Mapped[bool] = mapped_column(default=False)
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+    updated_at: Mapped[datetime] = mapped_column(default=_now, onupdate=_now)
+
+
+class ProjectSecretRow(TenantMixin, Base):
+    """One encrypted secret value (F8). See perfagent/secret_store.
+
+    ``environment_id`` is "" for a secret every environment of the project shares ("" rather
+    than NULL, so the unique constraint holds). Only ``purpose`` "request" is ever given to a
+    run. The value is never stored in the clear and never returned; there is no hint column.
+    """
+
+    __tablename__ = "project_secrets"
+    __table_args__ = (
+        UniqueConstraint(
+            "org_id", "project_id", "environment_id", "purpose", "name", name="uq_project_secrets_scope_name"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_new_id)
+    project_id: Mapped[str] = mapped_column(String(32), index=True)
+    environment_id: Mapped[str] = mapped_column(String(32), default="")
+    name: Mapped[str] = mapped_column(String(40))
+    purpose: Mapped[str] = mapped_column(String(10), default="request")
+    ciphertext: Mapped[str] = mapped_column(Text)
+    key_id: Mapped[str] = mapped_column(String(8))
+    version: Mapped[int] = mapped_column(default=1)
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    updated_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+    updated_at: Mapped[datetime] = mapped_column(default=_now, onupdate=_now)
+
+
 class ExternalRunRow(TenantMixin, Base):
     __tablename__ = "external_runs"
     __table_args__ = (Index("ix_external_runs_org_finished", "org_id", "finished_at"),)

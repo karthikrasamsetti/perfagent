@@ -27,6 +27,7 @@ from perfagent.contracts.load_model import (
     Stage,
     Threshold,
 )
+from perfagent.contracts.secret_refs import check_not_invented
 from perfagent.planner.evidence import apply_evidence, frequent_journey
 from perfagent.planner.profile import build_profile
 from perfagent.planner.prompts import SYSTEM_PROMPT, build_user_prompt
@@ -290,6 +291,8 @@ def draft_plan(request: PlanRequest, provider: LLMProvider) -> PlanArtifact:
         drafted = Counter(step for scenario in model.scenarios for step in _step_signature(scenario))
         merged = sorted(key for key, count in needed.items() if drafted[key] < count)
         if actual == expected and not merged:
+            # A secret reference the request did not have would send a stored value somewhere new.
+            check_not_invented([request], model)
             model = _apply_deterministic_controls(model, request)
             for scenario, weight in zip(model.scenarios, model.normalised_weights(), strict=True):
                 scenario.weight = weight

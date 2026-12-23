@@ -4,11 +4,8 @@ import base64
 import hashlib
 import hmac
 import json
-import os
 import re
 import secrets
-import stat
-import tempfile
 import time
 from pathlib import Path
 from urllib.parse import quote, urlencode, urlsplit
@@ -115,28 +112,10 @@ def _key_path():
 
 
 def _credential_key():
-    path = _key_path()
+    from perfagent.secret_store.keyfile import load_or_create
+
     try:
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        parent = path.parent.lstat()
-        if not stat.S_ISDIR(parent.st_mode) or parent.st_mode & 0o022:
-            raise ValueError
-        if not path.exists():
-            try:
-                with tempfile.NamedTemporaryFile(dir=path.parent) as candidate:
-                    candidate.write(Fernet.generate_key())
-                    candidate.flush()
-                    os.fsync(candidate.fileno())
-                    os.link(candidate.name, path)
-            except FileExistsError:
-                pass
-        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
-            info = os.fstat(stream.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.getuid():
-                raise ValueError
-            key = stream.read(45)
-        Fernet(key)
-        return key
+        return load_or_create(_key_path(), Fernet.generate_key, Fernet)
     except (OSError, ValueError) as error:
         raise HTTPException(503, "PerfAgent could not open its private credential store.") from error
 

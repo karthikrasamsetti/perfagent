@@ -4,6 +4,15 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ## Unreleased (develop)
 
+### Added: secret store and project environments (F8)
+
+- **Environments:** Project settings → **Environments and secrets** holds each place a project's tests run against: target, sign-in addresses, data file, max users and req/s, and a Production flag. A production run asks you to type the environment's name. Browser environment presets can be added to the project. See [the guide](docs/guides/secrets-and-environments.md).
+- **Secret store:** secrets are encrypted (AES-GCM, `PERFAGENT_SECRET_KEYS` or a local key file), shown only as "set", and in hosted workspaces only admins and owners can change them. Tests use `${secret:NAME}` in headers, bodies, the OAuth client secret and every place `${env:PERF_FILL_*}` worked; Review's **Insert secret** picks one. `${secret:NAME}` is the same value as `PERF_FILL_NAME`, and `.env` stays the local fallback.
+- **Safe sending:** a stored value goes only to its environment's addresses, within its limits, and only to scripts PerfAgent generated. Run logs, Verify answers, the live screen, checkpoints and reports hide values (also encoded), and values are cleared after the report is saved.
+- **Client secrets (B-4):** a client secret is no longer returned by the drafts or test APIs, and a new one can no longer be typed into a test. **Move to secret store** moves an existing one on the server; Verify warns while a test still holds one.
+- **Exports:** secrets are listed as required CI secrets (`PERF_FILL_<NAME>`) for GitHub Actions, Azure Pipelines, Jenkins and GitLab; an export that would write a stored value is refused. JMeter, Gatling and Locust refuse tests that use secrets for now.
+- **Also:** Verify answers now hide `PERF_FILL_*` values; the AI cannot add a secret it was not given, and secret names survive AI redaction; 422 errors never repeat what was sent. Hosted runs that use secrets are refused until the hosted worker can pass them.
+
 ### Fixed: QA run of 22 December 2026
 
 74 of the 75 bugs in the [QA report](docs/status/qa-2026-12-22/README.md) are fixed ([bug tracker](docs/status/qa-2026-12-22/bugs.md)); B-4 waits for the secret store (F8). The run can be repeated with the [QA runbook](docs/development/qa-runbook.md), the [test catalogue](docs/status/qa-2026-12-22/test-cases.md) (385 cases) and the scripts in `tests/qa/`.

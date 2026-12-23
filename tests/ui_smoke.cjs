@@ -5,13 +5,15 @@ const http=require('http'),fs=require('fs'),os=require('os'),path=require('path'
 const CSP_TAIL="style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
 const WORKSPACE_CSP="default-src 'self'; script-src 'self'; "+CSP_TAIL, LEGACY_CSP="default-src 'self'; script-src 'self' 'unsafe-inline'; "+CSP_TAIL;
 const spaMode=process.env.PERFAGENT_UI_MODE!=='legacy';
-const webRoot=path.resolve('src/perfagent/web/spa');
+const webRoot=path.resolve(process.env.PERFAGENT_SPA_DIR||'src/perfagent/web/spa');
 const html=fs.readFileSync(spaMode?path.join(webRoot,'index.html'):'src/perfagent/web/index.html');
 const gitExports=[];
 let brandingSaved={company_name:'',prepared_by:'',client_name:'',footer:'',accent:'',logo:null},pdfOutcome='ok';const brandingPuts=[];const rowSpecsChecked=[];const shareLinks=[],shareCreates=[];
 let gitExportOutcome='committed', azureConnected=false, azureRecheckMatches=true, apmSaved=null;const apmBodies=[];
 const azureRechecks=[];
 const projectPuts=[];
+// F8: project environments and secrets. Values are kept only to prove they never come back.
+const projectEnvironments=[],projectSecrets=[],secretPosts=[],environmentImports=[],prodRunBodies=[];
 const projects=[{project_id:'project-a',name:'Commerce',description:'Shop tests',framework_name:'commerce',repo_url:'https://github.com/org/shop.git',branch:'performance',target_url:'http://fixture.test',environment:'staging',tests:3,last_run:{verdict:'fail',at:'2026-11-30T10:00:00'}},{project_id:'project-b',name:'Payments',description:'Invoice tests',framework_name:'payments',branch:'main',environment:'staging',tests:1}];
 const runs=[
  {run_id:'saved-a',plan_id:'plan-a',project_id:'project-a',created_at:'2026-11-18T10:00:00',target:'https://example.test',verdict:'pass',p95_ms:120,error_rate:.01,requests:100,rps:20,test_name:'Product browsing',script_name:'products.js',mode:'full',endpoint_summary:'GET /products'},
@@ -180,6 +182,28 @@ async function main(){
   }else if(p==='/api/data/generate'&&req.method==='POST'){
    rowSpecsChecked.push(body.spec);
    data={filename:body.filename,fields:body.spec.columns.map(c=>c.name),row_count:body.spec.rows,env_columns:{},sample_rows:[{email:'user00001+preview@example.test'}]};
+  }else if(p==='/api/projects/project-a/environments/import'&&req.method==='POST'){
+   environmentImports.push(body);
+   const created=[];
+   for(const [name,entry] of Object.entries(body.presets||{})){projectEnvironments.push({id:'env-'+(projectEnvironments.length+1),name,target_base_url:entry.target,extra_origins:[],data_file_id:null,max_users:null,max_rps:null,production:false,created_at:'2026-12-23T10:00:00Z',updated_at:'2026-12-23T10:00:00Z'});created.push(name);}
+   data={created,skipped:[]};
+  }else if(p==='/api/projects/project-a/environments'){
+   if(req.method==='POST'){
+     data={id:'env-'+(projectEnvironments.length+1),...body,data_file_id:body.data_file_id||null,created_at:'2026-12-23T10:00:00Z',updated_at:'2026-12-23T10:00:00Z'};
+     projectEnvironments.push(data);
+   }else data={environments:projectEnvironments};
+  }else if(p==='/api/projects/project-a/secrets'){
+   if(req.method==='POST'){
+     secretPosts.push(body);
+     const row={id:'sec-'+(projectSecrets.length+1),name:body.name,environment_id:body.environment_id||'',purpose:body.purpose||'request',version:1,created_at:'2026-12-23T10:00:00Z',updated_at:'2026-12-23T10:00:00Z'};
+     projectSecrets.push(row);data=row;
+   }else data={secrets:projectSecrets,store:{ready:true,detail:null}};
+  }else if(p==='/api/scripts/script-prod/run'&&req.method==='POST'){
+   prodRunBodies.push(body);
+   res.statusCode=body.confirm_environment==='Prod'?400:409;
+   data=body.confirm_environment==='Prod'
+     ?{detail:"The secret store sends values only to Prod's addresses (https://prod.test). This test sends to http://fixture.test (the target). Change the test, or add that address to the Prod environment."}
+     :{detail:{needs_confirmation:true,environment:'Prod',message:'Prod is a production environment. Type its name to start the run.'}};
   }else if(p==='/api/projects/project-a/share-links'){
    if(req.method==='POST'){
      shareCreates.push(body);
@@ -1281,7 +1305,7 @@ async function main(){
      planModel=original;renderPlanForm();
    }
  })()`);
- await check('Sign-in helper keeps the client secret masked and sends it with the plan', `(async()=>{
+ await check('Sign-in helper picks where the client secret comes from and never shows it (F8)', `(async()=>{
    const original=structuredClone(planModel);
    try {
      const section=document.getElementById('reviewSignIn');
@@ -1290,10 +1314,13 @@ async function main(){
      choose(document.getElementById('signIn-method'),'client_credentials');await reviewTick();
      const added=planModel.auth?.token_url==='/oauth/token'&&planModel.auth.add_header===true;
      reviewType(document.getElementById('signIn-client_id'),'load-client');
-     const secret=document.getElementById('signIn-client_secret');
-     reviewType(secret,'fixture-oauth-secret');await reviewTick();
-     const saved=planModel.auth.client_id==='load-client'&&planModel.auth.client_secret==='fixture-oauth-secret';
-     const masked=secret.type==='password'&&!document.querySelector('.review-layout').innerText.includes('fixture-oauth-secret');
+     const noField=!section.querySelector('.client-secret-source input[type=password]');
+     choose(document.getElementById('signIn-client_secret'),'env');await reviewTick();
+     reviewType(document.getElementById('signIn-client_secret-env'),'oauth_secret');await reviewTick();
+     const saved=planModel.auth.client_id==='load-client'&&planModel.auth.client_secret==='\${env:PERF_FILL_OAUTH_SECRET}';
+     planModel.auth.client_secret='fixture-oauth-secret';renderSummary();await reviewTick();
+     const move=!!document.querySelector('#signIn-client_secret option[value=move]')&&!!document.getElementById('signIn-move');
+     const masked=!document.querySelector('.review-layout').innerText.includes('fixture-oauth-secret');
      const rawToggle=document.getElementById('rawToggle');
      rawToggle.checked=true;toggleRaw();
      const redacted=!document.getElementById('planJson').value.includes('fixture-oauth-secret');
@@ -1301,7 +1328,8 @@ async function main(){
      const restored=planModel.auth?.client_secret==='fixture-oauth-secret';
      const summary=section.querySelector('summary').textContent.includes('token as \${token}');
      choose(document.getElementById('signIn-method'),'none');await reviewTick();
-     return added&&saved&&masked&&redacted&&restored&&summary&&planModel.auth===undefined;
+     const masked2=masked&&noField&&move;
+     return added&&saved&&masked2&&redacted&&restored&&summary&&planModel.auth===undefined;
    } finally {
      planModel=original;renderPlanForm();document.getElementById('reviewSignIn').open=false;
    }
@@ -2100,19 +2128,58 @@ async function main(){
  checks.push({name:'Saving Project settings sends the checked load regions',result:JSON.stringify(projectPuts.at(-1)?.load_regions)===JSON.stringify([
    {name:'eu-west',github_runs_on:['self-hosted','eu-west'],azure_pool:null,weight:2,machines:2},
    {name:'us-east',github_runs_on:['self-hosted','us-east'],azure_pool:null,weight:1,machines:1}])});
+ await evaluate("localStorage.setItem('perfagent.environments',JSON.stringify({'Legacy shop':{target:'http://legacy.test'}}))");
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/projects/project-a/settings'});await pause(600);
  await check('Project settings without regions starts with none', "document.querySelectorAll('#projectRegions .region-row').length===0&&document.getElementById('projectRegionsSummary').textContent.startsWith('No regions')");
  await check('Reusable settings are visible within Project settings', "document.getElementById('projectPresetsTitle').getBoundingClientRect().width>0");
+ await check('Environments and secrets is on Project settings (F8)', "document.getElementById('projectEnvironmentsTitle')?.textContent==='Environments and secrets'&&document.getElementById('projectEnvironmentsTitle').getBoundingClientRect().width>0&&!document.getElementById('settingsPresetEnvironment')");
+ await check('Browser presets from before F8 are offered for import', "document.getElementById('environmentImport')?.textContent.includes('Legacy shop')");
+ await evaluate("document.getElementById('environmentImportAdd').click()");
+ await waitFor("!!document.querySelector('.environment-card[data-environment=\"Legacy shop\"]')");
+ checks.push({name:'Import sends the browser presets to the project',result:JSON.stringify(environmentImports[0])===JSON.stringify({presets:{'Legacy shop':{target:'http://legacy.test'}}})});
+ await check('Imported presets become a project environment and leave this browser', "!!document.querySelector('.environment-card[data-environment=\"Legacy shop\"]')&&!document.getElementById('environmentImport')&&localStorage.getItem('perfagent.environments')===null");
+ await evaluate(`(()=>{
+   document.getElementById('environmentAdd').click();
+ })()`);
+ await waitFor("!!document.getElementById('environmentForm-name')");
  await evaluate(`(()=>{
    const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
-   for(const [id,value] of [['settingsPresetEnvironment','Local fixture'],['settingsPresetTarget','http://fixture.test']]){
+   for(const [id,value] of [['environmentForm-name','Local fixture'],['environmentForm-target','http://fixture.test'],['environmentForm-maxUsers','25']]){
      const input=document.getElementById(id);
      set.call(input,value);
      input.dispatchEvent(new Event('input',{bubbles:true}));
    }
-   document.getElementById('settingsPresetEnvironment').form.requestSubmit();
+   document.getElementById('environmentForm-production').click();
  })()`);
- await check('Environment presets saved from settings are available in Review', "JSON.parse(localStorage.getItem('perfagent.environments')||'{}')['Local fixture']?.target==='http://fixture.test' && document.getElementById('environmentPreset').textContent.includes('Local fixture')");
+ await pause(100);
+ await evaluate("document.getElementById('environmentForm-name').form.requestSubmit()");
+ await waitFor("!!document.querySelector('.environment-card[data-environment=\"Local fixture\"]')");
+ await check('A new environment shows its target, limits and the Production badge', `(()=>{
+   const card=document.querySelector('.environment-card[data-environment="Local fixture"]');
+   return !!card&&card.querySelector('.environment-badge')?.textContent==='Production'&&card.textContent.includes('http://fixture.test')&&card.textContent.includes('25')&&card.textContent.includes('No limit');
+ })()`);
+ await check('Project-wide secrets have their own Every environment group', "document.querySelector('.environment-card.is-every h3')?.textContent==='Every environment'");
+ await evaluate("document.querySelector('.environment-card[data-environment=\"Local fixture\"] .secret-add').click()");
+ await pause(100);
+ await evaluate(`(()=>{
+   const form=document.querySelector('.environment-card[data-environment="Local fixture"] .secret-form');
+   const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+   const [name,value]=form.querySelectorAll('input');
+   set.call(name,'api_key');name.dispatchEvent(new Event('input',{bubbles:true}));
+   set.call(value,'fixture-secret-value');value.dispatchEvent(new Event('input',{bubbles:true}));
+ })()`);
+ await pause(100);
+ await evaluate("document.querySelector('.environment-card[data-environment=\"Local fixture\"] .secret-form').requestSubmit()");
+ await waitFor("!!document.querySelector('.environment-card[data-environment=\"Local fixture\"] .secret-table')");
+ checks.push({name:'Adding a secret sends its name, value and environment once',result:secretPosts.length===1&&secretPosts[0].name==='API_KEY'&&secretPosts[0].value==='fixture-secret-value'&&secretPosts[0].environment_id===projectEnvironments.find(env=>env.name==='Local fixture')?.id});
+ await check('Secrets show "set", never the value, and no field is filled', `(()=>{
+   const card=document.querySelector('.environment-card[data-environment="Local fixture"]');
+   const fields=[...document.querySelectorAll('.project-environments input[type=password]')];
+   return card.querySelector('.secret-table .secret-set')?.textContent==='set'&&card.textContent.includes('API_KEY')&&!document.body.innerHTML.includes('fixture-secret-value')&&fields.every(field=>field.value==='');
+ })()`);
+ if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.getElementById('projectEnvironmentsTitle').scrollIntoView({block:'start'})");await capture('project-environments');}
+ await waitFor("document.getElementById('environmentPreset')?.textContent.includes('Local fixture')",3000);
+ await check('Project environments are the saved environments in Review', "document.getElementById('environmentPreset').textContent.includes('Local fixture')&&document.getElementById('environmentPreset').textContent.includes('Legacy shop')");
  await evaluate("document.getElementById('settingsWorkloadTest').value='plan-a';document.getElementById('settingsWorkloadTest').dispatchEvent(new Event('change',{bubbles:true}));document.getElementById('settingsRuleName').value='Checkout service';document.getElementById('settingsRuleP95').value='350';document.getElementById('settingsRuleErrors').value='1';document.getElementById('settingsRuleName').form.requestSubmit()");
  await pause(150);
  await check('Project settings keeps workload selection scoped and links to Review', "document.querySelector('#presetWorkloadsTitle').closest('section').querySelector('a').getAttribute('href')==='/projects/project-a/tests/plan-a?step=2'&&!document.getElementById('settingsWorkloadTest').textContent.includes('Hidden payment test')");
@@ -2380,6 +2447,28 @@ async function main(){
  showScriptHistoryFixture=true;
  await send('Page.reload');await pause(600);
  await check('Test link resumes the latest script and restores its exact verification', "document.querySelector('#panel3.show')!==null && currentScriptId==='version-latest' && document.getElementById('preflightResult').textContent.includes('Verification passed')");
+ await evaluate("currentScriptId='script-prod';void runScript(false)");
+ await waitFor("document.getElementById('productionConfirm')?.open===true",3000);
+ await check('A production run asks for the environment name before starting (F8)', "document.getElementById('productionConfirm').open&&document.getElementById('productionConfirmStart').disabled&&document.getElementById('productionConfirm').textContent.includes('Prod is a production environment')");
+ await evaluate(`(()=>{
+   const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+   const input=document.getElementById('productionConfirmName');
+   set.call(input,'prod');input.dispatchEvent(new Event('input',{bubbles:true}));
+ })()`);
+ await pause(100);
+ await check('A name in other capitals does not unlock the run', "document.getElementById('productionConfirmStart').disabled");
+ checks.push({name:'Nothing is sent again until the name matches',result:prodRunBodies.length===1});
+ if(process.env.PERFAGENT_SCREENSHOT_DIR)await capture('production-confirm');
+ await evaluate(`(()=>{
+   const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+   const input=document.getElementById('productionConfirmName');
+   set.call(input,'Prod');input.dispatchEvent(new Event('input',{bubbles:true}));
+ })()`);
+ await pause(100);
+ await evaluate("document.getElementById('productionConfirmStart').click()");
+ await waitFor("document.getElementById('runStatus').textContent.includes(\"sends values only to Prod's addresses\")",3000);
+ checks.push({name:'The run is retried once with the typed name',result:prodRunBodies.length===2&&!('confirm_environment' in prodRunBodies[0])&&prodRunBodies[1].confirm_environment==='Prod'});
+ await check('A refused run shows the server reason in words', "!document.getElementById('productionConfirm').open&&document.getElementById('runStatus').textContent.startsWith(\"Error: The secret store sends values only to Prod's addresses\")&&!document.getElementById('runStatus').textContent.includes('[object Object]')");
  githubConnected=false;
  await send('Page.reload');await pause(600);
  await evaluate("document.getElementById('runBtn').click()");

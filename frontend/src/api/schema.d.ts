@@ -565,14 +565,14 @@ export interface paths {
         };
         /**
          * Read workspace draft
-         * @description Restore a saved Describe, Review or Quick start draft without changing its approved plan.
+         * @description Restore a saved Describe, Review or Quick start draft without changing its approved plan. A plain OAuth client secret comes back as `${kept:client_secret}`.
          *
          *     **Access level:** `read` — only reads stored data.
          */
         get: operations["get_workspace_draft_api_projects__project_id__drafts__stage__get"];
         /**
          * Save workspace draft
-         * @description Save local editor inputs without generating a script or starting a run.
+         * @description Save local editor inputs without generating a script or starting a run. The saved plan's plain OAuth client secret is kept as `${kept:client_secret}`; a newly typed one is refused (422): put it in the secret store and use `${secret:NAME}`.
          *
          *     **Access level:** `write` — creates or changes stored data.
          */
@@ -2492,6 +2492,162 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/environments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Project environments
+         * @description The project's environments by name: target address, extra sign-in origins, data file, the most users and requests per second a test may use there, and whether it is production. Names match a test's environment ignoring case.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["list_environments_api_projects__project_id__environments_get"];
+        put?: never;
+        /**
+         * Add an environment
+         * @description Add an environment (`name`, 1 to 40 characters, unique ignoring case; `target_base_url`; up to 5 `extra_origins` for sign-in and identity-provider sites; optional `data_file_id`, `max_users`, `max_rps`; `production`). Secrets of this environment are only ever sent to these origins. Admins and owners only in hosted workspaces.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["create_environment_api_projects__project_id__environments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/environments/{environment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change an environment
+         * @description Replace an environment's settings, with the same fields as adding one. Its secrets stay with it. Admins and owners only in hosted workspaces.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        put: operations["update_environment_api_projects__project_id__environments__environment_id__put"];
+        post?: never;
+        /**
+         * Delete an environment
+         * @description Delete an environment. Refused (409) while it has secrets, unless `with_secrets=true`, which deletes them too. Admins and owners only in hosted workspaces.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        delete: operations["delete_environment_api_projects__project_id__environments__environment_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/environments/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import browser environments
+         * @description Copy the environment presets this browser saved (`presets`: name to `{target}`) into the project. Names the project already has, and presets with a bad address, are skipped with a reason. Admins and owners only in hosted workspaces.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["import_environments_api_projects__project_id__environments_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Project secrets
+         * @description The project's stored secrets: name, environment (`""` for every environment), purpose, version and dates. Values are never returned, not even in part. `store.ready` says whether values can be stored here; a hosted workspace needs `PERFAGENT_SECRET_KEYS`.
+         *
+         *     **Access level:** `read` — only reads stored data.
+         */
+        get: operations["list_secrets_api_projects__project_id__secrets_get"];
+        put?: never;
+        /**
+         * Store a secret
+         * @description Encrypt and store a value (`name`: capital letters, digits and _, at most 40; `value`: 1 to 8000 characters; `environment_id`, `""` for every environment). Tests use it as `${secret:NAME}`, the same value as `${env:PERF_FILL_NAME}`. The value is never returned and never repeated in an error. Admins and owners only in hosted workspaces; 503 when the store has no key.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["create_secret_api_projects__project_id__secrets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/secrets/{secret_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace a secret
+         * @description Replace a secret's value (`value`); its version goes up by one. The value is never returned. Admins and owners only in hosted workspaces.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        put: operations["replace_secret_api_projects__project_id__secrets__secret_id__put"];
+        post?: never;
+        /**
+         * Delete a secret
+         * @description Delete a stored secret. Tests that use it can no longer run until it is set again. Admins and owners only in hosted workspaces.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        delete: operations["delete_secret_api_projects__project_id__secrets__secret_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/secrets/adopt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a plan value to the secret store
+         * @description Move to secret store: the server reads the plain value a saved plan holds in `field` (`auth.client_secret`, `headers.<header name>` or `scenarios.<i>.steps.<j>.headers.<header name>`), stores it encrypted as `name` for `environment_id` (`""` for every environment), and saves the plan with `${secret:NAME}` in that field. The value never passes through the browser and is never returned. 404 for a plan of another project, 409 when the name is taken there, 422 when the field holds no plain value, 503 when the store has no key. Admins and owners only in hosted workspaces.
+         *
+         *     **Access level:** `write` — creates or changes stored data.
+         */
+        post: operations["adopt_secret_api_projects__project_id__secrets_adopt_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -3351,7 +3507,7 @@ export interface paths {
         };
         /**
          * Open a saved plan
-         * @description One saved plan with its full contents and the scripts generated from it.
+         * @description One saved plan with its full contents and the scripts generated from it. A plain OAuth client secret is shown as `${kept:client_secret}`; approving the plan with that marker keeps the saved value.
          *
          *     **Access level:** `read` — only reads stored data.
          */
@@ -4616,6 +4772,29 @@ export interface components {
             /** Correlations */
             correlations?: components["schemas"]["DetectedCorrelation"][] | null;
         };
+        /** EnvironmentIn */
+        EnvironmentIn: {
+            /** Name */
+            name: string;
+            /** Target Base Url */
+            target_base_url: string;
+            /** Extra Origins */
+            extra_origins?: string[];
+            /**
+             * Data File Id
+             * @default
+             */
+            data_file_id?: string;
+            /** Max Users */
+            max_users?: number | null;
+            /** Max Rps */
+            max_rps?: number | null;
+            /**
+             * Production
+             * @default false
+             */
+            production?: boolean;
+        };
         /** ExecutorOptions */
         ExecutorOptions: {
             /**
@@ -4971,6 +5150,13 @@ export interface components {
          * @enum {string}
          */
         HttpMethod: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
+        /** ImportIn */
+        ImportIn: {
+            /** Presets */
+            presets?: {
+                [key: string]: unknown;
+            };
+        };
         /** ImprovementsBody */
         ImprovementsBody: {
             load_model?: components["schemas"]["LoadModel"] | null;
@@ -5407,6 +5593,8 @@ export interface components {
             release_label?: string;
             /** Expected Plan Revision */
             expected_plan_revision?: string | null;
+            /** Confirm Environment */
+            confirm_environment?: string | null;
         };
         /** Sample */
         Sample: {
@@ -10538,6 +10726,417 @@ export interface operations {
         };
         responses: {
             /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_environments_api_projects__project_id__environments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `environments` (id, name, target_base_url, extra_origins, data_file_id, max_users, max_rps, production, created_at, updated_at). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_environment_api_projects__project_id__environments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnvironmentIn"];
+            };
+        };
+        responses: {
+            /** @description The environment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_environment_api_projects__project_id__environments__environment_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                environment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnvironmentIn"];
+            };
+        };
+        responses: {
+            /** @description The environment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_environment_api_projects__project_id__environments__environment_id__delete: {
+        parameters: {
+            query?: {
+                with_secrets?: boolean;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                environment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `deleted`, `secrets_deleted`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_environments_api_projects__project_id__environments_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportIn"];
+            };
+        };
+        responses: {
+            /** @description `created` (names), `skipped` (name, reason). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_secrets_api_projects__project_id__secrets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `secrets` (id, name, environment_id, purpose, version, created_at, updated_at), `store` (ready, detail). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_secret_api_projects__project_id__secrets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Name
+                     * @description Capital letters, digits and _, starting with a letter; at most 40.
+                     */
+                    name: string;
+                    /**
+                     * Value
+                     * @description 1 to 8000 characters. Never returned.
+                     */
+                    value: string;
+                    /**
+                     * Environment Id
+                     * @description An environment of this project, or "" for every one.
+                     * @default
+                     */
+                    environment_id?: string;
+                    /**
+                     * Purpose
+                     * @description request (sent to tests) or apm.
+                     * @default request
+                     */
+                    purpose?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The secret without its value. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_secret_api_projects__project_id__secrets__secret_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                secret_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Value
+                     * @description 1 to 8000 characters. Never returned.
+                     */
+                    value: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The secret without its value. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_secret_api_projects__project_id__secrets__secret_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                secret_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `deleted`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adopt_secret_api_projects__project_id__secrets_adopt_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Plan Id
+                     * @description A saved test (plan) of this project.
+                     */
+                    plan_id: string;
+                    /**
+                     * Field
+                     * @description auth.client_secret, headers.<header name> or scenarios.<i>.steps.<j>.headers.<header name>.
+                     */
+                    field: string;
+                    /**
+                     * Name
+                     * @description The new secret's name: capital letters, digits and _, starting with a letter.
+                     */
+                    name: string;
+                    /**
+                     * Environment Id
+                     * @description An environment of this project, or "" for every one.
+                     * @default
+                     */
+                    environment_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description `plan_id`, `field`, `reference` (`${secret:NAME}`), `secret` (the secret without its value). */
             200: {
                 headers: {
                     [name: string]: unknown;
