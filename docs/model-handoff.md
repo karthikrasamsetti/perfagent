@@ -4,6 +4,11 @@
 
 **Picking up after 4 December 2026?** Start with the [short Claude Code handoff](development/claude-handoff.md) for the current status, pending work, and a copy-ready prompt. The notes below retain the earlier project history.
 
+## Bench design system, phase 9: Describe (24 December 2026, same branch)
+
+- `Bench.tsx` has no SVG gradient; the fill is `.bench-area`, a flat tint. The bench has a graticule. `.ds-suggested` is neutral and dashed. The `.ds-card-panel` caret is removed and the panel gets an accent leading rule. The rail detail is on its own line (`.ds-rail-detail`). "Recommended" uses the accent tint.
+- Committed before this phase: `6969b35`.
+
 ## Bench design system, phase 8: dashboard lower half (24 December 2026, same branch)
 
 - `dashboard.css` Pass 3 covers the rail status rules (regression is caution), the regression figure rows, quiet row actions, target ellipsis, ruled capacity facts, a neutral capacity answer and the hairline run picker.

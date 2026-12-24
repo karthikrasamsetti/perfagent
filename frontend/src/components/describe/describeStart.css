@@ -366,3 +366,27 @@ table.must-pass td.muted { color: var(--muted, var(--pa-muted)); font-style: ita
 .ds-try-head .hint { margin: 2px 0 0; }
 .ds-try .explore-panel { border: 0; padding: 0; margin: 0; background: transparent; box-shadow: none; }
 .ds-try-edit { margin: 12px 0 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- Describe, Bench pass ----------
+   The bench is the screen's one instrument: graphite with the same dotted graticule as the landing
+   instrument, the load as a flat tint under a crisp line (no fade), the dashed target line on top.
+   "Suggested" is a neutral dashed tag (a suggestion, not a warning); caution amber stays for real
+   problems. Opened panels sit on the card as an inset area with a hairline: the old caret was fixed
+   at 152px and pointed at nothing when two panels were open. */
+.bench { background: radial-gradient(circle, rgb(255 255 255 / .07) 1px, transparent 1.3px) 0 0 / 16px 16px, var(--pa-frame); }
+:root[data-theme="dark"] .bench { background: radial-gradient(circle, rgb(255 255 255 / .06) 1px, transparent 1.3px) 0 0 / 16px 16px, var(--pa-surface-3); }
+.bench-area { fill: var(--pa-trace); fill-opacity: .16; }
+:root:not([data-theme="dark"]) .bench-area { fill: var(--pa-frame-accent); }
+.app .bench button.bench-value, .app .bench b.bench-value { border-bottom-color: rgb(255 255 255 / .28); }
+.ds-rail-status p .ds-rail-detail { flex-basis: 100%; display: block; color: var(--pa-text-3); font-size: 13px; }
+.ds-rail-status p b { font-weight: 500; color: var(--pa-ink); }
+
+.ds-suggested { color: var(--pa-text-2); background: none; border: 1px dashed var(--pa-rule-strong, var(--pa-text-3)); border-radius: var(--pa-radius-tag, 4px);
+  padding: 0 6px; font-weight: 500; font-size: 12px; line-height: 18px; }
+
+.ds-card-panel::before { display: none; }
+/* The open panel belongs to the selected request: a neutral card with the accent as a thin leading
+   rule (accent means selection), no ring and no lifted shadow. */
+.ds-card-panel > .ds-panel { border-color: var(--pa-rule); box-shadow: inset 3px 0 0 var(--pa-action); }
+/* "Recommended" is advice, not a pass: the accent tint, not status green. */
+.app .modebtn .mode-tag.is-recommended { color: var(--pa-trace-text); background: var(--pa-trace-tint); border-color: transparent; font-weight: 500; border-radius: var(--pa-radius-tag, 4px); }

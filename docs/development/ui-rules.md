@@ -154,3 +154,10 @@ The answer first, then the measurement that decided it, then the evidence:
 - In Recent runs, "Open report" is quiet teal text until its row is hovered or focused. Long targets end in an ellipsis and never break mid-word.
 - Capacity facts are ruled columns. The capacity answer is a neutral box with a 3 px status rule and no red wash.
 - The "Inspect a run" picker is a control row on a hairline, not a tinted box.
+
+## Describe
+
+- The bench ("Your test so far") is the screen's one instrument. It is graphite with a dotted graticule, a flat tint under the load line and the dashed target line. It has no fading gradient.
+- "Suggested" is a neutral dashed tag. Amber is only for real problems. "Recommended" on Quick start uses the accent tint, not pass green.
+- An opened request panel is a neutral card with a 3 px accent leading rule (the accent means selection). There is no caret.
+- The rail status puts its counts on one line and the detail ("4 suggested · ready to review") on the next, so a wrapped line never starts with a separator.
