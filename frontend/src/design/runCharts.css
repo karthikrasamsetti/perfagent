@@ -1,19 +1,9 @@
-/* Run charts (R5). Series colours were checked with the dataviz palette validator:
-   percentiles are one violet hue stepped light to dark (ordinal), error classes are three
-   hues that stay apart under colour-vision deficiency, data sent/received are violet and teal.
-   The same light values are used by the HTML export (src/perfagent/analyzer/run_charts.py). */
 
-:root {
-  --pa-chart-p50: #9a8cf0; --pa-chart-p95: #5b45e0; --pa-chart-p99: #2a1b7d;
-  --pa-chart-users: #8794a3; --pa-chart-users-fill: #e9edf2;
-  --pa-chart-sent: #178f80; --pa-chart-received: #5b45e0;
-  --pa-chart-5xx: #c2312f; --pa-chart-4xx: #2f6fb5; --pa-chart-0: #b98a00;
-}
 .pa-dark, [data-pa-theme="dark"] {
-  --pa-chart-p50: #5f4fc4; --pa-chart-p95: #9d8ffa; --pa-chart-p99: #d6cfff;
-  --pa-chart-users: #7d8a99; --pa-chart-users-fill: #233140;
-  --pa-chart-sent: #2fae9c; --pa-chart-received: #8c7cf5;
-  --pa-chart-5xx: #e2524f; --pa-chart-4xx: #4a8fdc; --pa-chart-0: #bf8f12;
+  --pa-chart-p50: #5fb3c9; --pa-chart-p95: #e8c547; --pa-chart-p99: #d96ba0;
+  --pa-chart-users: #7d838a; --pa-chart-users-fill: #1d2125;
+  --pa-chart-sent: #5fb3c9; --pa-chart-received: #e8c547;
+  --pa-chart-5xx: #f2716a; --pa-chart-4xx: #79aee8; --pa-chart-0: #f0883e;
 }
 
 .pa-run-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 16px 0; }
@@ -23,7 +13,7 @@
 .pa-rc {
   margin: 0; min-width: 0; padding: 16px 16px 16px; color: var(--pa-ink);
   background: var(--pa-surface); border: 1px solid var(--pa-rule); border-radius: 12px;
-  box-shadow: 0 1px 2px rgba(23, 35, 48, .05), 0 6px 18px -10px rgba(23, 35, 48, .18);
+  box-shadow: var(--pa-elev-1);
 }
 .pa-rc-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-height: 26px; }
 .pa-rc-title { font: 600 15px/22px var(--pa-font-sans); }
@@ -39,9 +29,9 @@
 .pa-rc-legend li { display: inline-flex; align-items: center; gap: 8px; }
 .pa-rc-single { display: flex; align-items: center; gap: 8px; margin: 8px 0 2px; font: 400 12.5px/18px var(--pa-font-sans); }
 
-.pa-rc-grid line { stroke: var(--pa-rule); stroke-width: 1; }
+.pa-rc-grid line { stroke: var(--pa-chart-grid); stroke-width: 1; }
 .pa-rc-grid line.pa-rc-baseline { stroke: var(--pa-chart-users); }
-.pa-rc-grid text { fill: var(--pa-muted); font: 400 11.5px var(--pa-font-sans); font-variant-numeric: tabular-nums; }
+.pa-rc-grid text { fill: var(--pa-chart-axis); font: 400 11px var(--pa-font-mono); font-variant-numeric: tabular-nums; }
 .pa-rc-phase line { stroke: var(--pa-chart-users); stroke-dasharray: 3 4; }
 .pa-rc-cross { stroke: var(--pa-ink); stroke-width: 1; stroke-dasharray: 2 3; pointer-events: none; }
 
@@ -111,5 +101,5 @@ g.is-active .pa-rc-fill { filter: brightness(1.12); }
   .pa-rc-check-bar { grid-column: 1 / -1; grid-row: 2; }
 }
 
-.pa-rc-limit line { stroke: var(--pa-breach); stroke-dasharray: 5 4; }
-.pa-rc-limit text { fill: var(--pa-breach-text); font: 500 11px var(--pa-font-sans); }
+.pa-rc-limit line { stroke: var(--pa-chart-limit); stroke-width: 1; stroke-dasharray: 5 4; }
+.pa-rc-limit text { fill: var(--pa-ink); font: 500 11px var(--pa-font-mono); }

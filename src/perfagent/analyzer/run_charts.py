@@ -25,29 +25,29 @@ esc = html.escape
 
 # Light theme values; RunCharts.tsx uses the same ones (with dark variants) as CSS variables.
 COLORS = {
-    "p50": "#9a8cf0",
-    "p95": "#5b45e0",
-    "p99": "#2a1b7d",
-    "users": "#8794a3",
-    "users_fill": "#e6eaef",
-    "rps": "#5b45e0",
-    "sent": "#178f80",
-    "received": "#5b45e0",
-    "5xx": "#c2312f",
-    "4xx": "#2f6fb5",
-    "0": "#b98a00",
-    "pass": "#17804b",
-    "fail": "#c2312f",
-    "grid": "#d8dfe6",
-    "text": "#54606e",
-    "ink": "#172330",
+    "p50": "#3f9b96",
+    "p95": "#067976",
+    "p99": "#0b3f3d",
+    "users": "#8b9096",
+    "users_fill": "#eceff3",
+    "rps": "#067976",
+    "sent": "#067976",
+    "received": "#3d4348",
+    "5xx": "#cd4b47",
+    "4xx": "#3a6ea5",
+    "0": "#a86a00",
+    "pass": "#139948",
+    "fail": "#cd4b47",
+    "grid": "#dde1e6",
+    "text": "#565a5f",
+    "ink": "#16191c",
 }
 DASH, DASH_SHORT = ' stroke-dasharray="5 4"', ' stroke-dasharray="4 3"'
 ERROR_CLASSES = (("5xx", "Server errors (5xx)"), ("4xx", "Client errors (4xx)"), ("0", "No response"))
 
 STYLE = (
-    "<style>.rc-g{stroke:#d8dfe6}.rc-a{stroke:#8794a3}.rc-t{fill:#54606e;font:11px sans-serif}"
-    ".rc-l{fill:#172330;font:600 11px sans-serif}.rc-line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}"
+    "<style>.rc-g{stroke:#dde1e6}.rc-a{stroke:#8b9096}.rc-t{fill:#565a5f;font:11px sans-serif}"
+    ".rc-l{fill:#16191c;font:600 11px sans-serif}.rc-line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}"
     "</style>"
 )
 
@@ -237,7 +237,7 @@ def latency_chart(points: list[dict], phases: list[dict] | None = None) -> str:
         if _finite(phase.get("end_s")) and 0 < phase["end_s"] < end:
             x = top.x(phase["end_s"])
             body.append(
-                f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{top.top}" y2="{strip.bottom}" stroke="#8794a3" stroke-dasharray="3 4"/>'
+                f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{top.top}" y2="{strip.bottom}" stroke="#8b9096" stroke-dasharray="3 4"/>'
             )
     labels = []
     for key, width in (("p50", 1.75), ("p95", 2.5), ("p99", 1.75)):
@@ -479,7 +479,7 @@ def checks_chart(checks: list[dict] | None) -> str:
         shown = name if len(name) <= 34 else name[:33] + "…"
         passed_w = bar_w * rate
         body.append(
-            f'<text x="0" y="{y + 13}" class="rc-t" fill="#172330">{esc(shown)}<title>{esc(name)}</title></text>'
+            f'<text x="0" y="{y + 13}" class="rc-t" fill="#16191c">{esc(shown)}<title>{esc(name)}</title></text>'
             f'<rect x="{label_w}" y="{y + 3}" width="{bar_w}" height="12" rx="4" fill="{COLORS["fail"]}" fill-opacity="{0.85 if rate < 1 else 0}"/>'
             f'<rect x="{label_w}" y="{y + 3}" width="{passed_w:.1f}" height="12" rx="4" fill="{COLORS["pass"]}"/>'
             f'<text x="{label_w + bar_w + 10}" y="{y + 13}" class="rc-l">{"✓" if rate == 1 else "✕"} {fmt_num(rate * 100)}% '
@@ -552,12 +552,12 @@ def endpoint_table(timeline: dict | None, per_endpoint: list[dict] | None) -> st
 
 
 CSS = (
-    ".run-charts{display:grid;gap:14px}.rc{margin:0;padding:12px 14px;border:1px solid #d8dfe6;border-radius:12px;background:#fff;break-inside:avoid}"
+    ".run-charts{display:grid;gap:14px}.rc{margin:0;padding:12px 14px;border:1px solid #dde1e6;border-radius:12px;background:#fff;break-inside:avoid}"
     ".rc figcaption{font-weight:650;font-size:14px}.rc svg{display:block;width:100%;height:auto;max-width:720px}"
-    ".rc .rc-spark{width:120px;display:inline-block}.rc-summary{color:#54606e;font-size:13px;margin:6px 0 0}"
-    ".rc-legend{list-style:none;display:flex;flex-wrap:wrap;gap:4px 14px;padding:0;margin:6px 0;font-size:12px;color:#172330}"
+    ".rc .rc-spark{width:120px;display:inline-block}.rc-summary{color:#565a5f;font-size:13px;margin:6px 0 0}"
+    ".rc-legend{list-style:none;display:flex;flex-wrap:wrap;gap:4px 14px;padding:0;margin:6px 0;font-size:12px;color:#16191c}"
     ".rc-legend li{display:flex;align-items:center;gap:5px}.rc-legend svg{width:auto;display:inline}"
-    ".rc-table td,.rc-table th{vertical-align:middle}.rc-table tbody th{background:none;color:#172330;font-weight:600}"
+    ".rc-table td,.rc-table th{vertical-align:middle}.rc-table tbody th{background:none;color:#16191c;font-weight:600}"
 )
 
 

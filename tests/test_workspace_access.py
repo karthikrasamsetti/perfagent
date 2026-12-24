@@ -111,7 +111,7 @@ def test_real_app_applies_managed_access_before_routes(monkeypatch):
         )
         assert asset is not None
         assert client.head(asset).status_code == 200
-        artwork = next((_SPA_DIR / "assets").glob("release-comparison-*.png"))
+        artwork = next((_SPA_DIR / "assets").glob("perfagent-mark-*.png"))
         assert client.head("/assets/" + artwork.name).headers["content-type"] == "image/png"
         icon = next((_SPA_DIR / "assets").glob("perfagent-mark-*.svg"))
         assert client.head("/assets/" + icon.name).headers["content-type"] == "image/svg+xml"

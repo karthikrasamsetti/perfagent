@@ -629,8 +629,10 @@ export function DescribeStart() {
       <div className="ds-rail-status">
         <p role="status">{!found ? 'Nothing read yet. Paste or drop something, then Read input.' : readiness.length ? <><span className="ds-label">To do</span>{readiness.map((item, i) => <button key={i} type="button" onClick={() => goTo(item.card)}>{item.text}</button>)}</>
           : <><b>{plural(steps.length, 'request')}</b> · <b>{plural(ruleLines.length, 'requirement')}</b>
-            {uses.some(u => u.includes('earlier reply')) && <> · {plural(uses.filter(u => u.includes('earlier reply')).length, 'value')} from earlier replies to confirm on your site</>}
-            {(['question', 'requests', 'traffic', 'must'] as Card[]).filter(c => !confirmed.has(c)).length > 0 && <> · {(['question', 'requests', 'traffic', 'must'] as Card[]).filter(c => !confirmed.has(c)).length} suggested</>} · ready to review</>}</p>
+            {/* The detail is its own line, so a wrap never starts a line with a separator. */}
+            <span className="ds-rail-detail">
+            {uses.some(u => u.includes('earlier reply')) && <>{plural(uses.filter(u => u.includes('earlier reply')).length, 'value')} from earlier replies to confirm on your site · </>}
+            {(['question', 'requests', 'traffic', 'must'] as Card[]).filter(c => !confirmed.has(c)).length > 0 && <>{(['question', 'requests', 'traffic', 'must'] as Card[]).filter(c => !confirmed.has(c)).length} suggested · </>}ready to review</span></>}</p>
         <button type="button" className="btn" id="describeStartReview" disabled={busy || !found} onClick={() => void review()}>{busy ? 'Drafting…' : 'Review test plan'}</button>
       </div>
     </aside>

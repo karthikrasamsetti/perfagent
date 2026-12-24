@@ -77,7 +77,7 @@
 
 /* ---------- Live run: progress first, four primary measurements ---------- */
 .run-progress { height: 8px; border-radius: 999px; background: var(--pa-surface-3); overflow: hidden; margin: 8px 0 16px; }
-.run-progress > span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--pa-info), var(--pa-pass-text)); transition: width .4s ease; }
+.run-progress > span { display: block; height: 100%; width: 0; background: var(--pa-trace); transition: width .4s ease; }
 @media (prefers-reduced-motion: reduce) { .run-progress > span { transition: none; } }
 .app .tiles.live-primary { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
 .app .tiles.live-primary .tile .v { font-size: clamp(22px, 2.6vw, 30px); }

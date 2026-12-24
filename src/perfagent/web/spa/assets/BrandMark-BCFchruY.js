@@ -1,1 +1,0 @@
-import{t as e}from"./vendor-D5PuM3e5.js";var t=`/assets/perfagent-mark-Bl4-4NeE.svg`,n=e();function r(){return(0,n.jsx)(`img`,{className:`perfagent-mark`,src:t,alt:``,width:`35`,height:`35`})}export{r as t};

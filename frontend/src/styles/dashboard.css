@@ -1,5 +1,6 @@
-/* Dashboard (docs/development/ui-rules.md). The release answer first, then the measurements,
-   then the evidence over time. Tokens only, so light and dark share every rule. */
+/* Dashboard (docs/development/ui-rules.md). The release answer first, then the measurement that
+   decided it (the trend chart, the largest thing on the page), then the evidence and the totals.
+   Tokens only, so Bench and Scope share every rule. */
 
 .app #view-dashboard .dashboard-results {
   display: flex; flex-direction: column; gap: var(--pa-space-4);
@@ -28,7 +29,7 @@
 .app #view-dashboard .dashboard-filters > summary { display: inline-flex; align-items: center; gap: var(--pa-space-2); margin: 0; list-style: none; cursor: pointer; }
 .app #view-dashboard .dashboard-filters > summary::-webkit-details-marker { display: none; }
 .app #view-dashboard .dashboard-filters > summary svg { inline-size: 16px; block-size: 16px; }
-.app #view-dashboard .dashboard-filters[open] > summary { background: var(--pa-trace-tint); border-color: var(--pa-trace-ring); }
+.app #view-dashboard .dashboard-filters[open] > summary { background: var(--pa-surface-3); border-color: var(--pa-rule); }
 .app #view-dashboard .dashboard-filter-panel {
   position: absolute; z-index: 30; inset-block-start: calc(100% + var(--pa-space-2)); inset-inline-end: 0;
   inline-size: min(720px, 100%); padding: var(--pa-space-5); border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-card);
@@ -46,8 +47,8 @@
   --release-accent: var(--pa-caution); --release-wash: var(--pa-surface);
   display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--pa-space-5) var(--pa-space-8);
   margin: 0; padding: var(--pa-space-6); background: var(--pa-surface);
-  border: 1px solid var(--pa-rule-soft); border-top: 3px solid var(--release-accent);
-  border-radius: var(--pa-radius-panel); box-shadow: var(--pa-elev-2);
+  border: 1px solid var(--pa-rule); border-inline-start: var(--pa-status-rule) solid var(--release-accent);
+  border-radius: var(--pa-radius-card); box-shadow: var(--pa-elev-1);
 }
 .app #view-dashboard #sdReleaseReadiness[hidden] { display: none; }
 .app #view-dashboard #sdReleaseReadiness[data-state="blocked"] { --release-accent: var(--pa-breach); }
@@ -57,20 +58,20 @@
 .app #view-dashboard #sdReleaseReadiness > .release-evidence { grid-column: 2; align-self: center; }
 .app #view-dashboard .release-heading { display: flex; align-items: center; gap: var(--pa-space-3); }
 .app #view-dashboard .release-heading h2 { margin: 0; color: var(--pa-text-2); font: 500 14px/1.3 var(--pa-font-sans); letter-spacing: 0; }
-.app #view-dashboard .release-hero .release-headline { margin: var(--pa-space-2) 0 0; max-width: 28ch; color: var(--pa-ink); font: 600 clamp(22px, 2.4vw, 30px)/1.15 var(--pa-font-condensed); letter-spacing: -0.01em; }
+.app #view-dashboard .release-hero .release-headline { margin: var(--pa-space-2) 0 0; max-width: 28ch; color: var(--pa-ink); font: 500 clamp(22px, 2vw, 26px)/1.25 var(--pa-font-sans); letter-spacing: -0.01em; }
 .app #view-dashboard .release-hero .pill.ghost { color: var(--pa-text-2); background: var(--pa-surface-3); border-color: transparent; }
 .app #view-dashboard .release-evidence { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--pa-rule-soft); border-radius: var(--pa-radius-card); overflow: hidden; }
-.app #view-dashboard .release-evidence > div { padding: var(--pa-space-4); border: 0; border-radius: 0; background: var(--pa-surface-2); }
+.app #view-dashboard .release-evidence > div { padding: var(--pa-space-4) var(--pa-space-5); border: 0; border-radius: 0; background: var(--pa-surface); }
 .app #view-dashboard .release-evidence > div + div { border-inline-start: 1px solid var(--pa-rule-soft); }
 .app #view-dashboard .release-evidence dt { color: var(--pa-text-2); font-size: 13px; }
-.app #view-dashboard .release-evidence dd { margin: var(--pa-space-1) 0; color: var(--pa-ink); font: 600 28px/1.1 var(--pa-font-condensed); letter-spacing: 0; }
+.app #view-dashboard .release-evidence dd { margin: var(--pa-space-1) 0; color: var(--pa-ink); font: 500 30px/36px var(--pa-font-sans); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .app #view-dashboard .release-evidence small { color: var(--pa-text-3); font-size: 12px; }
 /* Context reads as a ruled line of facts, not a warning box */
 .app #view-dashboard .release-context { display: flex; flex-wrap: wrap; gap: var(--pa-space-2) 0; padding: var(--pa-space-3) 0 0; border: 0; border-top: 1px solid var(--pa-rule-soft); border-radius: 0; background: none; }
 .app #view-dashboard .release-context > div { padding-inline: var(--pa-space-5); border-inline-start: 1px solid var(--pa-rule-soft); }
 .app #view-dashboard .release-context > div:first-child { padding-inline-start: 0; border: 0; }
 .app #view-dashboard .release-context dt { color: var(--pa-text-3); font-size: 12px; }
-.app #view-dashboard .release-context dd { margin: 2px 0 0; color: var(--pa-ink); font-weight: 600; font-size: 14px; }
+.app #view-dashboard .release-context dd { margin: 2px 0 0; color: var(--pa-ink); font: 500 14px/20px var(--pa-font-sans); font-variant-numeric: tabular-nums; }
 .app #view-dashboard .release-budget-details > summary { color: var(--pa-trace-text); font-size: 13px; font-weight: 600; }
 .app #view-dashboard .release-panel .release-table :is(th, td) { border-color: var(--pa-rule-soft); }
 .app #view-dashboard #sdReleaseReadiness > .btn { justify-self: start; }
@@ -84,7 +85,7 @@
 .app #view-dashboard .dashboard-strip .tile { display: flex; flex-direction: column; gap: var(--pa-space-1); padding: var(--pa-space-4) var(--pa-space-5); background: none; border: 0; border-radius: 0; box-shadow: none; }
 .app #view-dashboard .dashboard-strip .tile + .tile { border-inline-start: 1px solid var(--pa-rule-soft); }
 .app #view-dashboard .dashboard-strip .tile .l { order: 1; margin: 0; color: var(--pa-text-2); font-size: 13px; font-weight: 500; }
-.app #view-dashboard .dashboard-strip .tile .v { order: 2; color: var(--pa-ink); font: 600 28px/1.1 var(--pa-font-condensed); letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.app #view-dashboard .dashboard-strip .tile .v { order: 2; color: var(--pa-ink); font: 500 26px/32px var(--pa-font-sans); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .app #view-dashboard .dashboard-strip .tile small { order: 3; color: var(--pa-text-3); font-size: 12px; }
 
 /* ---------- Evidence beside what needs attention ---------- */
@@ -134,7 +135,7 @@
 .app #view-dashboard .dashboard-trend-control { display: flex; align-items: center; gap: var(--pa-space-2); flex: none; }
 .app #view-dashboard .dashboard-trend-control label { margin: 0; color: var(--pa-text-2); font-size: 13px; font-weight: 500; }
 .app #view-dashboard .dashboard-trend-control select { inline-size: auto; min-block-size: 36px; }
-.app #view-dashboard #sdTrend { display: block; inline-size: 100%; block-size: clamp(180px, 18vw, 240px); cursor: pointer; border-radius: var(--pa-radius-control); }
+.app #view-dashboard #sdTrend { display: block; inline-size: 100%; block-size: clamp(240px, 22vw, 320px); cursor: pointer; border-radius: var(--pa-radius-control); }
 .app #view-dashboard .dashboard-trend-data { margin: var(--pa-space-3) 0 0; padding: var(--pa-space-3) 0 0; border-top: 1px solid var(--pa-rule-soft); }
 .app #view-dashboard .dashboard-trend-data > summary, .app #view-dashboard .dashboard-trend-data summary { color: var(--pa-trace-text); font-size: 13px; font-weight: 600; cursor: pointer; }
 
@@ -234,9 +235,9 @@
 .app #view-dashboard .capacity-planner-test { display: grid; gap: 4px; min-width: 220px; }
 .app #view-dashboard .capacity-planner-note { margin: 4px 0 0; color: var(--pa-muted); font-size: 14px; }
 .app #view-dashboard .capacity-planner-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 4px 0 0; }
-.app #view-dashboard .capacity-planner-facts > div { display: grid; gap: 2px; padding: 12px 14px; border-radius: 10px; background: var(--pa-surface-2); box-shadow: inset 0 0 0 1px var(--pa-rule), var(--pa-elev-2); }
+.app #view-dashboard .capacity-planner-facts > div { display: grid; gap: 2px; padding: 12px 16px; border-radius: var(--pa-radius-control); background: var(--pa-surface-2); box-shadow: inset 0 0 0 1px var(--pa-rule-soft); }
 .app #view-dashboard .capacity-planner-facts dt { font-size: 12.5px; color: var(--pa-text-2); }
-.app #view-dashboard .capacity-planner-facts dd { margin: 0; font: 650 22px/1.2 var(--pa-font-sans); color: var(--pa-ink); font-variant-numeric: tabular-nums; }
+.app #view-dashboard .capacity-planner-facts dd { margin: 0; font: 500 22px/28px var(--pa-font-sans); letter-spacing: -0.01em; color: var(--pa-ink); font-variant-numeric: tabular-nums; }
 .app #view-dashboard .capacity-planner-facts small { font-size: 12.5px; color: var(--pa-muted); overflow-wrap: anywhere; }
 .app #view-dashboard .capacity-planner-warning { margin: 12px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--amber-l); color: var(--pa-ink); font-size: 13.5px; }
 .app #view-dashboard .capacity-planner-whatif { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 16px 0 0; }
@@ -252,3 +253,80 @@
 .app #view-dashboard .capacity-planner-points td { font-variant-numeric: tabular-nums; }
 .app #view-dashboard .capacity-planner-points td.ok { color: var(--ok-d); font-weight: 600; }
 .app #view-dashboard .capacity-planner-points td.bad { color: var(--red); font-weight: 600; }
+
+/* ---------- Bench order: the chart comes straight after the answer ---------- */
+/* The trend leads the main column; the totals strip and recent runs follow the evidence. */
+.app #view-dashboard .dashboard-main > .dashboard-trend { order: -1; }
+.app #view-dashboard .dashboard-results > .dashboard-strip { order: 1; }
+.app #view-dashboard .dashboard-results > .dashboard-history { order: 2; }
+.app #view-dashboard .dashboard-trend { padding: var(--pa-space-5) var(--pa-space-6); }
+.app #view-dashboard .dashboard-trend .section-header h3 { font-size: 16px; }
+/* Run and request identifiers read as instrument labels */
+.app #view-dashboard #sdTable td:is([data-col="requests"], [data-col="error_rate"], [data-col$="_ms"], [data-col="rps"]) { font-family: var(--pa-font-mono); font-size: 12px; }
+.app #view-dashboard .release-timeline-tests li { font-family: var(--pa-font-mono); font-size: 12px; }
+.app #view-dashboard .release-timeline-tests li > :first-child { font-family: var(--pa-font-sans); font-size: 13px; }
+
+/* ---------- Pass 2: one band above the answer, figures on hairlines, a budget meter ---------- */
+/* Project facts, audience tabs and filters read as one band over a hairline; the tab help text stays for screen readers. */
+.app #view-dashboard .dashboard-results { gap: var(--pa-space-3); }
+.app #view-dashboard .dashboard-controls { padding-block-end: var(--pa-space-3); border-block-end: 1px solid var(--pa-rule); }
+.app #view-dashboard .dashboard-audience #sdRoleHelp { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.app #view-dashboard .dashboard-scope { margin: 0; }
+.app #view-dashboard #sdReleaseReadiness { margin-block-start: var(--pa-space-2); }
+/* The two deciding figures sit on hairlines beside the headline, not in a box inside the box. */
+.app #view-dashboard .release-evidence { border: 0; border-inline-start: 1px solid var(--pa-rule-soft); border-radius: 0; }
+.app #view-dashboard .release-evidence > div { padding-block: var(--pa-space-1); background: none; }
+/* Budget meter: measured value on a 0 to 2x limit scale, the dashed limit in the middle (the requirement-line signature). */
+.app .budget-meter { position: relative; display: inline-block; vertical-align: middle; inline-size: 64px; block-size: 6px; margin-inline-end: var(--pa-space-2);
+  border-radius: 3px; background: var(--pa-surface-3); overflow: hidden; }
+.app .budget-meter::before { content: ""; position: absolute; inset: 0 auto 0 0; inline-size: calc(var(--fill) * 100%); border-radius: inherit;
+  background: var(--pa-pass); transform-origin: left; }
+.app .budget-meter[data-met="false"]::before { background: var(--pa-breach); }
+.app .budget-meter::after { content: ""; position: absolute; inset-block: -2px; inset-inline-start: 50%; border-inline-start: 1px dashed var(--pa-chart-limit); }
+/* Rows and the attention card answer the pointer. */
+.app #view-dashboard #sdTable tbody tr { transition: background-color var(--pa-dur-1) var(--pa-ease-out); }
+.app #view-dashboard #sdTable tbody tr:hover { background: var(--pa-surface-2); }
+.app #view-dashboard .dashboard-findings .dashboard-attention { transition: border-color var(--pa-dur-1) var(--pa-ease-out), box-shadow var(--pa-dur-2) var(--pa-ease-out); }
+.app #view-dashboard .dashboard-findings .dashboard-attention:hover { border-color: var(--pa-chart-baseline); }
+
+/* ---------- Pass 3: the lower half ----------
+   Rail: the leading rule says status, never accent. A failed run is breach, a regression is caution,
+   anything else is a neutral hairline. The regression card's changes read as figures, not bullets.
+   Recent runs: "Open report" is quiet text in the row until the row is hovered or focused, so a
+   column of identical buttons doesn't outweigh the data; long targets end in an ellipsis instead of
+   breaking mid-word. Capacity facts are ruled columns, like every other figure group. */
+.app #view-dashboard .dashboard-findings .dashboard-attention { box-shadow: inset 3px 0 0 var(--pa-rule), var(--pa-elev-1); }
+.app #view-dashboard .dashboard-findings .dashboard-attention:has(.pill.fail) { box-shadow: inset 3px 0 0 var(--pa-breach), var(--pa-elev-1); }
+.app #view-dashboard .dashboard-findings #sdRegression { box-shadow: inset 3px 0 0 var(--pa-caution), var(--pa-elev-1); }
+.app #view-dashboard #sdRegression ul { list-style: none; margin: var(--pa-space-3) 0 0; padding: 0; display: grid; gap: var(--pa-space-1); }
+.app #view-dashboard #sdRegression li { padding-block: var(--pa-space-1); border-top: 1px solid var(--pa-rule-soft); font: 500 14px/20px var(--pa-font-sans); font-variant-numeric: tabular-nums; color: var(--pa-ink); }
+.app #view-dashboard .dashboard-attention .btnrow { gap: var(--pa-space-1) var(--pa-space-2); }
+.app #view-dashboard .dashboard-attention .btnrow .btn + .btn { border-color: transparent; background: none; color: var(--pa-trace-text); padding-inline: var(--pa-space-2); }
+.app #view-dashboard .dashboard-attention .btnrow .btn + .btn:hover { background: var(--pa-surface-2); }
+
+.app #view-dashboard #sdTable td[data-col="target"] { max-inline-size: 24ch; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+.app #view-dashboard #sdTable td:last-child .btn { border-color: transparent; background: none; color: var(--pa-trace-text); box-shadow: none; }
+.app #view-dashboard #sdTable tbody tr:is(:hover, :focus-within) td:last-child .btn:not(:disabled) { border-color: var(--pa-rule); background: var(--pa-surface); }
+.app #view-dashboard #sdTable td:last-child .btn:disabled { color: var(--pa-text-3); }
+.app #view-dashboard #sdTable td[data-col="verdict"] .pill, .app #view-dashboard #sdTable td .pill { font-weight: 500; }
+
+.app #view-dashboard .capacity-planner-facts { gap: 0; }
+.app #view-dashboard .capacity-planner-facts > div { padding: var(--pa-space-1) var(--pa-space-5); border-radius: 0; background: none; box-shadow: none; }
+.app #view-dashboard .capacity-planner-facts > div:first-child { padding-inline-start: 0; }
+.app #view-dashboard .capacity-planner-facts > div + div { border-inline-start: 1px solid var(--pa-rule-soft); }
+.app #view-dashboard .capacity-planner-facts dd { font-size: 24px; line-height: 32px; letter-spacing: -0.02em; }
+.app #view-dashboard .capacity-planner-answer { border-radius: var(--pa-radius-control); border: 1px solid var(--pa-rule-soft); border-left: 3px solid var(--pa-rule); background: var(--pa-surface); }
+.app #view-dashboard .capacity-planner-answer.good { border-left-color: var(--pa-pass); }
+.app #view-dashboard .capacity-planner-answer.warn { border-left-color: var(--pa-caution); }
+.app #view-dashboard .capacity-planner-answer.bad { border-left-color: var(--pa-breach); background: var(--pa-surface); }
+.app #view-dashboard .capacity-planner-warning { border-left: 3px solid var(--pa-caution); border-radius: var(--pa-radius-control); background: var(--pa-caution-tint, var(--amber-l)); }
+.app #view-dashboard .capacity-planner-points td.ok { color: var(--pa-pass-text); font-weight: 500; }
+.app #view-dashboard .capacity-planner-points td.bad { color: var(--pa-breach-text); font-weight: 500; }
+
+/* Comparable runs: the run picker is a control row on a hairline, not a tinted box above the charts. */
+.app #view-dashboard .results-sample-picker { align-items: center; padding: 0 0 var(--pa-space-3); background: none; border: 0; border-bottom: 1px solid var(--pa-rule-soft); border-radius: 0; }
+.app #view-dashboard .results-sample-picker output { color: var(--pa-text-2); font-size: 13px; }
+@media (max-width: 960px) {
+  .app #view-dashboard .capacity-planner-facts > div { padding-inline: 0; }
+  .app #view-dashboard .capacity-planner-facts > div + div { border-inline-start: 0; border-top: 1px solid var(--pa-rule-soft); padding-top: var(--pa-space-3); }
+}

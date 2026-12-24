@@ -4,6 +4,36 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 ## Unreleased (develop)
 
+### Fixed: drafted test could open as "Page unavailable"
+
+- Opening a newly drafted test could show "Page unavailable · Test not found" when the workspace updated the address twice in quick succession.
+
+### Changed: Bench design system (light) and Scope (dark)
+
+- **Landing.** The public landing, sign-in and get-access pages are redrawn in Bench. The page is paper with graphite ink and one teal action, and the dark sample trace is its one rich object. Violet, navy, glows and hover lifts are gone.
+- **Review, journeys.** Step move and remove are compact icon buttons in one row, the step number lines up with the inputs, and the "Data file column" pair has room. "What will run" is a calm panel without the teal gradient.
+- **Settings and access pages.** Panels and dialogs lose their decorative teal bands, the delete-project area is marked as a danger area with a calmer button, toasts are more compact, cards no longer open with an empty band, and the sign-in page shares the landing page's dotted background.
+- **Projects and Runs.** Project cards no longer squeeze their facts ("stagin/g"), Saved filters is a plain row instead of an empty card, and pipeline run results show as proper figures.
+- **Fixed: demo Home headline.** Its two lines overlapped. The "Your work" cards no longer stretch into tall empty boxes.
+- **Live run.** The Running chip is neutral with a live dot instead of pass green, and the live figures sit on the card without a grey slab.
+- **Fixed: run dialog off centre.** The "Where should k6 run?" dialog sat up to 32 px above centre because it took a card margin.
+- **Verify.** A failed check reads as one clear story instead of five stacked coloured boxes, and the suggested fix stands out as the action. Workload facts sit in one ruled row, and the release note before a run is calm instead of a dashed amber box.
+- **Describe.** The "Your test so far" instrument loses its glow for a dotted grid and a flat load fill. "Suggested" tags are neutral instead of warning amber. The request panel no longer has an arrow pointing at nothing, and the rail summary no longer starts a line with a dot.
+- **Dashboard, lower half.** Attention cards use status colours only, the regression card shows its changes as figures, recent-run actions stay quiet until hovered, long targets no longer break mid-word, and capacity figures sit in ruled columns.
+- **Report, decision.** The release decision is part of the report sheet instead of a box inside a box. Its two key figures are larger ruled columns, and the how-to and baseline sections are plain rows that open with a turning chevron.
+- **Landing, try it.** Visitors can run the sample test stage by stage with a slider and watch where it breaks. A new section shows a requirement turning into a k6 test and a verdict. The name and logo are larger, and the page ends with a large wordmark. The page now has grounds: a dotted paper hero, a graphite band for the sentence-to-verdict section, and alternating paper sections.
+- **Report.** A blocked release shows one red band instead of two, and its decision facts as a plain row.
+- **Motion.** Buttons, menus, toasts, dialogs and screens now have short motion that shows what happened. Charts play their run once, ending with the break point. The landing readouts count up and its sections fade in as you scroll. All of it is off when the system asks for reduced motion.
+- **Dashboard.** The area above the release decision is one calm band. Budget rows show a meter against a dashed limit mark. Figures settle in and flash when they change, and the trend chart sweeps in.
+- **Dropdowns.** In Chrome and Edge, dropdowns open as a designed list with a check on the chosen option. The project switcher shows each project's last result and date.
+- **New look.** A graphite frame, cool neutral surfaces and oscilloscope teal for the next action and the measured line replace the violet accent and navy gradient. The dark theme is Scope: off-white primary buttons and percentiles in scope channel colours (p50 cyan, p95 yellow, p99 magenta).
+- **Type.** Mona Sans for the interface and JetBrains Mono for IDs, axes and small figures, replacing IBM Plex. Large figures use Mona Sans with tabular figures.
+- **Dashboard.** The performance trend comes straight after the release decision and is the largest chart; every latency chart shows the requirement as a dashed line with its value in a tag.
+- **One source of truth.** All colours, fonts and sizes live in `frontend/src/styles/tokens.css`; a test keeps other stylesheets from redefining them. See [UI rules](docs/development/ui-rules.md).
+- HTML reports and the logo follow the new palette.
+- **Landing page as one story.** A sample test is followed from the sentence you write to the verdict: pinned frames that play as you scroll, load shapes for each purpose, a release budget you can try, and a health check that types itself. The product screenshots are gone, so the page loads faster.
+- **Dark mode pass.** Yellow is kept for the one thing that matters: list names and disclosures are white, selections use a thin accent edge instead of a brown fill, and warnings are quiet rows with a coloured edge in both themes.
+
 ### Fixed: Quick start reads a written test plan
 
 Pasting a plan such as "1. GET /products?page={1-10}&size=20 … 10 VUs, ramp up 20 s, hold 20 s, ramp down 20 s … 1-3 s think time … 0% errors" now gives that test instead of `GET /` at 50 requests per second.

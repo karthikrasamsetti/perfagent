@@ -1,28 +1,16 @@
-/* Base components of the PerfAgent design system (D0). Tokens live in styles/theme.css.
-   Dark values apply inside an element marked data-pa-theme="dark", or follow the system
-   setting on pages that opt in with .pa-auto-theme. */
+/* Base components of the PerfAgent design system (D0). Tokens live in styles/tokens.css.
+   Scope (dark) values apply inside an element marked data-pa-theme="dark". */
 
 .pa-dark, [data-pa-theme="dark"] {
-  --pa-ink: #e6ebf0; --pa-muted: #a5b0bc; --pa-paper: #10171f; --pa-surface: #18222d; --pa-rule: #2c3a48;
-  --pa-trace: #9d8ffa; --pa-pass: #4cc48a; --pa-breach: #f08080; --pa-caution: #e0a75a; --pa-info: #79aee8;
-  --pa-trace-tint: #262046; --pa-trace-text: #c9c1ff;
-  --pa-pass-tint: #12301f; --pa-pass-text: #8ee0b5;
-  --pa-breach-tint: #3a1717; --pa-breach-text: #ffb3b0;
-  --pa-caution-tint: #352510; --pa-caution-text: #f3c98c;
-  --pa-info-tint: #132a40; --pa-info-text: #a9cdf5;
+  --pa-ink: #e8edf4; --pa-muted: #a3a8ae; --pa-paper: #0f1317; --pa-surface: #161a1e; --pa-rule: #33373c;
+  --pa-trace: #e8c547; --pa-pass: #43b966; --pa-breach: #f2716a; --pa-caution: #f0883e; --pa-info: #79aee8;
+  --pa-trace-tint: #2a2410; --pa-trace-text: #f2d873;
+  --pa-pass-tint: #0d2814; --pa-pass-text: #8fd89e;
+  --pa-breach-tint: #361715; --pa-breach-text: #ffaba3;
+  --pa-caution-tint: #33200f; --pa-caution-text: #f8b27a;
+  --pa-info-tint: #11233a; --pa-info-text: #a9cdf5;
+  --pa-action: #e8edf4; --pa-action-hover: #ffffff; --pa-on-action: #0f1317;
   color-scheme: dark;
-}
-@media (prefers-color-scheme: dark) {
-  .pa-auto-theme:not([data-pa-theme="light"]) {
-    --pa-ink: #e6ebf0; --pa-muted: #a5b0bc; --pa-paper: #10171f; --pa-surface: #18222d; --pa-rule: #2c3a48;
-    --pa-trace: #9d8ffa; --pa-pass: #4cc48a; --pa-breach: #f08080; --pa-caution: #e0a75a; --pa-info: #79aee8;
-    --pa-trace-tint: #262046; --pa-trace-text: #c9c1ff;
-    --pa-pass-tint: #12301f; --pa-pass-text: #8ee0b5;
-    --pa-breach-tint: #3a1717; --pa-breach-text: #ffb3b0;
-    --pa-caution-tint: #352510; --pa-caution-text: #f3c98c;
-    --pa-info-tint: #132a40; --pa-info-text: #a9cdf5;
-    color-scheme: dark;
-  }
 }
 
 /* ---------- Buttons ---------- */
@@ -33,9 +21,8 @@
   transition: background-color .15s, border-color .15s, color .15s;
 }
 .pa-button:disabled { cursor: not-allowed; opacity: .55; }
-.pa-button-primary { background: var(--pa-trace); color: #fff; }
-.pa-button-primary:hover:not(:disabled) { background: var(--pa-trace-text); }
-.pa-dark .pa-button-primary, [data-pa-theme="dark"] .pa-button-primary { color: #10171f; }
+.pa-button-primary { background: var(--pa-action); color: var(--pa-on-action); }
+.pa-button-primary:hover:not(:disabled) { background: var(--pa-action-hover); }
 .pa-button-secondary { background: var(--pa-surface); color: var(--pa-ink); border-color: var(--pa-rule); }
 .pa-button-secondary:hover:not(:disabled) { border-color: var(--pa-trace); color: var(--pa-trace-text); }
 .pa-button-quiet { background: transparent; color: var(--pa-trace-text); padding-inline: 8px; }
@@ -87,11 +74,11 @@
 .pa-trace-head .pa-link-button { margin-inline-start: auto; }
 .pa-trace-frame { width: 100%; }
 .pa-trace-svg { display: block; overflow: visible; max-width: 100%; height: auto; }
-.pa-trace-grid line { stroke: var(--pa-rule); stroke-width: 1; }
-.pa-trace-grid text, .pa-trace-axis { fill: var(--pa-muted); font: 400 12px var(--pa-font-sans); font-variant-numeric: tabular-nums; }
+.pa-trace-grid line { stroke: var(--pa-chart-grid); stroke-width: 1; }
+.pa-trace-grid text, .pa-trace-axis { fill: var(--pa-chart-axis); font: 400 11px var(--pa-font-mono); font-variant-numeric: tabular-nums; }
 .pa-trace-load { fill: var(--pa-trace-tint); }
-.pa-trace-limit line { stroke: var(--pa-ink); stroke-width: 1.5; stroke-dasharray: 6 5; }
-.pa-trace-limit text { fill: var(--pa-ink); font: 500 12px var(--pa-font-sans); }
+.pa-trace-limit line { stroke: var(--pa-chart-limit); stroke-width: 1; stroke-dasharray: 5 4; }
+.pa-trace-limit text { fill: var(--pa-ink); font: 500 11px var(--pa-font-mono); }
 .pa-trace-line { fill: none; stroke: var(--pa-trace); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .pa-trace-line.pa-trace-breach { stroke: var(--pa-breach); }
 .pa-trace-dot { fill: var(--pa-surface); stroke: var(--pa-trace); stroke-width: 2; }
@@ -100,14 +87,22 @@
 .pa-trace-caption { margin-top: 8px; font: 400 14px/20px var(--pa-font-sans); color: var(--pa-muted); max-width: 72ch; }
 .pa-trace-table { margin-top: 4px; }
 
-.pa-trace-animate .pa-trace-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: pa-trace-draw 1.1s ease-out forwards; }
-.pa-trace-animate .pa-trace-line.pa-trace-breach { animation: none; stroke-dasharray: none; stroke-dashoffset: 0; }
-.pa-trace-animate .pa-trace-dot, .pa-trace-animate .pa-trace-marker { opacity: 0; animation: pa-trace-fade .3s ease-out 1.2s forwards; }
+/* The trace plays like the run it records: the load steps rise, the requirement line settles, the
+   measured line climbs to the requirement, the part over it follows in red, and the break point pings once. */
+.pa-trace-animate .pa-trace-load { transform-box: fill-box; transform-origin: bottom; animation: pa-trace-rise .7s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.pa-trace-animate .pa-trace-limit { animation: pa-trace-fade .4s ease-out .2s both; }
+.pa-trace-animate .pa-trace-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: pa-trace-draw .9s cubic-bezier(0.65, 0, 0.35, 1) .3s forwards; }
+.pa-trace-animate .pa-trace-line.pa-trace-breach { animation: pa-trace-draw .45s cubic-bezier(0.22, 1, 0.36, 1) 1.2s forwards; }
+.pa-trace-animate .pa-trace-dot { opacity: 0; animation: pa-trace-fade .25s ease-out 1.15s forwards; }
+.pa-trace-animate .pa-trace-dot.pa-trace-breach { animation: pa-trace-fade .2s ease-out 1.6s forwards, pa-trace-ping .9s ease-out 1.65s 1; }
+.pa-trace-animate .pa-trace-marker { opacity: 0; animation: pa-trace-fade .3s ease-out 1.7s forwards; }
 @keyframes pa-trace-draw { to { stroke-dashoffset: 0; } }
-@keyframes pa-trace-fade { to { opacity: 1; } }
+@keyframes pa-trace-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pa-trace-rise { from { transform: scaleY(0); } }
+@keyframes pa-trace-ping { from { stroke-width: 2; stroke-opacity: .9; } to { stroke-width: 20; stroke-opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .pa-trace-animate .pa-trace-line, .pa-trace-animate .pa-trace-dot, .pa-trace-animate .pa-trace-marker {
-    animation: none; stroke-dashoffset: 0; opacity: 1; }
+  .pa-trace-animate :is(.pa-trace-line, .pa-trace-dot, .pa-trace-marker, .pa-trace-load, .pa-trace-limit) {
+    animation: none; stroke-dashoffset: 0; opacity: 1; transform: none; }
   .pa-button { transition: none; }
 }
 
@@ -150,3 +145,6 @@
   .pa-type-answer { font-size: 26px; line-height: 30px; }
   .pa-ds-type div, .pa-ds-requirements li { grid-template-columns: 1fr; gap: 8px; }
 }
+/* Standalone link buttons (Show as table) underline on hover only, like standalone links in the app. */
+.pa-link-button { text-decoration: none; }
+.pa-link-button:hover { text-decoration: underline; }

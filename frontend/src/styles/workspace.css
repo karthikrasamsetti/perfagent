@@ -1,16 +1,6 @@
 
-  :root{
-    --ink:#17243b; --muted:#596b82; --line:#dfe6ef; --bg:#f5f7fb; --card:#ffffff;
-    --teal:#2563eb; --teal-d:#1e40af; --teal-l:#eff5ff; --teal-ring:#b9cffb;
-    --amber:#9a6412; --amber-l:#fcf2dd; --amber-line:#ecd29c;
-    --red:#b4342b; --red-l:#fcebe8; --blue:#2563a8; --blue-l:#e9f0f9;
-    --shadow-sm:0 1px 2px rgba(16,32,26,.05);
-    --shadow:0 1px 3px rgba(16,32,26,.06), 0 6px 20px rgba(16,32,26,.05);
-    --shadow-lg:0 10px 40px rgba(16,32,26,.12);
-    --radius:14px; --radius-sm:10px;
-  }
   *{box-sizing:border-box}
-  body{margin:0;font-family:'Inter',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  body{margin:0;font-family:var(--pa-font-sans);
        color:var(--ink);background:var(--bg);font-size:14px;line-height:1.55;
        -webkit-font-smoothing:antialiased;letter-spacing:-0.01em;}
   /* ---- info tooltip (ℹ️ what's this?) ---- */
@@ -89,7 +79,7 @@
   .note.ok{background:var(--teal-l);color:var(--teal-d);border:1px solid var(--teal-ring)}
   .note.warn{background:var(--amber-l);color:var(--amber);border:1px solid var(--amber-line)}
   .note.err{background:var(--red-l);color:var(--red);border:1px solid var(--pa-breach-ring)}
-  code.k{background:var(--pa-surface-3);padding:1px 8px;border-radius:6px;font-size:12px;font-family:ui-monospace,Menlo,monospace}
+  code.k{background:var(--pa-surface-3);padding:1px 8px;border-radius:6px;font-size:12px;font-family:var(--pa-font-mono)}
 
   /* plan editor */
   .scn{border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:12px;background:var(--pa-surface-2)}
@@ -108,7 +98,7 @@
 
   /* script */
   pre{background:#10211b;color:#cfe7dd;padding:16px;border-radius:12px;overflow:auto;font-size:12px;
-      line-height:1.6;max-height:440px;font-family:ui-monospace,Menlo,Consolas,monospace;margin:0}
+      line-height:1.6;max-height:440px;font-family:var(--pa-font-mono);margin:0}
   pre .kw{color:var(--pa-pass)}pre .str{color:var(--pa-caution)}pre .com{color:var(--pa-muted)}
 
   /* metrics */
@@ -170,9 +160,9 @@
   .stp-head{display:flex;align-items:center;gap:8px;padding:8px 8px;cursor:pointer;user-select:none}
   .stp-chev{color:var(--muted);font-size:11px;width:12px;transition:transform .15s;flex:none}
   .stp.open .stp-chev{transform:rotate(90deg)}
-  .stp-m{font:600 11px ui-monospace,Menlo,Consolas,monospace;color:#fff;background:var(--blue);border-radius:6px;padding:2px 8px;flex:none;min-width:46px;text-align:center}
+  .stp-m{font:600 11px var(--pa-font-mono);color:#fff;background:var(--blue);border-radius:6px;padding:2px 8px;flex:none;min-width:46px;text-align:center}
   .stp-m.GET{background:var(--pa-pass-text)}.stp-m.POST{background:var(--pa-info)}.stp-m.PUT,.stp-m.PATCH{background:var(--pa-caution)}.stp-m.DELETE{background:var(--pa-breach)}
-  .stp-path{font:600 12.5px ui-monospace,Menlo,Consolas,monospace;color:var(--ink);overflow-wrap:anywhere}
+  .stp-path{font:600 12.5px var(--pa-font-mono);color:var(--ink);overflow-wrap:anywhere}
   .stp-tags{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto;justify-content:flex-end}
   .stp-tag{font-size:10.5px;font-weight:600;color:var(--muted);background:var(--pa-surface-3);border-radius:999px;padding:1px 8px;white-space:nowrap}
   .stp-tag.dyn{background:var(--teal-l);color:var(--teal-d)}
@@ -185,7 +175,7 @@
   .rd{width:100%;border-collapse:collapse;font-size:12.5px}
   .rd th{text-align:left;font-size:10.5px;font-weight: 600;color:var(--muted);text-transform: none;letter-spacing: 0;padding:0 8px 4px 0}
   .rd td{padding:4px 8px 4px 0;vertical-align:middle}
-  .rd td.f{font:600 12px ui-monospace,Menlo,Consolas,monospace;color:var(--ink);white-space:nowrap;max-width:230px;overflow:hidden;text-overflow:ellipsis}
+  .rd td.f{font:600 12px var(--pa-font-mono);color:var(--ink);white-space:nowrap;max-width:230px;overflow:hidden;text-overflow:ellipsis}
   .rd select,.rd input{margin:0;font-size:12.5px;padding:8px 8px}
   .rd td.src{width:176px}.rd td.x{width:30px}
   .rd-val{display:flex;gap:8px;align-items:center}
@@ -204,7 +194,7 @@
   .dfile-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .dfile table{border-collapse:collapse;font-size:12px;margin-top:8px}
   .dfile th,.dfile td{border:1px solid var(--line);padding:4px 8px;text-align:left;background:var(--pa-surface);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .dfile th{background:var(--pa-surface-3);font-family:ui-monospace,Menlo,Consolas,monospace}
+  .dfile th{background:var(--pa-surface-3);font-family:var(--pa-font-mono)}
   .dfile-mode{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;font-size:12.5px}
   .dfile-mode select{width:auto;margin:0;padding:8px 8px;font-size:12.5px}
   /* make rows (F5) */
@@ -213,7 +203,7 @@
   .rm-col{display:grid;grid-template-columns:136px 150px minmax(0,1fr) auto;align-items:center;gap:8px;margin-top:8px;font-size:12.5px}
   .rm-rows input,.rm-col input,.rm-col select{margin:0;width:auto;padding:8px;font-size:12.5px}
   .rm-rows input[type=number]{width:112px}
-  .rm-col input[data-act=rm-col-name]{width:100%;font-family:ui-monospace,Menlo,Consolas,monospace}
+  .rm-col input[data-act=rm-col-name]{width:100%;font-family:var(--pa-font-mono)}
   .rm-col select{width:100%}
   .rm-col-value{display:flex;align-items:center;gap:8px;min-width:0}
   .rm-col-value input{flex:1 1 auto;min-width:0}
@@ -228,7 +218,7 @@
   .pv-step{margin-top:8px}
   .pv-step:first-of-type{margin-top:4px}
   .pv-req{margin:4px 0;border:1px solid var(--line);border-radius:8px;background:var(--pa-surface);overflow:hidden}
-  .pv-url{font:600 12px ui-monospace,Menlo,Consolas,monospace;padding:4px 8px;background:var(--pa-surface-2);overflow-wrap:anywhere}
+  .pv-url{font:600 12px var(--pa-font-mono);padding:4px 8px;background:var(--pa-surface-2);overflow-wrap:anywhere}
   .pv-req pre{margin:0;padding:8px 8px;font-size:11.5px;max-height:190px;overflow:auto;background:var(--pa-surface);border:0;border-radius:0;color:var(--ink)}
   .dfile-scroll{overflow-x:auto}
   @media(max-width:860px){
@@ -273,7 +263,7 @@
   .drow .dv{font-weight:600;text-align:right;overflow-wrap:anywhere}
   .drow .dv.todo{color:var(--amber);font-weight:600}
   .dtag{font-size:10.5px;font-weight:600;color:var(--muted);background:var(--pa-surface-3);border-radius:999px;padding:1px 8px;margin-left:4px}
-  .dep{display:flex;gap:8px;align-items:baseline;font-size:12px;padding:4px 0;font-family:ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+  .dep{display:flex;gap:8px;align-items:baseline;font-size:12px;padding:4px 0;font-family:var(--pa-font-mono);overflow-wrap:anywhere}
   .dep .m{font-weight: 600;color:var(--blue);flex:none;min-width:44px}
   .dsec{font-size:11px;font-weight: 600;color:var(--muted);text-transform: none;letter-spacing: 0;margin:12px 0 4px}
   .dlist{margin:0;padding-left:16px;font-size:12.5px}
@@ -641,3 +631,28 @@
 .review-grpc-proto { margin: 8px 0 12px; padding: 12px 16px; border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-card); background: var(--pa-surface-2); }
 .review-grpc-proto p { margin: 0 0 8px; }
 .review-grpc-proto details pre { max-height: 280px; overflow: auto; margin-top: 8px; }
+
+/* ---------- Browser journey editor, Bench pass ----------
+   Step number sits level with the inputs; move and remove are one row of 32px icon buttons,
+   neutral until hovered (remove turns breach red only on hover). */
+.journey-step { grid-template-columns: 28px minmax(0, 1fr) auto; padding: 12px 12px 12px 8px; gap: 12px; }
+.journey-step::before { display: grid; place-items: center; inline-size: 24px; block-size: 24px; margin-top: 26px; padding: 0; border-radius: 50%;
+  background: var(--pa-surface-2); color: var(--pa-text-2); font: 500 12px/1 var(--pa-font-sans); }
+.journey-step-tools { grid-row: 1; flex-direction: row; gap: 2px; align-self: end; padding-bottom: 2px; }
+.app .journey-tool { display: grid; place-items: center; inline-size: 32px; block-size: 32px; padding: 0; border: 0; border-radius: 8px;
+  background: transparent; color: var(--pa-text-2); transition: background-color var(--pa-dur-1) var(--pa-ease-out), color var(--pa-dur-1) var(--pa-ease-out); }
+.app .journey-tool:hover:not(:disabled) { background: var(--pa-surface-2); color: var(--pa-text-1); }
+.app .journey-tool[data-tool="remove"]:hover:not(:disabled) { background: var(--pa-breach-tint); color: var(--pa-breach-text); }
+.app .journey-tool:disabled { color: var(--pa-text-3); opacity: .45; cursor: default; }
+.app .journey-tool:focus-visible { outline: 2px solid var(--pa-trace-ring); outline-offset: 1px; }
+.journey-step-fields { grid-column: 2 / -1; }
+.journey-value-pair { gap: 8px; flex-wrap: nowrap; }
+.journey-value-pair select:first-child { flex: 0 0 auto; min-inline-size: 176px; }
+.journey-value-pair select + select { flex: 1 1 auto; min-inline-size: 0; max-inline-size: 280px; }
+@media (max-width: 640px) {
+  .journey-step { grid-template-columns: 24px minmax(0, 1fr); }
+  .journey-step::before { margin-top: 0; }
+  .journey-step-tools { grid-column: 2; grid-row: auto; justify-content: flex-end; }
+  .journey-step-fields { grid-column: 2; }
+  .journey-value-pair { flex-wrap: wrap; }
+}

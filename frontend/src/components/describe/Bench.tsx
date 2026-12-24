@@ -32,10 +32,7 @@ export function Bench({ parts, shape, target, onPart, empty = 'Read your input t
   return <div className="bench" data-empty={!parts || undefined}>
     {t && <svg className="bench-trace" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img"
       aria-label={target ? `Load over time, up to ${target}` : 'Load over time'}>
-      <defs><linearGradient id="benchFill" x1="0" x2="0" y1="0" y2="1">
-        <stop offset="0" stopColor="var(--pa-trace)" stopOpacity=".42" /><stop offset="1" stopColor="var(--pa-trace)" stopOpacity="0" />
-      </linearGradient></defs>
-      <path d={t.area} fill="url(#benchFill)" />
+      <path d={t.area} className="bench-area" />
       <path d={t.line} className="bench-line" />
       <line x1="0" x2={W} y1={t.peak} y2={t.peak} className="bench-target" />
     </svg>}

@@ -57,7 +57,7 @@ export function DesignSystemPage() {
 
       <section className="pa-ds-section" aria-labelledby="ds-colour">
         <h2 id="ds-colour">Colour</h2>
-        <p className="pa-ds-lead">Green and red appear only on verdicts. Violet marks the next thing to do.</p>
+        <p className="pa-ds-lead">Green and red appear only on verdicts. Teal marks the next thing to do and the measured line; in the dark theme that role goes to the scope yellow.</p>
         <ul className="pa-ds-swatches">
           {palette.map(s => (
             <li key={s.name}>
@@ -80,7 +80,7 @@ export function DesignSystemPage() {
 
       <section className="pa-ds-section" aria-labelledby="ds-type">
         <h2 id="ds-type">Type</h2>
-        <p className="pa-ds-lead">IBM Plex Sans Condensed for answers and titles, IBM Plex Sans for everything else, IBM Plex Mono only for code.</p>
+        <p className="pa-ds-lead">Mona Sans for the interface, sized for hierarchy; JetBrains Mono for every measurement, ID and line of code.</p>
         <dl className="pa-ds-type">
           {typeScale.map(t => <div key={t.name}><dt>{t.name}</dt><dd className={t.className}>{t.sample}</dd></div>)}
         </dl>

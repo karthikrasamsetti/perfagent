@@ -19,6 +19,7 @@ import { SOURCE_LABELS, serverChart } from './serverChart'
 import { checkMonitoringUrl } from './monitoringUrl'
 import { stateFromPlan } from '../components/describe/describeRead'
 import { renderReportTrace } from './reportTrace'
+import { settleFigures, sweepChart } from './motion'
 import { hasRunCharts, renderRunCharts } from './runCharts'
 import { journeyRouteOptions, normalizedJourneyWeights } from './journeyWeights'
 import { analyzePlan, hiddenNameFrom, sortFindings } from './reviewModel'
@@ -2373,9 +2374,14 @@ function renderJourneys(){
         toggle.append(box,' Opens the next page');fields.append(toggle);
       }
       const tools=document.createElement('div');tools.className='journey-step-tools';
+      // Small icon buttons in one row; the label stays for screen readers and as the tooltip.
+      const STEP_ICONS={Up:'<path d="M12 19V5M5 12l7-7 7 7"/>',Down:'<path d="M12 5v14M19 12l-7 7-7-7"/>',
+        Remove:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'};
       const tool=(text,aria,disabled,action)=>{
-        const button=document.createElement('button');button.type='button';button.className='btn ghost sm';
-        button.textContent=text;button.setAttribute('aria-label',aria);button.disabled=disabled;
+        const button=document.createElement('button');button.type='button';button.className='iconbtn journey-tool';
+        button.dataset.tool=text.toLowerCase();
+        button.innerHTML='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+STEP_ICONS[text]+'</svg>';
+        button.setAttribute('aria-label',aria);button.title=text;button.disabled=disabled;
         button.addEventListener('click',action);tools.append(button);
       };
       tool('Up','Move '+label.toLowerCase()+' up',si<=1,()=>{journey.steps.splice(si-1,0,journey.steps.splice(si,1)[0]);renderPlanForm();});
@@ -3258,7 +3264,7 @@ async function pollRun(existing){
       rs.className=style;
       if(rs.textContent!==message)rs.textContent=message;
     };
-    pill.textContent=({running:'Running',finished:'Finished',stopped:'Stopped',error:'Run error'})[j.status]||j.status; pill.className='pill '+(j.status==='running'?'pass':j.status==='finished'?'pass':j.status==='error'?'fail':'ghost');
+    pill.textContent=({running:'Running',finished:'Finished',stopped:'Stopped',error:'Run error'})[j.status]||j.status; pill.className='pill '+(j.status==='running'?'running':j.status==='finished'?'pass':j.status==='error'?'fail':'ghost');
     const s=j.snapshot||{}; const lat=s.latency||{}; window._lastSnap=s; window._lastElapsed=j.elapsed_s;
     const planned=j.planned_load||{};
     const elapsed=j.elapsed_s??0, plannedSeconds=planned.duration_seconds;
@@ -3370,8 +3376,11 @@ async function loadReport(){
 // Canvas cannot read CSS variables, so a colour given as '--token' is resolved from the current theme.
 function tc(value){
   if(typeof value!=='string'||!value.startsWith('--')) return value;
-  return getComputedStyle(document.documentElement).getPropertyValue(value).trim()||'#5b45e0';
+  return getComputedStyle(document.documentElement).getPropertyValue(value).trim()||'#067976';
 }
+// Chart type follows the tokens: figures and axes in the mono face, words in the interface face.
+const CHART_SANS="'Mona Sans Variable', system-ui, sans-serif";
+const CHART_MONO="'JetBrains Mono Variable', ui-monospace, monospace";
 function _lineChart(canvas, series, opts={}){
   const c=canvas; if(!c) return;
   const dpr=window.devicePixelRatio||1; const W=c.clientWidth||600, H=opts.height||150;
@@ -3379,18 +3388,18 @@ function _lineChart(canvas, series, opts={}){
   const pad=30;
   const valid=p=>p.y!=null&&Number.isFinite(Number(p.y));
   const points=series.flatMap(s=>s.data.filter(valid));
-  if(!points.length){ x.fillStyle=tc('--pa-text-2'); x.font='12px IBM Plex Sans, system-ui'; x.fillText('No measurements recorded',10,20); return; }
+  if(!points.length){ x.fillStyle=tc('--pa-text-2'); x.font='12px '+CHART_SANS; x.fillText('No measurements recorded',10,20); return; }
   const allY=points.map(p=>p.y), allX=points.map(p=>p.x);
   const limit=Number.isFinite(opts.limit?.value)?opts.limit:null;
   const {top:maxY,ticks}=measurementTicks(Math.max(...allY,limit?limit.value*1.15:0),3);
   const [minX,maxX]=opts.domain||[Math.min(...allX),Math.max(...allX)];
   const sx=v=>pad+((v-minX)/((maxX-minX)||1))*(W-pad*1.4);
   const sy=v=>H-pad-(v/maxY)*(H-pad*1.5);
-  x.font='11px IBM Plex Sans, system-ui';
+  x.font='11px '+CHART_MONO;
   for(const value of ticks){
     const y=sy(value);
-    x.strokeStyle=tc('--pa-rule-soft'); x.lineWidth=1; x.beginPath(); x.moveTo(pad,y); x.lineTo(W-6,y); x.stroke();
-    x.fillStyle=tc('--pa-text-3'); x.textAlign='right';
+    x.strokeStyle=tc('--pa-chart-grid'); x.lineWidth=1; x.beginPath(); x.moveTo(pad,y); x.lineTo(W-6,y); x.stroke();
+    x.fillStyle=tc('--pa-chart-axis'); x.textAlign='right';
     x.fillText(formatTick(value,ticks[1]||1),pad-5,y+3);
     x.textAlign='left';
   }
@@ -3413,12 +3422,17 @@ function _lineChart(canvas, series, opts={}){
     }
   }
   if(limit){
+    // The signature: a dashed requirement line with its value in a solid tag at the right end.
     const y=sy(limit.value);
-    x.save(); x.setLineDash([6,4]); x.strokeStyle=tc('--pa-text-2'); x.lineWidth=1.25;
+    x.save(); x.setLineDash([5,4]); x.strokeStyle=tc('--pa-chart-limit'); x.lineWidth=1;
     x.beginPath(); x.moveTo(pad,y); x.lineTo(W-6,y); x.stroke(); x.restore();
-    x.font='600 11px IBM Plex Sans, system-ui'; x.fillStyle=tc('--pa-ink'); x.textAlign='left';
-    x.fillText(limit.label,pad+6,y-6);
-    x.font='11px IBM Plex Sans, system-ui';
+    x.font='500 11px '+CHART_MONO;
+    const tw=x.measureText(limit.label).width+12, th=18, tx=W-6-tw, ty=Math.max(2,Math.min(H-pad-th,y-th/2));
+    x.fillStyle=tc('--pa-chart-limit'); x.beginPath();
+    if(x.roundRect) x.roundRect(tx,ty,tw,th,4); else x.rect(tx,ty,tw,th);
+    x.fill();
+    x.fillStyle=tc('--pa-surface'); x.textAlign='left'; x.fillText(limit.label,tx+6,ty+12.5);
+    x.font='11px '+CHART_MONO;
   }
   series.forEach(s=>{
     if(s.data.length<1) return;
@@ -4195,6 +4209,7 @@ export function refreshDashboardTrend(){
     ?points[0].run.p95_limit:null;
   _lineChart(canvas,[{data:points,color}],{height:canvas.clientHeight,
     limit:Number.isFinite(limit)?{value:limit,label:'Requirement: under '+msLabel(limit)}:null});
+  sweepChart(canvas,label+'|'+points.map(point=>point.y).join(','));
   const isoDate=value=>value?new Date(asUtc(value)).toLocaleDateString():null;
   const first=isoDate(points[0]?.run.t), last=isoDate(points.at(-1)?.run.t);
   caption.textContent=points.length
@@ -4232,6 +4247,7 @@ function renderDashboardAttention(overview){
       release.querySelector('button').onclick=()=>openSavedReport(decision.candidate_id);
       const budgets=release.querySelector('.release-budget-details');
       if(budgets&&budgetsOpen!==undefined) budgets.open=budgetsOpen;
+      settleFigures(release,'.release-headline, .release-evidence dd','release|'+decision.candidate_id);
     }
   }
   renderDashboardRegression(overview?.regression);
@@ -4391,6 +4407,7 @@ async function loadStakeholder(offset=0,background=false){
     tile(total?Math.round(100*passes/total)+'%':'—','Pass rate',total?esc(passes+' of '+countLabel(total,'run')+' passed'):'')+
     tile(overview?overview.requests.toLocaleString():'—','Total requests')+
     tile(worst!=null?esc(msLabel(worst)):'—','Worst p95');
+  settleFigures(tiles,'.tile .v','tiles|'+projectId);
 
   renderDashboardAttention(overview);
   const testFilter=document.getElementById('sdTest');
@@ -5945,15 +5962,15 @@ function _donut(canvas, segs){
   const dpr=window.devicePixelRatio||1, W=c.clientWidth||300, H=140;
   c.width=W*dpr; c.height=H*dpr; const x=c.getContext('2d'); x.scale(dpr,dpr); x.clearRect(0,0,W,H);
   const total=segs.reduce((a,s)=>a+s.v,0);
-  if(!total){ x.fillStyle=tc('--pa-text-2'); x.font='12px IBM Plex Sans, system-ui'; x.fillText('No runs yet',10,20); return; }
+  if(!total){ x.fillStyle=tc('--pa-text-2'); x.font='12px '+CHART_SANS; x.fillText('No runs yet',10,20); return; }
   const cx=70, cy=H/2, r=48, rin=28; let ang=-Math.PI/2;
   segs.forEach(s=>{ if(!s.v) return; const a2=ang+(s.v/total)*Math.PI*2;
     x.beginPath(); x.moveTo(cx,cy); x.arc(cx,cy,r,ang,a2); x.closePath(); x.fillStyle=tc(s.c); x.fill(); ang=a2; });
   x.beginPath(); x.arc(cx,cy,rin,0,Math.PI*2); x.fillStyle=tc('--pa-surface'); x.fill();
-  x.fillStyle=tc('--pa-ink'); x.font='600 15px IBM Plex Sans, system-ui'; x.textAlign='center'; x.fillText(total, cx, cy+5); x.textAlign='left';
+  x.fillStyle=tc('--pa-ink'); x.font='500 15px '+CHART_MONO; x.textAlign='center'; x.fillText(total, cx, cy+5); x.textAlign='left';
   let ly=20; segs.forEach(s=>{
     x.fillStyle=tc(s.c); x.fillRect(150, ly-9, 10, 10);
-    x.fillStyle=tc('--pa-ink'); x.font='11px IBM Plex Sans, system-ui'; x.fillText(s.l+'  '+s.v, 166, ly); ly+=18; });
+    x.fillStyle=tc('--pa-ink'); x.font='11px '+CHART_SANS; x.fillText(s.l+'  '+s.v, 166, ly); ly+=18; });
 }
 function _bars(canvas, bars){
   const c=canvas; if(!c) return;
@@ -5962,8 +5979,8 @@ function _bars(canvas, bars){
   const max=Math.max(1,...bars.map(b=>b.v)); const pad=28, bw=(W-pad*2)/bars.length*0.6, gap=(W-pad*2)/bars.length;
   bars.forEach((b,i)=>{ const h=(b.v/max)*(H-pad*1.6); const bx=pad+i*gap+(gap-bw)/2, by=H-pad-h;
     x.fillStyle=tc(b.c||'--pa-pass'); x.fillRect(bx,by,bw,h);
-    x.fillStyle=tc('--pa-ink'); x.font='600 11px IBM Plex Sans, system-ui'; x.textAlign='center'; x.fillText(b.v!=null?(+b.v).toFixed(0):'—', bx+bw/2, by-5);
-    x.fillStyle=tc('--pa-text-2'); x.font='11px IBM Plex Sans, system-ui'; x.fillText(b.l, bx+bw/2, H-10); x.textAlign='left'; });
+    x.fillStyle=tc('--pa-ink'); x.font='500 11px '+CHART_MONO; x.textAlign='center'; x.fillText(b.v!=null?(+b.v).toFixed(0):'—', bx+bw/2, by-5);
+    x.fillStyle=tc('--pa-text-2'); x.font='11px '+CHART_SANS; x.fillText(b.l, bx+bw/2, H-10); x.textAlign='left'; });
 }
 
 function projectQuery(){return currentProject?'&project_id='+encodeURIComponent(currentProject.project_id):'';}
@@ -6039,8 +6056,12 @@ export async function loadProjects(){
     if(currentProject)currentProject=projects.find(p=>p.project_id===currentProject.project_id)||null;
     document.getElementById('projectPicker').innerHTML='<option value="">Select project</option>'+projects.map(p=>{
       const run=p.last_run;
-      const label=run?p.name+' · '+verdictLabel(run.verdict)+' · '+new Date(asUtc(run.at)).toLocaleDateString():p.name;
-      return '<option value="'+esc(p.project_id)+'" data-project-name="'+esc(p.name)+'">'+esc(label)+'</option>';
+      const meta=run?verdictLabel(run.verdict)+' · '+new Date(asUtc(run.at)).toLocaleDateString():'No runs yet';
+      // The text reads "Name · Result · Date" everywhere; browsers with customizable selects also draw
+      // a status dot and put the result on a quiet second line (styles/controls.css).
+      return '<option value="'+esc(p.project_id)+'" data-project-name="'+esc(p.name)+'" data-verdict="'+(run?verdictTone(run.verdict):'none')+'">'+
+        '<span class="pp-dot" aria-hidden="true"></span><span class="pp-text"><span class="pp-name">'+esc(p.name)+'</span>'+
+        '<span class="pp-sep"> · </span>'+'<span class="pp-meta">'+esc(meta)+'</span></span></option>';
     }).join('');
     document.getElementById('projectPicker').value=currentProject?.project_id||'';
     updateProjectPickerVerdict();
@@ -6160,7 +6181,8 @@ export function chooseProjectRunner(value){
 function updateProjectPickerVerdict(){
   const picker=document.getElementById('projectPicker');
   for(const option of picker.options){
-    if(option.dataset.projectName)option.label=option.selected?option.dataset.projectName:option.textContent;
+    // The closed field shows only the project's name; open, every option shows its full text.
+    if(option.dataset.projectName){if(option.selected)option.label=option.dataset.projectName;else option.removeAttribute('label');}
   }
   const badge=document.getElementById('projectPickerVerdict');
   const run=currentProject?.last_run;
@@ -6533,12 +6555,21 @@ function releaseNumber(value,unit){
   return Number.isFinite(value)?formatNumber(value)+' '+unit:'Unavailable';
 }
 
+// A small meter beside a budget result: the bar is the measured value on a scale of 0 to twice the
+// limit, and the dashed mark in the middle is the limit. Decorative; the row's text carries the result.
+function budgetMeter(rule){
+  const actual=Number(rule.actual), limit=Number(rule.limit);
+  if(!Number.isFinite(actual)||!Number.isFinite(limit)||limit<=0||!['<','<=','≤'].includes(rule.op)||rule.passed==null) return '';
+  const fill=Math.max(0,Math.min(1,actual/limit/2));
+  return `<span class="budget-meter" data-met="${rule.passed}" style="--fill:${fill.toFixed(3)}" aria-hidden="true"></span>`;
+}
+
 function releaseDecisionMarkup(decision,titleId,{reason=true}={}){
   const state=releaseStates[decision.status]||releaseStates.needs_evidence;
   const resultClass=decision.status==='ready'?'pass':decision.status==='blocked'?'fail':'ghost';
   const rules=(decision.rules||[]).map(rule=>`<tr><th scope="row">${esc(rule.name)}</th>
     <td>${esc(releaseNumber(rule.actual,rule.unit))}</td><td>${esc(formatRuleOperator(rule.op))} ${esc(releaseNumber(rule.limit,rule.unit))}</td>
-    <td>${rule.passed===true?'Met':rule.passed===false?'Breached':'Unavailable'}</td></tr>`).join('');
+    <td>${budgetMeter(rule)}${rule.passed===true?'Met':rule.passed===false?'Breached':'Unavailable'}</td></tr>`).join('');
   const metadata=decision.baseline_id?[
     ['Environment',decision.environment||'Unlabeled'],
     ['Baseline',decision.baseline_release||decision.baseline_id.slice(0,8)],
@@ -6552,7 +6583,7 @@ function releaseDecisionMarkup(decision,titleId,{reason=true}={}){
   const endpoint=decision.largest_endpoint_increase;
   return `<div class="release-hero">
     <div class="release-heading"><h2 id="${titleId}">Release decision</h2><span class="pill ${resultClass}">${state}</span></div>
-    ${reason?`<p class="release-headline">${esc(decision.reason)}</p>`:''}
+    ${reason?`<p class="release-headline">${esc(/\.\s/.test(decision.reason)?decision.reason:decision.reason.replace(/\.$/,''))}</p>`:''}
     </div>
     ${p95||endpoint?`<dl class="release-evidence">
       ${p95?`<div><dt>Overall p95</dt><dd>${esc(releaseNumber(p95.candidate_ms,'ms'))}</dd>

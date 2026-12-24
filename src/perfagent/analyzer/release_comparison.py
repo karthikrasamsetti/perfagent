@@ -121,7 +121,7 @@ def render_release_comparison(
 <meta http-equiv="Content-Security-Policy" content="{SUMMARY_POLICY}">
 {SHARE_HEAD if share else ""}<title>{title}</title>
 <style>
-:root {{ --ink:#172330; --muted:#54606e; --rule:#d8dfe6; --navy:{colour}; --violet:#5b45e0;
+:root {{ --ink:#16191c; --muted:#565a5f; --rule:#dde1e6; --navy:{colour}; --violet:#067976;
   --pass:#0f5f37; --pass-tint:#e5f3eb; --fail:#9c2522; --fail-tint:#fbe9e8; --warn:#734208; --warn-tint:#fbf1e3; }}
 * {{ box-sizing:border-box }}
 body {{ margin:0; background:#eef1f6; color:var(--ink); font:14px/1.5 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif; }}
@@ -148,7 +148,7 @@ td.pass {{ color:var(--pass); }} td.fail {{ color:var(--fail); font-weight:600; 
 .empty {{ color:var(--muted); }}
 footer {{ margin-top:auto; padding-top:8px; border-top:1px solid var(--rule); color:var(--muted); font-size:11.5px; }}
 footer div {{ display:flex; justify-content:space-between; gap:12px; }} footer .when {{ white-space:nowrap; }} footer .confidential {{ margin:0 0 4px; font-weight:600; color:var(--ink); }}
-.print {{ position:fixed; right:20px; bottom:20px; padding:10px 16px; border:0; border-radius:10px; background:var(--violet); color:#fff; font:600 14px inherit; cursor:pointer; box-shadow:0 8px 24px rgb(91 69 224/.35); }}
+.print {{ position:fixed; right:20px; bottom:20px; padding:10px 16px; border:0; border-radius:10px; background:var(--violet); color:#fff; font:600 14px inherit; cursor:pointer; box-shadow:0 8px 24px rgb(22 25 28/.18); }}
 @media print {{ @page {{ size:A4; margin:0; }} body {{ background:#fff; }} .page {{ margin:0; box-shadow:none; padding:12mm 15mm 9mm; }} .print {{ display:none; }} }}
 @media screen and (max-width:820px) {{ .page {{ width:auto; min-height:0; margin:0; padding:20px 16px; }} header {{ flex-direction:column; align-items:flex-start; }} header .for {{ text-align:left; }}
   .release {{ overflow-x:auto; }} }}
