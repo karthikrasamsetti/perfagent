@@ -1586,6 +1586,7 @@ async function main(){
    // The lower half: trend and attention rail, then comparable runs and recent runs.
    await evaluate("document.querySelector('#view-dashboard .dashboard-layout').scrollIntoView({block:'start'})");await capture('dashboard-lower-1');
    await evaluate("document.getElementById('sdHistoryTitle').scrollIntoView({block:'end'})");await capture('dashboard-lower-2');
+   await evaluate("document.getElementById('sdTable').scrollIntoView({block:'center'})");await capture('dashboard-lower-3');
    await evaluate("window.scrollTo(0,0);document.querySelector('.main, main')?.scrollTo?.(0,0)");
  }
  await check('Release verdict is above run history', "!document.getElementById('sdReleaseReadiness').hidden&&document.getElementById('sdReleaseReadiness').textContent.includes('Blocked')");

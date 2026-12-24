@@ -360,3 +360,9 @@ dialog > .btn.dialog-close:hover { background: var(--pa-surface-2); color: var(-
 .app .connection-studio .integration-choice:has(input:checked) { background: var(--pa-surface-2); border-color: var(--pa-rule); box-shadow: inset 3px 0 0 var(--pa-trace); }
 .app .integration-choice-content .connection-icon { background: var(--pa-surface-2); color: var(--pa-text-2); box-shadow: inset 0 0 0 1px var(--pa-rule); }
 .app .integration-choice:has(input:checked) .connection-icon { color: var(--pa-trace-text); }
+/* Home queue cards sit on the grid gap alone; the card bottom margin doubled it */
+.app .home-queue-groups > .card { margin: 0; }
+/* Stacked form pairs on narrow screens: each field already carries 16px below it, so the row gap is not added on top */
+@media (max-width: 860px) { .app :is(.grid2, .grid3):has(> .field) { row-gap: 0; } }
+/* Recent runs: figures are tabular */
+.app #sdTable td { font-variant-numeric: tabular-nums; }
