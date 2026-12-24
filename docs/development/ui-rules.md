@@ -196,3 +196,12 @@ The answer first, then the measurement that decided it, then the evidence:
 - A card's first heading starts at the card's padding, with no extra top band.
 - The sign-in and get-access pages share the landing hero's dotted paper ground. Their help disclosure uses the drawn chevron.
 - A closed disclosure card ("Import a result", "Test data", "Runs & reports") is one compact row, not a tall card holding a single line.
+
+## Scope (dark) and shared quiet states
+
+- In dark mode the yellow accent is rare. Disclosure summaries, run and test names in lists are ink; the accent comes back on hover.
+- A selected row or card (Review step, chosen connection, Describe option) is a surface step with a 3px accent rule, never a tinted fill or a glow ring.
+- Notes (`.note.warn`, `.note.info`) are a quiet row with a 3px status rule and ink text, in both themes.
+- Segmented tabs (Activity) select with a surface step in ink at weight 500.
+- Secondary actions such as report links on Compare runs and file pickers in the guided flow are plain buttons, not accent chips.
+- The guided flow in dark uses one ground; there is no frame band seam.

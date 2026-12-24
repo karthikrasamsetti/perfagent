@@ -131,3 +131,12 @@
 .guided-field input[type="file"] { padding: 6px; font: 400 14px var(--pa-font-sans); color: var(--pa-muted); background: var(--pa-surface); border: 1px dashed var(--pa-rule); border-radius: 8px; cursor: pointer; }
 .guided-field input[type="file"]::file-selector-button { margin-right: 12px; padding: 6px 12px; font: 600 13px var(--pa-font-sans); color: var(--pa-trace-text); background: var(--pa-surface); border: 1px solid var(--pa-trace-ring); border-radius: 6px; cursor: pointer; }
 .guided-field input[type="file"]:hover::file-selector-button { background: var(--pa-trace-tint); }
+
+/* File pickers are ordinary secondary buttons, not accent chips */
+.guided-field input[type="file"]::file-selector-button { font-weight: 500; color: var(--pa-text-1); border-color: var(--pa-rule); }
+.guided-field input[type="file"]:hover::file-selector-button { background: var(--pa-surface-2); }
+/* Scope: the frame band and the paper below are both near black, so the 260px seam reads as a mistake.
+   One ground; the current step number stays legible on the off-white action colour */
+:root[data-theme="dark"] .guided-page { background: var(--pa-frame); }
+:root[data-theme="dark"] .guided-steps li.is-current { box-shadow: none; border-color: var(--pa-rule); }
+:root[data-theme="dark"] .guided-steps li.is-current span { color: var(--pa-surface); box-shadow: none; }

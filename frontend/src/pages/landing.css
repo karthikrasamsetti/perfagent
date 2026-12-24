@@ -365,3 +365,7 @@
 .public-access-help[open] summary::before { transform: rotate(45deg); }
 /* The nav sits above the access ground (the ground starts above the card and must not cover the nav). */
 .public-nav { position: relative; z-index: 1; background: var(--pa-surface); }
+
+/* Scope nav: the frame colour vanishes on a dark nav, so the call to action takes the off-white primary */
+:root[data-theme="dark"] .public-nav .public-nav-signup { background: var(--pa-text-1); color: var(--pa-surface); }
+:root[data-theme="dark"] .public-nav .public-nav-signup:hover, :root[data-theme="dark"] .public-nav .public-nav-signup[aria-current="page"] { background: #ffffff; color: var(--pa-surface); }

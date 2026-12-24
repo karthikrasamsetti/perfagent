@@ -31,6 +31,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 - **Dashboard.** The performance trend comes straight after the release decision and is the largest chart; every latency chart shows the requirement as a dashed line with its value in a tag.
 - **One source of truth.** All colours, fonts and sizes live in `frontend/src/styles/tokens.css`; a test keeps other stylesheets from redefining them. See [UI rules](docs/development/ui-rules.md).
 - HTML reports and the logo follow the new palette.
+- **Dark mode pass.** Yellow is kept for the one thing that matters: list names and disclosures are white, selections use a thin accent edge instead of a brown fill, and warnings are quiet rows with a coloured edge in both themes.
 
 ### Fixed: Quick start reads a written test plan
 

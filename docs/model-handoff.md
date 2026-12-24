@@ -781,3 +781,7 @@ Release 0.5.1 is on `master`, tagged `v0.5.1` and pushed.
 - **Tests:** `tests/test_describe_try_request.py` (stub site) and `tryModel.test.ts`. The smoke test covers the Quick start try → chip → AI suggestion flow and the Manual try → dialog → row checks flow. The AI quality and AI spend smoke checks now wait for their on-demand tabs.
 
 **Release 0.5.2** (12 December 2026): Describe Try one request (both sides, AI checks), the Verify AI fix (plan and script fixes, smoke failures), the 15-case Verify evaluation set and the fixes from real use against the practice shop. `release/0.5.2` bumps the version; merged to `master` and tagged `v0.5.2` once CI on `develop` is green.
+
+### Phase 11: Scope (dark) pass and quiet shared states
+
+Reviewed every design shot in dark. Fixed accent overuse: ink disclosures and list names, surface-step selection with an accent rule (Review steps, integrations, Describe options), ruled notes in both themes, quiet Activity tabs, plain report links on Compare runs, neutral connection icons, off-white landing nav call to action in dark, and one ground for the guided flow in dark. Build, vitest 252/252 and smoke with light and dark shots pass.

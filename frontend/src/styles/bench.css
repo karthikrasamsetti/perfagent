@@ -335,3 +335,28 @@ dialog > .btn.dialog-close:hover { background: var(--pa-surface-2); color: var(-
    70px card holding a single line. */
 .app details.card:not([open]) { padding-block: 12px; }
 .app details.card:not([open]) > summary { margin: 0; }
+
+/* Scope (dark) pass: accent stays rare. Disclosures read as ink, selection is a surface step with the accent rule */
+:root[data-theme="dark"] .app details:not(.menu-button, .dashboard-filters) > summary { color: var(--pa-text-1); font-weight: 500; }
+:root[data-theme="dark"] .app details:not(.menu-button, .dashboard-filters) > summary:hover { color: var(--pa-trace-text); }
+:root[data-theme="dark"] .app #view-dashboard :is(.release-budget-details, .dashboard-trend-data) > summary { color: var(--pa-text-1); font-weight: 500; }
+:root[data-theme="dark"] .app .members-danger summary { color: var(--pa-breach-text); }
+:root[data-theme="dark"] .app .review-outline-step[aria-current="true"] { background: var(--pa-surface-2); border-color: var(--pa-rule); box-shadow: inset 3px 0 0 var(--pa-trace); }
+:root[data-theme="dark"] .app .intent-card:has(input:checked) { box-shadow: inset 0 0 0 1px var(--pa-trace); }
+/* Lists of runs and tests: names are ink in Scope, a column of yellow names shouts. The accent returns on hover */
+:root[data-theme="dark"] .app :is(.home-queue-group li a strong, .runs-table tbody a, .test-library-row a) { color: var(--pa-text-1); font-weight: 500; }
+:root[data-theme="dark"] .app :is(.home-queue-group li a:hover strong, .runs-table tbody a:hover, .test-library-row a:hover) { color: var(--pa-trace-text); }
+
+/* Notes: a filled amber or blue box reads as an alarm. A note is a quiet row with a 3px status rule, text stays ink */
+.app .note.warn { background: var(--pa-surface-2); color: var(--pa-text-1); border: 1px solid var(--pa-rule); box-shadow: inset 3px 0 0 var(--pa-caution); }
+.app .note.info { background: var(--pa-surface-2); color: var(--pa-text-1); border: 1px solid var(--pa-rule); box-shadow: inset 3px 0 0 var(--pa-info); }
+/* Compare runs: links to the two reports are plain buttons, not tinted chips */
+.app .workflow-jump-links a { display: inline-flex; align-items: center; min-block-size: 32px; padding: 0 12px; color: var(--pa-text-1); background: var(--pa-surface); border-color: var(--pa-rule); font-weight: 500; }
+.app .workflow-jump-links a:hover { background: var(--pa-surface-2); text-decoration: none; }
+/* Activity views: the selected tab is a surface step in ink, the rest are secondary at 500 */
+.app .activity-switch button { font-weight: 500; color: var(--pa-text-2); }
+.app .activity-switch button[aria-selected="true"] { color: var(--pa-text-1); background: var(--pa-surface); border-color: var(--pa-rule); }
+/* Integrations: the chosen connection is a surface step with the accent rule; icons sit on neutral tiles */
+.app .connection-studio .integration-choice:has(input:checked) { background: var(--pa-surface-2); border-color: var(--pa-rule); box-shadow: inset 3px 0 0 var(--pa-trace); }
+.app .integration-choice-content .connection-icon { background: var(--pa-surface-2); color: var(--pa-text-2); box-shadow: inset 0 0 0 1px var(--pa-rule); }
+.app .integration-choice:has(input:checked) .connection-icon { color: var(--pa-trace-text); }
