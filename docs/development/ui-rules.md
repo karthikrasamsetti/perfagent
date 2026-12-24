@@ -146,3 +146,11 @@ The answer first, then the measurement that decided it, then the evidence:
 - Disclosures ("How the release decision is made", "Make this run the new baseline") are 48 px rows on a hairline, with a chevron that turns when opened. They are not boxed bars.
 - Menu buttons (Download) draw their chevron in CSS. The "▾" glyph is missing from the UI font and showed as a dot.
 - When the decision section follows the report header, the header drops its bottom border, so only one line divides them.
+
+## Dashboard lower half
+
+- On attention cards, the leading 3 px rule means status only: breach for a failed run, caution for a regression, otherwise a neutral hairline. Teal is never used for it.
+- The regression card lists each change as a figure row ("p95 latency 100 ms → 140 ms") on hairlines. The second action is a text button.
+- In Recent runs, "Open report" is quiet teal text until its row is hovered or focused. Long targets end in an ellipsis and never break mid-word.
+- Capacity facts are ruled columns. The capacity answer is a neutral box with a 3 px status rule and no red wash.
+- The "Inspect a run" picker is a control row on a hairline, not a tinted box.

@@ -4,6 +4,12 @@
 
 **Picking up after 4 December 2026?** Start with the [short Claude Code handoff](development/claude-handoff.md) for the current status, pending work, and a copy-ready prompt. The notes below retain the earlier project history.
 
+## Bench design system, phase 8: dashboard lower half (24 December 2026, same branch)
+
+- `dashboard.css` Pass 3 covers the rail status rules (regression is caution), the regression figure rows, quiet row actions, target ellipsis, ruled capacity facts, a neutral capacity answer and the hairline run picker.
+- The smoke test now saves `dashboard-lower-1.png` (trend and rail) and `dashboard-lower-2.png` (comparable runs to recent runs).
+- Committed checkpoint before this phase: `5789a47`. New doc screenshots wait in the scratchpad for the next build.
+
 ## Bench design system, phase 7: landing grounds and two smoke fixes (24 December 2026, same branch)
 
 - The landing page is no longer flat white. The hero has a dotted paper ground that fades out. The sentence-to-verdict section is a graphite Scope band (`data-band="scope"`, with tokens scoped in `landing.css`). Purposes sit on paper (`.public-ground`).

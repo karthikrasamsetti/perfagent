@@ -288,3 +288,45 @@
 .app #view-dashboard #sdTable tbody tr:hover { background: var(--pa-surface-2); }
 .app #view-dashboard .dashboard-findings .dashboard-attention { transition: border-color var(--pa-dur-1) var(--pa-ease-out), box-shadow var(--pa-dur-2) var(--pa-ease-out); }
 .app #view-dashboard .dashboard-findings .dashboard-attention:hover { border-color: var(--pa-chart-baseline); }
+
+/* ---------- Pass 3: the lower half ----------
+   Rail: the leading rule says status, never accent. A failed run is breach, a regression is caution,
+   anything else is a neutral hairline. The regression card's changes read as figures, not bullets.
+   Recent runs: "Open report" is quiet text in the row until the row is hovered or focused, so a
+   column of identical buttons doesn't outweigh the data; long targets end in an ellipsis instead of
+   breaking mid-word. Capacity facts are ruled columns, like every other figure group. */
+.app #view-dashboard .dashboard-findings .dashboard-attention { box-shadow: inset 3px 0 0 var(--pa-rule), var(--pa-elev-1); }
+.app #view-dashboard .dashboard-findings .dashboard-attention:has(.pill.fail) { box-shadow: inset 3px 0 0 var(--pa-breach), var(--pa-elev-1); }
+.app #view-dashboard .dashboard-findings #sdRegression { box-shadow: inset 3px 0 0 var(--pa-caution), var(--pa-elev-1); }
+.app #view-dashboard #sdRegression ul { list-style: none; margin: var(--pa-space-3) 0 0; padding: 0; display: grid; gap: var(--pa-space-1); }
+.app #view-dashboard #sdRegression li { padding-block: var(--pa-space-1); border-top: 1px solid var(--pa-rule-soft); font: 500 14px/20px var(--pa-font-sans); font-variant-numeric: tabular-nums; color: var(--pa-ink); }
+.app #view-dashboard .dashboard-attention .btnrow { gap: var(--pa-space-1) var(--pa-space-2); }
+.app #view-dashboard .dashboard-attention .btnrow .btn + .btn { border-color: transparent; background: none; color: var(--pa-trace-text); padding-inline: var(--pa-space-2); }
+.app #view-dashboard .dashboard-attention .btnrow .btn + .btn:hover { background: var(--pa-surface-2); }
+
+.app #view-dashboard #sdTable td[data-col="target"] { max-inline-size: 24ch; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+.app #view-dashboard #sdTable td:last-child .btn { border-color: transparent; background: none; color: var(--pa-trace-text); box-shadow: none; }
+.app #view-dashboard #sdTable tbody tr:is(:hover, :focus-within) td:last-child .btn:not(:disabled) { border-color: var(--pa-rule); background: var(--pa-surface); }
+.app #view-dashboard #sdTable td:last-child .btn:disabled { color: var(--pa-text-3); }
+.app #view-dashboard #sdTable td[data-col="verdict"] .pill, .app #view-dashboard #sdTable td .pill { font-weight: 500; }
+
+.app #view-dashboard .capacity-planner-facts { gap: 0; }
+.app #view-dashboard .capacity-planner-facts > div { padding: var(--pa-space-1) var(--pa-space-5); border-radius: 0; background: none; box-shadow: none; }
+.app #view-dashboard .capacity-planner-facts > div:first-child { padding-inline-start: 0; }
+.app #view-dashboard .capacity-planner-facts > div + div { border-inline-start: 1px solid var(--pa-rule-soft); }
+.app #view-dashboard .capacity-planner-facts dd { font-size: 24px; line-height: 32px; letter-spacing: -0.02em; }
+.app #view-dashboard .capacity-planner-answer { border-radius: var(--pa-radius-control); border: 1px solid var(--pa-rule-soft); border-left: 3px solid var(--pa-rule); background: var(--pa-surface); }
+.app #view-dashboard .capacity-planner-answer.good { border-left-color: var(--pa-pass); }
+.app #view-dashboard .capacity-planner-answer.warn { border-left-color: var(--pa-caution); }
+.app #view-dashboard .capacity-planner-answer.bad { border-left-color: var(--pa-breach); background: var(--pa-surface); }
+.app #view-dashboard .capacity-planner-warning { border-left: 3px solid var(--pa-caution); border-radius: var(--pa-radius-control); background: var(--pa-caution-tint, var(--amber-l)); }
+.app #view-dashboard .capacity-planner-points td.ok { color: var(--pa-pass-text); font-weight: 500; }
+.app #view-dashboard .capacity-planner-points td.bad { color: var(--pa-breach-text); font-weight: 500; }
+
+/* Comparable runs: the run picker is a control row on a hairline, not a tinted box above the charts. */
+.app #view-dashboard .results-sample-picker { align-items: center; padding: 0 0 var(--pa-space-3); background: none; border: 0; border-bottom: 1px solid var(--pa-rule-soft); border-radius: 0; }
+.app #view-dashboard .results-sample-picker output { color: var(--pa-text-2); font-size: 13px; }
+@media (max-width: 960px) {
+  .app #view-dashboard .capacity-planner-facts > div { padding-inline: 0; }
+  .app #view-dashboard .capacity-planner-facts > div + div { border-inline-start: 0; border-top: 1px solid var(--pa-rule-soft); padding-top: var(--pa-space-3); }
+}

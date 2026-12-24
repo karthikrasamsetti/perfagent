@@ -12,6 +12,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 - **Landing.** The public landing, sign-in and get-access pages are redrawn in Bench. The page is paper with graphite ink and one teal action, and the dark sample trace is its one rich object. Violet, navy, glows and hover lifts are gone.
 - **Review, journeys.** Step move and remove are compact icon buttons in one row, the step number lines up with the inputs, and the "Data file column" pair has room. "What will run" is a calm panel without the teal gradient.
+- **Dashboard, lower half.** Attention cards use status colours only, the regression card shows its changes as figures, recent-run actions stay quiet until hovered, long targets no longer break mid-word, and capacity figures sit in ruled columns.
 - **Report, decision.** The release decision is part of the report sheet instead of a box inside a box. Its two key figures are larger ruled columns, and the how-to and baseline sections are plain rows that open with a turning chevron.
 - **Landing, try it.** Visitors can run the sample test stage by stage with a slider and watch where it breaks. A new section shows a requirement turning into a k6 test and a verdict. The name and logo are larger, and the page ends with a large wordmark. The page now has grounds: a dotted paper hero, a graphite band for the sentence-to-verdict section, and alternating paper sections.
 - **Report.** A blocked release shows one red band instead of two, and its decision facts as a plain row.
