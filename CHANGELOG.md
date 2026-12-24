@@ -12,6 +12,8 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 - **Landing.** The public landing, sign-in and get-access pages are redrawn in Bench. The page is paper with graphite ink and one teal action, and the dark sample trace is its one rich object. Violet, navy, glows and hover lifts are gone.
 - **Review, journeys.** Step move and remove are compact icon buttons in one row, the step number lines up with the inputs, and the "Data file column" pair has room. "What will run" is a calm panel without the teal gradient.
+- **Settings and access pages.** Panels and dialogs lose their decorative teal bands, the delete-project area is marked as a danger area with a calmer button, toasts are more compact, cards no longer open with an empty band, and the sign-in page shares the landing page's dotted background.
+- **Projects and Runs.** Project cards no longer squeeze their facts ("stagin/g"), Saved filters is a plain row instead of an empty card, and pipeline run results show as proper figures.
 - **Fixed: demo Home headline.** Its two lines overlapped. The "Your work" cards no longer stretch into tall empty boxes.
 - **Live run.** The Running chip is neutral with a live dot instead of pass green, and the live figures sit on the card without a grey slab.
 - **Fixed: run dialog off centre.** The "Where should k6 run?" dialog sat up to 32 px above centre because it took a card margin.

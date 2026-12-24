@@ -280,3 +280,58 @@ dialog > .btn.dialog-close:hover { background: var(--pa-surface-2); color: var(-
    stretching to the tallest, so one item doesn't sit in a tall empty card. */
 .app .home-lead h2 { line-height: 1.1; margin-block: 0 16px; letter-spacing: -0.02em; text-wrap: balance; }
 .app .home-queue-groups { align-items: start; }
+
+/* ---------- Projects ----------
+   Cards were 264px wide, so the three facts squeezed ("stagin/g", "No runs yet" on three lines).
+   Cards are at least 320px, the facts are three fixed columns on hairlines and never break mid-word,
+   and the initials mark is a quiet neutral tile instead of a black block. */
+.app #projectCards.project-grid, .app .project-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.app .project-card-meta { display: grid; grid-template-columns: minmax(0, .7fr) minmax(0, 1fr) minmax(0, 1.2fr); gap: 0; }
+.app .project-card-meta > div { padding: 0 12px; border-inline-start: 1px solid var(--pa-rule-soft); }
+.app .project-card-meta > div:first-child { padding-inline-start: 0; border: 0; }
+.app .project-card-meta dt { color: var(--pa-text-3); font-size: 12px; white-space: nowrap; }
+.app .project-card-meta dd { margin: 2px 0 0; font: 500 15px/20px var(--pa-font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.app .project-card-last dd { white-space: normal; }
+.app .project-card-last .project-card-verdict { white-space: nowrap; }
+.app .project-card[data-verdict="none"] .project-card-verdict { font-size: 15px; }
+.app .project-card-mark { width: 40px; height: 40px; border-radius: 10px; background: var(--pa-surface-2); color: var(--pa-ink); box-shadow: inset 0 0 0 1px var(--pa-rule); font-weight: 600; }
+
+/* ---------- Runs ----------
+   "Saved filters" is a disclosure row under the tabs, not a card of its own. */
+.app details.runs-saved-filters { padding: 0; border: 0; border-bottom: 1px solid var(--pa-rule-soft); border-radius: 0; background: none; box-shadow: none; }
+.app details.runs-saved-filters > summary { padding-block: 8px; font-size: 13px; }
+.app details.runs-saved-filters[open] { padding-bottom: 12px; }
+
+/* ---------- Pipeline run ----------
+   The result figures are figures (Mona Sans 500, 24px) on hairlines, not bold 14px text. A card's
+   first heading starts at the card's padding (it carried a generic heading margin, an empty band). */
+.app .run-summary-metrics { gap: 0; margin-block: 16px 8px; padding-block: 12px; border-block: 1px solid var(--pa-rule-soft); }
+.app .run-summary-metrics div { min-inline-size: 8rem; padding-inline: 24px; border-inline-start: 1px solid var(--pa-rule-soft); }
+.app .run-summary-metrics div:first-child { padding-inline-start: 0; border: 0; }
+.app .run-summary-metrics dt { color: var(--pa-text-2); font-size: 13px; }
+.app .run-summary-metrics dd { margin: 2px 0 0; color: var(--pa-ink); font: 500 24px/32px var(--pa-font-sans); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.app .run-page .card > h3:first-child { margin-top: 0; }
+.app .run-context dd { font-weight: 500; }
+.app .run-context + * { margin-top: 16px; }
+
+/* ---------- Settings, integrations and dialogs ----------
+   A teal band on top of a panel or dialog header said nothing (teal means action or selection), so
+   panels and dialog headers keep a plain hairline. The delete-project card is the one danger area:
+   a breach leading rule, and its button stays outlined until hovered, so it doesn't shout.
+   Toasts are tighter: a 32px dismiss button, text centred against it. */
+.app .connection-inspector > div > section.card { border-top: 1px solid var(--pa-rule); }
+.members-dialog > header, .git-dialog-head { border-top: 0; }
+.app :is(.workflow-stage-card, .review-card, .verify-card) { border-top: 1px solid var(--pa-rule); }
+.app .card.project-danger, .app .project-settings-view .project-danger { box-shadow: inset 3px 0 0 var(--pa-breach); }
+.app .project-danger .btn.danger, .app .project-danger .btn.red, .app .project-danger button.danger { background: var(--pa-surface); color: var(--pa-breach-text); border: 1px solid var(--pa-breach-ring); }
+.app .project-danger .btn.danger:hover, .app .project-danger .btn.red:hover, .app .project-danger button.danger:hover { background: var(--pa-breach); color: #fff; border-color: var(--pa-breach); }
+.toast-stack .workspace-toast { align-items: center; padding: 8px 8px 8px 16px; }
+.workspace-toast .toast-dismiss { inline-size: 32px; block-size: 32px; border: 0; background: none; }
+.workspace-toast .toast-dismiss:hover { background: var(--pa-surface-2); }
+/* A card's first heading starts at the card's own padding: a generic heading margin made an empty
+   band above titles (Monitoring, pipeline run, settings cards). */
+.app .card > :is(h2, h3):first-child, .app .card > header:first-child > :is(h2, h3):first-child { margin-top: 0; }
+/* A closed disclosure card (Import a result, Test data, Runs & reports) is one compact row, not a
+   70px card holding a single line. */
+.app details.card:not([open]) { padding-block: 12px; }
+.app details.card:not([open]) > summary { margin: 0; }

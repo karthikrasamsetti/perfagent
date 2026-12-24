@@ -10,6 +10,8 @@
 - Run dialog centring, found by the smoke diagnostic: the dialog is a `.card` and took the card's 24px bottom margin, which pushed it up (32px when short, 4px at full height). `dialog.card { margin: auto }` in `bench.css` fixes it.
 - Live run: `#runPill` uses `pill running` (neutral, with the live dot) instead of `pass`; the live figures sit on hairlines; `.pa-link-button` underlines only on hover.
 - Home: the demo headline line height is fixed (the lines overlapped); the queue cards align to the start. Committed after Verify: `59a271c`.
+- Projects, Runs and Pipeline run (`bench.css`): the project grid minimum is 320 px; the card meta is a three-column ruled grid; the mark is neutral; Saved filters is a row; the pipeline run figures are ruled at 24 px. Committed after Home: `080fd9e`.
+- Settings (`bench.css`): teal top bands removed (connection inspector, members/git dialog heads, stage cards); delete-project card has a breach rule and an outlined button; toasts are compact; `.card > h2/h3:first-child` has no top margin. `landing.css`: the access pages have the dotted ground and a drawn chevron.
 - The owner allowed Claude to run the build, the tests and the smoke itself while away (24 December, evening).
 
 ## Bench design system, phase 9: Describe (24 December 2026, same branch)

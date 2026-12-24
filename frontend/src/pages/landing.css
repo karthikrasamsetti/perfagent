@@ -350,3 +350,18 @@
 .public-flow-section[data-band="scope"] .public-flow li + li::before { border-color: var(--pa-trace); }
 .public-flow-section[data-band="scope"] :focus-visible { outline-color: var(--pa-trace); }
 .public-flow-section[data-band="scope"] + section { border-top: 0; }
+
+/* ---------- Sign in and Get access: the landing's ground ----------
+   The same dotted paper ground as the landing hero, fading out, so the access pages read as part of
+   the same site. The help disclosure uses the app's drawn chevron, not the browser triangle. */
+.public-site { overflow-x: clip; }
+.public-access { position: relative; isolation: isolate; }
+.public-access::before { content: ""; position: absolute; z-index: -1; inset: 0 auto -96px 50%; width: 100vw; transform: translateX(-50%);
+  background: radial-gradient(circle, rgb(22 25 28 / .09) 1px, transparent 1.3px) 0 0 / 24px 24px, var(--pa-paper);
+  -webkit-mask: linear-gradient(to bottom, #000 0, #000 60%, transparent 100%); mask: linear-gradient(to bottom, #000 0, #000 60%, transparent 100%); }
+.public-access-help summary { display: flex; align-items: center; gap: 8px; list-style: none; }
+.public-access-help summary::-webkit-details-marker { display: none; }
+.public-access-help summary::before { content: ""; inline-size: 7px; block-size: 7px; margin-inline: 2px 2px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
+.public-access-help[open] summary::before { transform: rotate(45deg); }
+/* The nav sits above the access ground (the ground starts above the card and must not cover the nav). */
+.public-nav { position: relative; z-index: 1; background: var(--pa-surface); }

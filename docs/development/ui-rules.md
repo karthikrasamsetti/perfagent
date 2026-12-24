@@ -181,3 +181,18 @@ The answer first, then the measurement that decided it, then the evidence:
 
 - The demo headline sets its own line height (1.1) and balanced wrapping. A generic h2 rule had made its lines overlap.
 - The "Your work" cards size to their content and do not stretch to the tallest card.
+
+## Projects, Runs and Pipeline run
+
+- Project cards are at least 320 px wide. Their three facts are fixed columns on hairlines that never break mid-word. The initials mark is a neutral tile.
+- In Runs, "Saved filters" is a disclosure row under the tabs, not a card of its own.
+- On the pipeline run page, the result figures are Mona Sans 500 at 24 px on hairlines, and a card's first heading has no extra top margin.
+
+## Settings, integrations, dialogs and access pages
+
+- Panels and dialog headers keep a plain hairline on top. The old teal bands said nothing, because teal means action or selection.
+- The delete-project card is the one danger area. It has a breach leading rule, and its button stays outlined until hovered.
+- Toasts are compact: a 32 px dismiss button, with the text centred against it.
+- A card's first heading starts at the card's padding, with no extra top band.
+- The sign-in and get-access pages share the landing hero's dotted paper ground. Their help disclosure uses the drawn chevron.
+- A closed disclosure card ("Import a result", "Test data", "Runs & reports") is one compact row, not a tall card holding a single line.
