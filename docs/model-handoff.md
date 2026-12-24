@@ -4,6 +4,98 @@
 
 **Picking up after 4 December 2026?** Start with the [short Claude Code handoff](development/claude-handoff.md) for the current status, pending work, and a copy-ready prompt. The notes below retain the earlier project history.
 
+## Bench design system, phase 7: landing grounds and two smoke fixes (24 December 2026, same branch)
+
+- The landing page is no longer flat white. The hero has a dotted paper ground that fades out. The sentence-to-verdict section is a graphite Scope band (`data-band="scope"`, with tokens scoped in `landing.css`). Purposes sit on paper (`.public-ground`).
+- Smoke "Live metrics fit at 390 px": the large live and report figures changed from mono to Mona Sans (`bench.css`, `polish.css`).
+- Smoke "Run dialog stays centered": selects inside a `dialog` stay native (`controls.css` uses `.app select:not(dialog *)`). The cause is not confirmed. Check this on the next smoke run.
+- Review (phase 7b): journey step tools are icon buttons (`.journey-tool`, `data-tool`) in one row; the step number is a disc; the value-source pair has fixed widths. "What will run" is neutral (`bench.css`). Smoke line 2777 still finds a `linear-gradient` on the plot, as a single-hue tone shift.
+- Report (phase 7c): the release decision is flat under the header band. It keeps `borderTopWidth` 1px for the smoke. Evidence is ruled columns; the how-to and baseline disclosures are hairline rows (`bench.css`).
+- Phase 7d: `sweepChart` skips the first draw; the dashboard context facts are in sans; the double divider under the report header is gone; the Download chevron is drawn in CSS.
+- The dashboard screenshot can catch the trend chart mid-sweep (700 ms, motion on). That is not a bug.
+- Nothing is committed yet. The owner runs the build, vitest and the smoke.
+
+## Bench design system, phase 6: landing v3 (24 December 2026, same branch)
+
+The owner asked for a bigger name and logo, research, and something unique on the landing page.
+
+- **Research** (Evil Martians' study of 100 dev tool landing pages, Veza Digital's devtool examples, oversized-wordmark trend pieces):
+  - show the product working in the first screen, ideally something a visitor can try;
+  - keep the copy plain;
+  - include a code moment;
+  - a large wordmark makes the brand stick.
+- **Brand.** The nav mark is 36px and the name 22px/600. The nav is 80px tall and the headline goes up to 76px.
+- **Break it yourself.** A slider under the hero trace runs the sample stage by stage (5 to 25 req/s). Unrun stages are `value: null`, which `Trace` already supports. The readouts move from their old value to the new one. A `role=status` chip says "Holds at N req/s" or "Breaks at 20 req/s", and the break dot pings when a stage breaks. The first load still plays the full run, so the smoke checks for the marker and caption still hold.
+- **From a sentence to a verdict.** A new section after the hero shows what you write, the k6 test PerfAgent builds and checks (an illustrative excerpt of the options and thresholds), and the answer, linking to the sample report.
+- **Wordmark.** The footer ends with "PerfAgent" set at up to 248px, crossed by the dashed requirement line with an "under 200 ms" tag.
+
+## Bench design system, phase 5: dropdowns and controls (24 December 2026, same branch)
+
+- The phase 4 smoke run passed end to end. Review renders again, so the route race fix worked.
+- **Budget meter fix.** Release rules from the backend use `≤`, not `<=` (`analyzer/release.py`), so the meter had not drawn. `budgetMeter()` now accepts `<`, `<=` and `≤`.
+- **Dropdowns.** New `styles/controls.css`, loaded after `motion.css`. Every single select becomes a customizable select (`appearance: base-select`, behind `@supports`), with a raised list, hover rows, a teal check, a turning chevron and a fade-and-drop. The sidebar project switcher has a graphite list with a status dot, the name, and the result and date on a second line. `controller.js` writes option markup (`.pp-dot`, `.pp-name`, `.pp-sep`, `.pp-meta`) whose text is still "Name · Result · Date". Projects with no runs now read "Name · No runs yet". The closed field shows only the name, using `option.label` on the selected option.
+- **Checkboxes, radios and sliders** are tinted teal and use a pointer cursor; date pickers get a calmer calendar icon.
+
+## Bench design system, phase 4: route race fixed, dashboard pass (24 December 2026, same branch)
+
+- **Smoke failure, found and fixed.** After phase 3, eleven Review checks failed, and every Review screenshot showed "Page unavailable · Test not found". Cause: `App.tsx` remembered only the last path the workspace had published (`skip`). When two publishes landed before React handled the first, that first one was treated as a real navigation, so `applyRoute` reloaded the new test from the server. The fixture returns 404 for it. The motion layer shifted render timing enough to expose the race. `skip` is now a queue (`published`). The app's own paths are skipped in order, and any other path clears the queue.
+- **Dashboard.**
+  - One band above the answer: facts, tabs and filters over a hairline. The tab help text is kept for screen readers only.
+  - The two deciding figures sit on hairlines instead of in a box within the box.
+  - Release budget rows now show a meter (`budgetMeter()` in `controller.js`): measured value on a scale of 0 to twice the limit, with a dashed limit mark. The report shows it too.
+  - Table rows and the attention card respond to hover.
+- **Motion helpers.** `workspace/motion.ts`:
+  - `settleFigures` handles the verdict headline, the evidence and the strip. Figures settle in once, flash when they change and stay still on an unchanged refresh. The text is always final.
+  - `sweepChart` sweeps the trend chart in left to right when its data changes.
+  - Unit tests are in `motion.test.ts`.
+
+## Bench design system, phase 3: motion and landing v2 (24 December 2026, same branch)
+
+The owner checked phase 2 (all fixes visible in the fresh screenshots) and asked for more animation, small details and a better landing, then to go screen by screen.
+
+- **Motion system.** New `styles/motion.css`, loaded after `bench.css`, with `--pa-ease-out` and `--pa-dur-1/2/3` in `tokens.css`. It covers press scale, arrow nudges, focus-ring settle, card and row hover, disclosures, stepper fill, bars, status chips, the live dot, view fade, toast rise, dialog pop and menu drop. Every animation is gated on `prefers-reduced-motion: no-preference`, and a new `design.test.ts` check enforces this. The toast shadow was cut down so the stack no longer clips it into a grey band.
+- **The trace plays its run** (`design.css`, `.pa-trace-animate`, used by the landing, the design page and saved report traces). The load steps rise and the line climbs to the requirement. The red part follows, the break dot pings once and the marker appears.
+- **Landing v2.**
+  - The hero readouts count up in step with the trace; screen readers get the final value.
+  - The hero text rises in once.
+  - Sections fade up once as they enter the viewport (an IntersectionObserver adds `.is-in`; only with `[data-motion]`).
+  - The three workflow steps sit on a track that fills teal, like the app stepper.
+  - The budget result fades between met and breached.
+  - The hero's bottom gap is smaller, and the double hairline after the health check is gone.
+  - The landing preview images were refreshed from the latest smoke run.
+
+## Bench design system, phase 2: landing and leftovers (24 December 2026, same branch)
+
+The owner had run every check (pytest 2,284 passed and one flaky k6 timing test that passed alone, lint 0 errors, vitest 248 passed, build, smoke screenshots in `/tmp/bench-shots`). They asked for more polish and, above all, a new landing page.
+
+- **Landing, sign-in and get access.** `pages/landing.css` was rewritten in Bench: a paper page, graphite ink and one teal action. The one rich object is the hero instrument, a Scope (dark) trace with a dotted graticule. Purposes are now a ruled list instead of seven equal cards. Principles and the health check sit as three numbered columns under one rule. The budget result uses the status tints with a leading rule. Violet, navy, glows and the hover lift are gone. Single-sentence headlines lost their periods. The preview screenshots `docs/screenshots/release-comparison.png` and `release-dashboard.png` were replaced with Bench captures from the smoke run; recopy them after the next run.
+- **App fixes from the screenshots.**
+  - The page title no longer shows a focus box after navigation.
+  - The dashboard verdict sentence drops its final period.
+  - Large figures (dashboard evidence and strip, capacity facts, landing readouts) are set in Mona Sans with tabular figures; mono stays for small meta.
+  - Standalone links (tables, lists, card heads, status bar) underline only on hover.
+  - The Describe summary box lost its violet line and its shadow.
+  - The guided page band is graphite.
+  - The `.test-focus` and dashboard heading gradients were flattened, as were the project mark glow, the selected intent card, the Explore panel, the project intro and the run progress bar.
+  - In the report, the decision panel under the header is neutral, so a blocked release shows one red band instead of two. The decision facts are a plain ruled row instead of a caution-yellow box.
+- **Smoke checks changed:**
+  - The landing headline check expects no period.
+  - The workflow cards check expects no hover lift.
+  - The report decision panel check expects a 1px top border.
+
+## Bench design system, phase 1 (24 December 2026, branch `feat/bench-design-system`)
+
+The owner rejected the violet + IBM Plex + navy look and asked for design R&D. Three directions were drawn as the real dashboard ([board](https://claude.ai/artifact/V8dJUYhmDLiARvLeED3ALx)); the owner picked **Bench** for light and **Scope** as the dark theme. Rules: [ui-rules.md](development/ui-rules.md).
+
+- **One token file.** `frontend/src/styles/tokens.css` now holds every colour, font, radius and shadow for both themes. Root-level token blocks were removed from nine stylesheets (139 tokens were declared in up to four places). `design.test.ts` fails if any other stylesheet declares tokens at `:root`.
+- **Shell and base.** `shell.css` was rewritten for the graphite frame (34px nav rows, off-white New test, square account initial, 36px header controls, no pills). The new `bench.css` holds base components (type, buttons, fields, cards, tables, chips, notes, readouts). Both load last. The shell half of `polish.css` and dead navy rules in `spa.css`/`workbench.css` were deleted; glows, gradients and hover lifts were removed elsewhere.
+- **Fonts.** Mona Sans + JetBrains Mono (variable, `@fontsource-variable`), replacing IBM Plex. **The packages must be installed** (see below).
+- **Dashboard.** The trend chart leads the main column and is taller; the totals strip and recent runs follow the evidence (CSS `order`, no markup change). Verdict has a leading status rule and mono figures.
+- **Charts.** Canvas and SVG charts use chart tokens; the requirement line is the dashed line with a solid value tag. Scope uses channel colours (p50 cyan, p95 yellow, p99 magenta) and a dotted graticule. Python HTML exports use Bench light values.
+- **Logo** redrawn flat (SVG and 64px PNG). Landing page violet washes removed; the full landing restyle is still to do.
+- **Not verified yet:** nothing was built or run in this session (the owner runs commands). Smoke checks that pinned the old look were updated (graphite sidebar, New test colour, Mona Sans, teal primary, Scope backgrounds).
+- **Next:** install fonts, build, run checks, review light/dark screenshots; then Describe, Review, Live run and Report in Bench, then fold the remaining old stylesheets into `bench.css` and screen files.
+
 ## Describe: Quick start reads a written test plan (23 December 2026)
 
 The owner pasted a written plan (Catalogue Browse on the practice shop) into Quick start and got `GET /` at 50 req/s: written request lines were ignored once the site address became a one-request start, the project's `127.0.0.1` site did not match the typed `localhost`, the load profile was not read, and "planned peak" picked the rate-based purpose.

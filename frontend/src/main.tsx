@@ -5,23 +5,23 @@ import { WorkspaceLoading } from './components/WorkspaceLoading'
 import { demoReportPath, demoTestPath } from './demo/fixtures'
 import { tourStep } from './components/GuidedTour'
 import { installOrganizationScope, rememberInvitation } from './workspace/organizationScope'
-// The workspace's own stylesheets, kept here in the order they had before the workspace
-// code was split off, so the cascade does not change.
+// Fonts (Bench): Mona Sans for the interface, JetBrains Mono for figures, IDs and code.
+import '@fontsource-variable/mona-sans'
+import '@fontsource-variable/jetbrains-mono'
+// tokens.css is the only place colours, type and sizes are defined. The screen stylesheets
+// follow in the order they had before the workspace code was split off; shell.css and
+// bench.css load last so the Bench shell and base components are the rules that apply;
+// motion.css follows with the shared hover, press, enter and live motion, then controls.css for dropdowns, checkboxes, radios and sliders.
+import './styles/tokens.css'
 import './design/runCharts.css'
 import './components/describe/tryExchange.css'
 import './components/describe/describeStart.css'
-import '@fontsource/ibm-plex-sans/latin-400.css'
-import '@fontsource/ibm-plex-sans/latin-500.css'
-import '@fontsource/ibm-plex-sans/latin-600.css'
-import '@fontsource/ibm-plex-sans-condensed/latin-600.css'
-import '@fontsource/ibm-plex-mono/latin-400.css'
 import './styles/workspace.css'
 import './styles/spa.css'
 import './styles/workbench.css'
 import './styles/redesign.css'
 import './styles/theme.css'
 import './design/design.css'
-import './styles/shell.css'
 import './styles/report.css'
 import './styles/polish.css'
 import './styles/screens.css'
@@ -29,6 +29,10 @@ import './styles/fixes.css'
 import './styles/ui-rules.css'
 import './styles/dashboard.css'
 import './styles/themes.css'
+import './styles/shell.css'
+import './styles/bench.css'
+import './styles/motion.css'
+import './styles/controls.css'
 
 // The workspace (and its legacy controller) is most of the code: the landing and sign-in
 // pages do not download it.

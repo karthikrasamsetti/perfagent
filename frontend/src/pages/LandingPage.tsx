@@ -1,9 +1,10 @@
 import { copy } from '../copy'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link, useLocation } from 'react-router'
 import { BrandMark } from '../components/BrandMark'
 import { Icon } from '../components/Icon'
 import { Trace } from '../design/Trace'
+import { firstBreach } from '../design/traceGeometry'
 import { TEST_INTENTS, TEST_INTENT_ORDER } from '../workspace/testIntents'
 import report from '../../../docs/screenshots/release-comparison.png'
 import dashboard from '../../../docs/screenshots/release-dashboard.png'
@@ -13,22 +14,107 @@ const SAMPLE_RUN = [
   { load: 5, value: 82 }, { load: 10, value: 96 }, { load: 15, value: 141 }, { load: 20, value: 255 }, { load: 25, value: 410 },
 ]
 
-/** The hero: a real measurement trace from a sample breaking-point run, read like an instrument. */
+const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+/** A readout that counts up in step with the trace, as if the run were being measured now, and
+ *  later moves from its old value to its new one. Screen readers get the final value; reduced motion
+ *  shows it at once. */
+function CountUp({ to, delay = 0, duration = 700 }: { to: number, delay?: number, duration?: number }) {
+  const [value, setValue] = useState(() => reducedMotion() ? to : 0)
+  const shown = useRef(value)
+  const first = useRef(true)
+  useEffect(() => {
+    const from = shown.current
+    const wait = first.current ? delay : 0, length = first.current ? duration : 320
+    first.current = false
+    if (reducedMotion() || from === to) { shown.current = to; return }
+    let frame = 0
+    const start = performance.now() + wait
+    const tick = (now: number) => {
+      const t = Math.min(1, Math.max(0, (now - start) / length))
+      const next = Math.round(from + (to - from) * (1 - Math.pow(1 - t, 3)))
+      shown.current = next
+      setValue(next)
+      if (t < 1) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [to, delay, duration])
+  return <><span aria-hidden="true" className="public-count">{reducedMotion() ? to : value}</span><span className="sr-only">{to}</span></>
+}
+
+const LIMIT = 200
+
+/** The hero: a real measurement trace from a sample breaking-point run, read like an instrument.
+ *  On the landing page a slider lets the visitor run the sample stage by stage and find the break. */
 function Instrument({ compact = false }: { compact?: boolean }) {
+  const [ran, setRan] = useState(SAMPLE_RUN.length)
+  const [touched, setTouched] = useState(false)
+  const stages = SAMPLE_RUN.map((stage, index) => index < ran ? stage : { load: stage.load, value: null })
+  const breach = firstBreach(stages, LIMIT)
+  const measured = stages.filter(stage => stage.value != null)
+  const held = (breach < 0 ? measured : stages.slice(0, breach).filter(stage => stage.value != null)).at(-1)
+  const over = breach < 0 ? null : stages[breach]
   return (
-    <div className={'public-instrument' + (compact ? ' public-instrument-compact' : '')} data-pa-theme="dark">
+    <div className={'public-instrument' + (compact ? ' public-instrument-compact' : '')} data-pa-theme="dark"
+      data-interactive={touched || undefined} data-broken={over ? true : undefined}>
       <div className="public-instrument-head">
         <span className="public-instrument-live" aria-hidden="true" />
         <strong>Product search, breaking point</strong>
         <span className="public-instrument-chip">Sample run</span>
       </div>
-      <Trace title="p95 latency by load" stages={SAMPLE_RUN} limit={200} animate tableToggle={!compact} />
-      {!compact && <dl className="public-instrument-readouts">
-        <div><dt>Held within the requirement</dt><dd>15 <span>req/s</span></dd></div>
-        <div><dt>First stage over it</dt><dd className="breach">20 <span>req/s</span></dd></div>
-        <div><dt>p95 at that stage</dt><dd>255 <span>ms</span></dd></div>
-      </dl>}
+      <Trace title="p95 latency by load" stages={stages} limit={LIMIT} animate={!touched} tableToggle={!compact} />
+      {!compact && <>
+        <dl className="public-instrument-readouts">
+          <div><dt>Held within the requirement</dt><dd>{held ? <CountUp to={held.load} delay={touched ? 0 : 300} duration={touched ? 320 : 900} /> : '—'} <span>req/s</span></dd></div>
+          <div><dt>First stage over it</dt><dd className="breach">{over ? <CountUp to={over.load} delay={touched ? 0 : 1200} duration={touched ? 320 : 450} /> : '—'} <span>req/s</span></dd></div>
+          <div><dt>p95 at that stage</dt><dd>{over?.value != null ? <CountUp to={over.value} delay={touched ? 0 : 1200} duration={touched ? 320 : 600} /> : '—'} <span>ms</span></dd></div>
+        </dl>
+        <div className="public-instrument-control">
+          <label htmlFor="public-run-load">Run the sample up to <output htmlFor="public-run-load">{SAMPLE_RUN[ran - 1].load} req/s</output></label>
+          <input id="public-run-load" type="range" min={1} max={SAMPLE_RUN.length} step={1} value={ran}
+            aria-valuetext={SAMPLE_RUN[ran - 1].load + ' requests per second'}
+            onChange={event => { setTouched(true); setRan(event.currentTarget.valueAsNumber) }} />
+          <p className="public-instrument-verdict" role="status">{over ? `Breaks at ${over.load} req/s` : `Holds at ${SAMPLE_RUN[ran - 1].load} req/s`}</p>
+        </div>
+      </>}
     </div>
+  )
+}
+
+/** The product in three frames: the sentence you write, the k6 test PerfAgent builds and checks, the answer. */
+function SentenceToVerdict() {
+  return (
+    <section className="public-flow-section public-width" data-reveal data-band="scope" aria-labelledby="public-flow-title">
+      <h2 id="public-flow-title">From a sentence to a verdict</h2>
+      <ol className="public-flow">
+        <li>
+          <span className="public-flow-step">You write</span>
+          <p className="public-flow-sentence">Product search answers in under <mark>200 ms</mark> at p95, up to <mark>25 requests a second</mark>.</p>
+        </li>
+        <li>
+          <span className="public-flow-step">PerfAgent builds and checks the k6 test</span>
+          <pre className="public-flow-code" aria-label="Part of the generated k6 test"><code>{`export const options = {
+  scenarios: {
+    search: {
+      executor: 'ramping-arrival-rate',
+      stages: [5, 10, 15, 20, 25].map(
+        target => ({ target, duration: '1m' })),
+    },
+  },
+  thresholds: {
+    'http_req_duration{name:search}': ['p(95)<200'],
+  },
+}`}</code></pre>
+        </li>
+        <li>
+          <span className="public-flow-step">You get an answer</span>
+          <p className="public-flow-verdict"><span className="public-flow-chip">Breaks at 20 req/s</span></p>
+          <p className="public-flow-detail">Held the requirement up to 15 req/s. p95 reached 255 ms at 20 req/s.</p>
+          <a href="/demo?view=report">See the sample report <span aria-hidden="true">↗</span></a>
+        </li>
+      </ol>
+    </section>
   )
 }
 
@@ -92,6 +178,18 @@ export function LandingPage({ page, loginHandoff }: {
     if (hash) target?.scrollIntoView({ block: 'start', behavior: 'instant' })
     else window.scrollTo({ top: 0, behavior: 'instant' })
   }, [hash, key])
+  /* Sections fade up once as they come into view (only while motion is allowed; see landing.css). */
+  useEffect(() => {
+    const root = story.current
+    if (!root) return
+    const sections = root.querySelectorAll('[data-reveal]')
+    if (typeof IntersectionObserver === 'undefined') { sections.forEach(el => el.classList.add('is-in')); return }
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) if (entry.isIntersecting) { entry.target.classList.add('is-in'); observer.unobserve(entry.target) }
+    }, { rootMargin: '0px 0px -10% 0px' })
+    sections.forEach(el => observer.observe(el))
+    return () => observer.disconnect()
+  }, [page])
   const [showDashboard, setShowDashboard] = useState(false)
   const [budget, setBudget] = useState(10)
   const baseline = 100
@@ -135,7 +233,7 @@ export function LandingPage({ page, loginHandoff }: {
       </main> : <main id="product" tabIndex={-1} className="public-story" ref={story}>
         <section className="public-hero public-width" ref={hero} aria-labelledby="public-title">
           <div className="public-intro">
-            <h1 id="public-title">Know where it breaks before your users do.</h1>
+            <h1 id="public-title">Know where it breaks before your users do</h1>
             <p>Write what must be true for a release. PerfAgent builds the k6 test, verifies it, runs it, and answers requirement by requirement whether you can ship.</p>
             <div className="public-actions">
               <a className="public-primary" href="/demo">{copy.demo} <span aria-hidden="true">↗</span></a>
@@ -147,9 +245,10 @@ export function LandingPage({ page, loginHandoff }: {
             <Instrument />
           </div>
         </section>
-        <section className="public-product-proof public-width" ref={proof} aria-labelledby="public-proof-title">
+        <SentenceToVerdict />
+        <section className="public-product-proof public-width" data-reveal ref={proof} aria-labelledby="public-proof-title">
           <div>
-            <h2 id="public-proof-title">A passing test can still block a release.</h2>
+            <h2 id="public-proof-title">A passing test can still block a release</h2>
             <p>A candidate can meet its k6 thresholds while running slower than the approved baseline. Compare both results before deciding whether to ship.</p>
             <a href="/demo?view=report">Open the sample comparison <span aria-hidden="true">↗</span></a>
           </div>
@@ -169,7 +268,7 @@ export function LandingPage({ page, loginHandoff }: {
               : 'Compare a candidate against an approved baseline.'}</figcaption>
           </figure>
         </section>
-        <section className="public-workflow public-width" id="workflow" tabIndex={-1} aria-labelledby="public-workflow-title">
+        <section className="public-workflow public-width" data-reveal id="workflow" tabIndex={-1} aria-labelledby="public-workflow-title">
           <h2 id="public-workflow-title">From a target to a release decision</h2>
           <div className="public-steps">
             <article><Icon name="workspace" /><h3>Plan the workload</h3><p>Describe requests, set a traffic goal, and review the draft. Add response checks and dynamic test data before approval.</p><a href="/demo?view=review">Open a sample plan <span aria-hidden="true">↗</span></a></article>
@@ -177,17 +276,17 @@ export function LandingPage({ page, loginHandoff }: {
             <article><Icon name="dashboard" /><h3>Compare releases</h3><p>See which pass rules were met, compare against an approved baseline, and share the report with your team.</p><a href="/demo?view=report">See a sample report <span aria-hidden="true">↗</span></a></article>
           </div>
         </section>
-        <section className="public-purposes public-width" aria-labelledby="public-purposes-title">
+        <section className="public-purposes public-ground public-width" data-reveal aria-labelledby="public-purposes-title">
           <h2 id="public-purposes-title">Start from the question you need answered</h2>
           <p>Pick a purpose and PerfAgent sets the workload, the requirement lines and the question the report will answer.</p>
           <ul>
-            {TEST_INTENT_ORDER.map(id => <li key={id}>
+            {TEST_INTENT_ORDER.map((id, index) => <li key={id} style={{ '--i': index } as CSSProperties}>
               <strong>{TEST_INTENTS[id].label}</strong>
               <span>{TEST_INTENTS[id].question}</span>
             </li>)}
           </ul>
         </section>
-        <section className="public-principle public-width" aria-labelledby="public-principle-title">
+        <section className="public-principle public-width" data-reveal aria-labelledby="public-principle-title">
           <h2 id="public-principle-title">AI helps. It never decides.</h2>
           <ol>
             <li><strong>AI proposes</strong><span>Drafts the plan from your requests and explains results in plain language. Secrets are redacted before any AI call.</span></li>
@@ -195,8 +294,8 @@ export function LandingPage({ page, loginHandoff }: {
             <li><strong>You approve</strong><span>No load is sent until you approve the plan, and only to targets you choose.</span></li>
           </ol>
         </section>
-        <section className="public-principle public-health public-width" id="health-check" tabIndex={-1} aria-labelledby="public-health-title">
-          <h2 id="public-health-title">No performance tester? Start with a health check.</h2>
+        <section className="public-principle public-health public-width" data-reveal id="health-check" tabIndex={-1} aria-labelledby="public-health-title">
+          <h2 id="public-health-title">No performance tester? Start with a health check</h2>
           <p className="public-health-lead">Give PerfAgent your site’s address. It tries every request itself, learns how your customers use the site from your own traffic, and runs the test at your busiest time. You get a plain answer, not a script.</p>
           <ol>
             <li><strong>You give</strong><span>The address of a test or staging copy, your API description if you have one, a test sign-in, and an access log if you want the real mix.</span></li>
@@ -208,7 +307,7 @@ export function LandingPage({ page, loginHandoff }: {
             <a className="public-secondary" href="/demo?view=report">See a sample health report <span aria-hidden="true">↗</span></a>
           </div>
         </section>
-        <section className="public-budget public-width" aria-labelledby="public-budget-title">
+        <section className="public-budget public-width" data-reveal aria-labelledby="public-budget-title">
           <div className="public-budget-intro">
             <Icon name="dashboard" />
             <h2 id="public-budget-title">Would this release pass your latency budget?</h2>
@@ -242,6 +341,10 @@ export function LandingPage({ page, loginHandoff }: {
           <div><strong>Developers</strong><a href="/docs">API reference</a></div>
         </nav>
         <a className="public-footer-cta" href="/demo">{copy.demo} <span aria-hidden="true">↗</span></a>
+        <div className="public-wordmark" aria-hidden="true">
+          <span className="public-wordmark-text">PerfAgent</span>
+          <span className="public-wordmark-limit"><span>under 200 ms</span></span>
+        </div>
       </footer>
     </div>
   )

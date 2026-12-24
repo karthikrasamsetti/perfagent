@@ -1,0 +1,91 @@
+/* Controls (Bench): dropdowns first, then checkboxes, radios and sliders. Loads after motion.css.
+   Browsers that support customizable selects (appearance: base-select, Chrome and Edge 135+) get a
+   designed list: a raised panel that drops 4px from the field, rows with a hover step, a teal check
+   on the chosen option and a chevron that turns. Other browsers keep their native list, styled as before.
+   The element stays a real <select>, so keyboard use, forms, screen readers and tests are unchanged.
+   Selects inside dialogs keep the native list for now: with base-select the run dialog sat 4px off centre
+   in the smoke check ("Run dialog stays centered"). */
+
+@supports (appearance: base-select) {
+  .app select:not(dialog *):not([multiple]):not([size]),
+  .app select:not(dialog *):not([multiple]):not([size])::picker(select) {
+    appearance: base-select;
+  }
+
+  /* The field: same size and border as other inputs; the chevron is the picker icon and turns when open. */
+  .app select:not(dialog *):not([multiple]):not([size]) {
+    display: inline-flex; align-items: center; gap: 8px; padding-inline: 10px 8px; background-image: none; cursor: pointer;
+    min-inline-size: 0; max-inline-size: 100%; overflow: hidden; white-space: nowrap; /* long labels clip instead of widening the field */
+  }
+  .app select:not(dialog *):not([multiple]):not([size])::picker-icon {
+    content: ""; flex: none; inline-size: 16px; block-size: 16px; margin-inline-start: auto; background: currentColor; color: var(--pa-text-3);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") center / 16px no-repeat;
+  }
+  .app select:not(dialog *):open::picker-icon { rotate: 180deg; color: var(--pa-ink); }
+  .app select:not(dialog *):open { border-color: var(--pa-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pa-focus) 18%, transparent); }
+
+  /* The list: a raised panel under the field, at least as wide as the field. */
+  .app select:not(dialog *)::picker(select) {
+    min-inline-size: anchor-size(inline); max-block-size: min(360px, 60vh); margin-block: 4px; padding: 4px;
+    border: 1px solid var(--pa-rule); border-radius: 10px; background: var(--pa-surface); color: var(--pa-ink);
+    box-shadow: 0 1px 2px rgb(15 19 23 / .06), 0 12px 32px -12px rgb(15 19 23 / .28);
+  }
+  .app select:not(dialog *) option {
+    display: flex; align-items: center; gap: 8px; min-block-size: 32px; padding: 6px 10px; border-radius: 6px;
+    font: 400 14px/20px var(--pa-font-sans); color: var(--pa-ink); cursor: pointer;
+  }
+  .app select:not(dialog *) option:is(:hover, :focus-visible) { background: var(--pa-surface-2); outline: none; }
+  .app select:not(dialog *) option:focus-visible { box-shadow: inset 0 0 0 2px var(--pa-focus); }
+  .app select:not(dialog *) option:checked { font-weight: 500; }
+  .app select:not(dialog *) option::checkmark { order: 1; margin-inline-start: auto; color: var(--pa-trace); font-weight: 600; }
+  .app select:not(dialog *) option:disabled { color: var(--pa-text-3); cursor: not-allowed; }
+  .app select:not(dialog *) option[value=""]:not(:checked) { color: var(--pa-text-2); }
+
+  /* The list fades and drops 4px from the field; it closes the same way. */
+  @media (prefers-reduced-motion: no-preference) {
+    .app select:not(dialog *)::picker(select) {
+      transition: opacity var(--pa-dur-2) var(--pa-ease-out), translate var(--pa-dur-2) var(--pa-ease-out),
+        display var(--pa-dur-2) allow-discrete, overlay var(--pa-dur-2) allow-discrete;
+    }
+    .app select:not(dialog *):not(:open)::picker(select) { opacity: 0; translate: 0 -4px; }
+    @starting-style {
+      .app select:not(dialog *):open::picker(select) { opacity: 0; translate: 0 -4px; }
+    }
+    .app select:not(dialog *)::picker-icon { transition: rotate var(--pa-dur-2) var(--pa-ease-out), color var(--pa-dur-1) var(--pa-ease-out); }
+  }
+
+  /* ---------- The project switcher in the sidebar: graphite, two lines per project ---------- */
+  .app .sb-context select { min-block-size: 40px; padding-inline: 12px 10px; color-scheme: dark; }
+  .app .sb-context select::picker-icon { color: var(--pa-frame-muted); }
+  .app .sb-context select:open { border-color: var(--pa-frame-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pa-frame-accent) 22%, transparent); }
+  .app .sb-context select::picker(select) {
+    min-inline-size: max(anchor-size(inline), 264px); border-color: var(--pa-frame-line); background: var(--pa-frame-hover); color: var(--pa-frame-strong);
+    box-shadow: 0 16px 40px -12px rgb(0 0 0 / .6);
+  }
+  .app .sb-context select option { min-block-size: 44px; padding: 8px 10px; color: var(--pa-frame-strong); align-items: flex-start; }
+  .app .sb-context select option:is(:hover, :focus-visible) { background: var(--pa-frame-raised, #262b2f); }
+  .app .sb-context select option:focus-visible { box-shadow: inset 0 0 0 2px var(--pa-frame-accent); }
+  .app .sb-context select option::checkmark { color: var(--pa-frame-accent); align-self: center; }
+  .app .sb-context select option[value=""] { min-block-size: 32px; color: var(--pa-frame-muted); }
+  /* Rich option content (written by controller.js): a status dot, the name, and a quiet line with the last result. */
+  .app .sb-context .pp-dot { flex: none; inline-size: 8px; block-size: 8px; margin-block-start: 6px; border-radius: 50%; background: var(--pa-frame-muted); }
+  .app .sb-context option[data-verdict="pass"] .pp-dot { background: var(--pa-pass); }
+  .app .sb-context option[data-verdict="fail"] .pp-dot { background: var(--pa-breach); }
+  .app .sb-context option[data-verdict="warn"] .pp-dot { background: var(--pa-caution); }
+  .app .sb-context .pp-text { display: grid; gap: 2px; min-inline-size: 0; }
+  .app .sb-context .pp-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .app .sb-context .pp-sep { display: none; }
+  .app .sb-context .pp-meta { font-size: 12px; line-height: 16px; color: var(--pa-frame-muted); }
+}
+
+/* Browsers without customizable selects ignore the option markup and show the plain label. */
+
+/* ---------- Checkboxes, radios and sliders ----------
+   They keep the browser's own control (sizes are set per screen), coloured with the action teal
+   with a pointer cursor; screens.css gives the dark theme dark controls. */
+.app input[type="range"], dialog input[type="range"] { accent-color: var(--pa-trace); cursor: pointer; }
+.app :is(input[type="checkbox"], input[type="radio"]), dialog :is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--pa-trace); cursor: pointer; }
+.app :is(input[type="checkbox"], input[type="radio"]):disabled { cursor: not-allowed; }
+.app label:has(> input[type="checkbox"], > input[type="radio"]) { cursor: pointer; }
+.app :is(input[type="date"], input[type="time"], input[type="datetime-local"])::-webkit-calendar-picker-indicator { opacity: .6; cursor: pointer; }
+.app :is(input[type="date"], input[type="time"], input[type="datetime-local"]):hover::-webkit-calendar-picker-indicator { opacity: 1; }

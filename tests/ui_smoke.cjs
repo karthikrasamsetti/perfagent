@@ -574,7 +574,7 @@ async function main(){
    await evaluate("document.querySelector('.public-preview-switch button:first-child').click()");
    await check('Landing hero is a measurement trace that shows where the sample run broke', "document.querySelector('.public-hero-art .pa-trace-marker')?.textContent==='Broke at 20 req/s' && document.querySelector('.public-hero-art figcaption').textContent==='p95 stayed under 200 ms up to 15 req/s and reached 255 ms at 20 req/s.' && document.querySelector('.public-hero .public-primary').getBoundingClientRect().width>0 && !document.querySelector('.public-site img[src*=prism]')");
    await check('Landing offers a health check for teams without a performance tester, leading to the guided test', "(()=>{const h=document.getElementById('health-check');return !!h&&h.querySelectorAll('ol li').length===3&&h.querySelector('a.public-primary').getAttribute('href')==='/guided'&&document.querySelector('.public-hero a[href=\\'#health-check\\']')!==null})()");
-   await check('Landing headline is one plain sentence and the seven purposes come from the app', "document.getElementById('public-title').textContent==='Know where it breaks before your users do.' && !document.querySelector('#public-title em') && document.querySelectorAll('.public-purposes li').length===7 && document.querySelector('.public-purposes li strong').textContent==='Release check'");
+   await check('Landing headline is one plain sentence and the seven purposes come from the app', "document.getElementById('public-title').textContent==='Know where it breaks before your users do' && !document.querySelector('#public-title em') && document.querySelectorAll('.public-purposes li').length===7 && document.querySelector('.public-purposes li strong').textContent==='Release check'");
    await check('Landing footer links to the demo, sign-in, access and the API reference', "['/demo','/sign-in','/sign-up','/docs'].every(href=>document.querySelector('.public-footer-links a[href=\"'+href+'\"]'))");
    await check('Landing logo and favicon use the same prism mark', `(async()=>{
      const logo=document.querySelector('.public-nav .perfagent-mark');
@@ -605,12 +605,12 @@ async function main(){
    })()`);
    await send('Input.dispatchMouseEvent',{...cardCenter,type:'mouseMoved'});
    await check('The workflow card center links to the sample review', `document.elementFromPoint(${cardCenter.x},${cardCenter.y})?.closest('a')?.getAttribute('href')==='/demo?view=review'`);
-   await check('Workflow cards lift on hover when the browser supports it', `(async()=>{
+   await check('Workflow cards stay in place on hover (Bench: no lift)', `(async()=>{
      const card=document.querySelector('.public-steps article');
      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
      await Promise.all(card.getAnimations().map(animation=>animation.finished));
      const canLift=matchMedia('(hover: hover) and (prefers-reduced-motion: no-preference)').matches;
-     return (getComputedStyle(card).transform!=='none')===canLift;
+     return getComputedStyle(card).transform==='none' || !canLift;
    })()`);
    await evaluate("document.querySelector('.public-steps article a').focus()");
    await check('Workflow cards highlight the keyboard-focused link', "document.querySelector('.public-steps article').matches(':focus-within')");
@@ -850,10 +850,10 @@ async function main(){
    await check('Sidebar logo returns to workspace Home without reloading', "location.pathname==='/workspace'&&document.getElementById('view-home').classList.contains('show')&&window.fixtureLogoDocument===document");
    // Shell (D1): light sidebar with the project switcher, one primary action, status bar.
    await check('Project switcher options include the last verdict and date', "Array.from(document.querySelector('#projectPicker').options).some(option=>option.textContent.includes('Commerce · Failed ·'))");
-   await check('Sidebar is the navy frame and holds the project switcher', "getComputedStyle(document.getElementById('sidebar')).backgroundImage.includes('linear-gradient') && document.getElementById('sidebar').contains(document.getElementById('projectPicker')) && document.querySelector('label[for=projectPicker]').textContent==='Project'");
+   await check('Sidebar is the graphite frame and holds the project switcher', "getComputedStyle(document.getElementById('sidebar')).backgroundColor==='rgb(15, 19, 23)' && getComputedStyle(document.getElementById('sidebar')).backgroundImage==='none' && document.getElementById('sidebar').contains(document.getElementById('projectPicker')) && document.querySelector('label[for=projectPicker]').textContent==='Project'");
    await check('Header no longer carries the project switcher', "!document.querySelector('.maintop #projectPicker')");
    await check('Sidebar lists the daily destinations in order', "[...document.querySelectorAll('.sb-destinations .sb-lbl')].map(e=>e.textContent).join(',')==='Home,Projects,Tests,Runs,Dashboard'");
-   await check('New test is the one primary action in the sidebar', "getComputedStyle(document.querySelector('.sb-new-test')).backgroundColor==='rgb(91, 69, 224)' && [...document.querySelectorAll('#sidebar .sb-item:not(.sb-new-test)')].every(b=>getComputedStyle(b).backgroundColor!=='rgb(91, 69, 224)')");
+   await check('New test is the one primary action in the sidebar', "getComputedStyle(document.querySelector('.sb-new-test')).backgroundColor==='rgb(232, 237, 244)' && [...document.querySelectorAll('#sidebar .sb-item:not(.sb-new-test)')].every(b=>getComputedStyle(b).backgroundColor!=='rgb(232, 237, 244)')");
    await check('Tools group is open and lists integrations, monitoring and settings', "document.querySelector('.sb-more').textContent.trim()==='Tools' && !document.getElementById('sidebarMore').hidden && ['integrations','monitoring','activity','settings'].every(v=>document.querySelector('#sidebarMore [data-view='+v+']'))");
    await check('Status bar states the workspace, load engine and data in words', "(()=>{const v=[...document.querySelectorAll('.statusbar-item:not(.statusbar-run)')].map(i=>i.querySelector('.statusbar-label').textContent+': '+i.querySelector('.statusbar-value').textContent);return v.join(' | ')==='Workspace: Local | Load engine: k6 ready | Data: SQLite, saved'})()");
    await check('Status bar stays at the bottom of the window', "(()=>{const r=document.querySelector('.statusbar').getBoundingClientRect();return Math.abs(r.bottom-innerHeight)<2})()");
@@ -873,7 +873,7 @@ async function main(){
  }
  await check('Starts at Projects','document.getElementById("view-projects").classList.contains("show")');
  if(spaMode){
- await check('App typography loads from same-origin font assets', "document.fonts.ready.then(()=>[...document.fonts].some(face=>face.family.includes('IBM Plex Sans')&&face.status==='loaded'))");
+ await check('App typography loads from same-origin font assets', "document.fonts.ready.then(()=>[...document.fonts].some(face=>face.family.includes('Mona Sans')&&face.status==='loaded'))");
  await check('Project library is visible', "!document.querySelector('.projects-intro')&&document.querySelector('.project-library-actions')?.textContent.includes('Create project')&&Boolean(document.querySelector('.project-card-meta'))");
  await check('Project cards show the latest run and the target host', "(()=>{const card=[...document.querySelectorAll('.project-card')].find(c=>c.querySelector('h3').textContent==='Commerce');const other=[...document.querySelectorAll('.project-card')].find(c=>c.querySelector('h3').textContent==='Payments');return card.dataset.verdict==='fail'&&card.querySelector('.project-card-verdict').textContent==='Failed'&&card.querySelector('.project-card-target').textContent==='fixture.test'&&other.querySelector('.project-card-verdict').textContent==='No runs yet'})()");
  await check('Project search narrows and restores the library', `(()=>{
@@ -1536,7 +1536,7 @@ async function main(){
    await check('Script history preview uses dark text on its light surface', `(()=>{
      const style=getComputedStyle(document.getElementById('scriptVersionPreview'));
      return style.color===getComputedStyle(document.querySelector('.script-versions strong')).color
-       && style.backgroundColor==='rgb(247, 248, 251)';
+       && style.backgroundColor==='rgb(247, 249, 251)';
    })()`);
    showScriptHistoryFixture=false;
    await evaluate("showView('history')");await pause(150);
@@ -1597,7 +1597,7 @@ async function main(){
  await check('Dashboard shows all four historical charts', "document.querySelectorAll('.dashboard-chart-grid figure').length===4&&document.querySelector('#sdOutcomes button').getAttribute('aria-label').includes('1 fail')");
  if(spaMode){
   await evaluate("document.getElementById('themeToggle').click()");await pause(250);
-  await check('Header switch turns on the dark theme and remembers it',"document.documentElement.dataset.theme==='dark'&&localStorage.getItem('perfagent:theme')==='dark'&&getComputedStyle(document.body).backgroundColor==='rgb(13, 17, 25)'");
+  await check('Header switch turns on the dark theme and remembers it',"document.documentElement.dataset.theme==='dark'&&localStorage.getItem('perfagent:theme')==='dark'&&getComputedStyle(document.body).backgroundColor==='rgb(15, 19, 23)'");
   await check('Dark theme keeps primary actions and text readable', `(()=>{
     const lum=c=>c.match(/[\\d.]+/g).slice(0,3).map(Number).map(n=>n/255).map(n=>n<=0.04045?n/12.92:((n+0.055)/1.055)**2.4).reduce((t,n,i)=>t+n*[0.2126,0.7152,0.0722][i],0);
     const ratio=(a,b)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
@@ -1676,7 +1676,7 @@ async function main(){
      document.getElementById('reportVerdictReason').textContent===${JSON.stringify(releaseDecision.reason)}&&
      document.getElementById('reportAnswer').hidden&&document.getElementById('reportImpact').hidden&&
      document.getElementById('verdictSub').textContent.includes('Pass rules met')&&header.nextElementSibling.id==='reportReleaseReadiness'&&
-     getComputedStyle(header.nextElementSibling).borderTopWidth==='3px'&&
+     getComputedStyle(header.nextElementSibling).borderTopWidth==='1px'&&
      !document.querySelector('#reportReleaseDecision .release-headline');
  })()`);
  if(process.env.PERFAGENT_SCREENSHOT_DIR){await evaluate("document.getElementById('reportCapacity').scrollIntoView({block:'start'})");await capture('report-capacity');await evaluate("window.scrollTo(0,0)");}
@@ -2596,7 +2596,7 @@ async function main(){
  // Design system (D0): tokens, base components and the measurement trace.
  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
  await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/design-system'});await pause(1500);
- await check('Design system page uses IBM Plex for text and condensed titles',"getComputedStyle(document.body).fontFamily.startsWith('\"IBM Plex Sans\"') && getComputedStyle(document.querySelector('.pa-ds-head h1')).fontFamily.includes('IBM Plex Sans Condensed') && document.fonts.check('600 16px \"IBM Plex Sans Condensed\"')");
+ await check('Design system page uses Mona Sans for text and titles',"getComputedStyle(document.body).fontFamily.startsWith('\"Mona Sans Variable\"') && getComputedStyle(document.querySelector('.pa-ds-head h1')).fontFamily.includes('Mona Sans') && document.fonts.check('500 16px \"Mona Sans Variable\"')");
  await check('Trace draws the held line, the breach and the requirement',"(()=>{const f=document.querySelector('.pa-trace');return f.querySelector('.pa-trace-line:not(.pa-trace-breach)')&&f.querySelector('.pa-trace-line.pa-trace-breach')&&f.querySelector('.pa-trace-limit line')&&f.querySelector('.pa-trace-marker').textContent==='Broke at 20 req/s'})()");
  await check('Trace caption states the result in a sentence and labels the chart',"(()=>{const f=document.querySelector('.pa-trace');const cap=f.querySelector('figcaption');return cap.textContent==='p95 stayed under 200 ms up to 15 req/s and reached 255 ms at 20 req/s.'&&f.querySelector('svg').getAttribute('aria-labelledby')===cap.id})()");
  await check('Trace text is drawn at its real size, not scaled',"Math.abs(document.querySelector('.pa-trace-grid text').getBoundingClientRect().height-parseFloat(getComputedStyle(document.querySelector('.pa-trace-grid text')).fontSize))<6 && document.querySelector('.pa-trace svg').getBoundingClientRect().width<=document.querySelector('.pa-trace').getBoundingClientRect().width+1");
@@ -2605,13 +2605,13 @@ async function main(){
  await evaluate("document.querySelector('.pa-trace .pa-link-button').click()");await pause(150);
  await check('Trace returns to the chart',"document.querySelectorAll('.pa-trace')[0].querySelector('svg')!==null");
  await check('Status pills repeat their meaning with a mark, not colour alone',"[...document.querySelectorAll('.pa-ds-row .pa-status')].every(p=>p.querySelector('.pa-status-mark').textContent.trim().length===1)");
- await check('Primary buttons are solid violet with white text',"(()=>{const s=getComputedStyle(document.querySelector('.pa-button-primary'));return s.backgroundColor==='rgb(91, 69, 224)'&&s.color==='rgb(255, 255, 255)'&&s.backgroundImage==='none'})()");
+ await check('Primary buttons are solid teal with white text',"(()=>{const s=getComputedStyle(document.querySelector('.pa-button-primary'));return s.backgroundColor==='rgb(6, 121, 118)'&&s.color==='rgb(255, 255, 255)'&&s.backgroundImage==='none'})()");
  await check('No label on the design page is set in all caps',"[...document.querySelectorAll('.pa-ds *')].every(el=>getComputedStyle(el).textTransform!=='uppercase')");
  await evaluate("(()=>{const i=document.querySelector('.pa-field input');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(i,'not a url');i.dispatchEvent(new Event('input',{bubbles:true}))})()");await pause(150);
  await check('Invalid field is marked and described by its error',"(()=>{const i=document.querySelector('.pa-field input');const err=document.querySelector('.pa-field-error');return i.getAttribute('aria-invalid')==='true'&&err&&i.getAttribute('aria-describedby').split(' ').includes(err.id)})()");
  await capture('design-system');
  await evaluate("document.querySelector('.pa-ds-head .pa-button').click()");await pause(200);
- await check('Dark theme swaps the tokens on the page',"document.querySelector('.pa-ds').dataset.paTheme==='dark' && getComputedStyle(document.querySelector('.pa-ds')).backgroundColor==='rgb(16, 23, 31)'");
+ await check('Dark theme swaps the tokens on the page',"document.querySelector('.pa-ds').dataset.paTheme==='dark' && getComputedStyle(document.querySelector('.pa-ds')).backgroundColor==='rgb(15, 19, 23)'");
  await capture('design-system-dark');
  await evaluate("document.querySelector('.pa-ds-head .pa-button').click()");
  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await pause(200);

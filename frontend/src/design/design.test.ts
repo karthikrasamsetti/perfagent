@@ -1,21 +1,36 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 import { contrast, dark, palette, tints } from './tokens'
 import { firstBreach, niceMax, traceGeometry, traceSummary } from './traceGeometry'
 
-const themeCss = readFileSync(fileURLToPath(new URL('../styles/theme.css', import.meta.url)), 'utf8')
+const tokensCss = readFileSync(fileURLToPath(new URL('../styles/tokens.css', import.meta.url)), 'utf8')
 const designCss = readFileSync(fileURLToPath(new URL('./design.css', import.meta.url)), 'utf8')
 
 const breaking = [{ load: 5, value: 82 }, { load: 10, value: 96 }, { load: 15, value: 141 }, { load: 20, value: 255 }, { load: 25, value: 410 }]
 
-it('theme.css declares every palette token with the value in tokens.ts', () => {
-  for (const swatch of palette) expect(themeCss).toContain(`${swatch.token}: ${swatch.hex}`)
+it('tokens.css declares every palette token with the value in tokens.ts', () => {
+  const light = tokensCss.slice(0, tokensCss.indexOf(':root[data-theme="dark"]'))
+  const darkCss = tokensCss.slice(tokensCss.indexOf(':root[data-theme="dark"]'))
+  for (const swatch of palette) expect(light).toContain(`${swatch.token}: ${swatch.hex}`)
   for (const [name, { tint, text }] of Object.entries(tints)) {
-    expect(themeCss).toContain(`--pa-${name}-tint: ${tint}`)
-    expect(themeCss).toContain(`--pa-${name}-text: ${text}`)
+    expect(light).toContain(`--pa-${name}-tint: ${tint}`)
+    expect(light).toContain(`--pa-${name}-text: ${text}`)
   }
   for (const [name, hex] of Object.entries(dark)) expect(designCss).toContain(`--pa-${name}: ${hex}`)
+  for (const name of ['paper', 'surface', 'rule', 'trace', 'pass', 'breach', 'caution', 'info'] as const) expect(darkCss).toContain(`--pa-${name}: ${dark[name]}`)
+})
+
+it('no other stylesheet declares tokens at :root', () => {
+  const src = fileURLToPath(new URL('..', import.meta.url))
+  const files = (readdirSync(src, { recursive: true }) as string[]).filter(path => path.endsWith('.css') && !path.endsWith('tokens.css'))
+  expect(files.length).toBeGreaterThan(10)
+  for (const path of files) {
+    const css = readFileSync(join(src, path), 'utf8')
+    const rootBlocks = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/(^|[},])\s*:root(\[[^\]]*\])?\s*\{[^}]*\}/g) ?? []
+    for (const block of rootBlocks) expect(block, path).not.toMatch(/--[\w-]+\s*:/)
+  }
 })
 
 it('body and status text meet WCAG AA in light and dark', () => {
@@ -27,7 +42,7 @@ it('body and status text meet WCAG AA in light and dark', () => {
   for (const { tint, text } of Object.values(tints)) expect(contrast(text, tint)).toBeGreaterThanOrEqual(4.5)
   expect(contrast(dark.ink, dark.paper)).toBeGreaterThanOrEqual(7)
   expect(contrast(dark.muted, dark.surface)).toBeGreaterThanOrEqual(4.5)
-  expect(contrast('#10171f', dark.trace)).toBeGreaterThanOrEqual(4.5)
+  expect(contrast(dark.paper, dark.trace)).toBeGreaterThanOrEqual(4.5)
 })
 
 it('chart lines stand out from the background they are drawn on', () => {
@@ -38,15 +53,15 @@ it('chart lines stand out from the background they are drawn on', () => {
 
 it('public pages fill their main button with the action token, readable at AA', () => {
   const landingCss = readFileSync(fileURLToPath(new URL('../pages/landing.css', import.meta.url)), 'utf8')
-  const themesCss = readFileSync(fileURLToPath(new URL('../styles/themes.css', import.meta.url)), 'utf8')
   const fills = landingCss.split('\n').filter(line => line.includes('.public-primary') && line.includes('background'))
   expect(fills.length).toBeGreaterThan(0)
   for (const line of fills) expect(line).toMatch(/background: var\(--pa-action(-hover)?\)/)
-  // Light: --pa-action is the trace, hover the trace text. Dark: the two hex values in themes.css.
-  const darkActions = [...themesCss.matchAll(/--pa-action(?:-hover)?: (#[0-9a-f]{6})/g)].map(match => match[1])
-  expect(darkActions).toHaveLength(2)
-  const lightTrace = palette.find(s => s.name === 'Trace')!.hex
-  for (const fill of [lightTrace, tints.trace.text, ...darkActions]) expect(contrast('#ffffff', fill)).toBeGreaterThanOrEqual(4.5)
+  // Each theme's action fills are readable with that theme's text colour on them.
+  const [lightCss, darkCss] = tokensCss.split(':root[data-theme="dark"]')
+  for (const css of [lightCss, darkCss]) {
+    const value = (name: string) => css.match(new RegExp(`--pa-${name}: (#[0-9a-f]{6})`))![1]
+    for (const fill of [value('action'), value('action-hover')]) expect(contrast(value('on-action'), fill)).toBeGreaterThanOrEqual(4.5)
+  }
 })
 
 it('rounds axis maxima to readable values', () => {
@@ -99,4 +114,17 @@ it('says what the chart shows in one sentence', () => {
   expect(traceSummary({ stages: [{ load: 5, value: 70 }, { load: 10, value: null }], limit: 250 }))
     .toBe('p95 stayed under 250 ms at every stage up to 5 req/s. 1 of 2 stages still to run.')
   expect(traceSummary({ stages: [] })).toBe('No measurements yet.')
+})
+
+it('motion.css animates only when reduced motion is not requested, and loops only live status', () => {
+  const motionCss = readFileSync(fileURLToPath(new URL('../styles/motion.css', import.meta.url)), 'utf8')
+  const start = motionCss.indexOf('@media (prefers-reduced-motion: no-preference)')
+  expect(start).toBeGreaterThan(-1)
+  const end = motionCss.indexOf('\n}\n', start)
+  const outside = motionCss.slice(0, start) + motionCss.slice(end)
+  expect(outside).not.toMatch(/animation:/)
+  const loops = motionCss.split('\n').filter(line => line.includes('infinite'))
+  expect(loops.length).toBe(1)
+  expect(loops[0]).toContain('.running')
+  expect(tokensCss).toMatch(/--pa-dur-1: \d+ms; --pa-dur-2: \d+ms; --pa-dur-3: \d+ms;/)
 })

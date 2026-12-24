@@ -1,5 +1,5 @@
-/* G4: the guided flow for clients. A focused page: navy band, paper ground, one raised card. */
-.guided-page { min-height: 100vh; background: linear-gradient(180deg, #11192b 0, #11192b 260px, var(--pa-paper, var(--pa-surface-2)) 260px); color: var(--pa-ink); font-family: var(--pa-font-sans); }
+/* G4: the guided flow for clients. A focused page: graphite band, paper ground, one raised card. */
+.guided-page { min-height: 100vh; background: linear-gradient(180deg, var(--pa-frame) 0, var(--pa-frame) 260px, var(--pa-paper, var(--pa-surface-2)) 260px); color: var(--pa-ink); font-family: var(--pa-font-sans); }
 .guided-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; max-width: 880px; margin: 0 auto; padding: 16px 16px; }
 .guided-brand { display: inline-flex; align-items: center; gap: 8px; color: #fff; font: 600 19px var(--pa-font-sans); text-decoration: none; }
 .guided-brand .perfagent-mark { width: 30px; height: 30px; }
@@ -64,7 +64,7 @@
 .guided-mix-name strong { display: block; }
 .guided-mix-name small { color: var(--pa-muted); font-size: 12.5px; }
 .guided-mix-bar { height: 12px; border-radius: 999px; background: var(--pa-surface-3); overflow: hidden; }
-.guided-mix-bar span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--pa-trace), var(--pa-trace-ring)); }
+.guided-mix-bar span { display: block; height: 100%; border-radius: inherit; background: var(--pa-trace); }
 .guided-mix b { font: 600 18px var(--pa-font-condensed); text-align: right; font-variant-numeric: tabular-nums; }
 .guided-issues { border: 1px solid var(--pa-rule); border-radius: 12px; padding: 8px 16px; }
 .guided-issues summary { cursor: pointer; font-size: 14px; color: var(--pa-ink); }
@@ -88,7 +88,7 @@
 .guided-requirements p { margin: 0; font-size: 15px; }
 .guided-inline input { width: 96px; padding: 8px 8px; }
 .guided-meter { height: 12px; border-radius: 999px; background: var(--pa-surface-3); overflow: hidden; }
-.guided-meter span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--pa-trace), var(--pa-trace-ring)); transition: inline-size .6s ease; }
+.guided-meter span { display: block; height: 100%; border-radius: inherit; background: var(--pa-trace); transition: inline-size .6s ease; }
 .guided-verdict { padding: 16px 20px; border-radius: 14px; border-left: 5px solid var(--pa-pass); background: var(--pa-pass-tint); display: grid; gap: 8px; }
 .guided-verdict.is-fail { border-left-color: var(--pa-breach); background: var(--pa-breach-tint); }
 .guided-verdict.is-warn, .guided-verdict.is-caution { border-left-color: var(--pa-caution); background: var(--pa-caution-tint); }
@@ -107,7 +107,7 @@
 .guided-next p { margin: 0; }
 .guided-page a.btn { text-decoration: none; }
 @media (max-width: 720px) {
-  .guided-page { background: linear-gradient(180deg, #11192b 0, #11192b 340px, var(--pa-paper, var(--pa-surface-2)) 340px); }
+  .guided-page { background: linear-gradient(180deg, var(--pa-frame) 0, var(--pa-frame) 340px, var(--pa-paper, var(--pa-surface-2)) 340px); }
   .guided-steps { grid-template-columns: 1fr; }
   .guided-steps li:not(.is-current) { display: none; }
   .guided-site, .guided-columns, .guided-record-detail { grid-template-columns: 1fr; }

@@ -1,33 +1,35 @@
-/* PerfAgent design tokens: the single source for colour values.
-   styles/theme.css declares the same values as CSS custom properties; a test keeps them in step. */
+/* PerfAgent design tokens: the colour values in styles/tokens.css, for the design-system page
+   and the contrast tests. Light is Bench, dark is Scope; a test keeps the two files in step. */
 
 export interface Swatch { name: string; token: string; hex: string; role: string }
 
 export const palette: Swatch[] = [
-  { name: 'Ink', token: '--pa-ink', hex: '#172330', role: 'Text, dark surfaces, chart axes' },
-  { name: 'Muted', token: '--pa-muted', hex: '#54606e', role: 'Secondary text and labels' },
-  { name: 'Paper', token: '--pa-paper', hex: '#f5f7f9', role: 'App background' },
+  { name: 'Ink', token: '--pa-ink', hex: '#16191c', role: 'Text, chart limit line' },
+  { name: 'Muted', token: '--pa-muted', hex: '#565a5f', role: 'Secondary text and labels' },
+  { name: 'Paper', token: '--pa-paper', hex: '#f2f4f7', role: 'App background' },
   { name: 'Surface', token: '--pa-surface', hex: '#ffffff', role: 'Panels and tables' },
-  { name: 'Rule', token: '--pa-rule', hex: '#d8dfe6', role: 'Dividers, table rules, chart grid' },
-  { name: 'Trace', token: '--pa-trace', hex: '#5b45e0', role: 'Next action, the measured line, focus' },
-  { name: 'Pass', token: '--pa-pass', hex: '#17804b', role: 'Met, ready, healthy' },
-  { name: 'Breach', token: '--pa-breach', hex: '#c2312f', role: 'Not met, blocked, failed' },
-  { name: 'Caution', token: '--pa-caution', hex: '#a86312', role: 'Not enough evidence, needs attention' },
-  { name: 'Info', token: '--pa-info', hex: '#2f6fb5', role: 'Running, neutral notices' },
+  { name: 'Rule', token: '--pa-rule', hex: '#dde1e6', role: 'Card edges and inputs' },
+  { name: 'Frame', token: '--pa-frame', hex: '#0f1317', role: 'Sidebar and status bar' },
+  { name: 'Trace', token: '--pa-trace', hex: '#067976', role: 'Next action, the measured line, selection, focus' },
+  { name: 'Pass', token: '--pa-pass', hex: '#139948', role: 'Met, ready, healthy' },
+  { name: 'Breach', token: '--pa-breach', hex: '#cd4b47', role: 'Not met, blocked, failed' },
+  { name: 'Caution', token: '--pa-caution', hex: '#a86a00', role: 'Not enough evidence, needs attention' },
+  { name: 'Info', token: '--pa-info', hex: '#3a6ea5', role: 'Running, neutral notices' },
 ]
 
 /* Each status has a light tint for backgrounds and a deep shade for text on that tint. */
 export const tints: Record<string, { tint: string; text: string }> = {
-  trace: { tint: '#efedfd', text: '#4130b8' },
-  pass: { tint: '#e5f3eb', text: '#0f5f37' },
-  breach: { tint: '#fbeaea', text: '#962220' },
-  caution: { tint: '#fbf1e3', text: '#734208' },
-  info: { tint: '#e8f0f9', text: '#1d5190' },
+  trace: { tint: '#e3f4f3', text: '#036966' },
+  pass: { tint: '#e2f6e7', text: '#00672d' },
+  breach: { tint: '#ffedeb', text: '#90302e' },
+  caution: { tint: '#fdf1dc', text: '#7a5103' },
+  info: { tint: '#e8f0f8', text: '#24507f' },
 }
 
+/* Scope: the dark theme. The trace is the scope's yellow channel. */
 export const dark = {
-  ink: '#e6ebf0', muted: '#a5b0bc', paper: '#10171f', surface: '#18222d', rule: '#2c3a48',
-  trace: '#9d8ffa', pass: '#4cc48a', breach: '#f08080', caution: '#e0a75a', info: '#79aee8',
+  ink: '#e8edf4', muted: '#a3a8ae', paper: '#0f1317', surface: '#161a1e', rule: '#33373c',
+  trace: '#e8c547', pass: '#43b966', breach: '#f2716a', caution: '#f0883e', info: '#79aee8',
 }
 
 function channel(value: number): number {

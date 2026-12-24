@@ -1,0 +1,219 @@
+/* Base components (Bench). Loaded last, so these are the rules for type, buttons, fields,
+   cards, tables, chips and notes on every screen. Colours, type and sizes come from tokens.css;
+   the shell is in shell.css. Rules: docs/development/ui-rules.md.
+
+   Density: 14px text, 36px controls, 40px table rows, 24px card padding. Numbers that are
+   measurements are set in the mono face with tabular figures. */
+
+/* ---------- Type ---------- */
+body { font: 400 14px/20px var(--pa-font-sans); letter-spacing: 0; color: var(--pa-ink); background: var(--pa-paper);
+  -webkit-font-smoothing: antialiased; font-optical-sizing: auto; }
+.app :is(h1, h2, h3, h4) { color: var(--pa-ink); font-family: var(--pa-font-sans); }
+.app h2 { font-size: 18px; line-height: 24px; font-weight: 600; letter-spacing: -.01em; }
+.app h3 { font-size: 16px; line-height: 24px; font-weight: 600; letter-spacing: 0; }
+.app h4 { font-size: 14px; line-height: 20px; font-weight: 600; letter-spacing: 0; }
+.app .card h2 { font-size: 16px; line-height: 24px; font-weight: 600; letter-spacing: 0; margin: 0 0 4px; }
+.app :is(.hint, .muted, small, .sub) { color: var(--pa-text-2); }
+.app .hint { font-size: 13px; line-height: 20px; }
+.app .card .hint { font-size: 13px; line-height: 20px; }
+:where(code, pre, kbd, samp) { font-family: var(--pa-font-mono); font-size: .92em; }
+.app :is(.metric-value, td.num, .num, .numbers b) { font-family: var(--pa-font-mono); font-variant-numeric: tabular-nums; font-weight: 500; }
+/* Large figures use the interface face with tabular figures; mono at this size reads wide (ui-rules.md, Type). */
+.app :is(.tile .v, .kpi-v) { font-family: var(--pa-font-sans); font-variant-numeric: tabular-nums; font-weight: 500; letter-spacing: -0.02em; }
+.app .tile .v { color: var(--pa-ink); font-size: 24px; line-height: 32px; }
+.app :is(.tile .l, .kpi-l) { font-size: 12px; line-height: 16px; font-weight: 400; color: var(--pa-text-2); }
+
+a { color: var(--pa-trace-text); text-underline-offset: 2px; }
+/* Links that stand alone (table cells, card heads, list rows, the status bar) are already set apart by
+   place and colour; they underline on hover. Links inside running text keep their underline. */
+.app :is(td, th, li, h2, h3, h4, .statusbar, .card-head, .dashboard-active-runs header) a:not(.btn) { text-decoration: none; }
+.app :is(td, th, li, h2, h3, h4, .statusbar, .card-head, .dashboard-active-runs header) a:not(.btn):hover { text-decoration: underline; }
+.app .statusbar a { color: inherit; }
+a:hover { color: var(--pa-action-hover); }
+[data-theme="dark"] a:hover { color: var(--pa-trace); }
+
+/* ---------- Focus ---------- */
+:focus-visible { outline: 2px solid var(--pa-focus); outline-offset: 2px; }
+.app :is(button, summary, a):focus-visible { outline: 2px solid var(--pa-focus); outline-offset: 2px; }
+[tabindex="-1"]:focus-visible { outline: none; }
+/* The page title takes focus after navigation for screen readers; it is not a control. */
+.app #viewTitle:is(:focus, :focus-visible) { outline: none; box-shadow: none; }
+
+/* ---------- Buttons: one primary per area, the rest quiet ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 14px;
+  border: 1px solid transparent; border-radius: var(--pa-radius-control); background: var(--pa-action); color: var(--pa-on-action);
+  font: 500 14px/20px var(--pa-font-sans); letter-spacing: 0; box-shadow: none; filter: none; transform: none; cursor: pointer;
+  transition: background-color .15s var(--pa-ease), border-color .15s var(--pa-ease), color .15s var(--pa-ease);
+}
+.btn:hover:not(:disabled) { background: var(--pa-action-hover); color: var(--pa-on-action); box-shadow: none; transform: none; filter: none; }
+.btn:active:not(:disabled) { transform: scale(.98); }
+.btn:disabled { opacity: .45; filter: none; cursor: not-allowed; box-shadow: none; }
+.btn svg { width: 16px; height: 16px; flex: none; }
+.btn.sm { min-height: 32px; padding: 0 12px; font-size: 13px; }
+.btn.icon-only { padding: 0; inline-size: 36px; }
+.btn.sm.icon-only { inline-size: 32px; }
+.app .btn.ghost, .btn.ghost { background: var(--pa-surface); color: var(--pa-ink); border-color: var(--pa-rule); box-shadow: none; }
+.app .btn.ghost:hover:not(:disabled), .btn.ghost:hover:not(:disabled) { background: var(--pa-surface-2); color: var(--pa-ink); border-color: var(--pa-rule); }
+.app .btn.ghost svg { color: var(--pa-text-2); }
+.btn.danger, .app .btn.danger { background: var(--pa-danger-fill); color: #fff; border-color: transparent; }
+.btn.danger:hover:not(:disabled) { background: var(--pa-danger-fill-hover); color: #fff; }
+.btn.danger:disabled { background: var(--pa-breach-tint); color: var(--pa-breach-text); opacity: .7; }
+/* The action that moves the test forward on each step */
+#planBtn, #genBtn, #runBtn, #rerunBtn { min-height: 40px; padding-inline: 20px; font-size: 14px; font-weight: 600; }
+.pa-button-primary { box-shadow: none; }
+[data-theme="dark"] .app .btn.ghost { background: var(--pa-surface-2); color: var(--pa-ink); border-color: var(--pa-rule); }
+[data-theme="dark"] .app .btn.ghost:hover:not(:disabled) { background: var(--pa-surface-3); border-color: var(--pa-rule); }
+
+/* ---------- Fields ---------- */
+.app label, dialog label { font-size: 13px; line-height: 20px; font-weight: 500; color: var(--pa-text-2); margin: 0 0 4px; }
+.app :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea),
+dialog :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+  min-height: 36px; padding: 7px 12px; border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-control);
+  background-color: var(--pa-input); color: var(--pa-ink); font: 400 14px/20px var(--pa-font-sans); box-shadow: none;
+  transition: border-color .15s var(--pa-ease), box-shadow .15s var(--pa-ease);
+}
+.app textarea, dialog textarea { min-height: 72px; }
+.app :is(input, select, textarea):hover:not(:disabled):not(:focus) { border-color: var(--pa-chart-baseline); }
+.app :is(input, select, textarea):focus, dialog :is(input, select, textarea):focus {
+  border-color: var(--pa-trace); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pa-trace) 20%, transparent); outline: none;
+}
+.app select:not([multiple]):not([size]), dialog select:not([multiple]):not([size]) { padding-right: 32px; }
+.app :is(input, textarea)::placeholder { color: var(--pa-text-3); }
+.app input[type="checkbox"], .app input[type="radio"] { accent-color: var(--pa-trace); }
+.app .field { margin-bottom: 16px; }
+
+/* ---------- Cards and panels ---------- */
+.app .card {
+  padding: 24px; margin-bottom: 20px; background: var(--pa-surface); border: 1px solid var(--pa-rule);
+  border-radius: var(--pa-radius-card); box-shadow: var(--pa-elev-1);
+}
+.app .card:hover { box-shadow: var(--pa-elev-1); }
+.app .card :is(.note, pre, .verify-check) { border-radius: var(--pa-radius-control); }
+.app :is(.tile, .kpi) { background: var(--pa-surface); border: 1px solid var(--pa-rule-soft); border-radius: var(--pa-radius-control); box-shadow: none; }
+dialog, .app dialog { border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-card); background: var(--pa-surface); color: var(--pa-ink); box-shadow: var(--pa-elev-3); }
+dialog::backdrop { background: var(--pa-scrim); }
+
+/* ---------- Tables ---------- */
+.app table { font-size: 13px; line-height: 20px; }
+.app :is(th, td) { padding: 10px 12px; border-bottom: 1px solid var(--pa-rule-soft); text-align: start; }
+.app thead th { background: var(--pa-surface-2); color: var(--pa-text-2); font-size: 12px; line-height: 16px; font-weight: 500;
+  border-bottom: 1px solid var(--pa-rule); text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.app tbody tr:hover > :is(td, th) { background: var(--pa-surface-2); }
+.app tbody th { font-weight: 500; color: var(--pa-ink); background: none; }
+.app td :is(code, .mono) { font-size: 12px; }
+
+/* ---------- Chips and pills: 6px tags, never full pills ---------- */
+.app :is(.pill, .status-chip, .rv-chip) {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 22px; padding: 0 8px; border-radius: var(--pa-radius-tag);
+  font: 500 12px/16px var(--pa-font-sans); letter-spacing: 0; box-shadow: none;
+}
+.app .pill:not(.pass):not(.fail):not(.na):not(.running) { background: var(--pa-surface-3); color: var(--pa-text-2); }
+
+/* ---------- Notes: a tint and a hairline in the status colour ---------- */
+.app .note { border-radius: var(--pa-radius-control); padding: 10px 12px; font-size: 13px; line-height: 20px; }
+
+/* ---------- Segmented controls ---------- */
+.app .modeswitch { background: var(--pa-surface-3); padding: 3px; gap: 2px; border-radius: var(--pa-radius-control); }
+.app .modebtn { min-height: 30px; padding: 0 12px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--pa-text-2); }
+.app .modebtn.active { background: var(--pa-surface); color: var(--pa-ink); box-shadow: var(--pa-elev-1); }
+
+/* ---------- Progress and meters: thin, square-ended, one colour ---------- */
+.app :is(.run-progress, .first-run-progress) { height: 4px; border-radius: 2px; background: var(--pa-surface-3); }
+.app :is(.run-progress, .first-run-progress) > span { border-radius: 2px; background: var(--pa-trace); box-shadow: none; }
+
+/* ---------- Readout strip: the Bench signature under a chart ---------- */
+.pa-readouts { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 10px 16px; list-style: none;
+  border-top: 1px solid var(--pa-rule-soft); background: var(--pa-surface-2);
+  font: 400 12px/16px var(--pa-font-mono); font-variant-numeric: tabular-nums; color: var(--pa-text-2); }
+.pa-readouts b { color: var(--pa-ink); font-weight: 500; }
+.pa-readouts .is-breach { color: var(--pa-breach-text); }
+.pa-readouts .is-pass { color: var(--pa-pass-text); }
+
+/* ---------- Keycaps ---------- */
+.app kbd, dialog kbd { display: inline-block; padding: 2px 5px; border: 1px solid var(--pa-rule); border-bottom-width: 2px; border-radius: 4px;
+  background: var(--pa-surface); color: var(--pa-text-2); font: 500 11px/1 var(--pa-font-mono); }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn, .app :is(input, select, textarea) { transition: none; }
+  .btn:active:not(:disabled) { transform: none; }
+}
+
+/* Elements given a display value above stay hidden when the hidden attribute is set */
+.btn[hidden], .app .stepper[hidden], .app .sb-item[hidden], .app .sb-more[hidden],
+.app .maintop-actions [hidden], .app .workspace-account[hidden], .pa-readouts[hidden] { display: none; }
+
+/* ---------- Release decision in the report (matches the dashboard verdict) ----------
+   One status mark per decision. In the report the header band already states the result, so the
+   decision panel under it is neutral (no second red bar). On other screens the panel carries the
+   3px leading rule, like the dashboard. Context facts (the dl) are plain facts on a hairline, not a
+   caution box. Verify keeps its caution box when no baseline is set. */
+.app .release-panel { border: 1px solid var(--pa-rule); border-inline-start: var(--pa-status-rule) solid var(--release-accent, var(--pa-rule));
+  border-radius: var(--pa-radius-panel); background: var(--pa-surface); box-shadow: none; }
+.report-result .release-panel { border: 1px solid var(--pa-rule); border-radius: var(--pa-radius-panel); box-shadow: none; }
+.app dl.release-context { display: flex; flex-wrap: wrap; gap: 8px 0; margin-block: 16px; padding: 12px 0 0;
+  border: 0; border-top: 1px solid var(--pa-rule-soft); border-radius: 0; background: none; }
+.app dl.release-context > div { min-width: 0; padding-inline: 20px; border-inline-start: 1px solid var(--pa-rule-soft); }
+.app dl.release-context > div:first-child { padding-inline-start: 0; border: 0; }
+.app dl.release-context dt { color: var(--pa-text-3); font-size: 12px; }
+.app dl.release-context dd { margin: 2px 0 0; color: var(--pa-ink); font: 500 14px/20px var(--pa-font-sans); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.app .release-headline { font-family: var(--pa-font-sans); font-weight: 500; letter-spacing: -0.01em; }
+
+/* ---------- Review: "What will run" ----------
+   A neutral panel with a hairline; the planned load is a quiet single-hue area (a tone shift of the
+   load colour, never teal-to-tint), on the same grid the run charts use. The peak figure is the one
+   large number, in Mona Sans like every other figure. */
+.app .review-summary#planSummary { background: var(--pa-surface); border: 1px solid var(--pa-rule); border-top-width: 1px; box-shadow: none; }
+.app .review-summary h3 { font-weight: 500; font-size: 16px; }
+.app .review-summary-load, .app .review-summary .review-summary-load { padding: 12px 0; border-radius: 0; background: none; border-block: 1px solid var(--pa-rule); }
+.app .review-summary-load strong { font: 500 24px/32px var(--pa-font-sans); letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--pa-text-1); }
+.app .review-load-plot { border-bottom: 1px solid var(--pa-rule-strong, var(--pa-rule));
+  background: repeating-linear-gradient(to top, transparent 0 24px, var(--pa-rule) 24px 25px); }
+.app .review-load-plot > div { background: linear-gradient(color-mix(in srgb, var(--pa-load-top) 42%, var(--pa-surface)), color-mix(in srgb, var(--pa-load-top) 18%, var(--pa-surface))); }
+.app .review-summary-list li { border-bottom-color: var(--pa-rule); }
+.app .review-summary-list li strong { font-weight: 500; font-variant-numeric: tabular-nums; }
+
+/* ---------- Report: release decision, Bench pass ----------
+   The report header already carries the status band, so the decision below it is a section of the
+   same sheet, not a card inside a card: one hairline on top (the smoke reads borderTopWidth 1px),
+   no side or bottom border, no radius. Evidence figures are ruled columns, like the dashboard.
+   "How the decision is made" and "Make this run the baseline" are disclosure rows on a hairline,
+   with a chevron that turns, not boxed bars. */
+.app .report-result > .release-panel { margin-inline: 0; padding: 24px var(--report-inset, 32px) 8px; border: 0; border-top: 1px solid var(--pa-rule); border-radius: 0; background: none; box-shadow: none; }
+.app .report-result .release-evidence { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0; margin-block: 16px 8px; }
+.app .report-result .release-evidence > div { padding: 4px 24px; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.app .report-result .release-evidence > div:first-child { padding-inline-start: 0; }
+.app .report-result .release-evidence > div + div { border-inline-start: 1px solid var(--pa-rule-soft); }
+.app .report-result .release-evidence dt { color: var(--pa-text-2); font-size: 13px; }
+.app .report-result .release-evidence dd { margin: 4px 0; color: var(--pa-ink); font: 500 32px/40px var(--pa-font-sans); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.app .report-result .release-evidence small { color: var(--pa-text-3); font-size: 12px; }
+@media (max-width: 640px) {
+  .app .report-result > .release-panel { padding-inline: 16px; }
+  .app .report-result .release-evidence > div { padding-inline: 0; }
+  .app .report-result .release-evidence > div + div { border-inline-start: 0; border-top: 1px solid var(--pa-rule-soft); padding-top: 12px; margin-top: 8px; }
+}
+.app :is(.release-howto, .release-policy-setup) { margin: 0; padding: 0; border: 0; border-top: 1px solid var(--pa-rule-soft); border-radius: 0; background: none; }
+.app :is(.release-howto, .release-policy-setup) + :is(.release-howto, .release-policy-setup) { margin-top: 0; }
+.app :is(.release-howto, .release-policy-setup) > summary { display: flex; align-items: center; gap: 8px; min-block-size: 48px; padding-block: 12px;
+  list-style: none; cursor: pointer; color: var(--pa-text-1); font-weight: 500; font-size: 14px; }
+.app :is(.release-howto, .release-policy-setup) > summary::-webkit-details-marker { display: none; }
+.app :is(.release-howto, .release-policy-setup) > summary::before { content: ""; inline-size: 8px; block-size: 8px; margin-inline: 2px 4px;
+  border-right: 1.5px solid var(--pa-text-3); border-bottom: 1.5px solid var(--pa-text-3); transform: rotate(-45deg); }
+.app :is(.release-howto, .release-policy-setup)[open] > summary::before { transform: rotate(45deg) translate(-2px, -2px); }
+.app :is(.release-howto, .release-policy-setup) > summary:hover { color: var(--pa-ink); }
+.app :is(.release-howto, .release-policy-setup) > summary:hover::before { border-color: var(--pa-text-1); }
+.app :is(.release-howto, .release-policy-setup)[open] { padding-bottom: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  .app :is(.release-howto, .release-policy-setup) > summary::before { transition: transform var(--pa-dur-2) var(--pa-ease-out); }
+}
+/* One line between the header and the decision, not two with a gap: the panel's hairline is the divider. */
+.app .report-result > .report-header:has(+ .release-panel:not([hidden])) { border-bottom: 0; }
+.app .report-result > .report-header + .release-panel { margin-top: 0; }
+
+/* Menu buttons (Download): a drawn chevron instead of the "▾" glyph, which the UI font lacks and drew as a dot. */
+.app .menu-button > summary::after { content: ""; inline-size: 6px; block-size: 6px; margin: -3px 2px 0 4px; font-size: 0;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); opacity: .7; }
+.app .menu-button[open] > summary::after { transform: translate(0, 3px) rotate(-135deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .app .menu-button > summary::after { transition: transform var(--pa-dur-2) var(--pa-ease-out); }
+}

@@ -12,7 +12,11 @@ export function App() {
   const location = useLocation(), navigate = useNavigate()
   const [loading, setLoading] = useState(true), [error, setError] = useState('')
   const [restoredPath, setRestoredPath] = useState('')
-  const requested = useRef(''), skip = useRef(''), running = useRef(false)
+  const requested = useRef(''), running = useRef(false)
+  /* Paths the workspace published itself, oldest first. The location effect skips them, so the
+     workspace is not restored over its own state. A queue, not one slot: two quick publishes
+     (for example the new test's plan path, then its Review path) must both be recognised. */
+  const published = useRef<string[]>([])
   const active = useRef(true), startup = useRef<Promise<void> | null>(null)
   const navigateRef = useRef(navigate)
   useLayoutEffect(() => { navigateRef.current = navigate })
@@ -22,7 +26,7 @@ export function App() {
     const onNavigate = (event: Event) => {
       const path = (event as CustomEvent<string>).detail
       if (path === window.location.pathname + window.location.search) return
-      skip.current = path
+      published.current.push(path)
       // Once a new test has a plan, its "new test" page is replaced in history, so Back
       // returns to where the tester was before, not to an empty new-test page.
       const fromNewTest = /\/tests\/new(?:[?/]|$)/.test(window.location.pathname)
@@ -35,7 +39,10 @@ export function App() {
 
   useEffect(() => {
     const path = location.pathname + location.search
-    if (skip.current === path) { skip.current = ''; return }
+    const own = published.current.indexOf(path)
+    if (own >= 0) { published.current.splice(0, own + 1); return }
+    // Anything else (Back, a link, a typed address) is the tester's navigation: forget older publishes.
+    published.current = []
     requested.current = path
     if (running.current) return
     running.current = true

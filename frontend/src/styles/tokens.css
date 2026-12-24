@@ -1,0 +1,147 @@
+/* PerfAgent tokens: the only place colours, type, radius, depth and motion are defined.
+   See docs/development/ui-rules.md. No other stylesheet declares these at :root.
+
+   Light is Bench: an engineer's bench in daylight. Graphite frame, cool neutral paper, white
+   working surfaces, oscilloscope teal for the action, the selection and the measured trace.
+   Dark is Scope: the same bench at night. Graphite field, surfaces step lighter as they come
+   closer, an off-white primary button, and each percentile keeps its scope channel colour
+   (p50 cyan, p95 yellow, p99 magenta).
+
+   Status colours mean status only. Body and status text meet WCAG AA (4.5:1) on their
+   surfaces; chart lines reach 3:1. Checked with design/tokens.ts. */
+
+:root {
+  /* ---------- Type ---------- */
+  --pa-font-sans: 'Mona Sans Variable', 'Mona Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --pa-font-condensed: var(--pa-font-sans); /* one family; hierarchy comes from size, not width */
+  --pa-font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, Menlo, monospace;
+
+  /* ---------- Space, radius, motion ---------- */
+  --pa-space-1: 4px; --pa-space-2: 8px; --pa-space-3: 12px; --pa-space-4: 16px; --pa-space-5: 20px;
+  --pa-space-6: 24px; --pa-space-8: 32px; --pa-space-10: 40px; --pa-space-12: 48px;
+  --workspace-padding: clamp(16px, 3vw, 32px);
+  --pa-radius-tag: 6px; --pa-radius-control: 8px; --pa-radius-card: 12px; --pa-radius-panel: 12px;
+  --pa-border-width: 1px; --pa-status-rule: 3px;
+  --pa-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Motion: one curve, three durations. Feedback (hover, press), state (open, select, fill), enter (views, toasts, dialogs). */
+  --pa-ease-out: cubic-bezier(0.22, 1, 0.36, 1); --pa-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --pa-dur-1: 120ms; --pa-dur-2: 200ms; --pa-dur-3: 320ms;
+
+  /* ---------- Neutrals: Bench ---------- */
+  --pa-paper: #f2f4f7;        /* page */
+  --pa-surface: #ffffff;      /* cards, panels, tables */
+  --pa-surface-2: #f7f9fb;    /* table heads, readout strips, quiet raised areas */
+  --pa-surface-3: #eceff3;    /* tracks, selected rows, segmented controls */
+  --pa-input: #ffffff;
+  --pa-rule: #dde1e6;         /* card edges, inputs */
+  --pa-rule-soft: #e9edf2;    /* dividers inside a card, gridlines */
+  --pa-hairline: rgb(22 25 28 / .08);
+  --pa-text-1: #16191c; --pa-text-2: #565a5f; --pa-text-3: #666a6f;
+  --pa-ink: #16191c; --pa-muted: #565a5f;
+
+  /* ---------- Frame: graphite sidebar and status bar ---------- */
+  --pa-frame: #0f1317; --pa-frame-2: #0a0d10; --pa-frame-raised: #1d2125; --pa-frame-hover: #161a1e;
+  --pa-frame-line: #23282d; --pa-frame-text: #c9ced4; --pa-frame-muted: #8a9096; --pa-frame-strong: #e8edf4;
+  --pa-frame-accent: #1ed1cd; /* the active item's icon, the live dot */
+
+  /* ---------- Accent: oscilloscope teal ---------- */
+  --pa-trace: #067976; --pa-trace-text: #036966; --pa-trace-tint: #e3f4f3; --pa-trace-ring: #9fd6d3;
+  --pa-accent: var(--pa-trace);
+  --pa-action: #067976; --pa-action-hover: #006663; --pa-on-action: #ffffff;
+  --pa-focus: #067976;
+
+  /* ---------- Status ---------- */
+  --pa-pass: #139948;    --pa-pass-text: #00672d;    --pa-pass-tint: #e2f6e7;    --pa-pass-ring: #a6dcb6;
+  --pa-breach: #cd4b47;  --pa-breach-text: #90302e;  --pa-breach-tint: #ffedeb;  --pa-breach-ring: #f2b8b5;
+  --pa-caution: #a86a00; --pa-caution-text: #7a5103; --pa-caution-tint: #fdf1dc; --pa-caution-ring: #ebcf94;
+  --pa-info: #3a6ea5;    --pa-info-text: #24507f;    --pa-info-tint: #e8f0f8;    --pa-info-ring: #b6cbe3;
+  --pa-danger-fill: #b3302c; --pa-danger-fill-hover: #962622;
+
+  /* ---------- Charts: percentiles are one teal stepped light to dark ---------- */
+  --pa-chart-p50: #3f9b96; --pa-chart-p95: #067976; --pa-chart-p99: #0b3f3d;
+  --pa-chart-limit: #16191c; --pa-chart-grid: #e9edf2; --pa-chart-axis: #666a6f;
+  --pa-chart-baseline: #a4a8ad;
+  --pa-chart-users: #8b9096; --pa-chart-users-fill: #eceff3;
+  --pa-chart-sent: #067976; --pa-chart-received: #3d4348;
+  --pa-chart-5xx: #cd4b47; --pa-chart-4xx: #3a6ea5; --pa-chart-0: #a86a00;
+  --pa-load-top: #067976; --pa-load-base: #bfe3e1; --pa-load-grid: #e3eeee; --pa-load-axis: #7fa9a7;
+
+  /* ---------- Depth: neutral, small, no glow ---------- */
+  --pa-elev-1: 0 1px 2px rgb(22 25 28 / .05);
+  --pa-elev-2: 0 1px 2px rgb(22 25 28 / .06), 0 8px 24px rgb(22 25 28 / .06);
+  --pa-elev-3: 0 2px 6px rgb(22 25 28 / .08), 0 16px 40px rgb(22 25 28 / .14);
+  --pa-edge: none;
+  --pa-shadow-float: var(--pa-elev-3); --pa-glow: none;
+  --pa-scrim: rgb(15 19 23 / .45);
+
+  /* ---------- Printed paper: the client report looks the same in every theme ---------- */
+  --pa-print-sheet: #ffffff; --pa-print-ink: #16191c; --pa-print-muted: #565a5f; --pa-print-rule: #dde1e6; --pa-print-bar: #eceff3;
+
+  /* ---------- Sizes used by toasts and notifications ---------- */
+  --pa-toast-width: 28rem; --pa-toast-height: 36dvh; --pa-toast-layer: 40;
+  --pa-notification-width: 28rem; --pa-notification-height: 68dvh; --pa-notification-count-size: .7rem;
+
+  /* ---------- Earlier names, kept so every existing rule follows the tokens ---------- */
+  --brand: var(--pa-trace); --brand-d: var(--pa-trace-text); --brand-dd: #0b3f3d; --brand-l: var(--pa-trace-tint);
+  --brand-ring: var(--pa-trace-ring); --brand-grad: var(--pa-trace);
+  --teal: var(--brand); --teal-d: var(--brand-d); --teal-l: var(--brand-l); --teal-ring: var(--brand-ring);
+  --ok: var(--pa-pass); --ok-d: var(--pa-pass-text); --ok-l: var(--pa-pass-tint); --ok-ring: var(--pa-pass-ring);
+  --danger: var(--pa-breach); --danger-d: var(--pa-breach-text); --danger-l: var(--pa-breach-tint); --danger-ring: var(--pa-breach-ring);
+  --warn: var(--pa-caution); --warn-d: var(--pa-caution-text); --warn-l: var(--pa-caution-tint); --warn-ring: var(--pa-caution-ring);
+  --info: var(--pa-info); --info-d: var(--pa-info-text); --info-l: var(--pa-info-tint); --info-ring: var(--pa-info-ring);
+  --amber: var(--warn-d); --amber-l: var(--warn-l); --amber-line: var(--warn-ring);
+  --red: var(--danger-d); --red-l: var(--danger-l); --blue: var(--info-d); --blue-l: var(--info-l);
+  --ink: var(--pa-ink); --muted: var(--pa-muted); --line: var(--pa-rule); --bg: var(--pa-paper); --card: var(--pa-surface);
+  --shadow-sm: var(--pa-elev-1); --shadow: var(--pa-elev-2); --shadow-lg: var(--pa-elev-3);
+  --radius: var(--pa-radius-card); --radius-sm: var(--pa-radius-control);
+  --sidebar-bg: var(--pa-frame); --sidebar-text: var(--pa-frame-text);
+}
+
+/* ---------- Scope: the dark theme ---------- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --pa-paper: #0f1317;
+  --pa-surface: #161a1e;
+  --pa-surface-2: #1d2125;
+  --pa-surface-3: #262b2f;
+  --pa-input: #0c1014;
+  --pa-rule: #33373c;
+  --pa-rule-soft: #262b2f;
+  --pa-hairline: rgb(232 237 244 / .08);
+  --pa-text-1: #e8edf4; --pa-text-2: #a3a8ae; --pa-text-3: #8b9096;
+  --pa-ink: #e8edf4; --pa-muted: #a3a8ae;
+
+  --pa-frame: #090d11; --pa-frame-2: #06090c; --pa-frame-raised: #1d2125; --pa-frame-hover: #13171b;
+  --pa-frame-line: #1d2125; --pa-frame-text: #c9ced4; --pa-frame-muted: #8a9096; --pa-frame-strong: #e8edf4;
+  --pa-frame-accent: #e8c547;
+
+  /* The trace is the scope's yellow channel; the primary button is off-white with dark text. */
+  --pa-trace: #e8c547; --pa-trace-text: #f2d873; --pa-trace-tint: #2a2410; --pa-trace-ring: #6b5a1c;
+  --pa-action: #e8edf4; --pa-action-hover: #ffffff; --pa-on-action: #0f1317;
+  --pa-focus: #e8c547;
+
+  /* Caution moves to orange so it never reads as the yellow trace. */
+  --pa-pass: #43b966;    --pa-pass-text: #8fd89e;    --pa-pass-tint: #0d2814;    --pa-pass-ring: #24583d;
+  --pa-breach: #f2716a;  --pa-breach-text: #ffaba3;  --pa-breach-tint: #361715;  --pa-breach-ring: #6e2c2e;
+  --pa-caution: #f0883e; --pa-caution-text: #f8b27a; --pa-caution-tint: #33200f; --pa-caution-ring: #6a3f1d;
+  --pa-info: #79aee8;    --pa-info-text: #a9cdf5;    --pa-info-tint: #11233a;    --pa-info-ring: #2b4a6f;
+  --pa-danger-fill: #c2413f; --pa-danger-fill-hover: #a93533;
+
+  /* Scope channels: each percentile keeps its own colour */
+  --pa-chart-p50: #5fb3c9; --pa-chart-p95: #e8c547; --pa-chart-p99: #d96ba0;
+  --pa-chart-limit: #f2f0ea; --pa-chart-grid: #262b2f; --pa-chart-axis: #8b9096;
+  --pa-chart-baseline: #5c6166;
+  --pa-chart-users: #7d838a; --pa-chart-users-fill: #1d2125;
+  --pa-chart-sent: #5fb3c9; --pa-chart-received: #e8c547;
+  --pa-chart-5xx: #f2716a; --pa-chart-4xx: #79aee8; --pa-chart-0: #f0883e;
+  --pa-load-top: #e8c547; --pa-load-base: #3a3214; --pa-load-grid: rgb(232 197 71 / .12); --pa-load-axis: #8a7a3a;
+
+  /* On dark, a top edge highlight does the work a shadow does on paper */
+  --pa-elev-1: 0 0 0 1px rgb(255 255 255 / .02), inset 0 1px 0 rgb(255 255 255 / .04);
+  --pa-elev-2: 0 8px 24px rgb(0 0 0 / .28), inset 0 1px 0 rgb(255 255 255 / .05);
+  --pa-elev-3: 0 18px 44px rgb(0 0 0 / .5), inset 0 1px 0 rgb(255 255 255 / .07);
+  --pa-scrim: rgb(0 0 0 / .6);
+
+  --brand-dd: #f2d873;
+}

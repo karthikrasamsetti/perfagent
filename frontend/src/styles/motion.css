@@ -1,0 +1,99 @@
+/* Motion (Bench). Loads after bench.css.
+   Motion explains something: what you pressed, what opened, what changed, what is live.
+   One curve (--pa-ease-out), three durations (--pa-dur-1 feedback, -2 state, -3 enter).
+   Only colour, opacity and transform move; never width, height, top or margins (progress bars excepted).
+   Nothing loops unless it is live (a running run). Every animation sits in the no-preference block; reduced motion makes transitions instant. */
+
+/* ---------- Feedback: hover and press ---------- */
+.btn, .app button.btn, .public-actions a, .public-preview-switch button, .app .sb-item, .app [role="tab"], .app .chip-button,
+.app .seg button, .app .modeswitch button, .app .plan-summary-view button {
+  transition: background-color var(--pa-dur-1) var(--pa-ease-out), border-color var(--pa-dur-1) var(--pa-ease-out),
+    color var(--pa-dur-1) var(--pa-ease-out), box-shadow var(--pa-dur-1) var(--pa-ease-out), transform var(--pa-dur-1) var(--pa-ease-out);
+}
+/* A press is a small scale down, felt more than seen. */
+.btn:active:not(:disabled), .public-actions a:active, .app .sb-item:active, .app .sb-new:active { transform: scale(.98); }
+.app .iconbtn:active:not(:disabled), .app .maintop-actions button:active { transform: scale(.94); }
+
+/* Arrows move the way they point. */
+.public-actions a span[aria-hidden], .public-steps article a span[aria-hidden], .public-product-proof a span[aria-hidden],
+.public-budget-intro a span[aria-hidden], .public-hero-note span[aria-hidden], .public-nav-signup span[aria-hidden],
+.public-footer-cta span[aria-hidden], .public-access-art-action span[aria-hidden] {
+  display: inline-block; transition: transform var(--pa-dur-2) var(--pa-ease-out);
+}
+:is(.public-actions a, .public-steps article, .public-product-proof a, .public-budget-intro a, .public-nav-signup, .public-footer-cta, .public-access-art):hover span[aria-hidden]:not(:empty) { transform: translate(2px, -2px); }
+a[href^="#"]:hover span[aria-hidden], .public-hero-note:hover span[aria-hidden], .public-secondary[href="#workflow"]:hover span[aria-hidden] { transform: translateY(3px); }
+
+/* Focus rings settle in instead of snapping. */
+:focus-visible { transition: outline-offset var(--pa-dur-1) var(--pa-ease-out); }
+
+/* Clickable cards and rows answer the pointer with a surface step. */
+.app :is(.project-card, .intent-card, .home-queue-group li, .runs-table tbody tr, .test-library-row, .review-outline-step) {
+  transition: background-color var(--pa-dur-1) var(--pa-ease-out), border-color var(--pa-dur-1) var(--pa-ease-out), box-shadow var(--pa-dur-2) var(--pa-ease-out);
+}
+
+/* ---------- State: open, select, fill ---------- */
+/* Disclosures: the marker turns, the content fades in. */
+.app details > summary::marker, .app details > summary::-webkit-details-marker { transition: transform var(--pa-dur-2) var(--pa-ease-out); }
+.app details > summary svg:first-child { transition: transform var(--pa-dur-2) var(--pa-ease-out); }
+.app details[open] > summary svg:first-child { transform: rotate(90deg); }
+
+/* The workflow track fills as steps are done. */
+.app .stepper .step::before, .app .stepper .step .num { transition: background-color var(--pa-dur-3) var(--pa-ease-out), color var(--pa-dur-2) var(--pa-ease-out), border-color var(--pa-dur-2) var(--pa-ease-out); }
+
+/* Inputs: the focus ring grows in. */
+.app :is(input, select, textarea), dialog :is(input, select, textarea) {
+  transition: border-color var(--pa-dur-1) var(--pa-ease-out), box-shadow var(--pa-dur-2) var(--pa-ease-out), background-color var(--pa-dur-1) var(--pa-ease-out);
+}
+
+/* Bars and meters fill instead of jumping. */
+.app :is(.run-progress > span, .guided-meter span, .progress > span, .meter > span) { transition: width var(--pa-dur-3) var(--pa-ease-out), inline-size var(--pa-dur-3) var(--pa-ease-out); }
+
+/* Status chips change colour smoothly when a run moves on. */
+.app :is(.pill, .status-chip, .chip) { transition: background-color var(--pa-dur-2) var(--pa-ease-out), color var(--pa-dur-2) var(--pa-ease-out), border-color var(--pa-dur-2) var(--pa-ease-out); }
+
+/* ---------- Enter: views, toasts, dialogs, menus (the animations are in the block below) ---------- */
+/* The toast shadow is small enough to stay inside the stack's padding, so the scrolling stack does not clip it into a grey band. */
+.toast-stack .workspace-toast {
+  box-shadow: 0 1px 2px rgb(15 19 23 / .08), 0 8px 16px -8px rgb(15 19 23 / .22); }
+
+/* Menus and popovers open from their trigger. */
+.app :is(.notification-panel, .workspace-account-menu, .sb-more-menu, [role="menu"], [role="listbox"]):not([hidden]) {
+  transform-origin: top right;
+}
+
+/* ---------- Animations run only when the user has not asked for reduced motion ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .app details[open] > :not(summary) { animation: pa-fade-in var(--pa-dur-2) var(--pa-ease-out); }
+  /* Live: the only thing that loops, and only while a run is running. */
+  .app .status-chip.running::before, .app .pill.running::before, .app .chip.running::before { animation: pa-live 1.6s var(--pa-ease-in-out) infinite; }
+  /* A new screen fades in; content does not slide, so nothing shifts under the pointer. */
+  .app .view.show, .app .panel.show { animation: pa-fade-in var(--pa-dur-3) var(--pa-ease-out); }
+  .toast-stack .workspace-toast { animation: pa-rise-in var(--pa-dur-3) var(--pa-ease-out); }
+  /* Dialogs and the command palette: fade with a slight scale from the centre. */
+  dialog[open] { animation: pa-pop-in var(--pa-dur-3) var(--pa-ease-out); }
+  dialog[open]::backdrop { animation: pa-fade-in var(--pa-dur-3) var(--pa-ease-out); }
+  .app :is(.notification-panel, .workspace-account-menu, .sb-more-menu, [role="menu"], [role="listbox"]):not([hidden]) { animation: pa-drop-in var(--pa-dur-2) var(--pa-ease-out); }
+  /* A changed figure flashes its surface once, so you see what moved. Add .pa-changed from code. */
+  .pa-changed { animation: pa-changed 900ms var(--pa-ease-out); }
+  /* Figures settle in the first time they appear (workspace/motion.ts settleFigures). */
+  .pa-settle { animation: pa-rise-in var(--pa-dur-3) var(--pa-ease-out) both; }
+  /* The main chart sweeps in left to right when its data changes, like a trace being written (sweepChart). */
+  .pa-sweep { animation: pa-sweep 700ms var(--pa-ease-in-out) both; }
+  /* Budget meters fill to the measured value once when they appear. */
+  .app .budget-meter::before { animation: pa-fill 600ms var(--pa-ease-out) 150ms both; }
+}
+
+@keyframes pa-fade-in { from { opacity: 0; } }
+@keyframes pa-rise-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes pa-pop-in { from { opacity: 0; transform: scale(.98); } }
+@keyframes pa-drop-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+@keyframes pa-live { 50% { opacity: .35; } }
+@keyframes pa-changed { from { background-color: var(--pa-trace-tint); } }
+@keyframes pa-fill { from { transform: scaleX(0); } }
+@keyframes pa-sweep { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+/* ---------- Reduced motion: transitions become instant ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .btn, .public-actions a, .app .sb-item, .app [role="tab"], .app :is(input, select, textarea), .app :is(.pill, .status-chip, .chip), :focus-visible { transition-duration: 1ms; }
+  .btn:active, .public-actions a:active, .app .sb-item:active, .app .iconbtn:active { transform: none; }
+}

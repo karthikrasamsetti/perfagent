@@ -151,10 +151,10 @@ def trace_html(capacity: dict | None) -> str:
     return (
         '<figure class="trace"><figcaption class="trace-title">p95 latency by load stage</figcaption>'
         f'<svg viewBox="0 0 {WIDTH} {HEIGHT}" role="img" aria-label="{summary}">'
-        "<style>.g{stroke:#d8dfe6}.t{fill:#54606e;font:12px sans-serif}.limit{stroke:#172330;stroke-width:1.5;stroke-dasharray:6 5}"
-        ".lt{fill:#172330;font:500 12px sans-serif}.held{fill:none;stroke:#5b45e0;stroke-width:2.5}"
-        ".over{fill:none;stroke:#c2312f;stroke-width:2.5}.held-dot{fill:#fff;stroke:#5b45e0;stroke-width:2}"
-        ".over-dot{fill:#c2312f}.mk{fill:#962220;font:600 13px sans-serif}</style>"
+        "<style>.g{stroke:#dde1e6}.t{fill:#565a5f;font:12px sans-serif}.limit{stroke:#16191c;stroke-width:1.5;stroke-dasharray:6 5}"
+        ".lt{fill:#16191c;font:500 12px sans-serif}.held{fill:none;stroke:#067976;stroke-width:2.5}"
+        ".over{fill:none;stroke:#cd4b47;stroke-width:2.5}.held-dot{fill:#fff;stroke:#067976;stroke-width:2}"
+        ".over-dot{fill:#cd4b47}.mk{fill:#962220;font:600 13px sans-serif}</style>"
         f"{grid}{ticks}"
         f'<text x="{left - 10}" y="{top - 16}" text-anchor="end" class="t">ms</text>'
         f"{requirement}{lines}{dots}{marker}</svg>"

@@ -2,39 +2,12 @@
    plain-spoken; a test bench at night. Colour lives in the measurement trace and the live
    numbers; the chrome stays quiet. Based on unslop by Damir Sokolovsky (@heydamir), CC BY 4.0. */
 
-:root {
-  /* 4-point spacing scale */
-  --pa-space-1: 4px; --pa-space-2: 8px; --pa-space-3: 12px; --pa-space-4: 16px; --pa-space-5: 20px;
-  --pa-space-6: 24px; --pa-space-8: 32px; --pa-space-10: 40px; --pa-space-12: 48px;
-
-  /* Radius by size; nested radius = outer - padding, never below 4 */
-  --pa-radius-tag: 6px; --pa-radius-control: 8px; --pa-radius-card: 12px; --pa-radius-panel: 16px;
-
-  /* Three text levels: primary, secondary, tertiary (meta only) */
-  --pa-text-1: #172330; --pa-text-2: #4b5565; --pa-text-3: #6b7487;
-  --pa-ink: var(--pa-text-1); --pa-muted: var(--pa-text-2);
-  --pa-hairline: rgb(23 35 48 / .09);
-
-  /* Three-layer depth: soft ambient + tight contact + subtle edge highlight. Neutral, never violet. */
-  --pa-edge: inset 0 1px 0 rgb(255 255 255 / .7);
-  --pa-elev-1: 0 1px 2px rgb(17 25 43 / .06), 0 0 0 1px rgb(17 25 43 / .04), inset 0 1px 0 rgb(255 255 255 / .6);
-  --pa-elev-2: 0 8px 24px rgb(17 25 43 / .06), 0 1px 2px rgb(17 25 43 / .08), inset 0 1px 0 rgb(255 255 255 / .7);
-  --pa-elev-3: 0 16px 40px rgb(17 25 43 / .12), 0 2px 6px rgb(17 25 43 / .08), inset 0 1px 0 rgb(255 255 255 / .7);
-  --pa-shadow-float: var(--pa-elev-3);
-  --pa-glow: var(--pa-elev-1);
-
-  /* 60:30:10 — paper and white surfaces (60), navy frame and neutrals (30), violet accent (10) */
-  --pa-accent: var(--pa-trace);
-
-  /* Motion: one curve, short durations */
-  --pa-ease: cubic-bezier(0.22, 1, 0.36, 1);
-}
 
 /* Dark surfaces: lighter = closer. Used by the design-system dark preview and any dark panel. */
 [data-pa-theme="dark"], .pa-ds[data-pa-theme="dark"] {
-  --pa-surface-0: #0b0d14; --pa-surface-1: #11141c; --pa-surface-2: #1a1e28; --pa-surface-3: #232836;
-  --pa-text-1: #eef0f5; --pa-text-2: #a3a9b8; --pa-text-3: #7a8296;
-  --pa-hairline: rgb(238 240 245 / .08);
+  --pa-surface-0: #090d11; --pa-surface-1: #0f1317; --pa-surface-2: #161a1e; --pa-surface-3: #1d2125;
+  --pa-text-1: #e8edf4; --pa-text-2: #a3a8ae; --pa-text-3: #8b9096;
+  --pa-hairline: rgb(232 237 244 / .08);
   --pa-elev-1: inset 0 1px 0 rgb(255 255 255 / .06);
   --pa-elev-2: inset 0 1px 0 rgb(255 255 255 / .08);
   --pa-elev-3: 0 16px 40px rgb(0 0 0 / .35), inset 0 1px 0 rgb(255 255 255 / .08);
@@ -48,8 +21,6 @@
 .app .tile .v, .app .numbers b, .app td.num, .app .metric-value { font-variant-numeric: tabular-nums; }
 
 /* ---------- Colour: quiet chrome, one accent ---------- */
-/* Sidebar active item: a surface step with a hairline highlight, not a violet glow */
-.app .sb-item.active { background: rgb(255 255 255 / .08); box-shadow: inset 0 1px 0 rgb(255 255 255 / .06), inset 3px 0 0 var(--pa-trace); }
 /* Progress and share bars: one solid accent */
 .app .live-run-card .run-progress > span, .run-progress > span, .transactions-bar,
 .guided-mix-bar span, .guided-meter span { background: var(--pa-trace); box-shadow: none; }
@@ -62,7 +33,7 @@
 .app .intent-card:has(input:checked) { background: var(--pa-trace-tint); }
 .report-result .report-trace { background: var(--pa-surface, #fff); }
 /* Skeleton loaders shimmer is motion without meaning: a still placeholder */
-.ui-skeleton { background: #eceff4; animation: none; }
+.ui-skeleton { background: var(--pa-surface-3); animation: none; }
 
 /* ---------- Depth ---------- */
 .app .card, .card { box-shadow: var(--pa-elev-1); }
@@ -86,7 +57,7 @@ label.btn:has(> input.sr-only:focus-visible) { outline: 2px solid var(--pa-trace
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 
 /* ---------- Remaining colour washes: flat surfaces, tints only where they mean something ---------- */
-.app .project-card-mark { background: var(--pa-frame, #11192b); box-shadow: none; }
+.app .project-card-mark { background: var(--pa-frame); box-shadow: none; }
 .projects-intro, .project-workspace-intro, .guided-review-heading, .test-focus { background: var(--pa-surface, #fff); }
 .report-result .next-experiment { background: var(--pa-surface); border-block-start: 3px solid var(--pa-info); }
 .report-result:has(#verdictHero.fail) .next-experiment { border-block-start-color: var(--pa-breach); }
@@ -100,19 +71,10 @@ dialog:has(> .dialog-close) { padding-block-start: var(--pa-space-12); }
 .run-summary-metrics div { min-inline-size: 7rem; }
 .run-summary-metrics dd { margin: 0; font-weight: 650; }
 .measurement-direction { display: block; font-size: .875em; }
-.app .dashboard-heading { background: var(--pa-frame, #11192b); }
+.app .dashboard-heading { background: var(--pa-frame); }
 /* The planned-load shape keeps its gradient (owner preference): deep accent at the peak, fading to the base */
 .review-load-plot { border-bottom: 1px solid var(--pa-load-axis); background: repeating-linear-gradient(to top, transparent 0 24px, var(--pa-load-grid) 24px 25px); }
 .review-load-plot > div { background: linear-gradient(var(--pa-load-top), var(--pa-load-base)); }
-
-/* A bounded stack under the header leaves the bottom actions accessible. */
-:root {
-  --pa-status-rule: 3px;
-  --pa-border-width: 1px;
-  --pa-toast-width: 28rem;
-  --pa-toast-height: 36dvh;
-  --pa-toast-layer: 40;
-}
 .toast-stack {
   position: fixed;
   z-index: var(--pa-toast-layer);
@@ -190,12 +152,6 @@ dialog:has(> .dialog-close) { padding-block-start: var(--pa-space-12); }
 .app .live-run-header .btn.danger:not(:disabled) { box-shadow: var(--pa-elev-1); }
 
 .app .live-run-header #stopBtn[hidden] { display: none; }
-
-:root {
-  --pa-notification-width: 28rem;
-  --pa-notification-height: 68dvh;
-  --pa-notification-count-size: .7rem;
-}
 .notification-trigger { position: relative; flex: none; }
 .notification-count {
   position: absolute;
@@ -429,7 +385,7 @@ dialog:has(> .dialog-close) { padding-block-start: var(--pa-space-12); }
   border-radius: var(--pa-radius-control); background: var(--pa-surface-2); border: 1px solid var(--pa-trace-ring); }
 .share-made p { margin: 0; }
 .share-copy { display: flex; gap: var(--pa-space-2); }
-.share-copy input { flex: 1; min-inline-size: 0; font-family: ui-monospace, "IBM Plex Mono", monospace; font-size: .8rem; }
+.share-copy input { flex: 1; min-inline-size: 0; font-family: var(--pa-font-mono); font-size: .8rem; }
 .share-existing { margin-block-start: var(--pa-space-4); padding-block-start: var(--pa-space-3); border-block-start: 1px solid var(--pa-rule-soft); }
 .share-dialog .statusline:empty { display: none; }
 .share-link-rows { list-style: none; margin: 0 0 var(--pa-space-3); padding: 0; display: grid; gap: var(--pa-space-2); }
