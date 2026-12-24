@@ -8,6 +8,7 @@
 
 - `Bench.tsx` has no SVG gradient; the fill is `.bench-area`, a flat tint. The bench has a graticule. `.ds-suggested` is neutral and dashed. The `.ds-card-panel` caret is removed and the panel gets an accent leading rule. The rail detail is on its own line (`.ds-rail-detail`). "Recommended" uses the accent tint.
 - Committed before this phase: `6969b35`.
+- Phase 9b: the panel rule has higher specificity (`.card.ds-panel`), `.ds-linked` uses accent text, the traffic shape is a quiet tint, and dialog close buttons sit on the title row (`bench.css`). Describe was committed as `8d37515`.
 
 ## Bench design system, phase 8: dashboard lower half (24 December 2026, same branch)
 

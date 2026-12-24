@@ -387,6 +387,11 @@ table.must-pass td.muted { color: var(--muted, var(--pa-muted)); font-style: ita
 .ds-card-panel::before { display: none; }
 /* The open panel belongs to the selected request: a neutral card with the accent as a thin leading
    rule (accent means selection), no ring and no lifted shadow. */
-.ds-card-panel > .ds-panel { border-color: var(--pa-rule); box-shadow: inset 3px 0 0 var(--pa-action); }
+.app .ds-card-panel > .card.ds-panel { border-color: var(--pa-rule); box-shadow: inset 3px 0 0 var(--pa-action); }
 /* "Recommended" is advice, not a pass: the accent tint, not status green. */
 .app .modebtn .mode-tag.is-recommended { color: var(--pa-trace-text); background: var(--pa-trace-tint); border-color: transparent; font-weight: 500; border-radius: var(--pa-radius-tag, 4px); }
+/* "Will be measured" is a fact about the plan, not a pass: accent text at 500. The traffic shape is a
+   quiet tint, the bench in the rail carries the strong trace. */
+.ds-linked { color: var(--pa-trace-text); font-weight: 500; }
+.ds-unlinked { font-weight: 500; }
+.ds-shape rect { fill: var(--pa-trace); opacity: .35; }

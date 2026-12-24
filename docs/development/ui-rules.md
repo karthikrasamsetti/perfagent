@@ -161,3 +161,5 @@ The answer first, then the measurement that decided it, then the evidence:
 - "Suggested" is a neutral dashed tag. Amber is only for real problems. "Recommended" on Quick start uses the accent tint, not pass green.
 - An opened request panel is a neutral card with a 3 px accent leading rule (the accent means selection). There is no caret.
 - The rail status puts its counts on one line and the detail ("4 suggested · ready to review") on the next, so a wrapped line never starts with a separator.
+- "Will be measured" is accent text at weight 500, not pass green. The small traffic shape is a quiet tint; the rail's bench carries the strong trace.
+- Dialogs: the close button is a 32 px neutral button on the title row, not on its own band above the title.

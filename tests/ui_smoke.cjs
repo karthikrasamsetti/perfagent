@@ -2510,6 +2510,14 @@ async function main(){
  await evaluate("(()=>{document.querySelector('.workspace-toast[data-kind=error] button[aria-label]').click();const picker=document.getElementById('executionLocation');picker.value='github';picker.dispatchEvent(new Event('change',{bubbles:true}))})()");
  azureConnected=false;
  await check('Top bar runner selection preselects the next run', "document.querySelector('.execution-dialog').open&&document.getElementById('executionLocation').value==='github'");
+ // Diagnostic: when the dialog is off centre, say why (viewport sizes and what overflows sideways).
+ {const why=await evaluate(`(()=>{const d=document.querySelector('.execution-dialog');const b=d.getBoundingClientRect();
+   const off=(b.top+b.bottom)/2-innerHeight/2;if(Math.abs(off)<2)return '';
+   const wide=[...document.querySelectorAll('body *')].filter(e=>{const r=e.getBoundingClientRect();return r.right>innerWidth+1&&r.width>0&&getComputedStyle(e).position!=='fixed'}).slice(-3)
+     .map(e=>e.tagName.toLowerCase()+(e.id?'#'+e.id:'')+'.'+[...e.classList].join('.')+' right='+Math.round(e.getBoundingClientRect().right));
+   return JSON.stringify({off,top:b.top,bottom:b.bottom,height:b.height,innerHeight,clientHeight:document.documentElement.clientHeight,
+     scrollWidth:document.documentElement.scrollWidth,innerWidth,transform:getComputedStyle(d).transform,animation:getComputedStyle(d).animationName,wide});})()`);
+   if(why)console.log('Run dialog centring detail: '+why);}
  await check('Run dialog stays centered in the viewport', `(()=>{
    const box=document.querySelector('.execution-dialog').getBoundingClientRect();
    return Math.abs((box.top+box.bottom)/2-innerHeight/2)<2;

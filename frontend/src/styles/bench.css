@@ -217,3 +217,12 @@ dialog::backdrop { background: var(--pa-scrim); }
 @media (prefers-reduced-motion: no-preference) {
   .app .menu-button > summary::after { transition: transform var(--pa-dur-2) var(--pa-ease-out); }
 }
+
+/* ---------- Dialogs: the close button shares the title row ----------
+   It used to sit on its own 48px band above the title. Now the title starts at the top padding and
+   leaves room on its right for a 32px neutral close button. */
+.app dialog:has(> .dialog-close), dialog:has(> .dialog-close) { padding-block-start: 24px; }
+dialog:has(> .dialog-close) > :is(h2, h3):first-of-type { margin-block-start: 0; padding-inline-end: 48px; }
+dialog > .btn.dialog-close { inset-block-start: 16px; inset-inline-end: 16px; display: grid; place-items: center; inline-size: 32px; block-size: 32px; padding: 0;
+  border: 0; border-radius: 8px; background: none; color: var(--pa-text-2); }
+dialog > .btn.dialog-close:hover { background: var(--pa-surface-2); color: var(--pa-text-1); }
