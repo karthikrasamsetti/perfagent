@@ -12,6 +12,7 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 - **Landing.** The public landing, sign-in and get-access pages are redrawn in Bench. The page is paper with graphite ink and one teal action, and the dark sample trace is its one rich object. Violet, navy, glows and hover lifts are gone.
 - **Review, journeys.** Step move and remove are compact icon buttons in one row, the step number lines up with the inputs, and the "Data file column" pair has room. "What will run" is a calm panel without the teal gradient.
+- **Fixed: demo Home headline.** Its two lines overlapped. The "Your work" cards no longer stretch into tall empty boxes.
 - **Live run.** The Running chip is neutral with a live dot instead of pass green, and the live figures sit on the card without a grey slab.
 - **Fixed: run dialog off centre.** The "Where should k6 run?" dialog sat up to 32 px above centre because it took a card margin.
 - **Verify.** A failed check reads as one clear story instead of five stacked coloured boxes, and the suggested fix stands out as the action. Workload facts sit in one ruled row, and the release note before a run is calm instead of a dashed amber box.

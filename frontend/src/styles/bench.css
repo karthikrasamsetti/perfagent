@@ -273,3 +273,10 @@ dialog > .btn.dialog-close:hover { background: var(--pa-surface-2); color: var(-
 /* A dialog that is also a .card must not take the card's bottom margin: with inset 0 and auto
    margins, a 24px bottom margin pushed the run dialog up (off centre by up to 32px when short). */
 .app dialog.card, dialog.card.card { margin: auto; }
+
+/* ---------- Home ----------
+   The demo headline inherited a fixed small line height from a generic h2 rule and its two lines
+   overlapped; it gets its own. The "Your work" cards size to their content instead of all
+   stretching to the tallest, so one item doesn't sit in a tall empty card. */
+.app .home-lead h2 { line-height: 1.1; margin-block: 0 16px; letter-spacing: -0.02em; text-wrap: balance; }
+.app .home-queue-groups { align-items: start; }

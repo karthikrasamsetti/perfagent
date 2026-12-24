@@ -176,3 +176,8 @@ The answer first, then the measurement that decided it, then the evidence:
 - The four live figures sit on hairlines on the card, not on a grey slab.
 - A dialog that is also a `.card` resets its margin to `auto`, so the card's bottom margin cannot push it off centre.
 - Standalone link buttons ("Show as table") underline only on hover.
+
+## Home
+
+- The demo headline sets its own line height (1.1) and balanced wrapping. A generic h2 rule had made its lines overlap.
+- The "Your work" cards size to their content and do not stretch to the tallest card.
