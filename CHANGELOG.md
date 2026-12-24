@@ -12,6 +12,9 @@ Notable changes, newest first. Dates are when the work reached `develop`.
 
 - **Landing.** The public landing, sign-in and get-access pages are redrawn in Bench. The page is paper with graphite ink and one teal action, and the dark sample trace is its one rich object. Violet, navy, glows and hover lifts are gone.
 - **Review, journeys.** Step move and remove are compact icon buttons in one row, the step number lines up with the inputs, and the "Data file column" pair has room. "What will run" is a calm panel without the teal gradient.
+- **Live run.** The Running chip is neutral with a live dot instead of pass green, and the live figures sit on the card without a grey slab.
+- **Fixed: run dialog off centre.** The "Where should k6 run?" dialog sat up to 32 px above centre because it took a card margin.
+- **Verify.** A failed check reads as one clear story instead of five stacked coloured boxes, and the suggested fix stands out as the action. Workload facts sit in one ruled row, and the release note before a run is calm instead of a dashed amber box.
 - **Describe.** The "Your test so far" instrument loses its glow for a dotted grid and a flat load fill. "Suggested" tags are neutral instead of warning amber. The request panel no longer has an arrow pointing at nothing, and the rail summary no longer starts a line with a dot.
 - **Dashboard, lower half.** Attention cards use status colours only, the regression card shows its changes as figures, recent-run actions stay quiet until hovered, long targets no longer break mid-word, and capacity figures sit in ruled columns.
 - **Report, decision.** The release decision is part of the report sheet instead of a box inside a box. Its two key figures are larger ruled columns, and the how-to and baseline sections are plain rows that open with a turning chevron.

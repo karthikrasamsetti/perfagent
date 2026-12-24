@@ -163,3 +163,16 @@ The answer first, then the measurement that decided it, then the evidence:
 - The rail status puts its counts on one line and the detail ("4 suggested · ready to review") on the next, so a wrapped line never starts with a separator.
 - "Will be measured" is accent text at weight 500, not pass green. The small traffic shape is a quiet tint; the rail's bench carries the strong trace.
 - Dialogs: the close button is a 32 px neutral button on the title row, not on its own band above the title.
+
+## Verify
+
+- The failure inspector uses one leading rule per level on neutral surfaces, not nested tints. A failed step's "Fix it" is a hairline note with a breach rule. The AI's proposed change is the one raised element: a white card with an accent rule, because it is the action.
+- Workload facts are a ruled row like the report's context facts. Values wrap at word boundaries, never mid-word.
+- The pre-run release note is neutral with a caution leading rule. It has no dashed amber box, and "Needs evidence" is bold, not italic.
+
+## Live run
+
+- "Running" is a neutral pill with the live dot, the app's only loop. It is never pass green.
+- The four live figures sit on hairlines on the card, not on a grey slab.
+- A dialog that is also a `.card` resets its margin to `auto`, so the card's bottom margin cannot push it off centre.
+- Standalone link buttons ("Show as table") underline only on hover.

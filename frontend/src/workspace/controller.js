@@ -3264,7 +3264,7 @@ async function pollRun(existing){
       rs.className=style;
       if(rs.textContent!==message)rs.textContent=message;
     };
-    pill.textContent=({running:'Running',finished:'Finished',stopped:'Stopped',error:'Run error'})[j.status]||j.status; pill.className='pill '+(j.status==='running'?'pass':j.status==='finished'?'pass':j.status==='error'?'fail':'ghost');
+    pill.textContent=({running:'Running',finished:'Finished',stopped:'Stopped',error:'Run error'})[j.status]||j.status; pill.className='pill '+(j.status==='running'?'running':j.status==='finished'?'pass':j.status==='error'?'fail':'ghost');
     const s=j.snapshot||{}; const lat=s.latency||{}; window._lastSnap=s; window._lastElapsed=j.elapsed_s;
     const planned=j.planned_load||{};
     const elapsed=j.elapsed_s??0, plannedSeconds=planned.duration_seconds;

@@ -226,3 +226,50 @@ dialog:has(> .dialog-close) > :is(h2, h3):first-of-type { margin-block-start: 0;
 dialog > .btn.dialog-close { inset-block-start: 16px; inset-inline-end: 16px; display: grid; place-items: center; inline-size: 32px; block-size: 32px; padding: 0;
   border: 0; border-radius: 8px; background: none; color: var(--pa-text-2); }
 dialog > .btn.dialog-close:hover { background: var(--pa-surface-2); color: var(--pa-text-1); }
+
+/* ---------- Verify, Bench pass ----------
+   The failure inspector had five nested tints (row wash, caution box, pink fix, blue change, blue
+   inner). Now one rule per level carries the meaning on a neutral surface:
+   - the failed row and the result box are neutral; their leading rule says the status;
+   - a step's "Fix it" is a hairline note with a breach rule, not a pink block;
+   - the AI's proposed change is the one raised element (white card, accent rule): it is the action.
+   Workload facts are a ruled row (like the report); values wrap at word boundaries, not mid-word. */
+.app .verify-check[data-state="fix"] { background: none; }
+.app .verify-checklist :is(.note, .verify-result) { background: var(--pa-surface); }
+.app .verify-check-state { font-weight: 500; }
+.app .verify-inspector .verify-request { border-color: var(--pa-rule-soft); border-left-color: var(--pa-pass); }
+.app .verify-inspector .verify-request.fail { border-left-color: var(--pa-breach); }
+.app .verify-inspector .verify-request.fail .verify-request-status { color: var(--pa-breach-text); font-weight: 500; }
+.app .verify-inspector .verify-fix { padding: 8px 12px; border-radius: 0; background: none; border-left: 2px solid var(--pa-breach); }
+.app .verify-inspector .verify-fix b { font-weight: 500; }
+.app :is(.verify-inspector, .verify-smoke-ai) .verify-ai-result { box-shadow: none; }
+.app :is(.verify-inspector, .verify-smoke-ai) .verify-ai-change { padding: 12px 16px; border: 1px solid var(--pa-rule); border-left: 3px solid var(--pa-action);
+  border-radius: 8px; background: var(--pa-surface); box-shadow: var(--pa-elev-1); }
+.app :is(.verify-inspector, .verify-smoke-ai) .verify-ai-change > b { font-weight: 500; color: var(--pa-ink); }
+.app :is(.verify-inspector, .verify-smoke-ai) .verify-ai-kind { font-weight: 500; }
+
+.app .verify-execution-summary { display: flex; flex-wrap: wrap; gap: 12px 0; padding-top: 12px; border-top: 1px solid var(--pa-rule-soft); }
+.app .verify-execution-summary div { min-width: 0; max-inline-size: 32ch; padding: 0 20px; border: 0; border-inline-start: 1px solid var(--pa-rule-soft); border-radius: 0; background: none; }
+.app .verify-execution-summary div:first-child { padding-inline-start: 0; border: 0; }
+.app .verify-execution-summary dt { color: var(--pa-text-3); font-size: 12px; }
+.app .verify-execution-summary dd { margin: 2px 0 0; color: var(--pa-ink); font: 500 14px/20px var(--pa-font-sans); overflow-wrap: break-word; }
+
+/* The release note before a run: a quiet ruled note, caution only by its leading rule. */
+.app section.release-context { border: 1px solid var(--pa-rule); border-left: 3px solid var(--pa-caution); border-radius: 8px; background: var(--pa-surface); }
+.app section.release-context.has-baseline { border-left-color: var(--pa-rule); }
+.app section.release-context h3 { color: var(--pa-text-2); font-weight: 500; }
+
+/* ---------- Live run ----------
+   "Running" is not a pass: a neutral pill with the live dot, the app's only loop (motion.css animates it).
+   The four live figures sit on the card on hairlines, like every other figure group, not on a grey slab.
+   A chart's "Show as table" is a quiet disclosure, underlined only on hover. */
+.app .pill.running { display: inline-flex; align-items: center; gap: 6px; color: var(--pa-text-1); background: var(--pa-surface-2); border-color: var(--pa-rule); }
+.app .pill.running::before { content: ""; inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--pa-action); }
+.app .live-run-card .live-primary { background: none; box-shadow: none; border: 0; border-block: 1px solid var(--pa-rule-soft); border-radius: 0; padding: 0; }
+.app .live-run-card .live-primary .tile:first-child { padding-inline-start: 0; }
+.app details.dashboard-trend-data > summary { text-decoration: none; }
+.app details.dashboard-trend-data > summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* A dialog that is also a .card must not take the card's bottom margin: with inset 0 and auto
+   margins, a 24px bottom margin pushed the run dialog up (off centre by up to 32px when short). */
+.app dialog.card, dialog.card.card { margin: auto; }

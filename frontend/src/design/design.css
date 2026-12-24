@@ -145,3 +145,6 @@
   .pa-type-answer { font-size: 26px; line-height: 30px; }
   .pa-ds-type div, .pa-ds-requirements li { grid-template-columns: 1fr; gap: 8px; }
 }
+/* Standalone link buttons (Show as table) underline on hover only, like standalone links in the app. */
+.pa-link-button { text-decoration: none; }
+.pa-link-button:hover { text-decoration: underline; }

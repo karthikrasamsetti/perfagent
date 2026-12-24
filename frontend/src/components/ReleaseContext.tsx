@@ -37,7 +37,7 @@ export function ReleaseContext() {
         {policy.baseline_p95_ms != null && <> (p95 {Number(policy.baseline_p95_ms.toPrecision(4))} ms)</>} in environment <strong>{label}</strong>.</p>
       <p className="hint">Budgets: {budgetSummary(policy.budgets)}. Approved {new Date(policy.approved_at).toLocaleDateString()}.</p>
     </> : <>
-      <p>No baseline yet for environment <strong>{label}</strong>, so this run’s release decision will be <em>Needs evidence</em>.</p>
+      <p>No baseline yet for environment <strong>{label}</strong>, so this run’s release decision will be <strong>Needs evidence</strong>.</p>
       <p className="hint">If this full run passes its k6 thresholds, open its report and choose <strong>Make this run the baseline</strong> to set release budgets. Later runs are then judged Ready or Blocked.</p>
     </>}
     {policies.length > (policy ? 1 : 0) && <p className="hint">Other environments with a baseline: {policies.filter(item => item !== policy).map(item => item.environment || 'Unlabeled').join(', ')}.</p>}
