@@ -787,3 +787,7 @@ Release 0.5.1 is on `master`, tagged `v0.5.1` and pushed.
 Reviewed every design shot in dark. Fixed accent overuse: ink disclosures and list names, surface-step selection with an accent rule (Review steps, integrations, Describe options), ruled notes in both themes, quiet Activity tabs, plain report links on Compare runs, neutral connection icons, off-white landing nav call to action in dark, and one ground for the guided flow in dark. Build, vitest 252/252 and smoke with light and dark shots pass.
 
 Phase 11 follow-up: Home queue cards and stacked form pairs on mobile no longer double their gaps; Recent runs figures are tabular; the smoke test now captures `dashboard-lower-3` (Recent runs). Full pytest 2285 passed, 11 skipped; lint 0 errors (10 old warnings); vitest 252/252; smoke 0 failed checks. Ready for the owner to check before merging into develop.
+
+### Phase 12: landing page rebuilt as one story
+
+The landing follows one sample test from sentence to verdict. New: a full-width background trace in the hero; "One test, start to finish" (four steps, pinned frames, a filling rail) replacing the sentence-to-verdict band, the workflow cards and the AI principle; purposes with load shapes; the release budget merged with "A passing test can still block a release" (bars, threshold, slider) replacing the screenshot; a typed address health check. Smoke landing checks updated (journey, rail, purpose shapes, reduced motion). Build, vitest 252/252, lint 0 errors (10 old warnings), smoke 0 failed checks.

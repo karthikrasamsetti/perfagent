@@ -569,9 +569,7 @@ async function main(){
  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/'});await pause(900);
  if(spaMode){
    await check('Public landing loads without workspace APIs', "!!document.querySelector('.public-hero h1') && performance.getEntriesByType('resource').every(entry=>!new URL(entry.name).pathname.startsWith('/api/'))");
-   await evaluate("document.querySelector('.public-preview-switch button:last-child').click()");
-   await check('Landing lets users switch the product preview with a button', "document.querySelector('.public-preview-switch button:last-child').getAttribute('aria-pressed')==='true' && document.querySelector('#public-preview').alt.includes('dashboard')");
-   await evaluate("document.querySelector('.public-preview-switch button:first-child').click()");
+   await check('Landing tells one test in four steps, each with its own frame and no product screenshot', "document.querySelectorAll('#workflow .public-steps > li').length===4 && document.querySelectorAll('#workflow .public-frame').length===4 && document.querySelector('#workflow .is-key').textContent.includes('p(95)<200') && !document.querySelector('.public-site img[src*=release-]')");
    await check('Landing hero is a measurement trace that shows where the sample run broke', "document.querySelector('.public-hero-art .pa-trace-marker')?.textContent==='Broke at 20 req/s' && document.querySelector('.public-hero-art figcaption').textContent==='p95 stayed under 200 ms up to 15 req/s and reached 255 ms at 20 req/s.' && document.querySelector('.public-hero .public-primary').getBoundingClientRect().width>0 && !document.querySelector('.public-site img[src*=prism]')");
    await check('Landing offers a health check for teams without a performance tester, leading to the guided test', "(()=>{const h=document.getElementById('health-check');return !!h&&h.querySelectorAll('ol li').length===3&&h.querySelector('a.public-primary').getAttribute('href')==='/guided'&&document.querySelector('.public-hero a[href=\\'#health-check\\']')!==null})()");
    await check('Landing headline is one plain sentence and the seven purposes come from the app', "document.getElementById('public-title').textContent==='Know where it breaks before your users do' && !document.querySelector('#public-title em') && document.querySelectorAll('.public-purposes li').length===7 && document.querySelector('.public-purposes li strong').textContent==='Release check'");
@@ -587,34 +585,18 @@ async function main(){
    await pause(1600);
    await capture('landing');
    await evaluate("window.scrollTo({top:360,behavior:'instant'})");await pause(120);
-   await check('Desktop scroll moves the product preview', "document.querySelector('.public-story').style.getPropertyValue('--preview-offset')!==''");
+   await evaluate("document.querySelector('#workflow .public-steps > li:nth-child(3)').scrollIntoView({block:'center',behavior:'instant'})");await pause(600);
+   await check('Scrolling the journey fills its rail and lights the step in view', "parseFloat(document.querySelector('.public-story').style.getPropertyValue('--journey'))>0 && document.querySelector('#workflow .public-step.is-active')===document.querySelector('#workflow .public-steps > li:nth-child(3)') && document.querySelector('#workflow .public-frame-run .pa-trace svg')!==null");
+   await check('Pointing at a purpose draws its load shape large', `(async()=>{const b=document.querySelectorAll('.public-purposes li button')[3];b.focus();await new Promise(r=>setTimeout(r,60));return b.getAttribute('aria-pressed')==='true'&&document.querySelector('.public-shape-preview figcaption strong').textContent==='Sudden spike'})()`);
    await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
    await pause(90);
-   await check('Reduced motion keeps artwork and product preview static and visible', "getComputedStyle(document.querySelector('.public-hero-art .pa-trace-line')).animationName==='none' && getComputedStyle(document.querySelector('.public-report')).transform==='none' && getComputedStyle(document.querySelector('.public-report')).opacity==='1'");
+   await check('Reduced motion keeps the trace, the journey frames and the ground still and visible', "getComputedStyle(document.querySelector('.public-hero-art .pa-trace-line')).animationName==='none' && [...document.querySelectorAll('.public-frame')].every(f=>getComputedStyle(f).opacity==='1'&&getComputedStyle(f).transform==='none') && getComputedStyle(document.querySelector('.public-ground-trace')).animationName==='none'");
    await send('Emulation.setEmulatedMedia',{features:[]});
    await evaluate("window.scrollTo({top:0,behavior:'instant'})");
 
    await evaluate("document.querySelector('.public-nav-workflow').click()");
    await pause(120);
    await check('How it works scrolls to and focuses the workflow', "location.hash==='#workflow' && document.activeElement.id==='workflow' && Math.abs(document.getElementById('workflow').getBoundingClientRect().top)<40");
-   const cardCenter=await evaluate(`(()=>{
-     const card=document.querySelector('.public-steps article');
-     card.scrollIntoView({block:'center',behavior:'instant'});
-     const rect=card.getBoundingClientRect();
-     return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};
-   })()`);
-   await send('Input.dispatchMouseEvent',{...cardCenter,type:'mouseMoved'});
-   await check('The workflow card center links to the sample review', `document.elementFromPoint(${cardCenter.x},${cardCenter.y})?.closest('a')?.getAttribute('href')==='/demo?view=review'`);
-   await check('Workflow cards stay in place on hover (Bench: no lift)', `(async()=>{
-     const card=document.querySelector('.public-steps article');
-     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-     await Promise.all(card.getAnimations().map(animation=>animation.finished));
-     const canLift=matchMedia('(hover: hover) and (prefers-reduced-motion: no-preference)').matches;
-     return getComputedStyle(card).transform==='none' || !canLift;
-   })()`);
-   await evaluate("document.querySelector('.public-steps article a').focus()");
-   await check('Workflow cards highlight the keyboard-focused link', "document.querySelector('.public-steps article').matches(':focus-within')");
-
    for(const [view,panel] of [['review','panel2'],['verify','panel3'],['report','panel5']]){
      await evaluate(`document.querySelector('.public-steps a[href="/demo?view=${view}"]').click()`);
      await waitFor(`document.querySelector('#${panel}.show')!==null`);

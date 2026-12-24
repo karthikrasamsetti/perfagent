@@ -89,7 +89,7 @@ Motion tells you what you pressed, what opened, what changed and what is live. I
   - the measured line climbs and the part over the requirement follows in red;
   - the break point pings once.
   On the landing page the readouts count up in step with it.
-- **Landing:** one entrance on load (the hero text rises with a 60ms stagger). Each section then fades up once as it scrolls into view, and the workflow track fills.
+- **Landing:** one entrance on load (the hero text rises with a 60ms stagger, the ground trace draws). Each section then fades up once as it scrolls into view; the journey rail fills with scroll.
 - **Figures in the app never count up.** Tests, screen readers and copying must see the real value at once. `settleFigures()` (`workspace/motion.ts`) makes figures settle in the first time they appear, flash once when the value changes, and stay still on an unchanged refresh. The count-up is only on the landing page.
 - **The main chart sweeps in** from left to right when its data changes (`sweepChart()`), for example a new metric or new runs. It does not sweep on its first draw, so the page and screenshots open with the chart whole, and not on resize or a theme change.
 - **Budget meter:** each release budget row shows a 64px meter. Its scale runs from 0 to twice the limit, with the limit as a dashed mark in the middle, and it fills once when it appears.
@@ -125,7 +125,13 @@ The answer first, then the measurement that decided it, then the evidence:
 ## Public pages (landing, sign-in, get access)
 
 - These always render in Bench light. The one rich object is the hero instrument: a Scope (dark) trace on a dotted graticule.
-- The page is not one flat white. The hero sits on paper with a faint dotted graticule that fades out. "From a sentence to a verdict" is a full-width graphite band in Scope values (yellow trace). The quieter sections below alternate white and paper. Full-width grounds use a spread shadow clipped to the section, so the content column stays the same.
+- The landing tells one story: a sample test followed from sentence to verdict. Order: hero → "One test, start to finish" → purposes → release budget → health check → footer. No layout repeats; there are no numbered 01/02/03 rows and no product screenshots.
+- The hero sits on paper with a faint dotted graticule. Behind it a full-width trace draws once on load and crosses the dashed requirement line, turning to the breach colour above it. It is masked out behind the headline.
+- "One test, start to finish" is a full-width graphite band in Scope values. Each of the four steps pins its dark frame while its text scrolls past. The rail on the left fills with the trace colour as you read; the step in view is lit and the others recede. Each frame plays its moment once (sentence highlights, k6 threshold line, the run trace, the verdict figures).
+- Purposes show the load shape each one runs. Pointing at or focusing a row draws that shape large with its workload summary.
+- The release budget section shows the baseline and candidate as two bars, the k6 threshold that passed, and a slider that moves the "allowed" mark and flips the decision.
+- The health check types a site address once, then its findings arrive one by one.
+- All landing motion sits behind `prefers-reduced-motion: no-preference` and `[data-motion]`; with reduced motion everything is complete and still. Full-width grounds use a spread shadow clipped to the section, so the content column stays the same.
 - Inside a dialog, `select` stays native. The customizable select is only for app selects outside dialogs (it moved the run dialog off centre).
 - Large live and report figures use Mona Sans 500 with tabular figures, so "32s / 60s" fits at 390 px. Mono is only for small meta.
 - Headlines use Mona Sans 500, are left-aligned and have no trailing period. The hero has one primary button (teal action) and one secondary button. "Get access" in the nav is the only dark button.
