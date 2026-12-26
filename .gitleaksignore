@@ -1,0 +1,10 @@
+# Known false positives for the CI secret scan (.github/workflows/release-checks.yml).
+# Each line is one exact finding (commit:file:rule:line), so a new real secret in the
+# same file is still caught.
+# QA runbook: a local scratch admin token for a throwaway SQLite QA server on 127.0.0.1.
+22912c5f132570f775876beaba3aca194f31d6b9:docs/development/qa-runbook.md:generic-api-key:34
+# QA report: made-up values ("SECRET-APM-123") that show the export redaction bug.
+26d649556a67e2ccfc82e0eda1b5179a1e40c88b:docs/status/qa-2026-12-22/E-security-api-hosted.md:generic-api-key:106
+# Real-world check guide: the practice Gitea admin (Practice-123) on localhost only.
+0cb930361c971851a9543fb21d47804359533635:docs/getting-started/real-world-check.md:curl-auth-user:89
+0cb930361c971851a9543fb21d47804359533635:docs/getting-started/real-world-check.md:curl-auth-header:89
