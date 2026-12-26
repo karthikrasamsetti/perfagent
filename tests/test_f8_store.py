@@ -607,8 +607,16 @@ def test_migration_scrubs_draft_client_secrets_and_downgrades(tmp_path):
     nested = {"draft": {"plan": {"auth": {"client_secret": VALUE}}}, "auth": {"client_secret": ""}}
     reference = {"model": {"auth": {"client_secret": "${secret:CLIENT_SECRET}"}}}
     other = {"model": {"headers": {"client_secret": "not an auth block"}}}
+
+    def bypass_row_security(conn):
+        # The rows are seeded and read below the app layer, so on PostgreSQL this uses the same
+        # row-level security bypass the migrations use (db/migrate.py). SQLite has no policies.
+        if conn.dialect.name == "postgresql":
+            conn.execute(sa.text("SELECT set_config('perfagent.org_bypass', 'on', false)"))
+
     with engine.connect() as conn:
         command.upgrade(migrate.alembic_config(conn), "0028_share_links")
+        bypass_row_security(conn)
         conn.execute(
             sa.text(
                 "INSERT INTO projects (id, org_id, created_at, name, description, settings_json)"
@@ -634,6 +642,7 @@ def test_migration_scrubs_draft_client_secrets_and_downgrades(tmp_path):
     tables = set(sa.inspect(engine).get_table_names())
     assert {"project_environments", "project_secrets"} <= tables
     with engine.connect() as conn:
+        bypass_row_security(conn)
         drafts = dict(conn.execute(sa.text("SELECT draft_key, payload_json FROM workspace_drafts")).all())
     assert VALUE not in "".join(drafts.values())
     assert json.loads(drafts["a"])["model"]["auth"]["client_secret"] == "${kept:client_secret}"
